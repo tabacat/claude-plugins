@@ -4,12 +4,12 @@ using Aiflow.Queue.Review;
 namespace Aiflow.Queue.Tests.Review;
 
 /// <summary>
-/// <c>FakeRunner</c> of <c>test_review.py</c>: answers the gh calls of <c>aiflow review</c> by their arguments and
-/// records the merges and the publications. <see cref="Before"/> answers a call first (the spies of the tests).
+/// Answers the gh calls of <c>aiflow review</c> by their arguments and records the merges and the publications.
+/// <see cref="Before"/> answers a call first (the spies of the tests).
 /// </summary>
 internal sealed class FakeReviewRunner(string cwd) : IReviewRunner
 {
-    /// <summary><c>DIFF</c>.</summary>
+    /// <summary>The diff of the PR until a test changes <see cref="DiffText"/>.</summary>
     public const string Diff = "diff --git a/src/a.py b/src/a.py\n--- a/src/a.py\n+++ b/src/a.py\n@@ -1,2 +1,3 @@\n keep\n-old\n+new\n+more\n";
 
     private readonly Lock _lock = new();

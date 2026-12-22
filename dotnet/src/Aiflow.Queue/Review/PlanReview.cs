@@ -12,25 +12,25 @@ public delegate JsonObject PlanReviewerCall(IReviewRunner r, ReviewContext ctx, 
 /// <summary>What <see cref="PlanReview.Main"/> takes from outside; the tests give fakes.</summary>
 public sealed class PlanReviewSeams
 {
-    /// <summary><c>repo_root</c>: throws <see cref="AiflowError"/> outside a repository.</summary>
+    /// <summary>The project root; throws <see cref="AiflowError"/> outside a repository.</summary>
     public Func<string> RepoRoot { get; init; } = () => ProcessRunner.RepoRoot();
 
-    /// <summary><c>shutil.which</c>.</summary>
+    /// <summary>Finds a program by its name; null: there is none.</summary>
     public Func<string, string?> Which { get; init; } = ProcessRunner.Which;
 
-    /// <summary><c>opencode_exe</c>.</summary>
+    /// <summary>Finds the opencode program; null: there is none.</summary>
     public Func<string?> OpencodeExe { get; init; } = () => Opencode.Exe();
 
     /// <summary>Whether this opencode takes <c>--variant</c> (<see cref="Opencode.TakesVariant"/>).</summary>
     public Func<string, bool> TakesVariant { get; init; } = exe => Opencode.TakesVariant(exe);
 
-    /// <summary><c>work_top</c>.</summary>
+    /// <summary>The top of the working copy (<see cref="Reviewer.WorkTop"/>).</summary>
     public Func<string> WorkTop { get; init; } = () => Reviewer.WorkTop();
 
     /// <summary>Makes the runner of gh and opencode: (gh, opencode, cwd).</summary>
     public Func<string, string, string, IReviewRunner> Runner { get; init; } = (gh, oc, cwd) => new ReviewRunner(gh, oc, null, cwd);
 
-    /// <summary><c>call_reviewer</c> with <c>plan=True</c>; null: the real one.</summary>
+    /// <summary>The call of the plan reviewer; null: the real one.</summary>
     public PlanReviewerCall? CallReviewer { get; init; }
 
     /// <summary>The seams of the reviewer's holder session (<see cref="Reviewer.CallReviewer"/>); null: the real ones.</summary>
@@ -46,15 +46,18 @@ public sealed class PlanReviewSeams
 /// </summary>
 public static class PlanReview
 {
-    /// <summary><c>PLAN_REVIEW_MARKER</c>: starts with "&lt;!-- aiflow": the queue does not take it for a human comment.</summary>
+    /// <summary>
+    /// The first line of the PR comment. It starts with "&lt;!-- aiflow": the queue does not take it for a human
+    /// comment.
+    /// </summary>
     public const string Marker = "<!-- aiflow:plan-review -->";
 
-    /// <summary><c>PLAN_SEVERITIES</c>.</summary>
+    /// <summary>The known severities of a finding on the plan.</summary>
     public static readonly IReadOnlyList<string> Severities = ["blocking", "question", "nit"];
 
     private const string Usage = "usage: aiflow review-plan [-h] --pr PR";
 
-    /// <summary><c>plan_brief</c>: the brief of the plan reviewer: it reads the plan and the code itself.</summary>
+    /// <summary>The brief of the plan reviewer: it reads the plan and the code itself.</summary>
     public static string PlanBrief(long n, JsonObject pr, string baseBranch, JsonObject? task, IEnumerable<JsonObject> others)
     {
         var title = pr.ContainsKey("title") ? JsonRead.Str(pr["title"]) : string.Empty;
@@ -90,8 +93,7 @@ public static class PlanReview
     }
 
     /// <summary>
-    /// <c>normalize_plan</c>: the findings of the plan reviewer and its summary. An unknown severity is blocking: the
-    /// planner answers it.
+    /// The findings of the plan reviewer and its summary. An unknown severity is blocking: the planner answers it.
     /// </summary>
     public static (List<JsonObject> Findings, string Summary) NormalizePlan(JsonObject data)
     {
@@ -118,7 +120,7 @@ public static class PlanReview
         return (findings, Text(data["summary"]));
     }
 
-    /// <summary><c>format_plan_findings</c>: "1. [blocking] (Files) text".</summary>
+    /// <summary>The findings as a numbered list: "1. [blocking] (Files) text".</summary>
     public static string FormatPlanFindings(IReadOnlyList<JsonObject> findings) =>
         string.Join("\n", findings.Select((f, i) =>
         {
@@ -127,7 +129,7 @@ public static class PlanReview
                 + (section.Length > 0 ? $" ({section})" : string.Empty) + $" {JsonRead.Str(f["text"])}";
         }));
 
-    /// <summary><c>format_plan_body</c>: the PR comment of the plan review.</summary>
+    /// <summary>The PR comment of the plan review.</summary>
     public static string FormatPlanBody(IReadOnlyList<JsonObject> findings, string summary)
     {
         var head = findings.Count == 0
@@ -149,8 +151,8 @@ public static class PlanReview
     }
 
     /// <summary>
-    /// <c>plan_main</c>: <c>aiflow review-plan --pr N</c>. Writes the result as JSON to <paramref name="stdout"/>; the
-    /// exit code is 1 for the status "error", 2 for wrong arguments, else 0.
+    /// The command <c>aiflow review-plan --pr N</c>. Writes the result as JSON to <paramref name="stdout"/>; the exit
+    /// code is 1 for the status "error", 2 for wrong arguments, else 0.
     /// </summary>
     public static int Main(IReadOnlyList<string> argv, TextWriter stdout, TextWriter stderr, PlanReviewSeams? seams = null)
     {
@@ -283,12 +285,12 @@ public static class PlanReview
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                // ignore_errors
+                // a temporary folder that cannot be deleted stays
             }
         }
     }
 
-    /// <summary>argparse of <c>--pr N</c>: null after an error or <c>-h</c> (already written).</summary>
+    /// <summary>The number of <c>--pr N</c>; null after an error or <c>-h</c> (already written).</summary>
     private static long? ParseArgs(IReadOnlyList<string> argv, TextWriter stdout, TextWriter stderr)
     {
         long? pr = null;

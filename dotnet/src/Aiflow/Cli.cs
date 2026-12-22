@@ -12,7 +12,7 @@ namespace Aiflow;
 /// </summary>
 public static class Cli
 {
-    /// <summary>The commands that work outside a git repository (<c>rootless</c>).</summary>
+    /// <summary>The commands that work outside a git repository.</summary>
     public static readonly IReadOnlySet<string> Rootless = new HashSet<string>(StringComparer.Ordinal)
     {
         "doctor", "statusline", "service", "up", "app", "url", "intake-rules", "down", "notify", "projects", "forget",
@@ -52,7 +52,7 @@ public static class Cli
         ["serve"] = ServeCommand.Run,
     };
 
-    /// <summary>The ported commands of <see cref="Rootless"/>: they get the root or null.</summary>
+    /// <summary>The handlers of the <see cref="Rootless"/> commands: they get the root or null.</summary>
     private static readonly Dictionary<string, Func<RootlessContext, int>> RootlessHandlers = new(StringComparer.Ordinal)
     {
         ["notify"] = RootlessCommands.Notify,
@@ -183,7 +183,7 @@ public static class Cli
 
         if (args is ["mcp", "--config"])
         {
-            // the entry for claude_desktop_config.json (Settings → Developer → Edit Config), as aiflow_mcp.py --config
+            // the entry for claude_desktop_config.json (Settings → Developer → Edit Config)
             System.Text.Json.Nodes.JsonObject entry;
             try
             {
@@ -282,8 +282,8 @@ public static class Cli
     }
 
     /// <summary>
-    /// The width of the help (argparse: <c>shutil.get_terminal_size().columns - 2</c>): <c>COLUMNS</c> when it is a
-    /// positive number, else the terminal of stdout, else 80.
+    /// The width of the help, two columns less than the terminal: <c>COLUMNS</c> when it is a positive number, else the
+    /// terminal of stdout, else 80.
     /// </summary>
     public static int HelpWidth(CliSeams seams)
     {

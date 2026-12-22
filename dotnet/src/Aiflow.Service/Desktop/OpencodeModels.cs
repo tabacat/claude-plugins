@@ -5,13 +5,12 @@ using Aiflow.Core;
 namespace Aiflow.Service.Desktop;
 
 /// <summary>
-/// <c>_Models</c> of <c>aiflow_ui.py</c>: the models of <c>opencode models</c> in the project folder, cached for
-/// <see cref="Ttl"/> seconds (the command runs several seconds). The program, its run and the clock come from
-/// <paramref name="seams"/>.
+/// The models of <c>opencode models</c> in the project folder, cached for <see cref="Ttl"/> seconds (the command runs
+/// several seconds). The program, its run and the clock come from <paramref name="seams"/>.
 /// </summary>
 public sealed partial class OpencodeModels(string root, ServiceSeams seams)
 {
-    /// <summary><c>MODELS_TTL</c>: seconds the list is kept.</summary>
+    /// <summary>Seconds the list is kept.</summary>
     public const int Ttl = 600;
 
     private readonly Lock _gate = new();
@@ -20,8 +19,8 @@ public sealed partial class OpencodeModels(string root, ServiceSeams seams)
     private DateTimeOffset? _at;
 
     /// <summary>
-    /// <c>get</c>: the sorted models and the error of the last load (empty when it went through). Loads when there is no
-    /// list yet, it is older than <see cref="Ttl"/>, or <paramref name="refresh"/>.
+    /// The sorted models and the error of the last load (empty when it went through). Loads when there is no list yet,
+    /// it is older than <see cref="Ttl"/>, or <paramref name="refresh"/>.
     /// </summary>
     public (List<string> Items, string Error) Get(bool refresh = false)
     {
@@ -39,8 +38,8 @@ public sealed partial class OpencodeModels(string root, ServiceSeams seams)
     }
 
     /// <summary>
-    /// <c>MODEL_RE</c>: <c>provider/model</c>, as <c>opencode models</c> prints it; an empty value is the default model of
-    /// the opencode config.
+    /// A model as <c>opencode models</c> prints it: <c>provider/model</c>. An empty value, the default model of the
+    /// opencode config, does not match: the callers check it first.
     /// </summary>
     [GeneratedRegex(@"^[A-Za-z0-9][\w.\-]*/[\w.:@+\-/]+$")]
     public static partial Regex ModelRegex();
@@ -75,7 +74,7 @@ public sealed partial class OpencodeModels(string root, ServiceSeams seams)
         return (items, string.Empty);
     }
 
-    /// <summary><c>ANSI_RE</c>: the colour codes of a terminal.</summary>
+    /// <summary>The colour codes of a terminal.</summary>
     [GeneratedRegex(@"\x1b\[[0-9;]*m")]
     private static partial Regex AnsiRegex();
 }

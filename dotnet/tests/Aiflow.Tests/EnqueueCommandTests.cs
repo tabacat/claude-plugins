@@ -6,9 +6,8 @@ using Aiflow.Core;
 namespace Aiflow.Tests;
 
 /// <summary>
-/// <c>aiflow enqueue</c>: the input, the batch rules and the dependencies (<c>Dependencies</c> of
-/// <c>test_dispatcher.py</c>), the words of the user (<c>UserMessageGoesWhole</c>) and the tasks of a goal
-/// (<c>test_goal.py</c>).
+/// <c>aiflow enqueue</c>: the input, the batch rules and the dependencies, the words of the user and the tasks of
+/// a goal.
 /// </summary>
 public sealed class EnqueueCommandTests : CliCase
 {
@@ -51,7 +50,6 @@ public sealed class EnqueueCommandTests : CliCase
     [Fact]
     public void SeveralTasksInOneCallNeedTheSeparateFlag()
     {
-        // test_several_tasks_in_one_call_need_the_separate_flag of test_dispatcher.py
         var two = WriteTasks(new JsonArray(new JsonObject { ["id"] = "x1", ["text"] = "one" }, new JsonObject { ["id"] = "x2", ["text"] = "two" }));
         var (code, _, stderr) = Run("enqueue", two);
         Assert.Equal(1, code);
@@ -81,7 +79,6 @@ public sealed class EnqueueCommandTests : CliCase
     [Fact]
     public void CycleDetection()
     {
-        // Dependencies.test_cycle_detection of test_dispatcher.py
         static JsonObject Mk(string id, params string[] deps) =>
             new() { ["id"] = id, ["depends_on"] = new JsonArray([.. deps.Select(d => (JsonNode?)d)]) };
         Assert.Empty(EnqueueCommand.DependencyCycle([Mk("a", "b"), Mk("b", "c"), Mk("c")]));
@@ -94,7 +91,6 @@ public sealed class EnqueueCommandTests : CliCase
     [Fact]
     public void EnqueueRejectsACycleAndACancelledDependency()
     {
-        // Dependencies.test_enqueue_rejects_a_cycle_and_a_cancelled_dependency of test_dispatcher.py
         var loop = WriteTasks(new JsonArray(
             new JsonObject { ["id"] = "a", ["text"] = "t", ["depends_on"] = new JsonArray("b") },
             new JsonObject { ["id"] = "b", ["text"] = "t", ["depends_on"] = new JsonArray("a") }));
@@ -147,8 +143,6 @@ public sealed class EnqueueCommandTests : CliCase
     [Fact]
     public void SplitQueuesTheOtherPartsOfATask()
     {
-        // Dependencies.test_split_queues_the_other_parts_of_a_task of test_dispatcher.py (the enqueue half; the
-        // build_state and split_note halves are in the View and Queue tests)
         var parts = WriteTasks(new JsonArray(
             new JsonObject { ["id"] = "p2", ["text"] = "вторая часть", ["depends_on"] = new JsonArray("big") },
             new JsonObject { ["id"] = "p3", ["text"] = "третья часть", ["depends_on"] = new JsonArray("p2") }));
@@ -180,7 +174,6 @@ public sealed class EnqueueCommandTests : CliCase
     [Fact]
     public void OnlyOneTaskFixesTheBaseBranch()
     {
-        // Dependencies.test_only_one_task_fixes_the_base_branch of test_dispatcher.py
         Assert.Equal(0, Run("enqueue", "--separate", WriteTasks(new JsonArray(
             new JsonObject { ["id"] = "fix-ci", ["text"] = "почини CI на master", ["base_fix"] = true },
             new JsonObject { ["id"] = "talk", ["text"] = "обсудим", ["kind"] = "discuss", ["base_fix"] = true },
@@ -197,7 +190,6 @@ public sealed class EnqueueCommandTests : CliCase
     [Fact]
     public void UsersMessageIsAttachedWhenTheCoordinatorRetoldIt()
     {
-        // UserMessageGoesWhole.test_the_users_message_is_attached_when_the_coordinator_retold_it of test_dispatcher.py
         Said("coord", Message);
         Assert.Equal(0, Run("enqueue", WriteTasks(new JsonObject { ["id"] = "csv", ["text"] = "Экспорт в CSV" })).Code);
         Assert.Equal(Message, JsonRead.Str(Task("csv")["user_message"]));
@@ -247,7 +239,6 @@ public sealed class EnqueueCommandTests : CliCase
     [Fact]
     public void RoundIsQueuedAndTheGoalWaitsForIt()
     {
-        // test_round_is_queued_and_the_goal_waits_for_it of test_goal.py
         StartGoal();
         QueueRound("a", "b");
         var events = Tick();
@@ -264,7 +255,6 @@ public sealed class EnqueueCommandTests : CliCase
     [Fact]
     public void EnqueueChecksTheGoalAndSplitPartsStayInItsRound()
     {
-        // test_enqueue_checks_the_goal_and_split_parts_stay_in_its_round of test_goal.py
         Assert.Equal(1, Run("enqueue", "--goal", "nope", WriteTasks(new JsonObject { ["id"] = "x", ["text"] = "x" })).Code);
         StartGoal();
         QueueRound("a");
@@ -279,14 +269,13 @@ public sealed class EnqueueCommandTests : CliCase
     [Fact]
     public void GoalTaskKindAndRoundsInIntake()
     {
-        // test_goal_task_kind_and_rounds_in_intake of test_goal.py, through the command
         Assert.Equal(0, Run("enqueue", WriteTasks(new JsonObject { ["id"] = "g", ["text"] = "цель", ["kind"] = "goal", ["goal_rounds"] = 3 })).Code);
         Assert.Equal(3, JsonRead.Int(Task("g")["goal_max_rounds"]));
         var rules = File.ReadAllText(Path.Combine(Testing.RepoPaths.Root, "plugins", "aiflow", "skills", "intake", "SKILL.md"));
         Assert.Contains("\"kind\": \"goal\"", rules);
     }
 
-    // the prompt hook (not ported here) records the messages of the coordinator session; the test writes them itself
+    // the prompt hook records the messages of the coordinator session; here the test writes them itself
     private void Said(string sid, params string[] texts)
     {
         Environment.SetEnvironmentVariable("CLAUDE_CODE_SESSION_ID", sid);

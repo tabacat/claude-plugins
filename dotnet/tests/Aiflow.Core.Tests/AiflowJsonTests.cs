@@ -22,7 +22,7 @@ public sealed class AiflowJsonTests : IDisposable
     [Fact]
     public void TextHasATwoSpaceIndentAndAFinalNewline()
     {
-        // json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+        // non-ASCII text stays as it is, only control characters are escaped
         var expected = """
             {
               "s": "Привет \"q\" \\ \n\r\t\b\f \u0001 \u001f <DEL> é 😀 <LS>",
@@ -72,7 +72,7 @@ public sealed class AiflowJsonTests : IDisposable
     [Fact]
     public void IndentedTakesAnyWidthAndAddsNoFinalNewline()
     {
-        // json.dumps(data, ensure_ascii=False, indent=1): opencode.json of the reviewer; no final newline
+        // an indent of 1 and no final newline: opencode.json of the reviewer
         var data = AiflowJson.Parse("""
             {"agent": {"aiflow-reviewer": {"cost": 0.002, "tools": {}, "list": [], "deep": [1, {"a": null, "b": true}]}}, "имя": "ревьюер"}
             """);
@@ -106,7 +106,7 @@ public sealed class AiflowJsonTests : IDisposable
             AiflowJson.Line(AiflowJson.Parse("{\"a\":[1,2.5,\"я\"],\"b\":{},\"c\":null}")));
 
         var body = new JsonObject { ["pid"] = 1, ["at"] = "x", ["note"] = "Привет é 😀 " + (char)0x7f };
-        var u = "\\" + "u"; // the escapes of json.dumps, built so that no editor turns them into the letters
+        var u = "\\" + "u"; // the escapes of the non-ASCII letters, built so that no editor turns them into the letters
         Assert.Equal(
             "{\"pid\": 1, \"at\": \"x\", \"note\": \""
             + $"{u}041f{u}0440{u}0438{u}0432{u}0435{u}0442 {u}00e9 {u}d83d{u}de00 {u}007f\"}}",
@@ -167,7 +167,7 @@ public sealed class AiflowJsonTests : IDisposable
 
         File.WriteAllText(path, "{\"a\": 1, \"b\": 2, \"a\": 3}");
         var obj = Assert.IsType<JsonObject>(AiflowJson.Read(path));
-        Assert.Equal("{\"a\": 3, \"b\": 2}", AiflowJson.Line(obj)); // the last value, the first place, as json.loads
+        Assert.Equal("{\"a\": 3, \"b\": 2}", AiflowJson.Line(obj)); // a repeated key: the last value, the first place
     }
 
     [Fact]

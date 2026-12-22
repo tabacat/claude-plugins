@@ -4,18 +4,17 @@ using System.Runtime.Versioning;
 namespace Aiflow.Service.Desktop;
 
 /// <summary>
-/// The windows of the desktop the panel brings forward (<c>_win_focus</c>, <c>_raise_explorer</c> of
-/// <c>aiflow_ui.py</c>). Windows only; elsewhere nothing is found and nothing is raised.
+/// The windows of the desktop the panel brings forward. Windows only; elsewhere nothing is found and nothing is raised.
 /// </summary>
 public interface IWindowFocus
 {
     /// <summary>
-    /// <c>_win_focus</c>: brings forward the window whose title contains <paramref name="title"/> (<paramref name="exact"/>:
-    /// equals it), waiting up to <paramref name="wait"/> seconds for it. False when there is none.
+    /// Brings forward the window whose title contains <paramref name="title"/> (<paramref name="exact"/>: equals it),
+    /// waiting up to <paramref name="wait"/> seconds for it. False when there is none.
     /// </summary>
     bool Focus(string title, double wait = 0, bool exact = false);
 
-    /// <summary><c>_raise_explorer</c>: the File Explorer window of <paramref name="path"/> comes forward.</summary>
+    /// <summary>The File Explorer window of <paramref name="path"/> comes forward.</summary>
     void RaiseExplorer(string path, double wait = 5);
 
     /// <summary>
@@ -110,7 +109,7 @@ public sealed class WindowFocus : IWindowFocus
     }
 
     /// <summary>
-    /// <c>_win_find</c>: the first visible top-level window whose title matches and whose class is
+    /// The first visible top-level window whose title matches and whose class is
     /// <paramref name="cls"/> (empty: any), waiting up to <paramref name="wait"/> seconds; 0 when there is none.
     /// </summary>
     [SupportedOSPlatform("windows")]
@@ -171,7 +170,7 @@ public sealed class WindowFocus : IWindowFocus
         return new string(buf, 0, Math.Max(0, got));
     }
 
-    /// <summary><c>_win_raise</c>.</summary>
+    /// <summary>Restores a minimized window and brings it to the front.</summary>
     [SupportedOSPlatform("windows")]
     private static void Raise(nint hwnd)
     {

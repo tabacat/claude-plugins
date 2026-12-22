@@ -29,7 +29,7 @@ public sealed class CliContext(ParsedArgs args, string? root, Stream stdin, Text
 
     public TimeProvider Clock => Seams.Time;
 
-    /// <summary><c>print</c>: one line with <c>\n</c>.</summary>
+    /// <summary>Writes one line to stdout, ended with <c>\n</c> on every system.</summary>
     public void Print(string line) => Stdout.Write(line + "\n");
 
     public Store Store(string root) => new(root, Clock);
@@ -37,10 +37,10 @@ public sealed class CliContext(ParsedArgs args, string? root, Stream stdin, Text
     /// <summary>A file argument: relative to the current folder.</summary>
     public string FilePath(string path) => Path.Combine(Seams.CurrentDirectory(), path);
 
-    /// <summary><c>Path(p).read_text(encoding="utf-8")</c>: the text with <c>\n</c> line ends.</summary>
+    /// <summary>The text of a UTF-8 file, with <c>\n</c> line ends.</summary>
     public string ReadText(string path) => Newlines(File.ReadAllText(FilePath(path), new UTF8Encoding(false)));
 
-    /// <summary><c>sys.stdin.read()</c>: the whole input as UTF-8 text with <c>\n</c> line ends.</summary>
+    /// <summary>The whole input as UTF-8 text with <c>\n</c> line ends.</summary>
     public string ReadStdin()
     {
         using var reader = new StreamReader(Stdin, new UTF8Encoding(false), detectEncodingFromByteOrderMarks: false, leaveOpen: true);
@@ -50,7 +50,7 @@ public sealed class CliContext(ParsedArgs args, string? root, Stream stdin, Text
     /// <summary><c>["--pr", N]</c> of <c>review</c> and <c>review-plan</c>.</summary>
     public List<string> PrArgs() => ["--pr", Args.Int("pr")!.Value.ToString(CultureInfo.InvariantCulture)];
 
-    /// <summary>The folder name of a root (<c>Path.name</c>).</summary>
+    /// <summary>The folder name of a root.</summary>
     public static string Name(string root) => Path.GetFileName(root.TrimEnd('/', '\\'));
 
     /// <summary>The owner of <c>monitor.lock</c> of a project is alive: the service runs its passes.</summary>
@@ -68,6 +68,6 @@ public sealed class CliContext(ParsedArgs args, string? root, Stream stdin, Text
         }
     }
 
-    /// <summary>Universal newlines of Python's text reading: <c>\r\n</c> and <c>\r</c> become <c>\n</c>.</summary>
+    /// <summary>The text with one kind of line ends: <c>\r\n</c> and <c>\r</c> become <c>\n</c>.</summary>
     internal static string Newlines(string s) => s.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
 }

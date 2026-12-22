@@ -13,10 +13,10 @@ using Microsoft.Extensions.Logging;
 namespace Aiflow.Service;
 
 /// <summary>
-/// <c>_Panel</c>: the web server of the service in local mode on <c>127.0.0.1:&lt;ui_port&gt;</c> (<c>0</c>: off). A start
-/// that fails (a busy or refused port, any other error) leaves the service without the panel, <see cref="Error"/> says
-/// why, and it is tried again after 30 s. A changed
-/// <c>ui_port</c> of the service settings moves the panel to the new port without a restart of the service.
+/// The web server of the service in local mode on <c>127.0.0.1:&lt;ui_port&gt;</c> (<c>0</c>: off). A start that fails
+/// (a busy or refused port, any other error) leaves the service without the panel, <see cref="Error"/> says why, and it
+/// is tried again after 30 s. A changed <c>ui_port</c> of the service settings moves the panel to the new port without
+/// a restart of the service.
 /// </summary>
 public sealed class PanelHost(ServiceHost host) : IDisposable
 {
@@ -90,8 +90,8 @@ public sealed class PanelHost(ServiceHost host) : IDisposable
     }
 
     /// <summary>
-    /// <c>ensure</c>: a changed port of the service settings stops the panel on the old one and binds the new one at once
-    /// (0: stays off); then starts the panel when it is off, the port is set and the last try was 30 s ago.
+    /// A changed port of the service settings stops the panel on the old one and binds the new one at once (0: stays
+    /// off); then starts the panel when it is off, the port is set and the last try was 30 s ago.
     /// </summary>
     public void Ensure()
     {

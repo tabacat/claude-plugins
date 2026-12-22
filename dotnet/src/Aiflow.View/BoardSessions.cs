@@ -11,8 +11,8 @@ namespace Aiflow.View;
 internal static class BoardSessions
 {
     /// <summary>
-    /// <c>WHY_BY_STATE</c>: the state of a task when its session was woken → why it was woken; records of versions before
-    /// 0.2.210 have no <c>why</c>.
+    /// The state of a task when its session was woken → why it was woken; records of versions before 0.2.210 have no
+    /// <c>why</c>.
     /// </summary>
     public static IReadOnlyDictionary<string, string> WhyByState { get; } = new Dictionary<string, string>
     {
@@ -23,9 +23,9 @@ internal static class BoardSessions
     };
 
     /// <summary>
-    /// <c>reviewer_session</c>: the reviewer session the "Reviewer" link opens: <c>{session, dir, hosted_sid}</c>
-    /// (<c>hosted_sid</c>: its holder session, null for a run of the old <c>opencode run</c>). While a review runs, the
-    /// current one (from <c>phase.json</c>): a run gets into <c>reviewer.json</c> only when it ends.
+    /// The reviewer session the "Reviewer" link opens: <c>{session, dir, hosted_sid}</c> (<c>hosted_sid</c>: its holder
+    /// session, null for a run of the old <c>opencode run</c>). While a review runs, the current one (from
+    /// <c>phase.json</c>): a run gets into <c>reviewer.json</c> only when it ends.
     /// </summary>
     public static JsonObject? ReviewerSession(Store store, string tid)
     {
@@ -47,7 +47,7 @@ internal static class BoardSessions
             : new JsonObject { ["session"] = C(run["session"]), ["dir"] = C(run["dir"]), ["hosted_sid"] = C(run["hosted_sid"]) };
     }
 
-    /// <summary><c>wake_reasons</c>: why the queue woke a session (<c>why</c> of the session record), for the session list.</summary>
+    /// <summary>Why the queue woke a session (<c>why</c> of the session record), for the session list.</summary>
     public static Dictionary<string, string> WakeReasons() => new()
     {
         ["review"] = Lang.L("ревью", "review"),
@@ -63,10 +63,7 @@ internal static class BoardSessions
         ["paths"] = Lang.L("разрешены пути", "paths allowed"),
     };
 
-    /// <summary>
-    /// <c>session_purpose</c>: the label of a session in the list: why it was woken. The first session of a role has
-    /// none.
-    /// </summary>
+    /// <summary>The label of a session in the list: why it was woken. The first session of a role has none.</summary>
     public static string? SessionPurpose(JsonObject t, int n, JsonObject e)
     {
         var why = WakeWhy(t, n, e);
@@ -148,8 +145,8 @@ internal static class BoardSessions
     }
 
     /// <summary>
-    /// <c>session_steps</c>: every session of the task by board step, for the console icons on the step bricks, the
-    /// halves of the review rounds and the session strip of the console tab. <c>items</c>: the sessions in the order of
+    /// Every session of the task by board step, for the console icons on the step bricks, the halves of the review
+    /// rounds and the session strip of the console tab. <c>items</c>: the sessions in the order of
     /// start, <c>{key, kind, sid, role, step, round, half, label, started_at, state}</c>; <c>rounds</c>: per review round
     /// <c>{n, review, fix, approved}</c>, a half <c>{key, state}</c> with the brick state <c>run|wait|fail|done</c>.
     /// The step of a session is the board step of the state it started in; a worker session woken for review fixes
@@ -421,9 +418,9 @@ internal static class BoardSessions
     }
 
     /// <summary>
-    /// <c>session_now</c>: who works on the task now, the caption by the task id: the running opencode reviewer, else
-    /// the role of the current session (<paramref name="cur"/>, <c>{role, id}</c>) while it works or waits. Null for a
-    /// finished task, without a session, and when the current session is neither working nor waiting.
+    /// Who works on the task now, the caption by the task id: the running opencode reviewer, else the role of the
+    /// current session (<paramref name="cur"/>, <c>{role, id}</c>) while it works or waits. Null for a finished
+    /// task, without a session, and when the current session is neither working nor waiting.
     /// </summary>
     public static JsonObject? SessionNow(Store store, JsonObject t, JsonObject cur, JsonObject? sessions)
     {
@@ -458,10 +455,9 @@ internal static class BoardSessions
     }
 
     /// <summary>
-    /// <c>reviewer_sessions</c>: the reviewer sessions in the task's session list. One session runs several rounds, so
-    /// runs are gathered by session (the CLI's own id, else the holder session); the running one (<c>phase.json</c>) is
-    /// not in <c>reviewer.json</c> yet. <c>hosted_sid</c>: the holder session, null for a run of the old
-    /// <c>opencode run</c>.
+    /// The reviewer sessions in the task's session list. One session runs several rounds, so runs are gathered by
+    /// session (the CLI's own id, else the holder session); the running one (<c>phase.json</c>) is not in
+    /// <c>reviewer.json</c> yet. <c>hosted_sid</c>: the holder session, null for a run of the old <c>opencode run</c>.
     /// </summary>
     public static List<JsonObject> ReviewerSessions(Store store, string tid)
     {

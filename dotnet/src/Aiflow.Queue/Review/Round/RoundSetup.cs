@@ -162,7 +162,7 @@ internal sealed class RoundSetup : IDisposable
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            // ignore_errors
+            // a temporary folder that stays does no harm
         }
     }
 

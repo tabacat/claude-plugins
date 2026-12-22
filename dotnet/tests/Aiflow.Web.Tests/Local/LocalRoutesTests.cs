@@ -23,8 +23,7 @@ public sealed class FakeTools : IPanelTools
 }
 
 /// <summary>
-/// The GET routes of the local panel (<c>do_GET</c> of <c>aiflow_ui.py</c>): tray, daily, script log,
-/// version and the preview of the chat interface.
+/// The GET routes of the local panel: tray, daily, script log, version and the preview of the chat interface.
 /// </summary>
 [Collection(LocalCollection.Name)]
 public sealed class LocalRoutesTests() : LocalCase("en"), IDisposable
@@ -89,7 +88,7 @@ public sealed class LocalRoutesTests() : LocalCase("en"), IDisposable
     [Fact]
     public async Task Tray_counts_the_running_tasks_and_names_the_projects()
     {
-        // test_tray_summary_counts_waiting_tasks: a waiting task is in waiting, not in active; answered is not active
+        // a waiting task is in waiting, not in active; answered is not active
         var reason = "test failed " + new string('x', 300);
         Save(_one.Store, NewTask("a", "needs_human", new JsonObject { ["human_reason"] = reason }));
         Save(_one.Store, NewTask("b", "in_progress"));

@@ -4,7 +4,7 @@ using System.Text;
 
 namespace Aiflow.Core;
 
-/// <summary>What a finished program gave back (<c>subprocess.CompletedProcess</c>).</summary>
+/// <summary>What a finished program gave back.</summary>
 public sealed record ProcessResult(IReadOnlyList<string> Args, int ExitCode, string Stdout, string Stderr)
 {
     /// <summary>
@@ -23,23 +23,20 @@ public sealed class RunTimeoutException(IReadOnlyList<string> args, double secon
     public double Seconds { get; } = seconds;
 }
 
-/// <summary>
-/// How the ported classes run a program: <see cref="ProcessRunner.Run"/> by default, a fake in tests. Python's
-/// tests patch <c>run</c>; this is the same seam as a constructor argument.
-/// </summary>
+/// <summary>How a class runs a program: <see cref="ProcessRunner.Run"/> by default, a fake in tests.</summary>
 public delegate ProcessResult RunProcess(IReadOnlyList<string> cmd, string? cwd, int timeoutSeconds,
     IReadOnlyDictionary<string, string>? env);
 
-/// <summary>Runs programs with a real time limit (<c>run_tree</c>, <c>run</c>, <c>kill_tree</c> of <c>aiflow_core.py</c>).</summary>
+/// <summary>Runs programs with a real time limit.</summary>
 public static class ProcessRunner
 {
     /// <summary><see cref="Run"/> as a <see cref="RunProcess"/>.</summary>
     public static readonly RunProcess Default = (cmd, cwd, timeoutSeconds, env) => Run(cmd, cwd, timeoutSeconds, env);
 
     /// <summary>
-    /// Programs that must not run (the test library refuses <c>claude</c>, <c>gh</c> and <c>opencode</c>, as
-    /// <c>REAL_TOOLS</c> of the Python tests): <see cref="Which"/> does not find them and starting one throws
-    /// <see cref="FileNotFoundException"/>, the same as a program that is not installed.
+    /// Programs that must not run (the test library refuses <c>claude</c>, <c>gh</c> and <c>opencode</c>):
+    /// <see cref="Which(string)"/> does not find them and starting one throws <see cref="FileNotFoundException"/>, the
+    /// same as a program that is not installed.
     /// </summary>
     public static Func<string, bool>? Refuse { get; set; }
 
@@ -47,8 +44,8 @@ public static class ProcessRunner
     private static readonly TimeSpan OutputGrace = TimeSpan.FromSeconds(5);
 
     /// <summary>
-    /// <c>run_tree</c>: runs <paramref name="cmd"/> and waits; past <paramref name="timeoutSeconds"/> (the input counts
-    /// too) the whole process tree is killed and <see cref="RunTimeoutException"/> is thrown. A program that is not found throws
+    /// Runs <paramref name="cmd"/> and waits; past <paramref name="timeoutSeconds"/> (the input counts too) the whole
+    /// process tree is killed and <see cref="RunTimeoutException"/> is thrown. A program that is not found throws
     /// <see cref="FileNotFoundException"/>. <paramref name="env"/>, when given, is the whole environment of the program.
     /// Output is UTF-8 text with <c>\n</c> line ends; no console window opens on Windows. A <c>gh</c> call in a project
     /// with <c>gh_account</c> runs as that account (<see cref="GhAccount.Env"/>); when the account is not signed in,
@@ -67,8 +64,8 @@ public static class ProcessRunner
     }
 
     /// <summary>
-    /// <see cref="RunTree"/> without the <c>gh</c> account layer: <c>subprocess.run</c> of the Python helpers that call
-    /// it directly (<c>gh_token</c>, <c>opencode_major</c>).
+    /// <see cref="RunTree"/> without the <c>gh</c> account layer, for the calls that need no account
+    /// (<see cref="GhAccount.Token"/>, <see cref="Opencode.Version"/>).
     /// </summary>
     public static ProcessResult Start(IReadOnlyList<string> cmd, string? cwd = null, double timeoutSeconds = 120,
         IReadOnlyDictionary<string, string>? env = null, string? input = null)
@@ -147,7 +144,7 @@ public static class ProcessRunner
         }
     }
 
-    /// <summary><c>run</c>: <see cref="RunTree"/> whose failures to start or finish are an <see cref="AiflowError"/>.</summary>
+    /// <summary><see cref="RunTree"/> whose failures to start or finish are an <see cref="AiflowError"/>.</summary>
     public static ProcessResult Run(IReadOnlyList<string> cmd, string? cwd = null, int timeoutSeconds = 120,
         IReadOnlyDictionary<string, string>? env = null, string? input = null)
     {
@@ -166,13 +163,13 @@ public static class ProcessRunner
         }
     }
 
-    /// <summary><c>need</c>: the full path of a program on <c>PATH</c>; throws <see cref="AiflowError"/> when there is none.</summary>
+    /// <summary>The full path of a program on <c>PATH</c>; throws <see cref="AiflowError"/> if there is none.</summary>
     public static string Need(string name) =>
         Which(name) ?? throw new AiflowError(Lang.L($"'{name}' не найден в PATH", $"'{name}' not found in PATH"));
 
     /// <summary>
-    /// <c>shutil.which</c>: the first <c>PATH</c> folder that has the program. On Windows a name without an extension
-    /// of <c>PATHEXT</c> is tried with each of them; elsewhere the file must be executable. A name with a folder is
+    /// The program in the first <c>PATH</c> folder that has it, or null. On Windows a name without an extension of
+    /// <c>PATHEXT</c> is tried with each of them; elsewhere the file must be executable. A name with a folder is
     /// checked as it is.
     /// </summary>
     public static string? Which(string name) => Which(name, Environment.GetEnvironmentVariable("PATH"));
@@ -226,9 +223,8 @@ public static class ProcessRunner
     }
 
     /// <summary>
-    /// <c>repo_root</c>: the main folder of the git repository of <paramref name="start"/> (default the current folder):
-    /// from a worktree too, it is the folder that holds the common <c>.git</c>. Throws <see cref="AiflowError"/> outside
-    /// a repository.
+    /// The main folder of the git repository of <paramref name="start"/> (default the current folder): from a worktree
+    /// too, it is the folder that holds the common <c>.git</c>. Throws <see cref="AiflowError"/> outside a repository.
     /// </summary>
     public static string RepoRoot(string? start = null)
     {
@@ -259,9 +255,9 @@ public static class ProcessRunner
     }
 
     /// <summary>
-    /// <c>kill_tree</c>: kills the process with its children. A command often runs through a wrapper (a <c>.cmd</c>
-    /// file runs <c>cmd.exe</c>, which runs the program): killing only the wrapper leaves the child holding the output
-    /// pipes, and the wait for the end of the output never ends.
+    /// Kills the process with its children. A command often runs through a wrapper (a <c>.cmd</c> file runs
+    /// <c>cmd.exe</c>, which runs the program): killing only the wrapper leaves the child holding the output pipes, and
+    /// the wait for the end of the output never ends.
     /// </summary>
     public static void KillTree(Process process)
     {
@@ -386,6 +382,6 @@ public static class ProcessRunner
         return (File.GetUnixFileMode(path) & execute) != 0;
     }
 
-    // text=True of subprocess: universal newlines
+    // every line end (\r\n, \r) becomes \n
     private static string Text(string s) => s.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
 }

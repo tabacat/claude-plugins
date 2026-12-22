@@ -154,7 +154,7 @@ public sealed partial class PanelActions
         return Ok(new JsonObject { ["dependents"] = new JsonArray([.. list]) });
     }
 
-    /// <summary><c>hold</c>: the pause of one task (<c>hold</c>) or its end (<c>unhold</c>); a queue pass applies it.</summary>
+    /// <summary>The pause of one task (<c>hold</c>) or its end (<c>unhold</c>); a queue pass applies it.</summary>
     private (int, JsonObject) Hold(Store store, JsonObject body, string origin)
     {
         var tid = Id(body);

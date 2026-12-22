@@ -9,8 +9,8 @@ namespace Aiflow.View;
 public static partial class ViewState
 {
     /// <summary>
-    /// <c>last_activity</c>: when work last went on in an unfinished task: its session wrote to its transcript or the
-    /// review updated its phase. Null: nobody works now.
+    /// When work last went on in an unfinished task: its session wrote to its transcript or the review updated its
+    /// phase. Null: nobody works now.
     /// </summary>
     public static string? LastActivity(Store store, JsonObject t, string? sessionState, TimeProvider? clock = null)
     {
@@ -42,7 +42,7 @@ public static partial class ViewState
         return Latest(marks);
     }
 
-    /// <summary><c>task_updated_at</c>: when something last happened to the task: a stage change, a session wake, an amendment.</summary>
+    /// <summary>When something last happened to the task: a stage change, a session wake, an amendment.</summary>
     public static string? TaskUpdatedAt(JsonObject t)
     {
         var marks = new List<string?> { Text(t["created_at"]), Text(t["state_at"]) };
@@ -51,7 +51,7 @@ public static partial class ViewState
         return Latest(marks);
     }
 
-    // max((parse_iso(m), m) for m in marks if parse_iso(m)): the latest time, a tie by the text
+    // the latest of the marks that are a time, a tie by the text; null without one
     private static string? Latest(IEnumerable<string?> marks)
     {
         DateTimeOffset? best = null;

@@ -6,9 +6,8 @@ using static Aiflow.Core.Lang;
 namespace Aiflow.Commands;
 
 /// <summary>
-/// <c>aiflow chat</c> (<c>cmd_chat</c> of <c>aiflow.py</c>): the chat with the coordinator of the project in this
-/// terminal. The title of the terminal tab is the project name and stays: a CLI that would rename the tab by the topic of
-/// the talk is told not to.
+/// <c>aiflow chat</c>: the chat with the coordinator of the project in this terminal. The title of the terminal tab is
+/// the project name and stays: a CLI that would rename the tab by the topic of the talk is told not to.
 /// </summary>
 public static class ChatCommand
 {

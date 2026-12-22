@@ -8,21 +8,20 @@ using Aiflow.Tools;
 namespace Aiflow.View;
 
 /// <summary>
-/// The statistics of the project's tasks (<c>STATS_DAYS</c>, <c>STATS_STAGES</c>, <c>human_code</c>, <c>median</c>,
-/// <c>percentile</c>, <c>stage_hours</c>, <c>build_stats</c>, <c>print_stats</c> of <c>aiflow_view.py</c>). The data
-/// is a <see cref="JsonObject"/> with the Python keys, in the Python order; an integer stays an integer, a float a float.
+/// The statistics of the project's tasks. The data is a <see cref="JsonObject"/> with the keys in a fixed order; an
+/// integer stays an integer, a float a float.
 /// </summary>
 public static class Stats
 {
-    /// <summary><c>STATS_DAYS</c>: the default period.</summary>
+    /// <summary>The default period, days.</summary>
     public const int DefaultDays = 30;
 
     /// <summary>The stage of the merge: not a task state, it lasts from the approval of the review to the merge of the PR.</summary>
     public const string MergeStage = "merge";
 
     /// <summary>
-    /// <c>STATS_STAGES</c>: the stages the statistics show the time of, in the order of the pipeline. The last entry is
-    /// the merge stage (<see cref="MergeStage"/>), counted by <see cref="MergeHours"/>, not by the history.
+    /// The stages the statistics show the time of, in the order of the pipeline. The last entry is the merge stage
+    /// (<see cref="MergeStage"/>), counted by <see cref="MergeHours"/>, not by the history.
     /// </summary>
     public static IReadOnlyList<string> Stages { get; } =
         ["planning", "plan_check", "plan_review", "approved", "in_progress", "ready", "in_review", "needs_human", MergeStage];
@@ -51,7 +50,7 @@ public static class Stats
         return merged is { } m && m >= approved ? (m - approved).TotalSeconds / 3600 : null;
     }
 
-    /// <summary><c>human_code</c>: the code of the reason a task went to "needs a human" (a key of <c>HumanCodes.Codes</c>).</summary>
+    /// <summary>The code of the reason a task went to "needs a human" (a key of <c>HumanCodes.Codes</c>).</summary>
     public static string HumanCode(JsonObject h)
     {
         if (JsonRead.AsString(h["code"]) is { } code && HumanCodes.Codes.ContainsKey(code))
@@ -71,7 +70,7 @@ public static class Stats
         return "other";
     }
 
-    /// <summary><c>median</c>; null for no values.</summary>
+    /// <summary>The median; null for no values.</summary>
     public static double? Median(IEnumerable<double> values)
     {
         var v = values.Order().ToList();
@@ -84,7 +83,7 @@ public static class Stats
         return v.Count % 2 == 1 ? v[mid] : (v[mid - 1] + v[mid]) / 2;
     }
 
-    /// <summary><c>percentile</c>: the value that the share <paramref name="q"/> of the values does not exceed (the nearest rank).</summary>
+    /// <summary>The value the share <paramref name="q"/> of the values does not exceed (the nearest rank).</summary>
     public static double? Percentile(IEnumerable<double> values, double q)
     {
         var v = values.Order().ToList();
@@ -92,8 +91,8 @@ public static class Stats
     }
 
     /// <summary>
-    /// <c>stage_hours</c>: the hours a task spent in each stage, by the history of its transitions. The unfinished stage
-    /// of a running task lasts until now. The history keeps the last <c>HISTORY_KEEP</c> transitions: the start of a
+    /// The hours a task spent in each stage, by the history of its transitions. The unfinished stage of a running task
+    /// lasts until now. The history keeps the last <see cref="TaskStates.HistoryKeep"/> transitions: the start of a
     /// task that went round longer is not counted.
     /// </summary>
     public static OrderedDictionary<string, double> StageHours(JsonObject t, TimeProvider? clock = null)
@@ -133,9 +132,10 @@ public static class Stats
     }
 
     /// <summary>
-    /// <c>build_stats</c>: the summary of the tasks created in the last <paramref name="days"/> days (0: all time): how
-    /// often and why they went to a person, the review rounds, the time by stage, the price. Questions and
-    /// discussions (kinds <c>ask</c>, <c>discuss</c>) do not count: they have no review and no merge.
+    /// The summary of the tasks created in the last <paramref name="days"/> days (0: all time): how often and why they
+    /// went to a person, the review rounds, the time by stage, the price. Questions and discussions (kinds
+    /// <c>ask</c>, <c>discuss</c>) do not count: they have no review and no merge. Interactive sessions (kind
+    /// <c>session</c>) do not count either.
     /// <paramref name="reviews"/>: <c>review.json</c> by task id, already read by the caller (the panel state's cache);
     /// default: read from <paramref name="store"/>.
     /// </summary>
@@ -289,7 +289,7 @@ public static class Stats
             ["stages"] = stageRows,
             ["cost"] = new JsonObject
             {
-                // round(sum([]), 2) is the integer 0
+                // without costs the total is the integer 0, not a float
                 ["total"] = costs.Count == 0 ? JsonValue.Create(0) : JsonValue.Create(ExactNumbers.Round(costs.Sum(), 2)),
                 ["median"] = costs.Count == 0 ? null : ExactNumbers.Round(Median(costs) ?? 0.0, 2),
                 ["tasks"] = costs.Count,
@@ -299,7 +299,7 @@ public static class Stats
         };
     }
 
-    /// <summary><c>print_stats</c>: the text of <c>aiflow stats</c>, every line ends with <c>\n</c>.</summary>
+    /// <summary>The text of <c>aiflow stats</c>, every line ends with <c>\n</c>.</summary>
     public static string Text(string name, JsonObject s)
     {
         var o = new StringBuilder();
@@ -393,7 +393,7 @@ public static class Stats
         list.Add(value);
     }
 
-    // isinstance(x, int): a JSON integer (not a float, not a bool)
+    // the value of a JSON integer (not a float, not a bool), else null
     private static long? IsInt(JsonNode? node) =>
         node is JsonValue v && v.GetValueKind() == JsonValueKind.Number
         && long.TryParse(AiflowJson.NumberText(v), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var n)

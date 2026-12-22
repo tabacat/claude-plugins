@@ -3,7 +3,7 @@ using Aiflow.Queue.Review;
 
 namespace Aiflow.Queue.Tests.Review;
 
-/// <summary><c>test_review.py</c> <c>Streak</c>: the count of equal outcomes and <c>ci_required</c>.</summary>
+/// <summary>The count of equal outcomes, the record of runner failures and <see cref="CiChecks.CiRequired"/>.</summary>
 public sealed class StreakTests : IDisposable
 {
     private readonly TempProject _p = new();
@@ -33,7 +33,6 @@ public sealed class StreakTests : IDisposable
     [Fact]
     public void RunnerRecordFileIsIndentedJsonAndABrokenOneIsEmpty()
     {
-        // test_runner_record_file of test_review.py checks the same text: both engines keep one file
         var clock = new FixedUtc(new DateTimeOffset(2026, 12, 15, 10, 0, 0, TimeSpan.Zero));
         CiInfraRecord.Bump(_p.Root, ["analysis"], "https://x/runs/5", clock);
         Assert.Equal(["analysis"], CiInfraRecord.Tell(_p.Root, ["analysis"], clock));

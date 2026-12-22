@@ -26,7 +26,6 @@ public sealed class AgentCommandTests : CliCase
     [Fact]
     public void ReportWakesTheService()
     {
-        // test_report_wakes_the_service of test_dispatcher.py
         Add("a");
         PanelUrl = Base;
         string[] args = ["report", "a", "--role", "planner", "--status", "plan_ready", "--pr", "1", "--summary", "вопрос снят"];
@@ -57,7 +56,7 @@ public sealed class AgentCommandTests : CliCase
         Assert.Equal(["a", "b"], ((JsonArray)state["tasks"]!).Select(t => JsonRead.Str(t!["id"])).Order());
         Assert.True(state.ContainsKey("stats"));
         Assert.True(state.ContainsKey("paused"));
-        Assert.Contains("\n  \"tasks\": [\n", stdout); // indented by 2, as json.dumps(indent=2)
+        Assert.Contains("\n  \"tasks\": [\n", stdout); // indented by 2
     }
 
     [Fact]
@@ -84,7 +83,6 @@ public sealed class AgentCommandTests : CliCase
     [Fact]
     public void StatsCommandPrintsTheSummary()
     {
-        // Stats.test_command_prints_the_summary of test_dispatcher.py
         Add("m1", new JsonObject
         {
             ["state"] = "merged",
@@ -119,7 +117,6 @@ public sealed class AgentCommandTests : CliCase
     [Fact]
     public void ModelDefaultReturnsTheProjectSetting()
     {
-        // Models.test_default_returns_the_project_setting of test_dispatcher.py, through the command
         Add("a", new JsonObject { ["planner_model"] = "fable" });
         var (code, stdout, _) = Run("model", "a", "--planner", "default");
         Assert.Equal(0, code);
@@ -134,7 +131,6 @@ public sealed class AgentCommandTests : CliCase
     [Fact]
     public void ModelCanBeSetForAQueuedTask()
     {
-        // Models.test_model_can_be_set_for_a_queued_task of test_dispatcher.py
         Store.Command(new JsonObject { ["cmd"] = "pause" });
         Tick();
         Add("a");
@@ -169,7 +165,6 @@ public sealed class AgentCommandTests : CliCase
     [Fact]
     public void SettingAModelForARunningPlannerWarns()
     {
-        // Models.test_setting_a_model_for_a_running_planner_warns of test_dispatcher.py
         Add("a");
         Tick();
         var (code, stdout, _) = Run("model", "a", "--planner", "fable", "--worker", "opus");
@@ -183,7 +178,6 @@ public sealed class AgentCommandTests : CliCase
     [Fact]
     public void BadModelValuesAreRejected()
     {
-        // Models.test_bad_values_are_rejected of test_dispatcher.py: the set_models part
         Add("a");
         Assert.Contains("укажите", Assert.Throws<AiflowError>(() => ModelCommand.SetModels(Store, "a", [])).Message);
         Assert.Equal("aiflow: укажите, что менять: --planner, --planner-effort, --planner-context, --worker, "
@@ -260,7 +254,6 @@ public sealed class AgentCommandTests : CliCase
     [Fact]
     public void EnglishErrorsOfAmendAndApprove()
     {
-        // test_cli_errors_and_output of test_lang_cli.py: the amend and approve lines
         SetLang("en");
         Add("a");
         var amend = Run("amend", "a");

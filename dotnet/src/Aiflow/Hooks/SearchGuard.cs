@@ -7,11 +7,11 @@ using Aiflow.Core;
 namespace Aiflow.Hooks;
 
 /// <summary>
-/// <c>search_guard.py</c>: the <c>aiflow hook search-guard</c> hook (PreToolUse and PostToolUse; Bash, PowerShell, Grep
-/// and the write tools). In the main session of an aiflow task it stops a search for a symbol over the code tree (deny) or
-/// adds a reminder after it (note), as the <c>mode</c> of the session's guard file says. In every task session, its
-/// subagents included, it keeps writes inside the worktree (<see cref="WriteFence"/>) and, when the project has a
-/// <c>test_command</c>, refuses a direct run of a test runner. Anything unclear lets the call through.
+/// The <c>aiflow hook search-guard</c> hook (PreToolUse and PostToolUse; Bash, PowerShell, Grep and the write tools).
+/// In the main session of an aiflow task it stops a search for a symbol over the code tree (deny) or adds a reminder
+/// after it (note), as the <c>mode</c> of the session's guard file says. In every task session, its subagents included,
+/// it keeps writes inside the worktree (<see cref="WriteFence"/>) and, when the project has a <c>test_command</c>,
+/// refuses a direct run of a test runner. Anything unclear lets the call through.
 /// </summary>
 public static partial class SearchGuard
 {
@@ -59,8 +59,8 @@ public static partial class SearchGuard
     };
 
     /// <summary>
-    /// <c>symbol_like</c>: the search pattern is a name from the code (a class, a method, a function, a property), not a
-    /// string or a phrase. One identifier word in CamelCase or with an underscore, or after a declaration word.
+    /// The search pattern is a name from the code (a class, a method, a function, a property), not a string or a
+    /// phrase. One identifier word in CamelCase or with an underscore, or after a declaration word.
     /// </summary>
     public static bool SymbolLike(string pattern)
     {
@@ -96,7 +96,9 @@ public static partial class SearchGuard
         return false;
     }
 
-    /// <summary><c>commands</c>: the commands of a shell line, and whether each gets its input from a pipe; empty when the line cannot be parsed.</summary>
+    /// <summary>
+    /// The commands of a shell line, and whether each gets its input from a pipe; empty when the line cannot be parsed.
+    /// </summary>
     public static List<(List<string> Words, bool Piped)> Commands(string line)
     {
         // the redirections go before the division: the target of one may be an operator (`> (…)` in PowerShell)
@@ -134,8 +136,8 @@ public static partial class SearchGuard
     }
 
     /// <summary>
-    /// <c>is_file</c>: the path names one file, not a folder or a set of files. A path that exists (from the session
-    /// folder) is answered by the disk; otherwise by the look of the name.
+    /// The path names one file, not a folder or a set of files. A path that exists (from the session folder) is
+    /// answered by the disk; otherwise by the look of the name.
     /// </summary>
     public static bool IsFile(string path, string? cwd = null)
     {
@@ -167,7 +169,7 @@ public static partial class SearchGuard
         return FileName().IsMatch(path);
     }
 
-    /// <summary><c>split_args</c>: the arguments of a grep-like command as (patterns, paths).</summary>
+    /// <summary>The arguments of a grep-like command as (patterns, paths).</summary>
     public static (List<string> Patterns, List<string> Paths) SplitArgs(List<string> args)
     {
         List<string>? pathsAfter = null;
@@ -215,7 +217,7 @@ public static partial class SearchGuard
         return (patterns, pathsAfter ?? free);
     }
 
-    /// <summary><c>over_tree</c>: the command searches a folder or the whole tree, not named files and not the logs.</summary>
+    /// <summary>The command searches a folder or the whole tree, not named files and not the logs.</summary>
     public static bool OverTree(List<string> paths, bool defaultTree, string? cwd = null)
     {
         if (paths.Count == 0)
@@ -226,7 +228,7 @@ public static partial class SearchGuard
         return !paths.Any(p => Scratch().IsMatch(p)) && !paths.All(p => IsFile(p, cwd));
     }
 
-    /// <summary><c>tree_search</c>: the command searches the code tree for a symbol.</summary>
+    /// <summary>The command searches the code tree for a symbol.</summary>
     public static bool TreeSearch(List<string> words, string? cwd = null)
     {
         words = [.. words];
@@ -277,7 +279,7 @@ public static partial class SearchGuard
         return tree && patterns.Any(SymbolLike);
     }
 
-    /// <summary><c>offending</c>: the text of a search for a symbol over the code tree in this call; null when there is none.</summary>
+    /// <summary>The text of a search for a symbol over the code tree in this call; null when there is none.</summary>
     public static string? Offending(string tool, JsonObject toolInput, string? cwd = null)
     {
         if (tool == "Grep")
@@ -309,7 +311,9 @@ public static partial class SearchGuard
         return null;
     }
 
-    /// <summary><c>test_run</c>: the command itself runs a test runner on this machine (not, say, <c>docker run</c> with tests inside).</summary>
+    /// <summary>
+    /// The command itself runs a test runner on this machine (not, say, <c>docker run</c> with tests inside).
+    /// </summary>
     public static bool TestRun(List<string> words)
     {
         words = [.. words];
@@ -377,7 +381,7 @@ public static partial class SearchGuard
         return RunnerVerbs.TryGetValue(name, out var verbs) && verbs.Length > 0 && args.Count > 0 && verbs.Contains(args[0]);
     }
 
-    /// <summary><c>test_offending</c>: the text of a direct run of a test runner in this call; null when there is none.</summary>
+    /// <summary>The text of a direct run of a test runner in this call; null when there is none.</summary>
     public static string? TestOffending(string tool, JsonObject toolInput)
     {
         if (!IsShell(tool))
@@ -403,13 +407,13 @@ public static partial class SearchGuard
     }
 
     /// <summary>
-    /// <c>runs_tests_here</c>: the <c>test_command</c> itself runs a runner on this machine (<c>dotnet test</c>,
+    /// The <c>test_command</c> itself runs a runner on this machine (<c>dotnet test</c>,
     /// <c>cd t &amp;&amp; pytest</c>); then a direct run is not refused, or the project's own command would be.
     /// </summary>
     public static bool RunsTestsHere(string command) =>
         Commands(command.Replace("{args}", string.Empty, StringComparison.Ordinal)).Any(c => TestRun(c.Words));
 
-    /// <summary><c>test_reason</c>.</summary>
+    /// <summary>The text of the refusal of a direct test run.</summary>
     public static string TestReason(string found, string command)
     {
         var where = command.Contains("{args}", StringComparison.Ordinal) ? "in place of {args}" : "at its end";
@@ -418,7 +422,7 @@ public static partial class SearchGuard
             + $"project, a filter) {where}; with nothing it runs all the tests.";
     }
 
-    /// <summary><c>note</c>: the reminder after a search that ran. The first is full, the later ones one line.</summary>
+    /// <summary>The reminder after a search that ran. The first is full, the later ones one line.</summary>
     public static string Note(string found, string explorer, long times)
     {
         var who = Subagent(explorer);
@@ -437,7 +441,7 @@ public static partial class SearchGuard
             + "while they run. A search for a literal string and a search limited to named files are right as they are.";
     }
 
-    /// <summary><c>reason</c>: the text of the refusal of a search.</summary>
+    /// <summary>The text of the refusal of a search.</summary>
     public static string Reason(string found, string explorer)
     {
         var who = Subagent(explorer);
@@ -454,8 +458,8 @@ public static partial class SearchGuard
     }
 
     /// <summary>
-    /// <c>main</c>: the answer of the hook to one call, or null when it says nothing. <paramref name="home"/> is the
-    /// aiflow home (<c>AIFLOW_HOME</c>), where <c>guard/&lt;session&gt;.json</c> marks the sessions of tasks.
+    /// The answer of the hook to one call, or null when it says nothing. <paramref name="home"/> is the aiflow home
+    /// (<c>AIFLOW_HOME</c>), where <c>guard/&lt;session&gt;.json</c> marks the sessions of tasks.
     /// </summary>
     public static JsonObject? Answer(JsonObject data, string home)
     {
@@ -561,7 +565,7 @@ public static partial class SearchGuard
         };
     }
 
-    /// <summary><c>count</c>: which such search of the session this is: the first reminder is full, the later ones short.</summary>
+    /// <summary>Which such search of the session this is: the first reminder is full, the later ones short.</summary>
     public static long Count(string path)
     {
         long n;
@@ -609,7 +613,7 @@ public static partial class SearchGuard
     private static string Subagent(string explorer) =>
         explorer == "project" ? "the subagent that the project CLAUDE.md names for code search" : "the aiflow:explorer subagent";
 
-    /// <summary><c>" ".join(words)[:160]</c>: 160 characters, a surrogate pair counted as one as Python counts it.</summary>
+    /// <summary>The words joined by spaces, at most 160 characters; a surrogate pair counts as one.</summary>
     private static string Shown(List<string> words)
     {
         var text = string.Join(' ', words);

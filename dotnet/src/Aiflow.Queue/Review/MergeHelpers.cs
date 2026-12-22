@@ -7,12 +7,15 @@ using Aiflow.Core;
 namespace Aiflow.Queue.Review;
 
 /// <summary>
-/// The merge helpers and the small functions of the review round (<c>review.py</c>): <c>try_merge</c>,
-/// <c>behind_base</c>, <c>patch_id</c>, <c>diff_lines</c>, <c>final_verdict</c> and the streak of equal outcomes.
+/// The merge helpers and the small functions of the review round: the merge, the distance to the base branch, the diff
+/// and its fingerprint, the outcome of the round and the streak of equal outcomes.
 /// </summary>
 public static partial class MergeHelpers
 {
-    /// <summary><c>try_merge</c>: merges the PR. <paramref name="head"/> is the checked commit: GitHub refuses the merge if the branch has another.</summary>
+    /// <summary>
+    /// Merges the PR. <paramref name="head"/> is the checked commit: GitHub refuses the merge if the branch has
+    /// another.
+    /// </summary>
     public static string TryMerge(IReviewRunner r, long pr, string? head = null)
     {
         var number = pr.ToString(CultureInfo.InvariantCulture);
@@ -42,8 +45,8 @@ public static partial class MergeHelpers
     }
 
     /// <summary>
-    /// <c>behind_base</c>: how many commits the PR branch is behind the base. Behind: CI and the review saw not what comes
-    /// after the merge: the rebase first.
+    /// How many commits the PR branch is behind the base. Behind: CI and the review did not see what comes after the
+    /// merge, so the worker merges the base branch into the PR branch first.
     /// </summary>
     public static int BehindBase(IReviewRunner r, string baseBranch, string head)
     {
@@ -52,14 +55,14 @@ public static partial class MergeHelpers
     }
 
     /// <summary>
-    /// <c>pr_diff</c>: the diff of the PR and its files; <c>Local</c> says that it came from git. GitHub gives no diff of a
-    /// PR with more than 300 files (HTTP 406): then it is <c>git diff origin/&lt;base&gt;...&lt;head&gt;</c>, the same as
-    /// the PR shows. So it was: a PR with the expected outputs of tests ended in "tool failure" and waited for a human.
-    /// The same when gh refuses to print a diff with raw terminal escape sequences (a project about terminals keeps
-    /// them in its test files): gh then asks for <c>--allow-escape-sequences</c>, which older gh does not know.
-    /// <c>Files</c> has every path the PR touches, a renamed file with its old and its new path; a list that cannot be
-    /// read is a <see cref="ReviewError"/>. <c>Exact</c> is the diff for <see cref="PatchId"/>: one character for each
-    /// byte, so that line ends and bytes that are not UTF-8 count too.
+    /// The diff of the PR and its files; <c>Local</c> says that it came from git. GitHub gives no diff of a PR with
+    /// more than 300 files (HTTP 406): then it is <c>git diff origin/&lt;base&gt;...&lt;head&gt;</c>, the same as the PR
+    /// shows. So it was: a PR with the expected outputs of tests ended in "tool failure" and waited for a human. The
+    /// same when gh refuses to print a diff with raw terminal escape sequences (a project about terminals keeps them in
+    /// its test files): gh then asks for <c>--allow-escape-sequences</c>, which older gh does not know. <c>Files</c>
+    /// has every path the PR touches, a renamed file with its old and its new path; a list that cannot be read is a
+    /// <see cref="ReviewError"/>. <c>Exact</c> is the diff for <see cref="PatchId"/>: one character for each byte, so
+    /// that line ends and bytes that are not UTF-8 count too.
     /// </summary>
     public static (string Diff, List<string> Files, bool Local, string Exact) PrDiff(IReviewRunner r, long pr, string baseBranch,
         string? head)
@@ -126,9 +129,9 @@ public static partial class MergeHelpers
         ["maximum number of files", "too_large", "diff exceeded", "http 406", "escape sequences", "allow-escape-sequences"];
 
     /// <summary>
-    /// <c>patch_id</c>: the fingerprint of a diff that does not depend on line numbers or the base commit, and changes with
-    /// everything else, whitespace too (<c>git patch-id --verbatim</c>). Null: it cannot be computed, also with a git that
-    /// does not know the exact mode; an approval is not reused then.
+    /// The fingerprint of a diff that does not depend on line numbers or the base commit, and changes with everything
+    /// else, whitespace too (<c>git patch-id --verbatim</c>). Null: it cannot be computed, also with a git that does
+    /// not know the exact mode; an approval is not reused then.
     /// </summary>
     public static string? PatchId(IReviewRunner r, string diff)
     {
@@ -144,7 +147,7 @@ public static partial class MergeHelpers
         return proc.ExitCode == 0 && parts.Length == 2 ? parts[0] : null;
     }
 
-    /// <summary><c>diff_lines</c>: the line numbers of the new version where GitHub takes inline comments.</summary>
+    /// <summary>The line numbers of the new version where GitHub takes inline comments.</summary>
     public static Dictionary<string, HashSet<int>> DiffLines(string diff)
     {
         var result = new Dictionary<string, HashSet<int>>();
@@ -189,7 +192,7 @@ public static partial class MergeHelpers
     }
 
     /// <summary>
-    /// <c>final_verdict</c>: the outcome of the round. Open threads always block. Nits alone block only the first
+    /// The outcome of the round. Open threads always block. Nits alone block only the first
     /// <paramref name="nitRounds"/> rounds (and never the last): after that they stay in the PR as optional.
     /// </summary>
     public static string FinalVerdict(string verdict, IReadOnlyList<JsonObject> comments, IReadOnlyList<JsonObject> stillOpen,
@@ -210,8 +213,8 @@ public static partial class MergeHelpers
     }
 
     /// <summary>
-    /// <c>bump_streak</c>: how many times in a row the round ends with the same outcome (ci_failed; human_input for the
-    /// same comment). The code keeps the count: such outcomes spend no review round and are not limited otherwise.
+    /// How many times in a row the round ends with the same outcome (ci_failed; human_input for the same comment). The
+    /// code keeps the count: such outcomes spend no review round and are not limited otherwise.
     /// </summary>
     public static int BumpStreak(string root, string tid, string status, string key = "")
     {
@@ -222,7 +225,7 @@ public static partial class MergeHelpers
         return n;
     }
 
-    /// <summary><c>clear_streak</c>.</summary>
+    /// <summary>Starts the count of <see cref="BumpStreak"/> again.</summary>
     public static void ClearStreak(string root, string tid)
     {
         try
@@ -254,7 +257,7 @@ public static partial class MergeHelpers
             && o.ContainsKey("autoMergeRequest") && o["autoMergeRequest"] is null;
     }
 
-    /// <summary><c>pr_conflicting</c>: the PR conflicts with the base branch (mergeable: CONFLICTING); UNKNOWN is not a conflict.</summary>
+    /// <summary>The PR conflicts with the base branch (mergeable: CONFLICTING); UNKNOWN is not a conflict.</summary>
     public static bool PrConflicting(IReviewRunner r, long pr) => Conflicting(r, pr.ToString(CultureInfo.InvariantCulture));
 
     private static bool Conflicting(IReviewRunner r, string number) =>

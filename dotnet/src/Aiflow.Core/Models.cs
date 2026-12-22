@@ -4,13 +4,13 @@ using System.Text.RegularExpressions;
 
 namespace Aiflow.Core;
 
-/// <summary>Which model, effort and context window a session gets (<c>by_complexity</c>, <c>check_model_field</c>, <c>*_choice</c> of <c>aiflow_core.py</c>).</summary>
+/// <summary>Which model, effort and context window a session gets.</summary>
 public static partial class Models
 {
-    /// <summary><c>EFFORTS</c>.</summary>
+    /// <summary>The effort levels a setting may have.</summary>
     public static readonly IReadOnlyList<string> Efforts = ["low", "medium", "high", "xhigh", "max"];
 
-    /// <summary><c>MODEL_FIELDS</c>: the model settings a task may have.</summary>
+    /// <summary>The model settings a task may have.</summary>
     public static readonly IReadOnlyList<string> ModelFields =
         ["planner_model", "planner_effort", "planner_context", "worker_model", "worker_effort", "worker_context"];
 
@@ -18,8 +18,8 @@ public static partial class Models
     private const long MaxContext = 1_000_000;
 
     /// <summary>
-    /// <c>by_complexity</c>: a model or effort setting is a dictionary <c>{"simple": …, "complex": …}</c> or one value for
-    /// every task. Empty is null.
+    /// A model or effort setting is a dictionary <c>{"simple": …, "complex": …}</c> or one value for every task. Empty
+    /// is null.
     /// </summary>
     public static JsonNode? ByComplexity(JsonNode? value, string cx)
     {
@@ -32,10 +32,10 @@ public static partial class Models
     }
 
     /// <summary>
-    /// <c>check_model_field</c>: checks a model setting of a task. Empty and "default" mean "as the project settings
-    /// say" (null). A context window is a number of tokens, also with <c>k</c> or <c>m</c> (<c>200k</c>, <c>1M</c>),
-    /// within 100 000..1 000 000; it is returned as digits. Throws <see cref="AiflowError"/> for an unknown effort, a
-    /// size that is not in that form or range, or a string that is not a model name.
+    /// Checks a model setting of a task. Empty and "default" mean "as the project settings say" (null). A context
+    /// window is a number of tokens, also with <c>k</c> or <c>m</c> (<c>200k</c>, <c>1M</c>), within 100 000..
+    /// 1 000 000; it is returned as digits. Throws <see cref="AiflowError"/> for an unknown effort, a size that is not
+    /// in that form or range, or a string that is not a model name.
     /// </summary>
     public static string? CheckModelField(string field, JsonNode? value)
     {
@@ -95,10 +95,10 @@ public static partial class Models
     }
 
     /// <summary>
-    /// <c>planner_choice</c>: the planner's model and effort: the task's, then the project's. The complexity is not
-    /// known before the planner's first turn, so that turn gets the <c>complex</c> value; a later turn of a task the
-    /// planner assessed as trivial or simple gets the <c>simple</c> value. <paramref name="kindDefault"/> are the
-    /// settings of a question or a discussion (<c>ask_*</c>, <c>discuss_*</c>).
+    /// The planner's model and effort: the task's, then the project's. The complexity is not known before the planner's
+    /// first turn, so that turn gets the <c>complex</c> value; a later turn of a task the planner assessed as trivial
+    /// or simple gets the <c>simple</c> value. <paramref name="kindDefault"/> are the settings of a question or a
+    /// discussion (<c>ask_*</c>, <c>discuss_*</c>).
     /// </summary>
     public static (JsonNode? Model, JsonNode? Effort) PlannerChoice(JsonObject cfg, JsonObject t,
         (JsonNode? Model, JsonNode? Effort)? kindDefault = null)
@@ -116,7 +116,7 @@ public static partial class Models
     public static string PlannerLevel(JsonObject t) =>
         JsonRead.Str(JsonRead.Or(t["complexity"], JsonValue.Create(string.Empty))) is "trivial" or "simple" ? "simple" : "complex";
 
-    /// <summary><c>worker_choice</c>: the worker's model and effort: the task's, then the Opus effort, then by complexity.</summary>
+    /// <summary>The worker's model and effort: the task's, then the Opus effort, then by complexity.</summary>
     public static (JsonNode? Model, JsonNode? Effort) WorkerChoice(JsonObject cfg, JsonObject t)
     {
         var cx = JsonRead.Str(JsonRead.Or(t["complexity"], JsonValue.Create("simple")));
@@ -151,8 +151,8 @@ public static partial class Models
     }
 
     /// <summary>
-    /// <c>context_choice</c>: the context window of the role's session in tokens (<c>planner_context</c>,
-    /// <c>worker_context</c>): the task's, then the project's, within 100 000..1 000 000; 0 is "do not set".
+    /// The context window of the role's session in tokens (<c>planner_context</c>, <c>worker_context</c>): the task's,
+    /// then the project's, within 100 000..1 000 000; 0 is "do not set".
     /// </summary>
     public static long ContextChoice(JsonObject cfg, JsonObject t, string role)
     {
@@ -170,8 +170,8 @@ public static partial class Models
     }
 
     /// <summary>
-    /// <c>unknown_model_note</c>: the explanation when the reviewer model is not in the <c>opencode models</c> list;
-    /// most often a typo, so the two nearest names are offered. Empty when the model is known or the list is empty.
+    /// The explanation when the reviewer model is not in the <c>opencode models</c> list; most often a typo, so the two
+    /// nearest names are offered. Empty when the model is known or the list is empty.
     /// </summary>
     public static string UnknownModelNote(string? model, IReadOnlyCollection<string>? known)
     {
@@ -203,7 +203,7 @@ public static partial class Models
     [GeneratedRegex(@"^([0-9]+)([kKmM]?)$")]
     private static partial Regex ContextText();
 
-    /// <summary><c>MODEL_NAME_RE</c>: an alias (fable, opus, sonnet, haiku) or a full id.</summary>
+    /// <summary>An alias (fable, opus, sonnet, haiku) or a full id.</summary>
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9._\-\[\]]{0,63}$")]
     private static partial Regex ModelName();
 }

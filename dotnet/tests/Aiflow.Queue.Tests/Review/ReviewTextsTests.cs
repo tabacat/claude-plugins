@@ -3,11 +3,7 @@ using Aiflow.Queue.Review;
 
 namespace Aiflow.Queue.Tests.Review;
 
-/// <summary>
-/// The human comments and the amendments in the reviewer's brief: <c>test_dispatcher.py</c>
-/// <c>EntryModuleNames.test_comment_without_a_date_does_not_break_the_review</c> and <c>test_amend_moved.py</c>
-/// <c>MovedIsIgnored.test_brief_sections</c>, <c>MovedIsIgnored.test_human_comments</c>.
-/// </summary>
+/// <summary>The human comments and the amendments in the reviewer's brief.</summary>
 public sealed class ReviewTextsTests
 {
     private const string At = "2026-12-13T08:00:00+00:00";

@@ -8,12 +8,11 @@ namespace Aiflow.Queue.Dispatch;
 public partial class Dispatcher
 {
     /// <summary>
-    /// <c>GOAL_QUESTION_WAKES</c>: how many times the planner of a goal task is woken to decide its questions itself;
-    /// then a human.
+    /// How many times the planner of a goal task is woken to decide its questions itself; then a human.
     /// </summary>
     public const int GoalQuestionWakes = 2;
 
-    /// <summary><c>start_plan_check</c>: the plan is ready: the reviewer sees it first (<c>plan_check</c>), the user after.</summary>
+    /// <summary>The plan is ready: the reviewer sees it first (<c>plan_check</c>), the user after.</summary>
     public bool StartPlanCheck(JsonObject t)
     {
         if (JsonRead.Str(JsonRead.Or(Cfg["plan_check"], "off")).ToLowerInvariant() == "off")
@@ -26,7 +25,7 @@ public partial class Dispatcher
         return true;
     }
 
-    /// <summary><c>plan_checked</c>: the plan check ended (or failed): the plan goes to the user in any case.</summary>
+    /// <summary>The plan check ended (or failed): the plan goes to the user in any case.</summary>
     public void PlanChecked(JsonObject t, string note)
     {
         var pc = SetDefaultObject(t, "plan_check");
@@ -42,8 +41,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>adv_plan_check</c>: the plan check before the user. queued → reviewing (the opencode reviewer) → answering
-    /// (the planner answers the findings, one turn) → plan_review. Advisory: any failure leads to plan_review.
+    /// The plan check before the user. queued → reviewing (the opencode reviewer) → answering (the planner answers the
+    /// findings, one turn) → plan_review. Advisory: any failure leads to plan_review.
     /// </summary>
     public void AdvPlanCheck(JsonObject t)
     {
@@ -192,7 +191,7 @@ public partial class Dispatcher
         PlanChecked(t, JsonRead.Truthy(pc["note"]) ? JsonRead.Str(pc["note"]) : Lang.L("завершено", "finished"));
     }
 
-    /// <summary><c>adv_plan_review</c>: the approval of the plan, its questions, the amendments not in it yet and the PR comments.</summary>
+    /// <summary>The approval of the plan, its questions, the amendments not in it yet and the PR comments.</summary>
     public void AdvPlanReview(JsonObject t)
     {
         if (DepsBroken(t))
@@ -356,8 +355,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>goal_approve</c>: the plan of a goal task. There is no human: the queue approves. Questions in the plan are
-    /// decided by the planner itself. True: the plan is approved now.
+    /// The plan of a goal task. There is no human: the queue approves. Questions in the plan are decided by the planner
+    /// itself. True: the plan is approved now.
     /// </summary>
     public bool GoalApprove(JsonObject t, IReadOnlyList<string> qs)
     {
@@ -418,7 +417,7 @@ public partial class Dispatcher
         return true;
     }
 
-    /// <summary><c>adv_approved</c>: waits for a worker slot (<see cref="Schedule"/> starts it). Meanwhile the PR may be closed.</summary>
+    /// <summary>Waits for a worker slot (<see cref="Schedule"/> starts it). Meanwhile the PR may be closed.</summary>
     public void AdvApproved(JsonObject t)
     {
         if (DepsBroken(t))

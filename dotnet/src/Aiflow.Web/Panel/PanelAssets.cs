@@ -75,8 +75,7 @@ public sealed partial class PanelAssets
     public byte[] Manifest { get; }
 
     /// <summary>
-    /// The manifest in <paramref name="lang"/> (<c>manifest_json(lang)</c>): the local panel follows a language change
-    /// of the service. A language without its own file gets <see cref="Manifest"/>.
+    /// The manifest in <paramref name="lang"/>: the local panel follows a language change of the service. A language without its own file gets <see cref="Manifest"/>.
     /// </summary>
     public byte[] ManifestOf(string lang) => _manifests.TryGetValue(lang, out var bytes) ? bytes : Manifest;
 

@@ -3,8 +3,8 @@ using System.Text.RegularExpressions;
 namespace Aiflow.Args;
 
 /// <summary>
-/// Python's <c>textwrap.wrap</c> with the defaults argparse uses: words break after hyphens, a word longer than the
-/// line is cut, whitespace at the line ends is dropped. The text is already one line of single spaces.
+/// Wraps a text to lines of a width: words break after hyphens, a word longer than the line is cut, whitespace at the
+/// line ends is dropped. The text is already one line of single spaces.
 /// </summary>
 internal static partial class TextWrap
 {
@@ -47,7 +47,7 @@ internal static partial class TextWrap
         return lines;
     }
 
-    // _handle_long_word: as much of the word as fits, cut after its last hyphen when there is one
+    // as much of the word as fits, cut after its last hyphen when there is one
     private static void LongWord(List<string> chunks, List<string> line, int length, int width)
     {
         var spaceLeft = width < 1 ? 1 : width - length;
@@ -66,7 +66,7 @@ internal static partial class TextWrap
         chunks[^1] = chunk[end..];
     }
 
-    // TextWrapper.wordsep_re
+    // the pieces of a line: whitespace, a dash of two or more hyphens between words, a word or its part up to a hyphen
     [GeneratedRegex("""([\t\n\x0b\x0c\r\x20]+|(?<=[\w!"'&.,?])-{2,}(?=\w)|[^\t\n\x0b\x0c\r\x20]+?(?:-(?:(?<=[^\d\W]{2}-)|(?<=[^\d\W]-[^\d\W]-))(?=[^\d\W]-?[^\d\W])|(?=[\t\n\x0b\x0c\r\x20]|\z)|(?<=[\w!"'&.,?])(?=-{2,}\w)))""")]
     private static partial Regex WordSeparator();
 }

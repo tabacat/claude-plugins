@@ -11,8 +11,8 @@ public sealed class ProcessStateCollection
 }
 
 /// <summary>
-/// A test of the worktree commands: Russian texts (<c>AIFLOW_LANG=ru</c>, as <c>tests/helpers.py</c>), a temporary
-/// project and the shell commands of this system (PowerShell on Windows, <c>/bin/sh</c> elsewhere).
+/// A test of the worktree commands: Russian texts (<c>AIFLOW_LANG=ru</c>), a temporary project and the shell commands
+/// of this system (PowerShell on Windows, <c>/bin/sh</c> elsewhere).
 /// </summary>
 [Collection(ProcessStateCollection.Name)]
 public abstract class CommandTests : IDisposable
@@ -66,8 +66,8 @@ public abstract class CommandTests : IDisposable
 }
 
 /// <summary>
-/// <c>Command</c> of <c>test_worktree_drop.py</c>: <c>drop-worktree</c> removes only the folder of the task in
-/// <c>.claude/worktrees</c>, keeps the uncommitted work and leaves the branch alone.
+/// <c>drop-worktree</c> removes only the folder of the task in <c>.claude/worktrees</c>, keeps the uncommitted work and
+/// leaves the branch alone.
 /// </summary>
 public sealed class DropWorktreeCommandTests : CommandTests
 {
@@ -271,7 +271,7 @@ public sealed class DropWorktreeCommandTests : CommandTests
     }
 }
 
-/// <summary>The command half of <c>WorktreeSetup</c> of <c>test_dispatcher.py</c>: <c>setup-worktree</c> itself.</summary>
+/// <summary><c>aiflow setup-worktree</c>.</summary>
 public sealed class SetupWorktreeCommandTests : CommandTests
 {
     private readonly double _wait = WorktreeCommands.CheckoutWait;
@@ -328,7 +328,7 @@ public sealed class SetupWorktreeCommandTests : CommandTests
     }
 }
 
-/// <summary><c>RunCommands</c> of <c>test_dispatcher.py</c>: on Windows in PowerShell, with the real exit code.</summary>
+/// <summary><see cref="WorktreeCommands.RunCommands"/>: on Windows in PowerShell, with the real exit code.</summary>
 public sealed class RunCommandsTests : CommandTests
 {
     private (JsonObject Result, string Log) RunQuiet(IReadOnlyList<string> cmds, IReadOnlyDictionary<string, string>? env = null)
@@ -370,7 +370,7 @@ public sealed class RunCommandsTests : CommandTests
         var empty = Directory.CreateTempSubdirectory("aiflow-test-");
         try
         {
-            // a PATH without pwsh and powershell.exe: the system shell runs the command, as shell=True of Python
+            // a PATH without pwsh and powershell.exe: the system shell runs the command
             var (res, _) = RunQuiet(["exit 3"], new Dictionary<string, string> { ["PATH"] = empty.FullName });
             Assert.True(JsonNode.DeepEquals(new JsonObject { ["status"] = "failed", ["command"] = "exit 3", ["code"] = 3 }, res));
         }
@@ -497,7 +497,7 @@ public sealed class RunCommandsTests : CommandTests
     }
 }
 
-/// <summary><c>AfterMergeCommand</c> of <c>test_dispatcher.py</c>: <c>after-merge</c> itself.</summary>
+/// <summary><c>aiflow after-merge</c>.</summary>
 public sealed class AfterMergeCommandTests : CommandTests
 {
     private string Root => Project.Root;

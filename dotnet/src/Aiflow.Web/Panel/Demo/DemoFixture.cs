@@ -228,7 +228,7 @@ public static class DemoFixture
     };
 
     /// <summary>
-    /// The <c>limits</c> of <c>/api/state</c> in the shape of the service (<c>LimitModels</c>). The board has every
+    /// The <c>limits</c> of <c>/api/state</c> in the shape of the service (<c>LimitModels.cs</c>). The board has every
     /// window state with data: Claude 5 h ok and week above the pace, opencode 5 h almost used up, week used up, month
     /// not started. <c>limitsedge</c> has Claude without a snapshot and opencode with a network error that keeps its
     /// last windows, the month without data.

@@ -3,9 +3,9 @@ using Aiflow.Core;
 namespace Aiflow.Args;
 
 /// <summary>
-/// The parser of <c>main()</c>: every sub-command with its arguments and help texts. The help is English whatever the
-/// interface language is (an exception to the <c>L(ru, en)</c> rule). The order of the <c>AddParser</c> calls is the
-/// order of the help inside a group; the groups come in the order of <see cref="Groups"/>.
+/// The parser of <see cref="Cli.Run"/>: every sub-command with its arguments and help texts. The help is English
+/// whatever the interface language is (an exception to the <c>L(ru, en)</c> rule). The order of the <c>AddParser</c>
+/// calls is the order of the help inside a group; the groups come in the order of <see cref="Groups"/>.
 /// </summary>
 public static class AiflowArgs
 {

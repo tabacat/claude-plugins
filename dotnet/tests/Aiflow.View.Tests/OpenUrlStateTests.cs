@@ -1,6 +1,6 @@
 namespace Aiflow.View.Tests;
 
-/// <summary>The <c>open_url</c> of a task card: <c>test_open_link.py</c> status tests.</summary>
+/// <summary>The <c>open_url</c> of a task card.</summary>
 public sealed class OpenUrlStateTests : ViewCase
 {
     private sealed class Panel(string url, bool protocol) : IPanelLinks

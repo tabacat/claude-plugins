@@ -12,23 +12,23 @@ namespace Aiflow;
 /// The background commands that the queue starts for a task: <c>setup-worktree</c> (the <c>worktree_setup</c> commands
 /// in a new worktree), <c>after-merge</c> (the <c>after_merge</c> commands in the project after the merge) and
 /// <c>drop-worktree</c> (the removal of the worktree of a finished task). Each one writes its result to
-/// <c>runs/&lt;id&gt;/</c>, where the Dispatcher reads it.
+/// <c>.aiflow/&lt;id&gt;/</c>, where the Dispatcher reads it.
 /// </summary>
 public static class WorktreeCommands
 {
-    /// <summary><c>SETUP_COMMAND_TIMEOUT</c>: seconds for one user command.</summary>
+    /// <summary>Seconds for one user command.</summary>
     public static double CommandTimeout { get; set; } = 20 * 60;
 
-    /// <summary><c>SETUP_CHECKOUT_WAIT</c>: seconds to wait until git has checked out the files of a new worktree.</summary>
+    /// <summary>Seconds to wait until git has checked out the files of a new worktree.</summary>
     public static double CheckoutWait { get; set; } = 5 * 60;
 
     // FILE_ATTRIBUTE_REPARSE_POINT: a link or a junction on Windows
     private const FileAttributes ReparsePoint = FileAttributes.ReparsePoint;
 
     /// <summary>
-    /// <c>PS_WRAPPER</c>: the wrapper of a user command in PowerShell. The output is UTF-8 without a BOM (the log is
-    /// read as UTF-8). The exit code is the code of the last external program, even when a successful cmdlet came after
-    /// it (<c>python x.py; Write-Host done</c>): without an explicit exit PowerShell gives 0 though the program failed.
+    /// The wrapper of a user command in PowerShell. The output is UTF-8 without a BOM (the log is read as UTF-8). The
+    /// exit code is the code of the last external program, even when a successful cmdlet came after it
+    /// (<c>python x.py; Write-Host done</c>): without an explicit exit PowerShell gives 0 though the program failed.
     /// A failed cmdlet without a program code is 1. The command is in its own file <c>user.ps1</c> beside it and is not
     /// put into the text of the wrapper: else its parse error would break the load of the wrapper itself (so it was with
     /// the cmd.exe command <c>if not exist x mklink /J x y</c>). The wrapper first parses the command with the PowerShell
@@ -69,10 +69,10 @@ public static class WorktreeCommands
     private static readonly UTF8Encoding Utf8Bom = new(true);
 
     /// <summary>
-    /// <c>wait_for_checkout</c>: waits until git has checked out the files of a new worktree. <c>claude --worktree</c>
-    /// creates the folder at once, and the files come later: so it was, the setup started a second later and
-    /// <c>dotnet restore</c> did not find the solution. Ready when the worktree has its index: <c>git worktree add</c>
-    /// writes it at the end of the checkout. False: the wait ran out.
+    /// Waits until git has checked out the files of a new worktree. <c>claude --worktree</c> creates the folder at
+    /// once, and the files come later: so it was, the setup started a second later and <c>dotnet restore</c> did not
+    /// find the solution. Ready when the worktree has its index: <c>git worktree add</c> writes it at the end of the
+    /// checkout. False: the wait ran out.
     /// </summary>
     public static bool WaitForCheckout(string path)
     {
@@ -107,8 +107,8 @@ public static class WorktreeCommands
     }
 
     /// <summary>
-    /// <c>cmd_setup_worktree</c>: runs the <c>worktree_setup</c> commands in the worktree of the task. The queue starts
-    /// it (<c>Dispatcher.SetupWorktree</c>); the output of the commands goes to <c>.aiflow/&lt;id&gt;/setup.log</c>, the
+    /// Runs the <c>worktree_setup</c> commands in the worktree of the task. The queue starts it
+    /// (<c>Dispatcher.SetupWorktree</c>); the output of the commands goes to <c>.aiflow/&lt;id&gt;/setup.log</c>, the
     /// result to <c>.aiflow/&lt;id&gt;/setup.json</c>.
     /// </summary>
     public static int SetupWorktree(string id, string dir, string root, TextWriter stdout)
@@ -131,8 +131,8 @@ public static class WorktreeCommands
     }
 
     /// <summary>
-    /// <c>powershell</c>: the PowerShell for the user commands on Windows: pwsh (7), else powershell.exe (5.1). Null on
-    /// the other systems or when PowerShell is not found: then the commands go through the system shell.
+    /// The PowerShell for the user commands on Windows: pwsh (7), else powershell.exe (5.1). Null on the other systems
+    /// or when PowerShell is not found: then the commands go through the system shell.
     /// </summary>
     public static string? Powershell(IReadOnlyDictionary<string, string>? env = null)
     {
@@ -149,10 +149,10 @@ public static class WorktreeCommands
     }
 
     /// <summary>
-    /// <c>command_argv</c>: what runs the user command. On Windows the file <paramref name="script"/> with
-    /// <see cref="PsWrapper"/> through <c>-File</c>: so the errors go to the log as text (with <c>-EncodedCommand</c>
-    /// PowerShell writes them to stderr as CLIXML), and the quotes of the command need no escaping. The files are UTF-8
-    /// with a BOM: without it Windows PowerShell 5.1 reads them in the ANSI code page. Null: the system shell.
+    /// What runs the user command. On Windows the file <paramref name="script"/> with <see cref="PsWrapper"/> through
+    /// <c>-File</c>: so the errors go to the log as text (with <c>-EncodedCommand</c> PowerShell writes them to stderr
+    /// as CLIXML), and the quotes of the command need no escaping. The files are UTF-8 with a BOM: without it Windows
+    /// PowerShell 5.1 reads them in the ANSI code page. Null: the system shell.
     /// </summary>
     public static IReadOnlyList<string>? CommandArgv(string cmd, string script, IReadOnlyDictionary<string, string>? env = null)
     {
@@ -168,11 +168,11 @@ public static class WorktreeCommands
     }
 
     /// <summary>
-    /// <c>run_commands</c>: runs the commands one by one: on Windows in PowerShell, on the other systems in the system
-    /// shell; after a failure the next ones do not run. <paramref name="onCommand"/>(index, command, code or null) is
-    /// called before (null) and after each command. <paramref name="outputs"/>: the output files (stdout and stderr),
-    /// one per command; a file is made anew when its command starts. Without one, the output goes to the output of
-    /// this process. Gives <c>{}</c> or <c>{status: failed, command, code}</c>.
+    /// Runs the commands one by one: on Windows in PowerShell, on the other systems in the system shell; after a
+    /// failure the next ones do not run. <paramref name="onCommand"/>(index, command, code or null) is called before
+    /// (null) and after each command. <paramref name="outputs"/>: the output files (stdout and stderr), one per
+    /// command; a file is made anew when its command starts. Without one, the output goes to the output of this
+    /// process. Gives <c>{}</c> or <c>{status: failed, command, code}</c>.
     /// </summary>
     public static JsonObject RunCommands(IReadOnlyList<string> cmds, string cwd, TextWriter stdout,
         IReadOnlyDictionary<string, string>? env = null, Action<int, string, int?>? onCommand = null,
@@ -197,7 +197,7 @@ public static class WorktreeCommands
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                // TemporaryDirectory of Python: a file still in use stays in the temp folder
+                // a file still in use stays in the temp folder
             }
         }
     }
@@ -234,7 +234,7 @@ public static class WorktreeCommands
         return [];
     }
 
-    // shell=True of Python: COMSPEC (cmd.exe) with /d /s /c on Windows, /bin/sh -c elsewhere
+    // the system shell: COMSPEC (cmd.exe) with /d /s /c on Windows, /bin/sh -c elsewhere
     private static string[] SystemShell(string cmd, Dictionary<string, string> env)
     {
         if (!OperatingSystem.IsWindows())
@@ -280,7 +280,7 @@ public static class WorktreeCommands
         try
         {
             using var process = Process.Start(info) ?? throw new IOException(argv[0]);
-            process.StandardInput.Close(); // stdin=DEVNULL
+            process.StandardInput.Close(); // the command gets an empty input
             Task[] copies = file is null
                 ? []
                 : [Copy(process.StandardOutput.BaseStream, file), Copy(process.StandardError.BaseStream, file)];
@@ -301,7 +301,7 @@ public static class WorktreeCommands
         }
     }
 
-    // Both output streams go into one file, as stderr=STDOUT: the writes are kept whole under a lock.
+    // Both output streams go into one file: the writes are kept whole under a lock.
     private static Task Copy(Stream from, FileStream to) => Task.Run(() =>
     {
         var buffer = new byte[8192];
@@ -317,9 +317,9 @@ public static class WorktreeCommands
     });
 
     /// <summary>
-    /// <c>cmd_after_merge</c>: runs the <c>after_merge</c> commands in the project folder after the merge of the task,
-    /// from the script <paramref name="fromIndex"/>. The queue starts it (<c>Dispatcher.RunAfterMerge</c>); the output of
-    /// each command goes to <c>.aiflow/&lt;id&gt;/after_merge/&lt;i&gt;.log</c>, the command headers and codes to
+    /// Runs the <c>after_merge</c> commands in the project folder after the merge of the task, from the script
+    /// <paramref name="fromIndex"/>. The queue starts it (<c>Dispatcher.RunAfterMerge</c>); the output of each command
+    /// goes to <c>.aiflow/&lt;id&gt;/after_merge/&lt;i&gt;.log</c>, the command headers and codes to
     /// <c>.aiflow/&lt;id&gt;/after_merge.log</c>, the result to <c>.aiflow/&lt;id&gt;/after_merge.json</c>.
     /// </summary>
     public static int AfterMerge(string id, int fromIndex, string root, TextWriter stdout)
@@ -382,7 +382,7 @@ public static class WorktreeCommands
     }
 
     /// <summary>
-    /// <c>wipe_tree</c>: removes the folder with all its content. Gives the bytes freed and the first error (or "").
+    /// Removes the folder with all its content. Gives the bytes freed and the first error (or "").
     /// Links and junctions are removed themselves, without what they point to: a worktree may have a junction
     /// <c>node_modules</c>, and a walk through it would erase a folder of someone else. Read-only files are removed too.
     /// The <c>.git</c> file (the link of the worktree to the repository) goes last: if the removal breaks off, git still
@@ -491,8 +491,8 @@ public static class WorktreeCommands
     }
 
     /// <summary>
-    /// <c>is_worktree_root</c>: <paramref name="path"/> is the root of its own git worktree, not a folder inside
-    /// another one: git looks for the repository up the tree.
+    /// <paramref name="path"/> is the root of its own git worktree, not a folder inside another one: git looks for the
+    /// repository up the tree.
     /// </summary>
     public static bool IsWorktreeRoot(string path)
     {
@@ -514,14 +514,13 @@ public static class WorktreeCommands
     }
 
     /// <summary>
-    /// <c>cmd_drop_worktree</c>: removes the worktree of a finished task. The queue starts it
-    /// (<c>Dispatcher.DropWorktree</c>). Uncommitted work (and new files, except the ignored ones) goes to
-    /// <c>git stash</c>: the worktree is removed, the work is not. The branch stays. The result is in
-    /// <c>.aiflow/&lt;id&gt;/worktree.json</c>.
+    /// Removes the worktree of a finished task. The queue starts it (<c>Dispatcher.DropWorktree</c>). Uncommitted work
+    /// (and new files, except the ignored ones) goes to <c>git stash</c>: the worktree is removed, the work is not. The
+    /// branch stays. The result is in <c>.aiflow/&lt;id&gt;/worktree.json</c>.
     /// </summary>
     public static int DropWorktree(string id, string dir, string root, TextWriter stdout)
     {
-        dir = RealPath.Pure(dir); // str(Path(dir)): a retry spelled differently is the same folder
+        dir = RealPath.Pure(dir); // a retry with the folder spelled differently is the same folder
         var store = new Store(root);
         var output = Path.Combine(store.Runs, id, "worktree.json");
         var prev = AiflowJson.Read(output) as JsonObject ?? [];
@@ -679,7 +678,7 @@ public static class WorktreeCommands
         AiflowJson.Write(output, deleting);
     }
 
-    // (st.stderr or st.stdout).strip()[:300]
+    // the errors of the program, or its output when there are none: trimmed, at most 300 characters
     private static string Head(ProcessResult p)
     {
         var text = (p.Stderr.Length > 0 ? p.Stderr : p.Stdout).Trim();
@@ -698,11 +697,11 @@ public static class WorktreeCommands
         }
     }
 
-    // [str(c) for c in cfg.get(key) or [] if str(c).strip()]
+    // the commands of a setting as text, without the empty ones
     private static List<string> Commands(JsonObject cfg, string key) =>
         [.. (JsonRead.Or(cfg[key], null) as JsonArray ?? []).Select(JsonRead.Str).Where(c => c.Trim().Length > 0)];
 
-    // dict(os.environ if env is None else env): the names of the variables do not count their case on Windows
+    // a copy of env, or of the environment of this process: on Windows the case of a name does not matter
     private static Dictionary<string, string> Environ(IReadOnlyDictionary<string, string>? env)
     {
         var result = new Dictionary<string, string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
@@ -724,7 +723,7 @@ public static class WorktreeCommands
         return result;
     }
 
-    // dict.update: a key that is there keeps its place
+    // copies the values over: a key that is there keeps its place
     private static void Update(JsonObject target, JsonObject values)
     {
         foreach (var (key, value) in values)

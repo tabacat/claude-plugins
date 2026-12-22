@@ -1,12 +1,9 @@
 namespace Aiflow.Core;
 
-/// <summary>
-/// "Needs a human": what happened and what to do (<c>WHAT_TO_DO</c>, <c>REVIEW_ACTIONS</c>, <c>HUMAN_CODES</c>,
-/// <c>HUMAN_CODE_WORDS</c>, <c>short_reason</c> of <c>aiflow_core.py</c>).
-/// </summary>
+/// <summary>"Needs a human": what happened and what to do.</summary>
 public static class HumanCodes
 {
-    /// <summary><c>WHAT_TO_DO</c>: what exactly the person must do, by the reason code. The reason says what happened.</summary>
+    /// <summary>What exactly the person must do, by the reason code. The reason says what happened.</summary>
     public static readonly LDict<string> WhatToDo = new()
     {
         {
@@ -129,7 +126,7 @@ public static class HumanCodes
         },
     };
 
-    /// <summary><c>REVIEW_ACTIONS</c>: the reason code of an <c>aiflow review</c> status.</summary>
+    /// <summary>The reason code of an <c>aiflow review</c> status.</summary>
     public static readonly IReadOnlyDictionary<string, string> ReviewActions = new Dictionary<string, string>
     {
         ["error"] = "tool",
@@ -140,7 +137,7 @@ public static class HumanCodes
     };
 
     /// <summary>
-    /// <c>HUMAN_CODES</c>: the same keys as <see cref="WhatToDo"/> (and more) — the reason codes in the task history
+    /// The same keys as <see cref="WhatToDo"/> (and more) — the reason codes in the task history
     /// (<c>history[].code</c>) and the rows of the statistics: what broke.
     /// </summary>
     public static readonly LDict<string> Codes = new()
@@ -169,8 +166,7 @@ public static class HumanCodes
     };
 
     /// <summary>
-    /// <c>HUMAN_CODE_WORDS</c>: transitions written before the codes have only a text; the code is found by its words,
-    /// the first match wins.
+    /// Transitions written before the codes have only a text; the code is found by its words, the first match wins.
     /// </summary>
     public static readonly IReadOnlyList<(string Code, IReadOnlyList<string> Words)> CodeWords =
     [
@@ -190,7 +186,7 @@ public static class HumanCodes
         ("closed", ["закрыт"]),
     ];
 
-    /// <summary><c>short_reason</c>: the first non-empty line, cut to <paramref name="limit"/> characters with "…".</summary>
+    /// <summary>The first non-empty line, cut to <paramref name="limit"/> characters with "…".</summary>
     public static string ShortReason(string? text, int limit = 220)
     {
         var line = TextTools.SplitLines(text ?? string.Empty).Select(x => x.Trim()).FirstOrDefault(x => x.Length > 0)

@@ -4,8 +4,8 @@ using Aiflow.Core;
 namespace Aiflow.Commands;
 
 /// <summary>
-/// <c>aiflow intake-rules</c> and <c>aiflow status --intake-rules</c> (<c>cmd_intake_rules</c> of <c>aiflow.py</c>): the
-/// rules of taking tasks built into this app, for the chat of the coordinator.
+/// <c>aiflow intake-rules</c> and <c>aiflow status --intake-rules</c>: the rules of taking tasks built into this app,
+/// for the chat of the coordinator.
 /// </summary>
 public static partial class IntakeRulesCommand
 {

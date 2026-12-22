@@ -2,7 +2,7 @@ using Aiflow.Core;
 
 namespace Aiflow.Tests;
 
-/// <summary>What <c>main()</c> does around the commands: the repository, the errors, the carve-outs.</summary>
+/// <summary>What <see cref="Cli"/> does around the commands: the repository, the errors, the carve-outs.</summary>
 public sealed class CliDispatchTests() : CliCase("en")
 {
     [Fact]

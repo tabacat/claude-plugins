@@ -4,8 +4,8 @@ using System.Text.RegularExpressions;
 namespace Aiflow.Args;
 
 /// <summary>
-/// The help and the usage line of a parser. The layout is not argparse's: <c>Usage:</c>, then the headings
-/// <c>Arguments:</c>, the commands (grouped, or <c>Commands:</c>) and <c>Options:</c>, with the descriptions aligned.
+/// The help and the usage line of a parser. The layout: <c>Usage:</c>, then the headings <c>Arguments:</c>, the
+/// commands (grouped, or <c>Commands:</c>) and <c>Options:</c>, with the descriptions aligned.
 /// A hidden argument or sub-command (<see cref="ArgParser.Suppress"/>) has no line. The texts are English whatever
 /// the interface language is.
 /// </summary>

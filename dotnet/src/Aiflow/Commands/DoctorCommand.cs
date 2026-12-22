@@ -6,9 +6,9 @@ using static Aiflow.Core.Lang;
 namespace Aiflow.Commands;
 
 /// <summary>
-/// <c>aiflow doctor</c> (<c>check</c>, <c>doctor_checks</c>, <c>cmd_doctor</c> of <c>aiflow.py</c>): the checks of the
-/// environment, one line each. <c>--quick</c> skips the calls of gh, claude and git; <c>--hook</c> (the SessionStart
-/// hook) prints only the failed quick checks, as one JSON line with <c>systemMessage</c>. Runs outside a repository too.
+/// <c>aiflow doctor</c>: the checks of the environment, one line each. <c>--quick</c> skips the calls of gh, claude and
+/// git; <c>--hook</c> (the SessionStart hook) prints only the failed quick checks, as one JSON line with
+/// <c>systemMessage</c>. Runs outside a repository too.
 /// </summary>
 public static class DoctorCommand
 {
@@ -64,7 +64,7 @@ public static class DoctorCommand
         return Service.ServiceClient.CompareVersions(own, needed) < 0 ? needed : null;
     }
 
-    /// <summary><c>check</c>: <c>✓ label</c>, or <c>✗ label — hint</c>.</summary>
+    /// <summary>The line of a check: <c>✓ label</c>, or <c>✗ label — hint</c>.</summary>
     public static (bool Ok, string Line) Check(string label, bool ok, string hint = "") =>
         (ok, (ok ? "✓ " : "✗ ") + label + (ok || hint.Length == 0 ? string.Empty : $" — {hint}"));
 
@@ -105,7 +105,7 @@ public static class DoctorCommand
             L($"{custom.Name}: программа «{first}» не найдена", $"{custom.Name}: the program “{first}” is not found"));
     }
 
-    /// <summary><c>doctor_checks</c>: the checks in order; <paramref name="root"/> null is outside a repository.</summary>
+    /// <summary>The checks in order; <paramref name="root"/> null is outside a repository.</summary>
     public static List<(bool Ok, string Line)> Checks(CliContext c, string? root, bool quick, bool withEngine = false)
     {
         var seams = c.Seams;
@@ -210,7 +210,7 @@ public static class DoctorCommand
         return res;
     }
 
-    /// <summary>The names of the queue labels in the project's settings (<c>LABEL_SPECS</c> order).</summary>
+    /// <summary>The names of the queue labels in the project's settings (<see cref="Labels.Specs"/> order).</summary>
     public static List<string> LabelNames(Store store) => Aiflow.Service.ProjectSetup.LabelNames(store);
 
     // without plan-approved the plan approval is not set; init may not have created them (gh ran as another account)
@@ -241,13 +241,18 @@ public static class DoctorCommand
         return Check(L("метки GitHub: ", "GitHub labels: ") + string.Join(", ", names), have is not null && missing.Count == 0, hint);
     }
 
-    /// <summary><c>Path.home()</c>: <c>USERPROFILE</c> on Windows, <c>HOME</c> elsewhere (through the seam), else the profile folder.</summary>
+    /// <summary>
+    /// The home folder of the user: <c>USERPROFILE</c> on Windows, <c>HOME</c> elsewhere (through the seam), else the
+    /// profile folder.
+    /// </summary>
     private static string UserHome(CliSeams seams) =>
         seams.Environment(OperatingSystem.IsWindows() ? "USERPROFILE" : "HOME") is { Length: > 0 } home
             ? home
             : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
-    /// <summary><c>run</c> of a check: a program that cannot start or does not end in time is a failed check, not an error.</summary>
+    /// <summary>
+    /// Runs a program for a check: one that cannot start or does not end in time is a failed check, not an error.
+    /// </summary>
     internal static ProcessResult Call(CliSeams seams, IReadOnlyList<string> cmd, string? cwd, int timeoutSeconds)
     {
         try

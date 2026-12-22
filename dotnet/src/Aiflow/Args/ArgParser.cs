@@ -6,7 +6,7 @@ namespace Aiflow.Args;
 
 /// <summary>
 /// The parser ended the command: help or the version (exit 0, text on stdout) or a usage error (exit 2, the usage
-/// and <c>prog: error: …</c> on stderr), as argparse exits with <c>SystemExit</c>.
+/// and <c>prog: error: …</c> on stderr).
 /// </summary>
 public sealed class ArgExit(int code, string stdout, string stderr) : Exception(stderr.Length > 0 ? stderr : stdout)
 {
@@ -17,7 +17,7 @@ public sealed class ArgExit(int code, string stdout, string stderr) : Exception(
     public string Stderr { get; } = stderr;
 }
 
-/// <summary>The parsed values by <c>dest</c> (argparse's <c>Namespace</c>).</summary>
+/// <summary>The parsed values by their names (<see cref="ArgAction.Dest"/>).</summary>
 public sealed class ParsedArgs
 {
     internal Dictionary<string, object?> Values { get; } = new(StringComparer.Ordinal);
@@ -40,22 +40,21 @@ public sealed class ParsedArgs
     public IReadOnlyList<string> List(string dest) => this[dest] as IReadOnlyList<string> ?? [];
 }
 
-/// <summary>An error of one argument (<c>argparse.ArgumentError</c>).</summary>
+/// <summary>An error of one argument, or of the whole command line without an argument.</summary>
 internal sealed class ArgumentError(ArgAction? action, string message) : Exception(message)
 {
-    /// <summary><c>str(err)</c>: <c>argument NAME: message</c>, or the message alone.</summary>
+    /// <summary><c>argument NAME: message</c>, or the message alone.</summary>
     public string Text => ArgParser.ActionName(action) is { } name ? $"argument {name}: {Message}" : Message;
 }
 
 /// <summary>
-/// A command-line parser that behaves as Python's <c>argparse.ArgumentParser</c> (3.12) for the features aiflow uses:
-/// positional and optional arguments, <c>nargs</c> <c>?</c>, <c>*</c>, <c>+</c>, flags, <c>choices</c>, <c>int</c>
-/// and <c>float</c> types, required options, abbreviations of long options, sub-commands, help and version. The
-/// texts of usage, help and errors are argparse's (<see cref="HelpFormatter"/>).
+/// A command-line parser with the features aiflow uses: positional and optional arguments, arguments that take several
+/// strings (<see cref="Nargs"/>), flags, choices, whole and decimal numbers, required options, abbreviations of long
+/// options, sub-commands, help and version. The texts of usage and help come from <see cref="HelpFormatter"/>.
 /// </summary>
 public sealed partial class ArgParser
 {
-    /// <summary><c>argparse.SUPPRESS</c>: as help, it hides an argument or a sub-command.</summary>
+    /// <summary>As help, it hides an argument or a sub-command.</summary>
     public const string Suppress = "==SUPPRESS==";
 
     private const string UnrecognizedKey = "_UNRECOGNIZED_ARGS_ATTR";
@@ -78,8 +77,8 @@ public sealed partial class ArgParser
     internal IReadOnlyList<ArgAction> Actions => _actions;
 
     /// <summary>
-    /// <c>add_argument</c>: <paramref name="name"/> is a positional name, or an option string (<c>--name</c>).
-    /// <paramref name="noneDefault"/> gives a flag the default <c>None</c> instead of its bool.
+    /// Adds an argument: <paramref name="name"/> is a positional name, or an option string (<c>--name</c>).
+    /// <paramref name="noneDefault"/> gives a flag the default null instead of its bool.
     /// </summary>
     public ArgAction Add(string name, string? help = null, ArgKind kind = ArgKind.Store, Nargs? nargs = null,
         bool required = false, IReadOnlyList<string>? choices = null, ArgType type = ArgType.String, object? @default = null,
@@ -97,7 +96,7 @@ public sealed partial class ArgParser
         return AddAction(new ArgAction(option ? [name] : [], kind is ArgKind.Version ? Suppress : dest, kind, count)
         {
             Help = help,
-            // _get_positional_kwargs: a positional is required unless it may be empty
+            // a positional is required unless it may be empty
             Required = required || (!option && count is not (Nargs.Optional or Nargs.ZeroOrMore)),
             Choices = choices,
             Type = type,
@@ -107,12 +106,12 @@ public sealed partial class ArgParser
         });
     }
 
-    /// <summary><c>add_subparsers(dest=…, required=…)</c>: the argument of the sub-commands.</summary>
+    /// <summary>Adds the argument of the sub-commands.</summary>
     public ArgAction AddSubparsers(string dest, bool required, IEnumerable<string>? groups = null) =>
         AddAction(new ArgAction([], dest, ArgKind.Parsers, Nargs.Parser) { Required = required, Choices = [], GroupOrder = [.. groups ?? []] });
 
     /// <summary>
-    /// <c>add_parser</c>: a sub-command of <paramref name="subparsers"/>, with the program name <c>"prog name"</c>.
+    /// Adds a sub-command of <paramref name="subparsers"/>, with the program name <c>"prog name"</c>.
     /// <paramref name="help"/> null: not listed in the help; <see cref="Suppress"/>: hidden. A listed sub-command of
     /// subparsers that were given groups names its <paramref name="group"/>.
     /// </summary>
@@ -135,8 +134,8 @@ public sealed partial class ArgParser
     }
 
     /// <summary>
-    /// <c>parse_args</c>: the values, or <see cref="ArgExit"/> for help, the version or a usage error.
-    /// <paramref name="width"/> is the width of the help (<c>COLUMNS - 2</c>).
+    /// Parses the arguments: the values, or <see cref="ArgExit"/> for help, the version or a usage error.
+    /// <paramref name="width"/> is the width of the help (<see cref="Cli.HelpWidth"/>).
     /// </summary>
     public ParsedArgs Parse(IReadOnlyList<string> args, int width)
     {
@@ -150,14 +149,13 @@ public sealed partial class ArgParser
         return ns;
     }
 
-    /// <summary><c>error</c>: the usage and <c>prog: error: message</c> on stderr, exit 2.</summary>
+    /// <summary>A usage error: the usage and <c>prog: error: message</c> on stderr, exit 2.</summary>
     public ArgExit Error(string message, int width) =>
         new(2, string.Empty, HelpFormatter.Usage(this, width) + $"{Prog}: error: {message}\n");
 
-    /// <summary><c>format_help</c>.</summary>
     public string FormatHelp(int width) => HelpFormatter.Help(this, width);
 
-    /// <summary><c>_get_action_name</c>.</summary>
+    /// <summary>The name of an argument in an error message; null when it has none.</summary>
     internal static string? ActionName(ArgAction? a)
     {
         if (a is null)
@@ -183,7 +181,10 @@ public sealed partial class ArgParser
         return a.Choices is { Count: > 0 } c ? "{" + string.Join(',', c) + "}" : null;
     }
 
-    /// <summary>Python's <c>repr</c> of a string.</summary>
+    /// <summary>
+    /// A string in quotes for an error message: single quotes, or double ones when it has a single quote and no double
+    /// one. The backslash, the quote and the control characters are escaped.
+    /// </summary>
     internal static string Repr(string s)
     {
         var quote = s.Contains('\'') && !s.Contains('"') ? '"' : '\'';
@@ -237,7 +238,7 @@ public sealed partial class ArgParser
         return action;
     }
 
-    // parse_known_args: the defaults, the parse, the unrecognized strings of the sub-commands
+    // the defaults, the parse, the unrecognized strings of the sub-commands
     private List<string> ParseKnown(IReadOnlyList<string> args, ParsedArgs ns, int width)
     {
         foreach (var a in _actions)
@@ -268,7 +269,7 @@ public sealed partial class ArgParser
 
     private sealed record OptionTuple(ArgAction? Action, string OptionString, string? Sep, string? ExplicitArg);
 
-    /// <summary>One run of <c>_parse_known_args</c>.</summary>
+    /// <summary>One run of a parser over its arguments.</summary>
     private sealed class ParseRun(ArgParser parser, List<string> args, ParsedArgs ns, int width)
     {
         private readonly Dictionary<int, List<OptionTuple>> _optionIndices = [];
@@ -468,7 +469,7 @@ public sealed partial class ArgParser
                     ns.Values[action.Dest] = false;
                     break;
                 case ArgKind.Append:
-                    // a new list each time, as argparse copies the default
+                    // a new list each time: the default itself does not change
                     ns.Values[action.Dest] = new List<string>(ns.Values.GetValueOrDefault(action.Dest) as List<string> ?? []) { (string)value! };
                     break;
                 case ArgKind.Help:
@@ -501,7 +502,7 @@ public sealed partial class ArgParser
         }
     }
 
-    // _parse_optional: the option tuples of a string, or null for a positional string
+    // the option tuples of a string, or null for a positional string
     private List<OptionTuple>? ParseOptional(string arg)
     {
         if (arg.Length == 0 || arg[0] != '-')
@@ -539,7 +540,7 @@ public sealed partial class ArgParser
         return [new(null, arg, null, null)];
     }
 
-    // _get_option_tuples: the abbreviations a string can be
+    // the options that a string can be an abbreviation of
     private List<OptionTuple> OptionTuples(string arg)
     {
         var result = new List<OptionTuple>();
@@ -631,7 +632,7 @@ public sealed partial class ArgParser
         };
     }
 
-    // _get_values: the strings of an argument as its value
+    // the strings of an argument as its value
     private object? GetValues(ArgAction action, List<string> strings)
     {
         if (strings.Count == 0 && action.Nargs == Nargs.Optional)

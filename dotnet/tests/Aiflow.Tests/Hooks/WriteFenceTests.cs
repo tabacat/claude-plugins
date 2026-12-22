@@ -4,7 +4,7 @@ using Aiflow.Hooks;
 
 namespace Aiflow.Tests.Hooks;
 
-/// <summary>The write fence: a task session writes only inside its worktree and the temp folders (<c>test_write_fence.py</c>).</summary>
+/// <summary>The write fence: a task session writes only inside its worktree and the temp folders.</summary>
 public sealed class WriteFenceTests : HookCase
 {
     private readonly string _root;

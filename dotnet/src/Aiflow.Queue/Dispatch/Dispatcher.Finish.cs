@@ -7,10 +7,9 @@ namespace Aiflow.Queue.Dispatch;
 public partial class Dispatcher
 {
     /// <summary>
-    /// <c>adv_merged</c>: the usage of the last review round, the amendments that came too late, and the sessions.
-    /// The sessions of a finished task are not removed at once: they hold the course of the work and its result (of a
-    /// task without a PR, only there), people read them and go on talking in them: they are kept for
-    /// <c>session_keep_days</c> (0: always).
+    /// The usage of the last review round, the amendments that came too late, and the sessions. The sessions of a
+    /// finished task are not removed at once: they hold the course of the work and its result (of a task without a PR,
+    /// only there), people read them and go on talking in them: they are kept for <c>session_keep_days</c> (0: always).
     /// </summary>
     public void AdvMerged(JsonObject t)
     {
@@ -43,7 +42,7 @@ public partial class Dispatcher
         }
     }
 
-    /// <summary><c>adv_done</c>: a task without a PR; its result is in the event, in report.json and in its session.</summary>
+    /// <summary>A task without a PR; its result is in the event, in report.json and in its session.</summary>
     public void AdvDone(JsonObject t)
     {
         if (!Reopen(t))
@@ -110,7 +109,7 @@ public partial class Dispatcher
         return true;
     }
 
-    /// <summary><c>adv_cancelled</c>.</summary>
+    /// <summary>A cancelled task: the amendments that did not reach it, and its review lock.</summary>
     public void AdvCancelled(JsonObject t)
     {
         TellLostAmendments(t);
@@ -119,8 +118,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>tell_lost_amendments</c>: the task finished before its amendments reached it: one event with their texts,
-    /// so that they do not get lost silently.
+    /// The task finished before its amendments reached it: one event with their texts, so that they do not get lost
+    /// silently.
     /// </summary>
     public void TellLostAmendments(JsonObject t)
     {

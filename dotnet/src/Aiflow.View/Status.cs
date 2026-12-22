@@ -4,12 +4,12 @@ using Aiflow.Core;
 
 namespace Aiflow.View;
 
-/// <summary>The text of <c>aiflow status</c> (<c>print_status</c> of <c>aiflow_view.py</c>).</summary>
+/// <summary>The text of <c>aiflow status</c>.</summary>
 public static class Status
 {
     /// <summary>
-    /// <c>print_status</c>: the head line, the table of tasks, the coordinator, the project total and what waits for
-    /// the user. Lines end with <c>\n</c>. The columns are as wide as Python counts them: by code points.
+    /// The head line, the table of tasks, the coordinator, the project total and what waits for the user. Lines end
+    /// with <c>\n</c>. The width of the columns is counted in code points.
     /// </summary>
     public static string Text(JsonObject state, TimeProvider? clock = null)
     {
@@ -127,9 +127,9 @@ public static class Status
         ];
     }
 
-    // f"{x:.2f}"
+    // two digits after the point
     private static string Money(JsonNode? x) => ExactNumbers.Fixed(JsonRead.Float(x) ?? 0, 2);
 
-    // len(): Python counts code points, not UTF-16 units
+    // the length in code points, not UTF-16 units
     private static int Width(string s) => s.EnumerateRunes().Count();
 }

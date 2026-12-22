@@ -8,7 +8,7 @@ namespace Aiflow.View;
 /// <summary>What the review and the plan check of a task are busy with.</summary>
 public static partial class ViewState
 {
-    /// <summary><c>limit_text</c>: the line of a task whose session stopped at the usage limit.</summary>
+    /// <summary>The line of a task whose session stopped at the usage limit.</summary>
     public static string LimitText(JsonObject q, TimeProvider? clock = null)
     {
         var until = Time.ParseIso(Text(Obj(Obj(q["pauses"])?["rate_limit"])?["until"]));
@@ -25,8 +25,8 @@ public static partial class ViewState
     }
 
     /// <summary>
-    /// <c>review_activity</c>: what the review of the task is busy with: waiting for CI, the opencode reviewer, the merge
-    /// or the worker. <c>aiflow review</c> writes its phase (<c>.aiflow/&lt;id&gt;/phase.json</c>) while it works.
+    /// What the review of the task is busy with: waiting for CI, the opencode reviewer, the merge or the worker.
+    /// <c>aiflow review</c> writes its phase (<c>.aiflow/&lt;id&gt;/phase.json</c>) while it works.
     /// <paramref name="reviews"/>: <c>review.json</c> by task id (default: read from <paramref name="store"/>).
     /// </summary>
     public static string? ReviewActivity(Store store, JsonObject t, string? sessionState, long maxRounds, TimeProvider? clock = null,
@@ -108,7 +108,7 @@ public static partial class ViewState
         return null;
     }
 
-    /// <summary><c>plan_check_activity</c>: what the plan review is busy with, the line under the task title in the panel.</summary>
+    /// <summary>What the plan review is busy with, the line under the task title in the panel.</summary>
     public static string PlanCheckActivity(JsonObject t, Store? store = null, TimeProvider? clock = null)
     {
         var pc = Obj(t["plan_check"]) ?? [];
@@ -141,7 +141,7 @@ public static partial class ViewState
         return Lang.L("план ждёт ревьюера, одобрение — после ревью", "the plan waits for the reviewer, approval after the review");
     }
 
-    /// <summary><c>phase_progress</c>: what the reviewer does now, its steps and tokens: parts of the activity line.</summary>
+    /// <summary>What the reviewer does now, its steps and tokens: parts of the activity line.</summary>
     public static List<string> PhaseProgress(JsonObject ph)
     {
         var more = new List<string>();

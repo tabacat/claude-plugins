@@ -3,7 +3,7 @@ using Aiflow.Queue.Review;
 
 namespace Aiflow.Queue.Tests.Review;
 
-/// <summary>A project for <c>aiflow review-plan</c> on fakes of gh and opencode (<c>PlanReviewMain.setUp</c>).</summary>
+/// <summary>A project for <c>aiflow review-plan</c> on fakes of gh and opencode.</summary>
 internal sealed class PlanReviewFixture : IDisposable
 {
     public PlanReviewFixture(TimeProvider? clock = null)
@@ -56,7 +56,7 @@ internal sealed class PlanReviewFixture : IDisposable
         Clock = Clock,
     };
 
-    /// <summary><c>run_plan</c>: the exit code and the parsed stdout.</summary>
+    /// <summary>Runs the plan review: the exit code, the parsed stdout and its text.</summary>
     public (int Code, JsonObject Result, string Stdout) Run()
     {
         var stdout = new StringWriter();
@@ -84,7 +84,7 @@ internal sealed class PlanReviewFixture : IDisposable
     }
 }
 
-/// <summary><c>test_review.py</c> <c>PlanReviewMain</c>: <c>aiflow review-plan</c> on fakes of gh and opencode.</summary>
+/// <summary><c>aiflow review-plan</c> on fakes of gh and opencode.</summary>
 [Collection(ProcessStateCollection.Name)]
 public sealed class PlanReviewMainTests : RussianTests
 {
@@ -193,7 +193,7 @@ public sealed class PlanReviewMainTests : RussianTests
     }
 }
 
-/// <summary><c>test_review.py</c> <c>PlanReviewerFiles</c>.</summary>
+/// <summary>The instruction files of the plan reviewer and the reviewer.</summary>
 public sealed class PlanReviewerFilesTests
 {
     [Fact]

@@ -14,7 +14,7 @@ internal sealed class RefusingStub : NodeServerStub
             : base.Answer(method, path, body, request);
 }
 
-/// <summary><c>enroll</c>: silent, its codes and the files it writes.</summary>
+/// <summary>The enroll of a node: silent, its codes and the files it writes.</summary>
 public sealed class EnrollTests : ServiceCase
 {
     private static JsonObject Read(string name) => (JsonObject)AiflowJson.Read(NodeFiles.FileOf(name))!;

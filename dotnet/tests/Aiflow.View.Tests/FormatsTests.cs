@@ -3,7 +3,7 @@ using Aiflow.Core;
 
 namespace Aiflow.View.Tests;
 
-/// <summary>The formatters of the status table and the statistics, and the helper of <c>test_cache_hit.Helper</c>.</summary>
+/// <summary>The formatters of the status table and the statistics, and the cache share.</summary>
 [Collection(ProcessStateCollection.Name)]
 public sealed class FormatsTests : ViewCase
 {

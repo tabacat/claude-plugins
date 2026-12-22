@@ -89,7 +89,7 @@ public sealed record HarnessEnv
     /// <summary>How programs run.</summary>
     public RunProcess Run { get; init; } = ProcessRunner.Default;
 
-    /// <summary><c>shutil.which</c>.</summary>
+    /// <summary>Finds a program on <c>PATH</c>, or null.</summary>
     public Func<string, string?> Which { get; init; } = ProcessRunner.Which;
 
     /// <summary>A variable of the environment (<c>APPDATA</c>, <c>LOCALAPPDATA</c>), or null.</summary>

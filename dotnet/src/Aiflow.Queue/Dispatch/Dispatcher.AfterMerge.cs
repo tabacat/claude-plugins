@@ -7,9 +7,9 @@ namespace Aiflow.Queue.Dispatch;
 public partial class Dispatcher
 {
     /// <summary>
-    /// <c>drop_files</c>: removes the files attached to the task (<c>runs/&lt;id&gt;/files</c>) <c>files_keep_days</c>
-    /// after its end. Files cannot be attached to a finished task: after the removal (or when there were none) there
-    /// is nothing more to check. Returns whether the task changed.
+    /// Removes the files attached to the task (<c>.aiflow/&lt;id&gt;/files</c>) <c>files_keep_days</c> after its
+    /// end. Files cannot be attached to a finished task: after the removal (or when there were none) there is nothing
+    /// more to check. Returns whether the task changed.
     /// </summary>
     internal bool DropFiles(JsonObject t)
     {
@@ -38,7 +38,7 @@ public partial class Dispatcher
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            // shutil.rmtree(ignore_errors=True): what is left stays
+            // what could not be removed stays
         }
 
         if (Directory.Exists(folder) || File.Exists(folder))
@@ -52,8 +52,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>after_merge_output</c>: the output file of the failed after-merge command (in the event text): the row of
-    /// this command, else the first failed one; without a script list, the common log.
+    /// The output file of the failed after-merge command (in the event text): the row of this command, else the first
+    /// failed one; without a script list, the common log.
     /// </summary>
     internal string AfterMergeOutput(JsonObject t, JsonObject am, string? command = null)
     {
@@ -74,9 +74,9 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>run_after_merge</c>: the <c>after_merge</c> commands of a merged task, in the background, one task at a time:
-    /// two deployments must not run at once. <c>aiflow after-merge</c> writes the result to
-    /// <c>runs/&lt;id&gt;/after_merge.json</c>; a failure is told once. Returns whether the task changed.
+    /// The <c>after_merge</c> commands of a merged task, in the background, one task at a time: two deployments must
+    /// not run at once. <c>aiflow after-merge</c> writes the result to <c>.aiflow/&lt;id&gt;/after_merge.json</c>; a
+    /// failure is told once. Returns whether the task changed.
     /// </summary>
     internal bool RunAfterMerge(JsonObject t)
     {

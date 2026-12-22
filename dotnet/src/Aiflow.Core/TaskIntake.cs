@@ -2,13 +2,12 @@ using System.Text.Json.Nodes;
 
 namespace Aiflow.Core;
 
-/// <summary>A new task from its raw description (<c>normalize_task</c> of <c>aiflow_store.py</c>).</summary>
+/// <summary>A new task from its raw description.</summary>
 public static class TaskIntake
 {
     /// <summary>
-    /// <c>normalize_task</c>: checks the raw task and builds <c>task.json</c> with the keys in Python's order. Throws
-    /// <see cref="AiflowError"/> with Python's text for a bad id, kind, complexity, empty text, model setting, items or
-    /// goal rounds.
+    /// Checks the raw task and builds <c>task.json</c> with the keys in a fixed order. Throws <see cref="AiflowError"/>
+    /// for a bad id, kind, complexity, empty text, model setting, items or goal rounds.
     /// </summary>
     public static JsonObject NormalizeTask(JsonObject raw, TimeProvider? clock = null)
     {
@@ -115,11 +114,11 @@ public static class TaskIntake
         return task;
     }
 
-    // `x is True` of Python: only the JSON true
+    // only the JSON true
     private static bool IsTrue(JsonNode? node) =>
         node is JsonValue v && v.GetValueKind() == System.Text.Json.JsonValueKind.True;
 
-    // [str(d) for d in raw.get("depends_on") or []]: a string gives its characters, an object its keys
+    // the ids as texts: a string gives its characters, an object its keys
     private static JsonArray DependsOn(JsonNode? value)
     {
         var output = new JsonArray();

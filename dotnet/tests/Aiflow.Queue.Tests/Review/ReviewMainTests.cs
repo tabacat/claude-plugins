@@ -9,7 +9,7 @@ namespace Aiflow.Queue.Tests.Review;
 /// <summary>A call of the fake reviewer: the full brief, the cancel of the background CI wait, the resumed session.</summary>
 internal sealed record ReviewerCallInfo(string Brief, Func<bool>? Cancel, (string HostedSid, string Input)? Resume);
 
-/// <summary><c>test_review.py</c> <c>ReviewMain</c>: a whole round of <c>aiflow review</c> with a fake gh and reviewer.</summary>
+/// <summary>A whole round of <c>aiflow review</c> with a fake gh and reviewer.</summary>
 [Collection(ProcessStateCollection.Name)]
 public sealed class ReviewMainTests : RussianTests
 {
@@ -50,7 +50,7 @@ public sealed class ReviewMainTests : RussianTests
 
     private string PhaseFile => Path.Combine(Root, ".aiflow", "a", "phase.json");
 
-    /// <summary><c>call_reviewer</c> of the round.</summary>
+    /// <summary>What the fake reviewer of the round answers to a call.</summary>
     private Func<ReviewerCallInfo, JsonObject> Reviewer { get; set; }
 
     private Func<IReviewRunner, long, string?, string> TryMerge { get; set; } = MergeHelpers.TryMerge;
@@ -71,7 +71,7 @@ public sealed class ReviewMainTests : RussianTests
         base.Dispose();
     }
 
-    /// <summary>The stable <c>patch_id</c> of the tests (Python patches it with the hash of the diff).</summary>
+    /// <summary>In place of <see cref="MergeHelpers.PatchId"/>: the hash of the diff, without git.</summary>
     internal static string? PatchId(IReviewRunner r, string diff) =>
         "pid-" + Convert.ToHexStringLower(SHA1.HashData(Encoding.UTF8.GetBytes(diff)));
 
@@ -117,7 +117,7 @@ public sealed class ReviewMainTests : RussianTests
         CiPollSeconds = 0.01, // the background wait for CI sleeps for real
     };
 
-    /// <summary><c>run_review</c>; also checks the exit code: 1 for an error and no CI, else 0.</summary>
+    /// <summary>Runs a round; also checks the exit code: 1 for an error and no CI, else 0.</summary>
     private JsonObject RunReview()
     {
         var stdout = new StringWriter();
@@ -1408,7 +1408,7 @@ public sealed class ReviewMainTests : RussianTests
         Assert.Equal("approved", Status());
         Assert.Equal("reviewer", JsonRead.Str(seen[0]["phase"]));
         Assert.Equal(("ci", true), (JsonRead.Str(seen[1]["phase"]), JsonRead.Truthy(seen[1]["reviewed"])));
-        // the panel text (review_activity) of each phase, while CI still runs
+        // the panel text of each phase, while CI still runs
         Patch("a", new JsonObject { ["ci"] = J("""{"total": 3, "passed": 2, "failed": 0, "pending": 1}""") });
         void Phase(JsonObject ph)
         {

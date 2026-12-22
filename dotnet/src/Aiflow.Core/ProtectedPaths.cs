@@ -3,15 +3,12 @@ using System.Text.RegularExpressions;
 
 namespace Aiflow.Core;
 
-/// <summary>
-/// Protected paths a task asks for (<c>PATH_ASK_RE</c>, <c>DENIED_RE</c>, <c>PATH_NAMED_RE</c>, <c>requested_paths</c>,
-/// <c>wanted_paths</c>, <c>apply_allowed_paths</c> of <c>aiflow_core.py</c>).
-/// </summary>
+/// <summary>Protected paths a task asks for.</summary>
 public static partial class ProtectedPaths
 {
     /// <summary>
-    /// <c>requested_paths</c>: the paths a session asks for: named after "protected path" and quoted in <c>`…`</c>,
-    /// <c>"…"</c>, <c>'…'</c> with a slash. A whole folder (<c>docs/x/</c>) is not taken: only files and patterns.
+    /// The paths a session asks for: named after "protected path" and quoted in <c>`…`</c>, <c>"…"</c>, <c>'…'</c> with
+    /// a slash. A whole folder (<c>docs/x/</c>) is not taken: only files and patterns.
     /// </summary>
     public static List<string> RequestedPaths(string? text)
     {
@@ -50,8 +47,8 @@ public static partial class ProtectedPaths
     }
 
     /// <summary>
-    /// <c>wanted_paths</c>: protected paths the task needs and does not have yet: the protected files of the last
-    /// review's findings and the session's own request. A finished task needs none.
+    /// Protected paths the task needs and does not have yet: the protected files of the last review's findings and the
+    /// session's own request. A finished task needs none.
     /// </summary>
     public static List<string> WantedPaths(JsonObject t, JsonObject? review, JsonObject cfg)
     {
@@ -84,9 +81,9 @@ public static partial class ProtectedPaths
     }
 
     /// <summary>
-    /// <c>apply_allowed_paths</c>: records the allowed protected paths of the task (under the queue pass lock). True
-    /// when the task waits for a person and must be retried after the permission. The same paths again (a repeated
-    /// command) with no open request add nothing to the history and the journal.
+    /// Records the allowed protected paths of the task (under the queue pass lock). True when the task waits for a
+    /// person and must be retried after the permission. The same paths again (a repeated command) with no open request
+    /// add nothing to the history and the journal.
     /// </summary>
     public static bool ApplyAllowedPaths(Store store, JsonObject t, IReadOnlyList<string> paths, TimeProvider? clock = null)
     {
@@ -127,7 +124,7 @@ public static partial class ProtectedPaths
         var waits = JsonRead.AsString(t["state"]) == "needs_human";
         if (waits)
         {
-            // for the session, in Russian as the Python engine writes it
+            // for the session: always in Russian, not translated
             t["retry_note"] = "человек разрешил защищённые пути: " + string.Join(", ", allowed.Select(JsonRead.Str));
         }
 
@@ -141,16 +138,16 @@ public static partial class ProtectedPaths
         return waits;
     }
 
-    /// <summary><c>PATH_ASK_RE</c>: the text asks for a protected path.</summary>
+    /// <summary>The text asks for a protected path.</summary>
     [GeneratedRegex("защищ|protected|allow-path", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     public static partial Regex PathAskRegex();
 
-    /// <summary><c>DENIED_RE</c>: Claude Code itself refused (the auto mode classifier, a permission rule): no path helps.</summary>
+    /// <summary>Claude Code itself refused (the auto mode classifier, a permission rule): no path helps.</summary>
     [GeneratedRegex(@"classifier (?:denied|blocked)|auto[- ]mode classifier|permission (?:rule )?denied|"
         + @"denied (?:the|this) (?:write|edit|bash|command)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     public static partial Regex DeniedRegex();
 
-    /// <summary><c>PATH_NAMED_RE</c>: "protected path &lt;glob&gt;: &lt;why&gt;", as a session asks for a path.</summary>
+    /// <summary>"Protected path &lt;glob&gt;: &lt;why&gt;", as a session asks for a path.</summary>
     [GeneratedRegex(@"(?:protected paths?|защищённы[йе] пут(?:ь|и))\s*[:\-—]?\s*(.+?)(?::\s|\s[—-]\s|$)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     public static partial Regex PathNamedRegex();

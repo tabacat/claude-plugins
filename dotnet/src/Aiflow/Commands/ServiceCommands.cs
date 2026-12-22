@@ -13,7 +13,7 @@ using Microsoft.AspNetCore.Builder;
 namespace Aiflow.Commands;
 
 /// <summary>
-/// The service commands of <c>aiflow.py</c>: <c>run</c>, <c>service</c>, <c>up</c>, <c>down</c>, <c>projects</c>,
+/// The service commands: <c>run</c>, <c>service</c>, <c>up</c>, <c>down</c>, <c>projects</c>,
 /// <c>forget</c>, <c>ui</c>, <c>stop</c>. The rootless ones take a root that may be null (outside a repository).
 /// </summary>
 public static class ServiceCommands
@@ -66,8 +66,8 @@ public static class ServiceCommands
     }
 
     /// <summary>
-    /// The event sources of the service (<c>aiflow_events.adapters()</c>): each adapter of <see cref="EventAdapters.All"/>
-    /// runs on its own thread for the life of the service.
+    /// The event sources of the service: each adapter of <see cref="EventAdapters.All"/> runs on its own thread for the
+    /// life of the service.
     /// </summary>
     public static IReadOnlyDictionary<string, EventSource> EventSources() =>
         EventAdapters.All.ToDictionary(
@@ -75,7 +75,7 @@ public static class ServiceCommands
             kv => (EventSource)((cfg, roots, submit, log) => kv.Value.Run(cfg, () => roots(), submit, log, CancellationToken.None)),
             StringComparer.Ordinal);
 
-    /// <summary><c>cmd_run</c>: the session monitor (<c>--events</c>); without it the service in the foreground.</summary>
+    /// <summary>The session monitor (<c>--events</c>); without it the service in the foreground.</summary>
     public static int Run(CliContext c)
     {
         var store = c.Store(c.Root);
@@ -95,7 +95,7 @@ public static class ServiceCommands
         return host.Serve();
     }
 
-    /// <summary><c>cmd_service</c>: the service; <c>--spawn</c> starts it detached and returns.</summary>
+    /// <summary>The service in the foreground; <c>--spawn</c> starts it detached and returns.</summary>
     public static int Service(RootlessContext r)
     {
         var c = In(r);
@@ -109,7 +109,10 @@ public static class ServiceCommands
         return host.Serve();
     }
 
-    /// <summary><c>cmd_up</c>: adds the project to the service and starts it; <c>--autostart</c>/<c>--no-autostart</c> turn the start at sign-in on or off.</summary>
+    /// <summary>
+    /// Adds the project to the service and starts it; <c>--autostart</c>/<c>--no-autostart</c> turn the start at
+    /// sign-in on or off.
+    /// </summary>
     public static int Up(RootlessContext r)
     {
         var (c, root) = (In(r), r.Root);
@@ -155,8 +158,8 @@ public static class ServiceCommands
     }
 
     /// <summary>
-    /// <c>cmd_app</c>: aiflow as an app: the start of the service at sign-in, <c>aiflow://</c> and the panel installed
-    /// as an app (PWA); <c>--remove</c> takes back what aiflow wrote.
+    /// Makes aiflow an app: the start of the service at sign-in, <c>aiflow://</c> and the panel installed as an app
+    /// (PWA); <c>--remove</c> takes back what aiflow wrote.
     /// </summary>
     public static int App(RootlessContext r)
     {
@@ -257,8 +260,8 @@ public static class ServiceCommands
         c.Print(Lang.L("Вход в браузере (одноразовая ссылка, действует 5 минут): ", "Sign in to a browser (one-time link, works for 5 minutes): ") + link);
 
     /// <summary>
-    /// <c>cmd_url</c>: an <c>aiflow://…</c> address, the click or a button of a system notification (the system starts it,
-    /// not a person). The exit code is the answer of <see cref="AppAddress.Open"/>.
+    /// Opens an <c>aiflow://…</c> address, the click or a button of a system notification (the system starts it, not a
+    /// person). The exit code is the answer of <see cref="AppAddress.Open"/>.
     /// </summary>
     public static int Url(RootlessContext r)
     {
@@ -266,7 +269,10 @@ public static class ServiceCommands
         return AppAddress.Create(SeamsOf(c), c.Seams.Service).Open(c.Args.Str("url") ?? string.Empty);
     }
 
-    /// <summary><c>cmd_down</c>: stops the service (its children too) and marks it stopped by the user; <c>--no-autostart</c> also turns the start at sign-in off.</summary>
+    /// <summary>
+    /// Stops the service (its children too) and marks it stopped by the user; <c>--no-autostart</c> also turns the
+    /// start at sign-in off.
+    /// </summary>
     public static int Down(RootlessContext r)
     {
         var c = In(r);
@@ -283,7 +289,7 @@ public static class ServiceCommands
         return 0;
     }
 
-    /// <summary><c>cmd_projects</c>: the service state and its projects with the tasks in work.</summary>
+    /// <summary>The service state and its projects with the tasks in work.</summary>
     public static int Projects(RootlessContext r)
     {
         var c = In(r);
@@ -327,7 +333,7 @@ public static class ServiceCommands
         return 0;
     }
 
-    /// <summary><c>cmd_forget</c>: removes a project (the path or the current repository) from the service.</summary>
+    /// <summary>Removes a project (the path or the current repository) from the service.</summary>
     public static int Forget(RootlessContext r)
     {
         var (c, root) = (In(r), r.Root);
@@ -345,10 +351,10 @@ public static class ServiceCommands
     }
 
     /// <summary>
-    /// <c>cmd_ui</c>: the panel of the service (it is started when needed), or with <c>--port</c> and no service a panel
-    /// of this project only in the foreground; <c>--stop</c> stops that one. Outside a repository only the panel of the
-    /// service: there is no project for a panel of its own. Without <c>--open</c> it also prints the one-time sign-in link
-    /// for a browser.
+    /// The panel of the service (it is started when needed). With <c>--port</c>, or in a repository when no service
+    /// runs and there is no <c>--detach</c>, a panel of this project only, in the foreground; <c>--stop</c> stops that
+    /// one. Outside a repository only the panel of the service: there is no project for a panel of its own. Without
+    /// <c>--open</c> it also prints the one-time sign-in link for a browser.
     /// </summary>
     public static int Ui(RootlessContext r)
     {
@@ -399,7 +405,7 @@ public static class ServiceCommands
             return 0;
         }
 
-        // a panel of this project only, in the foreground (the service does not run)
+        // a panel of this project only, in the foreground (--port, or the service does not run)
         if (store is null)
         {
             throw new AiflowError(Lang.L("панель одного проекта (--port) запускается внутри его репозитория; панель службы — aiflow ui без --port",
@@ -559,8 +565,8 @@ public static class ServiceCommands
     }
 
     /// <summary>
-    /// <c>cmd_stop</c>: stops the service, a session monitor of an older version and the panel of the project. Outside a
-    /// repository only the service: the monitor and the panel belong to a project.
+    /// Stops the service, a session monitor of an older version and the panel of the project. Outside a repository only
+    /// the service: the monitor and the panel belong to a project.
     /// </summary>
     public static int Stop(RootlessContext r)
     {
@@ -604,7 +610,7 @@ public static class ServiceCommands
         return 0;
     }
 
-    /// <summary><c>stop_ui</c>: stops the panel of <c>aiflow ui</c> in the foreground of this project.</summary>
+    /// <summary>Stops the panel of <c>aiflow ui</c> in the foreground of this project.</summary>
     public static bool StopUi(Store store, ServiceSeams seams)
     {
         var path = Path.Combine(store.Runs, "ui.pid");
@@ -624,7 +630,6 @@ public static class ServiceCommands
     private static string SetAutostart(CliContext c, bool enable) =>
         c.Seams.SetAutostart is { } f ? f(enable) : Autostart.Enable(PlacesOf(c), enable);
 
-    // _port_busy
     private static bool PortBusy(int port)
     {
         using var client = new TcpClient();

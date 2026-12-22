@@ -3,16 +3,13 @@ using System.Text.Json.Nodes;
 
 namespace Aiflow.Core;
 
-/// <summary>
-/// The queue state on disk: the project's <c>.aiflow</c> folder (<c>Store</c> of <c>aiflow_store.py</c>). Same files,
-/// same bytes as the Python engine: either engine reads what the other wrote.
-/// </summary>
+/// <summary>The queue state on disk: the project's <c>.aiflow</c> folder.</summary>
 public sealed class Store
 {
-    /// <summary><c>STATE_DIR</c>.</summary>
+    /// <summary>The name of the state folder.</summary>
     public const string StateDirName = ".aiflow";
 
-    /// <summary><c>LEGACY_STATE_DIR</c>: the folder name before 0.2.85.</summary>
+    /// <summary>The folder name before 0.2.85.</summary>
     public const string LegacyStateDirName = "runs";
 
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
@@ -46,7 +43,7 @@ public sealed class Store
 
     private string CommandsPath => Path.Combine(Runs, "commands.jsonl");
 
-    /// <summary><c>state_dir</c>: the state folder of the repository. The old <c>runs/</c> works until the project moves.</summary>
+    /// <summary>The state folder of the repository. The old <c>runs/</c> works until the project moves.</summary>
     public static string StateDir(string root)
     {
         var fresh = Path.Combine(root, StateDirName);
@@ -55,9 +52,8 @@ public sealed class Store
     }
 
     /// <summary>
-    /// <c>migrate_state_dir</c>: moves <c>runs/</c> to <c>.aiflow/</c>, only when no task is running: live sessions
-    /// already have the old paths in their prompts. Returns a line for the journal, or null when there is nothing to
-    /// move or it cannot move yet.
+    /// Moves <c>runs/</c> to <c>.aiflow/</c>, only when no task is running: live sessions already have the old paths in
+    /// their prompts. Returns a line for the journal, or null when there is nothing to move or it cannot move yet.
     /// </summary>
     public static string? MigrateStateDir(string root, TimeProvider? clock = null)
     {
@@ -113,9 +109,9 @@ public sealed class Store
     }
 
     /// <summary>
-    /// <c>sync_queue</c>: recomputes the derived fields of the queue: <c>paused</c> is the main reason that stops the
-    /// whole queue (reasons without an end first), <c>review_hold</c> the reasons that hold only review and merge,
-    /// <c>review_lock</c> the first PR in review.
+    /// Recomputes the derived fields of the queue: <c>paused</c> is the main reason that stops the whole queue (reasons
+    /// without an end first), <c>review_hold</c> the reasons that hold only review and merge, <c>review_lock</c> the
+    /// first PR in review.
     /// </summary>
     public static JsonObject SyncQueue(JsonObject q)
     {
@@ -155,7 +151,7 @@ public sealed class Store
     }
 
     /// <summary>
-    /// <c>config</c>: the built-in defaults, the defaults for all projects of the service file over them
+    /// The settings of the project: the built-in defaults, the defaults for all projects of the service file over them
     /// (<see cref="DefaultsConfig()"/>), the project's values over both; a dictionary over a dictionary is merged one level.
     /// </summary>
     public JsonObject Config()
@@ -238,7 +234,7 @@ public sealed class Store
     }
 
     /// <summary>
-    /// <c>migrate_config</c>: adds to <c>.aiflow/config.json</c> the keys a new version brought, with the values of
+    /// Adds to <c>.aiflow/config.json</c> the keys a new version brought, with the values of
     /// <see cref="DefaultsConfig()"/> (built-in ← the service file). Set values never change: a string in place of a
     /// dictionary stays, lists are not extended. Returns the added keys.
     /// </summary>
@@ -280,11 +276,11 @@ public sealed class Store
         return added;
     }
 
-    /// <summary><c>advice</c>: advice about project settings left from the defaults of earlier versions: key → text.</summary>
+    /// <summary>Advice about project settings left from the defaults of earlier versions: key → text.</summary>
     public Dictionary<string, string> Advice() =>
         AiflowJson.Read(ConfigPath) is JsonObject user ? Settings.StaleSettings(user) : [];
 
-    /// <summary><c>new_advice</c>: advice the project has not heard yet. Each is given once: <c>advice.json</c> remembers.</summary>
+    /// <summary>Advice the project has not heard yet. Each is given once: <c>advice.json</c> remembers.</summary>
     public Dictionary<string, string> NewAdvice()
     {
         var path = Path.Combine(Runs, "advice.json");
@@ -299,7 +295,7 @@ public sealed class Store
         return fresh;
     }
 
-    /// <summary><c>set_config</c>: changes one key of <c>.aiflow/config.json</c> and keeps the rest of the file as it is.</summary>
+    /// <summary>Changes one key of <c>.aiflow/config.json</c> and keeps the rest of the file as it is.</summary>
     public void SetConfig(string key, JsonNode? value)
     {
         if (AiflowJson.Read(ConfigPath) is not JsonObject user)
@@ -397,7 +393,7 @@ public sealed class Store
     }
 
     /// <summary>
-    /// <c>queue</c>: <c>pauses</c> are the pause reasons <c>{reason: {at, until, note}}</c>, <c>review_locks</c> the tasks
+    /// The queue: <c>pauses</c> are the pause reasons <c>{reason: {at, until, note}}</c>, <c>review_locks</c> the tasks
     /// whose PRs are in review. A file of an old version (one pause, one lock) is converted.
     /// </summary>
     public JsonObject Queue()
@@ -419,7 +415,7 @@ public sealed class Store
         return SyncQueue(q);
     }
 
-    /// <summary><c>save_queue</c>.</summary>
+    /// <summary>Writes the queue with its derived fields (<see cref="SyncQueue"/>).</summary>
     public void SaveQueue(JsonObject q) => AiflowJson.Write(Path.Combine(Runs, "queue.json"), SyncQueue(q));
 
     /// <summary>The folder of a task; an id that is not one name (<see cref="TaskStates.IsTaskFolder"/>) has none.</summary>
@@ -444,7 +440,7 @@ public sealed class Store
 
     public JsonObject? Task(string tid) => ReadOf(tid, "task.json") as JsonObject;
 
-    /// <summary><c>tasks</c>: every task with an id, by <c>(created_at, id)</c>.</summary>
+    /// <summary>Every task with an id, by <c>(created_at, id)</c>.</summary>
     public List<JsonObject> Tasks()
     {
         if (!Directory.Exists(Runs))
@@ -473,7 +469,7 @@ public sealed class Store
 
     public JsonNode? Review(string tid) => ReadOf(tid, "review.json");
 
-    /// <summary><c>log</c>: a line <c>{"at", …entry}</c> in <c>&lt;id&gt;/log.jsonl</c>.</summary>
+    /// <summary>Adds a line <c>{"at", …entry}</c> to <c>&lt;id&gt;/log.jsonl</c>.</summary>
     public void Log(string tid, JsonObject entry)
     {
         var dir = TaskFolder(tid);
@@ -487,7 +483,7 @@ public sealed class Store
         AiflowJson.AppendLine(Path.Combine(dir, "log.jsonl"), AiflowJson.Line(line));
     }
 
-    /// <summary><c>event</c>: a line of the project journal <c>events.jsonl</c>.</summary>
+    /// <summary>Adds a line to the project journal <c>events.jsonl</c>.</summary>
     public JsonObject Event(string kind, string? tid, string text)
     {
         var ev = new JsonObject { ["at"] = Time.Iso(_clock), ["kind"] = kind, ["task"] = tid, ["text"] = text };
@@ -496,11 +492,11 @@ public sealed class Store
         return ev;
     }
 
-    /// <summary><c>events</c>: the last <paramref name="limit"/> lines of the journal; lines that do not parse are skipped.</summary>
+    /// <summary>The last <paramref name="limit"/> lines of the journal; lines that do not parse are skipped.</summary>
     public List<JsonNode?> Events(int limit = 50) =>
         ParseLines(TextTools.Last(ReadLines(Path.Combine(Runs, "events.jsonl")), limit));
 
-    /// <summary><c>command</c>: queues a command for the next queue pass. Returns its id: it can be dropped until then.</summary>
+    /// <summary>Queues a command for the next queue pass. Returns its id: it can be dropped until then.</summary>
     public string Command(JsonObject cmd)
     {
         var cid = Guid.NewGuid().ToString("N")[..12];
@@ -523,15 +519,15 @@ public sealed class Store
         return cid;
     }
 
-    /// <summary><c>pending_commands</c>: the commands not taken yet, without the lock.</summary>
+    /// <summary>The commands not taken yet, without the lock.</summary>
     public List<JsonNode?> PendingCommands() => ParseLines(ReadLines(CommandsPath));
 
     /// <summary>
-    /// <c>take_commands</c>: takes the queued commands, in their order: <c>commands.jsonl</c> becomes
-    /// <c>commands.taken.jsonl</c>, and each command stays there until <see cref="ConfirmCommand"/>. Commands left there by
-    /// a pass that stopped come first, alone; the new ones come with the next call. On Windows the file cannot be renamed
-    /// while another thread reads it: 20 tries; if it is still busy, the commands stay for the next pass. Only the queue
-    /// pass calls this (under its lock).
+    /// Takes the queued commands, in their order: <c>commands.jsonl</c> becomes <c>commands.taken.jsonl</c>, and each
+    /// command stays there until <see cref="ConfirmCommand"/>. Commands left there by a pass that stopped come first,
+    /// alone; the new ones come with the next call. On Windows the file cannot be renamed while another thread reads
+    /// it: 20 tries; if it is still busy, the commands stay for the next pass. Only the queue pass calls this (under
+    /// its lock).
     /// </summary>
     public List<JsonNode?> TakeCommands()
     {
@@ -613,8 +609,8 @@ public sealed class Store
     }
 
     /// <summary>
-    /// <c>drop_command</c>: drops a command the queue has not applied yet. Returns the dropped command; null when it is
-    /// gone (a queue pass took it) or never was.
+    /// Drops a command the queue has not applied yet. Returns the dropped command; null when it is gone (a queue pass
+    /// took it) or never was.
     /// </summary>
     public JsonObject? DropCommand(string? cid)
     {
@@ -656,9 +652,9 @@ public sealed class Store
 
     private static JsonArray Strings(IEnumerable<string> items) => new([.. items.Select(s => (JsonNode)JsonValue.Create(s))]);
 
-    // read_text(encoding="utf-8", errors="replace").splitlines(); a missing file has no lines. The file is shared for
-    // writing as in Python, so an append of the other engine goes on; a file being replaced (drop_command) is read
-    // again. After 40 tries the error goes up: an empty answer would let take_commands delete unread commands.
+    // The lines of a UTF-8 file, invalid bytes replaced; a missing file has no lines. The file is shared for writing,
+    // so an append of another process goes on; a file being replaced (DropCommand) is read again. After 40 tries the
+    // error goes up: an empty answer would let TakeCommands delete unread commands.
     private static List<string> ReadLines(string path)
     {
         for (var attempt = 0; ; attempt++)

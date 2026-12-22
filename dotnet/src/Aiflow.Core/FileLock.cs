@@ -5,10 +5,10 @@ using System.Text.Json.Nodes;
 namespace Aiflow.Core;
 
 /// <summary>
-/// A lock between processes: a file with the owner's pid (<c>FileLock</c> of <c>aiflow_store.py</c>). Python and .NET
-/// take the same file, so either engine sees the other's lock. A lock whose owner is dead, or whose pid now belongs to
-/// another process, is taken over. The abandoned file is deleted only under a second file, <c>&lt;lock&gt;.takeover</c>,
-/// opened without sharing: two processes that saw the same dead owner cannot delete each other's new lock.
+/// A lock between processes: a file with the owner's pid. A lock whose owner is dead, or whose pid now belongs to
+/// another process, is taken over. The abandoned file is deleted only under a second file,
+/// <c>&lt;lock&gt;.takeover</c>, opened without sharing: two processes that saw the same dead owner cannot delete each
+/// other's new lock.
 /// </summary>
 public sealed class FileLock(string path, double staleMinutes = 10, TimeProvider? clock = null)
 {
@@ -34,7 +34,7 @@ public sealed class FileLock(string path, double staleMinutes = 10, TimeProvider
 
     public string Path { get; } = path;
 
-    /// <summary>Kept for the Python signature; staleness is decided by the owner's life (<see cref="ProcessInfo.OwnerAlive"/>).</summary>
+    /// <summary>Not used by the lock: the life of the owner decides (<see cref="ProcessInfo.OwnerAlive"/>).</summary>
     public double StaleMinutes { get; } = staleMinutes;
 
     public bool Held { get; private set; }
@@ -46,10 +46,10 @@ public sealed class FileLock(string path, double staleMinutes = 10, TimeProvider
     private string TakeoverPath => Path + ".takeover";
 
     /// <summary>
-    /// <c>acquire</c>: creates the file; while another live process holds it, tries again every 0.5 s until
+    /// Creates the file; while another live process holds it, tries again every 0.5 s until
     /// <paramref name="waitSeconds"/> pass. A file that has no body yet and is younger than 6 s is being written: wait
-    /// 0.2 s. A file that cannot be read counts as held. <paramref name="extra"/> goes into the body after <c>pid</c> and
-    /// <c>at</c>; the last field <c>key</c> is a random value of this acquisition (<see cref="Release"/>).
+    /// 0.2 s. A file that cannot be read counts as held. <paramref name="extra"/> goes into the body after <c>pid</c>
+    /// and <c>at</c>; the last field <c>key</c> is a random value of this acquisition (<see cref="Release"/>).
     /// </summary>
     public bool Acquire(double waitSeconds = 0, JsonObject? extra = null)
     {
@@ -115,7 +115,7 @@ public sealed class FileLock(string path, double staleMinutes = 10, TimeProvider
     }
 
     /// <summary>
-    /// <c>release</c>: deletes the file if this object holds it. A file with the <c>key</c> of another acquisition is the
+    /// Deletes the file if this object holds it. A file with the <c>key</c> of another acquisition is the
     /// lock of its new owner and stays. On Windows a program that reads the file can refuse the delete for a moment: it is
     /// tried again for 2 s, because a lock left by a live process keeps everyone out.
     /// </summary>
@@ -145,10 +145,10 @@ public sealed class FileLock(string path, double staleMinutes = 10, TimeProvider
         }
     }
 
-    /// <summary><c>owner</c>: the pid of the live owner, or 0.</summary>
+    /// <summary>The pid of the live owner, or 0.</summary>
     public long Owner() => ProcessInfo.OwnerAlive(AiflowJson.Read(Path) as JsonObject ?? []);
 
-    /// <summary><c>data</c>: the body of the lock file, if its owner is alive.</summary>
+    /// <summary>The body of the lock file, if its owner is alive.</summary>
     public JsonObject? Data()
     {
         var info = AiflowJson.Read(Path) as JsonObject ?? [];

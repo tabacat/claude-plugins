@@ -6,10 +6,10 @@ using static Aiflow.Core.Lang;
 namespace Aiflow.Commands;
 
 /// <summary>
-/// <c>aiflow gh-env --hook</c> (<c>gh_env_line</c>, <c>cmd_gh_env</c> of <c>aiflow.py</c>): the SessionStart hook. In a
-/// project with <c>gh_account</c>, gh in the session (and in its worktree) runs as that account. Background sessions do
-/// not inherit the environment of aiflow, so <c>GH_TOKEN</c> cannot be passed to them: only through
-/// <c>CLAUDE_ENV_FILE</c>, which Claude Code sources before each Bash command of the session.
+/// <c>aiflow gh-env --hook</c>: the SessionStart hook. In a project with <c>gh_account</c>, gh in the session (and in
+/// its worktree) runs as that account. Background sessions do not inherit the environment of aiflow, so
+/// <c>GH_TOKEN</c> cannot be passed to them: only through <c>CLAUDE_ENV_FILE</c>, which Claude Code sources before each
+/// Bash command of the session.
 /// </summary>
 public static class GhEnvCommand
 {
@@ -28,10 +28,10 @@ public static class GhEnvCommand
     }
 
     /// <summary>
-    /// <c>gh_env_line</c>: the line for <c>CLAUDE_ENV_FILE</c>: gh in the Bash of the session runs as
-    /// <paramref name="login"/>. A function, not <c>export GH_TOKEN</c>: the token is not written to the file, gh gives
-    /// it at the time of the call. When it cannot, gh does not run at all: it would silently run as the active
-    /// account, which is what <c>gh_account</c> prevents.
+    /// The line for <c>CLAUDE_ENV_FILE</c>: gh in the Bash of the session runs as <paramref name="login"/>. A function,
+    /// not <c>export GH_TOKEN</c>: the token is not written to the file, gh gives it at the time of the call. When it
+    /// cannot, gh does not run at all: it would silently run as the active account, which is what <c>gh_account</c>
+    /// prevents.
     /// </summary>
     public static string Line(string login)
     {
@@ -42,7 +42,7 @@ public static class GhEnvCommand
             + "export -f gh 2>/dev/null || true\n";
     }
 
-    // the input of the hook; not JSON, or not an object, is {}
+    // the input of the hook; null when it is not a JSON object
     private static JsonObject? Input(string text)
     {
         try

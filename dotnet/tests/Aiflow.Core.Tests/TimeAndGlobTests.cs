@@ -1,6 +1,6 @@
 namespace Aiflow.Core.Tests;
 
-/// <summary><c>iso</c>, <c>parse_iso</c>, <c>after</c>, <c>age_minutes</c>, <c>glob_to_re</c>, <c>path_matches</c>.</summary>
+/// <summary>Times as ISO 8601 text, their order and age, and the match of a path with glob patterns.</summary>
 public sealed class TimeAndGlobTests
 {
     private static readonly DateTimeOffset Noon = new(2026, 12, 13, 12, 0, 0, TimeSpan.Zero);

@@ -3,23 +3,23 @@ using System.Text.RegularExpressions;
 
 namespace Aiflow.Core;
 
-/// <summary>What <see cref="PlanApproval.ApprovePlan"/> needs of GitHub: the methods of <c>GH</c> with Python's names.</summary>
+/// <summary>What <see cref="PlanApproval.ApprovePlan"/> needs of GitHub.</summary>
 public interface IPlanGh
 {
-    /// <summary><c>gh.pr(number, fields)</c>: the fields of a PR as <c>gh pr view --json</c> gives them.</summary>
+    /// <summary>The fields of a PR as <c>gh pr view --json</c> gives them.</summary>
     JsonObject Pr(int number, string fields);
 
-    /// <summary><c>gh.add_label(number, label)</c>; throws <see cref="AiflowError"/> when the label is not set.</summary>
+    /// <summary>Sets a label on a PR; throws <see cref="AiflowError"/> when the label is not set.</summary>
     void AddLabel(int number, string label);
 }
 
-/// <summary>Approving a plan and the planner's open questions (<c>approve_plan</c>, <c>plan_questions</c> of <c>aiflow_core.py</c>).</summary>
+/// <summary>Approving a plan and the planner's open questions.</summary>
 public static partial class PlanApproval
 {
     /// <summary>
-    /// <c>approve_plan</c>: approves the plan of the task, a label on its PR. Returns the PR number. A plan with
-    /// amendments not in it yet, or with open questions of the planner, is refused. <paramref name="checkOnly"/> only
-    /// checks (the approval waits for the queue pass and can be taken back until then).
+    /// Approves the plan of the task, a label on its PR. Returns the PR number. A plan with amendments not in it yet,
+    /// or with open questions of the planner, is refused. <paramref name="checkOnly"/> only checks (the approval waits
+    /// for the queue pass and can be taken back until then).
     /// </summary>
     public static int ApprovePlan(Store store, string tid, IPlanGh gh, bool checkOnly = false)
     {
@@ -62,9 +62,9 @@ public static partial class PlanApproval
     }
 
     /// <summary>
-    /// <c>plan_questions</c>: the planner's open questions to the user: the list items of the "## Open questions"
-    /// section of the plan (the PR description). An item checked <c>[x]</c> is closed; "none", "нет", "n/a" are no
-    /// question. No section or an empty one — no questions.
+    /// The planner's open questions to the user: the list items of the "## Open questions" section of the plan (the PR
+    /// description). An item checked <c>[x]</c> is closed; "none", "нет", "n/a" are no question. No section or an empty
+    /// one — no questions.
     /// </summary>
     public static List<string> PlanQuestions(string? body)
     {
@@ -129,7 +129,7 @@ public static partial class PlanApproval
         return output;
     }
 
-    /// <summary><c>QUESTIONS_HEADING_RE</c>.</summary>
+    /// <summary>The heading of the section with the open questions.</summary>
     [GeneratedRegex(@"^#{2,3}[ \t]+Open questions\b.*$",
         RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.CultureInvariant)]
     public static partial Regex QuestionsHeadingRegex();

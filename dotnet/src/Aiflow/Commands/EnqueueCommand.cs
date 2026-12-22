@@ -8,16 +8,13 @@ using static Aiflow.Core.Lang;
 
 namespace Aiflow.Commands;
 
-/// <summary>
-/// <c>aiflow enqueue</c> (<c>cmd_enqueue</c>, <c>dependency_cycle</c>, <c>foreign_dep</c>, <c>user_message</c>,
-/// <c>forget_user_prompts</c>, <c>wait_planner_sessions</c>, <c>print_open_links</c> of <c>aiflow.py</c>).
-/// </summary>
+/// <summary><c>aiflow enqueue</c>: checks the tasks of the call and puts them into the queue.</summary>
 public static partial class EnqueueCommand
 {
-    /// <summary><c>USER_PROMPTS_HOURS</c>: messages older than this are not attached to a new task.</summary>
+    /// <summary>Messages older than this many hours are not attached to a new task.</summary>
     public const int UserPromptsHours = 6;
 
-    /// <summary><c>ENQUEUE_WAIT_SECONDS</c>: how long the command waits for the planner sessions.</summary>
+    /// <summary>How many seconds the command waits for the planner sessions.</summary>
     public const double WaitSeconds = 60.0;
 
     public static int Run(CliContext c)
@@ -239,7 +236,7 @@ public static partial class EnqueueCommand
                     }
                     else
                     {
-                        File.Move(old, arch); // os.replace moves a file too
+                        File.Move(old, arch); // a file with the name of the task goes there too
                     }
                 }
 
@@ -337,8 +334,8 @@ public static partial class EnqueueCommand
     }
 
     /// <summary>
-    /// <c>dependency_cycle</c>: a cycle in <c>depends_on</c> inside the batch (existing tasks cannot close one: they
-    /// do not name new tasks). Returns the path of the cycle, or an empty list.
+    /// A cycle in <c>depends_on</c> inside the batch (existing tasks cannot close one: they do not name new tasks).
+    /// Returns the path of the cycle, or an empty list.
     /// </summary>
     public static List<string> DependencyCycle(IReadOnlyList<JsonObject> tasks)
     {
@@ -389,9 +386,9 @@ public static partial class EnqueueCommand
     }
 
     /// <summary>
-    /// <c>foreign_dep</c>: a dependency named by an id alone that the project of the task does not have is a task of a
-    /// neighbour project: returns <c>"project/id"</c>. The project the command was called from goes first; then the
-    /// others, when exactly one of them has a task with this id.
+    /// A dependency named by an id alone that the project of the task does not have is a task of a neighbour project:
+    /// returns <c>"project/id"</c>. The project the command was called from goes first; then the others, when exactly
+    /// one of them has a task with this id.
     /// </summary>
     public static string ForeignDep(Store store, string homeRoot, string dep)
     {
@@ -426,7 +423,7 @@ public static partial class EnqueueCommand
                               + L(". Задача другого проекта пишется как <проект>/<id>", ". A task of another project is written as <project>/<id>"));
     }
 
-    /// <summary><c>user_prompts_path</c>: the messages of the user in this session (the prompt hook writes them).</summary>
+    /// <summary>The file with the messages of the user in this session (the prompt hook writes them).</summary>
     public static string? UserPromptsPath(string root)
     {
         var sid = Environment.GetEnvironmentVariable("CLAUDE_CODE_SESSION_ID") ?? string.Empty;
@@ -439,8 +436,8 @@ public static partial class EnqueueCommand
     }
 
     /// <summary>
-    /// <c>user_message</c>: the words of the user the coordinator queues a task from: the messages of this session
-    /// since the last task. Null when there are none or <paramref name="text"/> already has them whole.
+    /// The words of the user the coordinator queues a task from: the messages of this session since the last task. Null
+    /// when there are none or <paramref name="text"/> already has them whole.
     /// </summary>
     public static string? UserMessage(string root, string text, TimeProvider? clock = null)
     {
@@ -461,7 +458,7 @@ public static partial class EnqueueCommand
         return said.All(s => Norm(text).Contains(Norm(s), StringComparison.Ordinal)) ? null : string.Join("\n\n", said);
     }
 
-    /// <summary><c>forget_user_prompts</c>: the messages went into a task or an amendment; they are not for the next task.</summary>
+    /// <summary>The messages went into a task or an amendment: drops them, they are not for the next task.</summary>
     public static void ForgetUserPrompts(string root)
     {
         if (UserPromptsPath(root) is { } path && File.Exists(path))
@@ -471,10 +468,10 @@ public static partial class EnqueueCommand
     }
 
     /// <summary>
-    /// <c>wait_planner_sessions</c>: waits until the tasks get their first session (the planner records it when it
-    /// starts). Does not wait for a task the queue does not start now: cancelled, paused, waiting for a dependency, on
-    /// hold, or without a free slot. Does not hold the queue lock: the service needs it to start the session. Returns
-    /// the tasks that have a session. <paramref name="clock"/> gives seconds (<c>time.monotonic</c>).
+    /// Waits until the tasks get their first session (the planner records it when it starts). Does not wait for a task
+    /// the queue does not start now: cancelled, paused, waiting for a dependency, on hold, or without a free slot. Does
+    /// not hold the queue lock: the service needs it to start the session. Returns the tasks that have a session.
+    /// <paramref name="clock"/> gives seconds that never go back, from any start.
     /// </summary>
     public static HashSet<string> WaitPlannerSessions(string root, IReadOnlyList<string> ids, double limit = WaitSeconds, double poll = 1.0,
         Action<TimeSpan>? sleep = null, Func<double>? clock = null)
@@ -495,7 +492,8 @@ public static partial class EnqueueCommand
             }
 
             var paused = JsonRead.Truthy(store.Queue()["paused"]);
-            // as Dispatcher.schedule: all slots are taken, a task that needs a slot does not start in this pass
+            // the tasks that take a slot, as Dispatcher.Schedule counts them: with all slots taken, a task that needs
+            // one does not start in this pass
             var busy = tasks.Where(kv => (TaskStates.Implementing.Contains(JsonRead.Str(kv.Value["state"])) || JsonRead.Truthy(kv.Value["launching"]))
                                          && !TaskStates.HoldsNoSlot(kv.Value) && !JsonRead.Truthy(kv.Value["hold"]))
                 .Select(kv => kv.Key).ToHashSet(StringComparer.Ordinal);
@@ -534,8 +532,8 @@ public static partial class EnqueueCommand
     }
 
     /// <summary>
-    /// <c>print_open_links</c>: a line with the link to the session of each queued task. Without a service with a
-    /// panel there are no links. The wait never breaks the queuing: any error leaves "the session starts later".
+    /// Prints a line with the link to the session of each queued task. Without a service with a panel there are no
+    /// links. The wait never breaks the queuing: any error leaves "the session starts later".
     /// </summary>
     public static void PrintOpenLinks(CliContext c, string root, IReadOnlyList<string> ids, bool wait = true, double? limit = null,
         double poll = 1.0)
@@ -614,7 +612,7 @@ public static partial class EnqueueCommand
         }
         catch (System.Text.Json.JsonException e)
         {
-            // Python ends with a traceback here; one line says the same
+            // the input is wrong, not the program: one line, not a stack trace
             throw new AiflowError(L($"задачи — не JSON: {e.Message}", $"the tasks are not JSON: {e.Message}"));
         }
 

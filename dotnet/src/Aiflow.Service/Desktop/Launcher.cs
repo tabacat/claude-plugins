@@ -11,8 +11,8 @@ namespace Aiflow.Service.Desktop;
 public sealed record DesktopLaunch(IReadOnlyList<string> Args, string Cwd, IReadOnlyDictionary<string, string>? Env = null);
 
 /// <summary>
-/// How the panel starts desktop programs (<c>subprocess.Popen</c> and <c>os.startfile</c> of <c>aiflow_ui.py</c>). The
-/// real ones; <see cref="ServiceSeams"/> lets tests record the command lines instead.
+/// How the panel starts desktop programs. The real starts; <see cref="ServiceSeams"/> lets tests record the command
+/// lines instead.
 /// </summary>
 public static class Launcher
 {
@@ -21,9 +21,8 @@ public static class Launcher
         OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "macos" : "linux";
 
     /// <summary>
-    /// <c>subprocess.Popen</c>: starts the program and does not wait for it. A missing program throws, and so does a
-    /// command line that would run a program <see cref="ProcessRunner.Refuse"/> refuses (a terminal that runs
-    /// <c>claude</c> in the tests).
+    /// Starts the program and does not wait for it. A missing program throws, and so does a command line that would run
+    /// a program <see cref="ProcessRunner.Refuse"/> refuses (a terminal that runs <c>claude</c> in the tests).
     /// </summary>
     public static void Start(DesktopLaunch launch)
     {
@@ -36,7 +35,7 @@ public static class Launcher
         {
             WorkingDirectory = launch.Cwd,
             UseShellExecute = false,
-            CreateNoWindow = false, // a console program gets its own console window (CREATE_NEW_CONSOLE)
+            CreateNoWindow = false, // the window of a console program is not hidden
         };
         foreach (var arg in launch.Args.Skip(1))
         {
@@ -56,8 +55,8 @@ public static class Launcher
     }
 
     /// <summary>
-    /// <c>os.startfile</c> on Windows, <c>open</c> on macOS, <c>xdg-open</c> elsewhere: the handler the system chose for
-    /// an address or a folder. The target does not pass through a shell. False when it cannot be started.
+    /// <c>ShellExecute</c> on Windows, <c>open</c> on macOS, <c>xdg-open</c> elsewhere: the handler the system chose
+    /// for an address or a folder. The target does not pass through a command shell. False when it cannot be started.
     /// </summary>
     public static bool ShellOpen(string target)
     {
@@ -90,7 +89,7 @@ public static class Launcher
 
     /// <summary>
     /// Runs <paramref name="work"/> on a background thread (the waits for a window). A failure there is dropped: the
-    /// window is a convenience, the tab is already open (a daemon thread of Python dies the same way).
+    /// window is a convenience, the tab is already open.
     /// </summary>
     public static void Background(Action work) =>
         new Thread(() =>

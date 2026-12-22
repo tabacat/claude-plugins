@@ -2,7 +2,7 @@ using Aiflow.Hooks;
 
 namespace Aiflow.Tests.Hooks;
 
-/// <summary><see cref="ShellLexer"/>: the posix mode of <c>shlex</c> with <c>whitespace_split</c> and no comments.</summary>
+/// <summary><see cref="ShellLexer"/>: words, quotes, escapes and runs of punctuation; no comments.</summary>
 public sealed class ShellLexerTests
 {
     private static List<string> All(string text) => ShellLexer.Split(text, ShellLexer.AllPunctuation);

@@ -5,9 +5,9 @@ using Aiflow.Core;
 namespace Aiflow.Hooks;
 
 /// <summary>
-/// <c>inbox_hook.py</c>: the <c>aiflow hook inbox</c> hook (PostToolUse and Stop). Gives a working session the user's
-/// amendment of its task. The monitor puts <c>&lt;home&gt;/inbox/&lt;session&gt;.json</c>; the hook takes it atomically (a move
-/// into <c>inbox-delivered</c>, by which the monitor marks the delivery) and returns the text: after a tool call as
+/// The <c>aiflow hook inbox</c> hook (PostToolUse and Stop). Gives a working session the user's amendment of its
+/// task. The monitor puts <c>&lt;home&gt;/inbox/&lt;session&gt;.json</c>; the hook takes it atomically (a move into
+/// <c>inbox-delivered</c>, by which the monitor marks the delivery) and returns the text: after a tool call as
 /// <c>additionalContext</c>, before the end of the turn as the reason to go on. Without a file it says nothing.
 /// </summary>
 public static class InboxHook

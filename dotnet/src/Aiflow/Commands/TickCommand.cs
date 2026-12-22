@@ -4,10 +4,10 @@ using Aiflow.Queue.Dispatch;
 
 namespace Aiflow.Commands;
 
-/// <summary><c>aiflow tick</c> and the queue pass of the commands (<c>cmd_tick</c>, <c>run_tick_now</c>, <c>queue_or_apply</c>).</summary>
+/// <summary><c>aiflow tick</c> and the queue pass of the commands.</summary>
 public static class TickCommand
 {
-    /// <summary><c>cmd_tick</c>: one pass; its events as <c>[aiflow] text</c>.</summary>
+    /// <summary>One pass; its events as <c>[aiflow] text</c>.</summary>
     public static int Run(CliContext c)
     {
         List<JsonObject> events;
@@ -35,8 +35,8 @@ public static class TickCommand
     }
 
     /// <summary>
-    /// <c>run_tick_now</c>: a queue pass under <c>tick.lock</c>; <see cref="TickBusy"/> when another one runs longer
-    /// than <paramref name="wait"/> seconds (null: <see cref="CliSeams.TickWait"/>).
+    /// A queue pass under <c>tick.lock</c>; <see cref="TickBusy"/> when another one runs longer than
+    /// <paramref name="wait"/> seconds (null: <see cref="CliSeams.TickWait"/>).
     /// </summary>
     public static List<JsonObject> RunTickNow(CliContext c, Store store, double? wait = null)
     {
@@ -58,8 +58,8 @@ public static class TickCommand
     }
 
     /// <summary>
-    /// <c>queue_or_apply</c>: writes the command into the queue; without the monitor runs a pass now and prints its
-    /// events, otherwise asks the service to pass this project now.
+    /// Writes the command into the queue; without the monitor runs a pass now and prints its events, otherwise asks the
+    /// service to pass this project now.
     /// </summary>
     public static void QueueOrApply(CliContext c, Store store, JsonObject cmd)
     {

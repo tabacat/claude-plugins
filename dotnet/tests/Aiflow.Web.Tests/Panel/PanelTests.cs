@@ -255,7 +255,7 @@ public sealed partial class PanelTests : IDisposable
             Assert.NotEmpty(nonce);
             Assert.Contains("frame-ancestors 'none'", csp, StringComparison.Ordinal);
             Assert.Contains("script-src 'nonce-" + nonce + "';", csp, StringComparison.Ordinal);
-            // the server serves no service worker: its CSP has no worker rule (test_the_server_csp_has_no_worker_rule)
+            // the server serves no service worker: its CSP has no worker rule
             Assert.DoesNotContain("worker-src", csp, StringComparison.Ordinal);
             var scripts = ScriptTag().Matches(html);
             Assert.NotEmpty(scripts);

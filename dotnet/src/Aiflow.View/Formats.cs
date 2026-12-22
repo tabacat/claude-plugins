@@ -6,14 +6,14 @@ using Aiflow.Tools;
 namespace Aiflow.View;
 
 /// <summary>
-/// The short texts of the status table and the statistics (<c>fmt_when</c>, <c>fmt_tokens</c>, <c>fmt_hit</c>,
-/// <c>fmt_hours</c> of <c>aiflow_view.py</c>). The local zone and "now" come from the <see cref="TimeProvider"/>.
+/// The short texts of the status table and the statistics. The local zone and "now" come from the
+/// <see cref="TimeProvider"/>.
 /// </summary>
 public static class Formats
 {
     /// <summary>
-    /// <c>fmt_when</c>: a date for the status table in local time: today the time, else the day and month (and the
-    /// year when it is not this one); <c>—</c> for no time.
+    /// A date for the status table in local time: today the time, else the day and month (and the year when it is not
+    /// this one); <c>—</c> for no time.
     /// </summary>
     public static string When(string? s, TimeProvider? clock = null)
     {
@@ -33,15 +33,15 @@ public static class Formats
         return d.ToString(d.Year == today.Year ? "dd.MM" : "dd.MM.yyyy", CultureInfo.InvariantCulture);
     }
 
-    /// <summary><c>fmt_tokens</c>: <c>999</c>, <c>1k</c>, <c>1.5M</c>.</summary>
+    /// <summary>A count of tokens: <c>999</c>, <c>1k</c>, <c>1.5M</c>.</summary>
     public static string Tokens(long n) =>
         n >= 1_000_000 ? ExactNumbers.Fixed(n / 1_000_000.0, 1) + "M"
         : n >= 1000 ? ExactNumbers.Fixed(n / 1000.0, 0) + "k"
         : n.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>
-    /// <c>fmt_hit</c>: the share of cache hits by the usage (a dictionary by model): the sums first, then the
-    /// division; no input is <c>—</c>.
+    /// The share of cache hits by the usage (a dictionary by model): the sums first, then the division; no input is
+    /// <c>—</c>.
     /// </summary>
     public static string Hit(JsonObject? models)
     {
@@ -63,7 +63,7 @@ public static class Formats
         return Usage.CacheHitRate(total) is { } rate ? ExactNumbers.Fixed(rate, 1) + "%" : "—";
     }
 
-    /// <summary><c>fmt_hours</c>: minutes below an hour, hours below 48, days after that.</summary>
+    /// <summary>A duration in hours as text: minutes below an hour, hours below 48, days after that.</summary>
     public static string Hours(double? h)
     {
         if (h is not { } hours)
@@ -87,6 +87,6 @@ public static class Formats
         return Lang.L($"{days} дн", $"{days} d");
     }
 
-    /// <summary><c>int(x or 0)</c> of a JSON value; a value Python cannot convert (never written by the engine) is 0.</summary>
+    /// <summary>A JSON value as an integer (<see cref="JsonRead.Int"/>); 0 when there is none.</summary>
     internal static long Count(JsonNode? node) => JsonRead.Truthy(node) ? JsonRead.Int(node) ?? 0 : 0;
 }

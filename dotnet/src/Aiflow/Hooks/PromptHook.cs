@@ -6,16 +6,16 @@ using Aiflow.Core;
 namespace Aiflow.Hooks;
 
 /// <summary>
-/// <c>prompt_hook.py</c>: the <c>aiflow hook prompt</c> hook (UserPromptSubmit). Keeps the user's messages from which
-/// the coordinator queues a task in <c>&lt;project&gt;/.aiflow/user_prompts/&lt;session&gt;.json</c>; <c>aiflow enqueue</c>
-/// attaches them to the task. Writes only for the coordinator chat of the project or a <c>/aiflow:intake</c> message.
+/// The <c>aiflow hook prompt</c> hook (UserPromptSubmit). Keeps the user's messages from which the coordinator
+/// queues a task in <c>&lt;project&gt;/.aiflow/user_prompts/&lt;session&gt;.json</c>; <c>aiflow enqueue</c> attaches
+/// them to the task. Writes only for the coordinator chat of the project or a <c>/aiflow:intake</c> message.
 /// </summary>
 public static partial class PromptHook
 {
     /// <summary>Messages of one session since its last queued task, at most.</summary>
     public const int Keep = 20;
 
-    /// <summary><c>state_dir</c>: <c>.aiflow</c> or <c>runs</c> of the folder, the one that has a <c>config.json</c>.</summary>
+    /// <summary><c>.aiflow</c> or <c>runs</c> of the folder, the one with a <c>config.json</c>; else null.</summary>
     public static string? StateDir(string cwd)
     {
         foreach (var name in new[] { ".aiflow", "runs" })
@@ -30,7 +30,7 @@ public static partial class PromptHook
         return null;
     }
 
-    /// <summary><c>coordinator</c>: the session is the coordinator chat of the project or the session with the monitor.</summary>
+    /// <summary>The session is the coordinator chat of the project or the session with the monitor.</summary>
     public static bool Coordinator(string dir, string sid)
     {
         foreach (var name in new[] { "orchestrator_chat.json", "orchestrator.json" })

@@ -5,8 +5,7 @@ using Aiflow.Core;
 namespace Aiflow.Tests;
 
 /// <summary>
-/// The links of <c>aiflow enqueue</c> to the sessions of the queued tasks and the wait for those sessions
-/// (<c>OpenLinkTests</c> of <c>test_open_link.py</c>).
+/// The links of <c>aiflow enqueue</c> to the sessions of the queued tasks and the wait for those sessions.
 /// </summary>
 public sealed class OpenLinkTests : CliCase
 {
@@ -97,8 +96,8 @@ public sealed class OpenLinkTests : CliCase
     [Fact]
     public void WaitOfTheCommandRunsOnTheClockOfTheSeams()
     {
-        // the full minute of ENQUEUE_WAIT_SECONDS passes on a clock that steps one second per reading: the command
-        // gives up without waiting a real minute
+        // the full minute of the wait passes on a clock that steps one second per reading: the command gives up without
+        // waiting a real minute
         EnqueueWait = 60;
         SeamsTime = new SteppingClock();
         var output = Enqueue(["a"]);

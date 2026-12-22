@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace Aiflow.Core.Tests;
 
-/// <summary>CI checks for the panel (<c>test_ci_checks.py</c>: <c>FromGhPrView</c>, <c>FromGraphql</c>) and <c>base_ci_summary</c>.</summary>
+/// <summary>CI checks for the panel (<c>gh pr view</c> and GraphQL) and the CI summary of the base branch.</summary>
 public sealed class CiTests
 {
     private static readonly string[] Statuses =
@@ -157,7 +157,7 @@ public sealed class CiTests
             BaseRun("Lint", "completed", "timed_out", "2026-12-12T09:00:00Z", "u3", "s3")), "now")!;
         Assert.Equal(("fail", "u3", "s1"), ((string)fail["state"]!, (string)fail["url"]!, (string)fail["sha"]!));
 
-        // equal times: the first run is the newest, as Python's max() keeps it
+        // equal times: the first run is the newest
         var tie = Ci.BaseSummary("master", new JsonArray(
             BaseRun("A", "completed", "success", "2026-12-12T10:00:00Z", "ua", "sa"),
             BaseRun("B", "completed", "success", "2026-12-12T10:00:00Z", "ub", "sb")), "now")!;
@@ -174,7 +174,7 @@ public sealed class CiTests
     private static List<JsonObject> Jobs(JsonArray rollup) =>
         Ci.Checks(rollup)["jobs"]!.AsArray().Select(j => (JsonObject)j!).ToList();
 
-    // a CheckRun node after pr_from_graphql
+    // a CheckRun node of a PR read through GraphQL
     private static JsonObject Run(string name, string? conclusion, string status = "COMPLETED", long runId = 42,
         string? title = null) => new()
         {

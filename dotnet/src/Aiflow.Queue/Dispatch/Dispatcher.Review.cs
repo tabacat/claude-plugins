@@ -8,7 +8,7 @@ namespace Aiflow.Queue.Dispatch;
 /// <summary>The review queue, the review that aiflow starts itself, and the stages ready and in_review.</summary>
 public partial class Dispatcher
 {
-    /// <summary><c>changed_files</c>: the files of the task's PR (cached by commit); null: they could not be read.</summary>
+    /// <summary>The files of the task's PR (cached by commit); null: they could not be read.</summary>
     public HashSet<string>? ChangedFiles(JsonObject t)
     {
         string? sha;
@@ -40,11 +40,11 @@ public partial class Dispatcher
         return files;
     }
 
-    /// <summary><c>shared_files_in_turn</c>: PRs with shared files are reviewed one at a time (<c>review_shared_files: in_turn</c>).</summary>
+    /// <summary>PRs with shared files are reviewed one at a time (<c>review_shared_files: in_turn</c>).</summary>
     public bool SharedFilesInTurn() => JsonRead.AsString(Cfg["review_shared_files"]) == "in_turn";
 
     /// <summary>
-    /// <c>review_free</c>: the PR can be taken to review now. Nothing under review: yes. Otherwise, when there is room
+    /// The PR can be taken to review now. Nothing under review: yes. Otherwise, when there is room
     /// (<c>review_concurrency</c>). With <c>review_shared_files: in_turn</c> also only when the PR shares no file with the
     /// PRs under review nor with those that wait in the queue before it. By default shared files do not hold a review.
     /// </summary>
@@ -84,7 +84,7 @@ public partial class Dispatcher
         return true;
     }
 
-    /// <summary><c>review_blocker</c>: the task whose shared files make the PR wait though there is room. No room: null.</summary>
+    /// <summary>The task whose shared files make the PR wait though there is room. No room: null.</summary>
     public string? ReviewBlocker(JsonObject t, JsonArray locks, IReadOnlyList<JsonObject>? waiting = null)
     {
         if (locks.Count >= ReviewLimit || !SharedFilesInTurn())
@@ -106,8 +106,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>schedule_reviews</c>: the review queue: in the order the PRs became ready, up to <c>review_concurrency</c> at
-    /// once (with <c>review_shared_files: in_turn</c> only PRs without shared files at the same time).
+    /// The review queue: in the order the PRs became ready, up to <c>review_concurrency</c> at once (with
+    /// <c>review_shared_files: in_turn</c> only PRs without shared files at the same time).
     /// </summary>
     public void ScheduleReviews(List<JsonObject> tasks, Dictionary<string, JsonObject> byId)
     {
@@ -165,7 +165,7 @@ public partial class Dispatcher
         }
     }
 
-    /// <summary><c>wake_for_review</c>: wakes the worker for the review; when that fails, launches a new one with the task context.</summary>
+    /// <summary>Wakes the worker for the review; when that fails, launches a new one with the task context.</summary>
     public bool WakeForReview(JsonObject t, string prompt, string why)
     {
         if (Wake(t, "worker", prompt, why))
@@ -188,9 +188,9 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>start_auto_review</c>: starts <c>aiflow review</c> itself without waking the model. Only when the PR branch is
-    /// not behind the base: then no merge and no test run are needed before the review (CI runs them anyway). Behind, or
-    /// unknown: the worker is woken as before.
+    /// Starts <c>aiflow review</c> itself without waking the model. Only when the PR branch is not behind the base:
+    /// then no merge and no test run are needed before the review (CI runs them anyway). Behind, or unknown: the worker
+    /// is woken.
     /// </summary>
     public bool StartAutoReview(JsonObject t)
     {
@@ -232,7 +232,7 @@ public partial class Dispatcher
         return true;
     }
 
-    /// <summary><c>watch_auto_review</c>: the review that aiflow started itself. True: it still runs, or its result was just handled.</summary>
+    /// <summary>The review that aiflow started itself. True: it still runs, or its result was just handled.</summary>
     public bool WatchAutoReview(JsonObject t)
     {
         if (JsonRead.Or(t["auto_review"], null) is not JsonObject info)
@@ -299,8 +299,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>record_ci</c>: the CI summary (<c>ci</c>) and the jobs one by one (<c>ci_checks</c>, for the checks window).
-    /// <c>ci_checks</c> stays after the review too. No checks yet: no field.
+    /// The CI summary (<c>ci</c>) and the jobs one by one (<c>ci_checks</c>, for the checks window). <c>ci_checks</c>
+    /// stays after the review too. No checks yet: no field.
     /// </summary>
     public void RecordCi(JsonObject t, JsonObject pr)
     {
@@ -316,7 +316,7 @@ public partial class Dispatcher
         t["ci_checks"] = Ci.Checks(rollup, head, string.IsNullOrEmpty(repo) ? null : $"{repo}/pull/{JsonRead.Str(t["pr"])}/checks");
     }
 
-    /// <summary><c>adv_ready</c>: the PR waits for the review: merged, closed, or the worker already started the review itself.</summary>
+    /// <summary>The PR waits for the review: merged, closed, or the worker already started the review itself.</summary>
     public void AdvReady(JsonObject t)
     {
         var pr = Gh.Pr(PrNumber(t), "state,headRefOid,statusCheckRollup");
@@ -347,14 +347,14 @@ public partial class Dispatcher
         }
     }
 
-    /// <summary><c>review_running</c>: <c>aiflow review</c> of this task runs now: it writes its phase to phase.json while it works.</summary>
+    /// <summary><c>aiflow review</c> of this task runs now: it writes its phase to phase.json while it works.</summary>
     public bool ReviewRunning(JsonObject t)
     {
         var ph = AiflowJson.Read(Path.Combine(Store.Runs, JsonRead.Str(t["id"]), "phase.json"));
         return JsonRead.Truthy(ph) && ProcessInfo.OwnerAlive(ph) != 0;
     }
 
-    /// <summary><c>adv_in_review</c>: the review round: its report, the PR labels and CI, and the state of the worker session.</summary>
+    /// <summary>The review round: its report, the PR labels and CI, and the state of the worker session.</summary>
     public void AdvInReview(JsonObject t)
     {
         var id = JsonRead.Str(t["id"]);
@@ -606,9 +606,9 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>note_review_round</c>: an event in the feed about the result of a review visit: a red PR build, the reviewer's
-    /// findings, the approval. A result after which the task goes to a human or the review repeats by itself writes
-    /// its own event (needs_human, retry). No system notification: nothing is needed from the user here.
+    /// An event in the feed about the result of a review visit: a red PR build, the reviewer's findings, the approval.
+    /// A result after which the task goes to a human or the review repeats by itself writes its own event (needs_human,
+    /// retry). No system notification: nothing is needed from the user here.
     /// </summary>
     public void NoteReviewRound(JsonObject t)
     {
@@ -664,10 +664,10 @@ public partial class Dispatcher
         Emit(t, "review", text, key: $"review:{at}");
     }
 
-    // max(1, int(cfg.get("review_concurrency") or 1))
+    // the setting review_concurrency, at least 1
     private long ReviewLimit => Math.Max(1, Count(Cfg, "review_concurrency"));
 
-    // float(cfg.get("merge_wait_minutes") or 60)
+    // the setting merge_wait_minutes; 60 when it is not set or 0
     private double MergeWaitMinutes => Number(Cfg["merge_wait_minutes"]) is var m && m != 0 ? m : 60;
 
     // the tasks under review other than t, then the ones that wait before it

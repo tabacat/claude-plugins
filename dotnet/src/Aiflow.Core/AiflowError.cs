@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace Aiflow.Core;
 
-/// <summary>An error the engine shows to a person as is (<c>AiflowError</c>): its message is the whole text.</summary>
+/// <summary>An error aiflow shows to a person as is: its message is the whole text.</summary>
 public class AiflowError : Exception
 {
     public AiflowError()
@@ -20,7 +20,7 @@ public class AiflowError : Exception
     }
 }
 
-/// <summary>A pass over the project already runs in another process (<c>TickBusy</c>).</summary>
+/// <summary>A pass over the project already runs in another process.</summary>
 public class TickBusy : AiflowError
 {
     public TickBusy()
@@ -60,9 +60,8 @@ public class QueueBusyError : AiflowError
 }
 
 /// <summary>
-/// The queue pass reached its end, but some tasks failed with an error in the aiflow code (<c>TaskErrors</c>). The
-/// pass handled the other tasks and saved the state. <see cref="Events"/> are the events of this pass: show them as
-/// usual.
+/// The queue pass reached its end, but some tasks failed with an error in the aiflow code. The pass handled the other
+/// tasks and saved the state. <see cref="Events"/> are the events of this pass: show them as usual.
 /// </summary>
 public class TaskErrors : AiflowError
 {
