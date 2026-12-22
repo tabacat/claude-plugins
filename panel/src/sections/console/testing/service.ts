@@ -27,6 +27,9 @@ export class Service {
   /** The answer to an action; it can also be an error or a promise. */
   action: (body: Body) => object | Promise<object> = () => ({});
 
+  /** The service closes a terminal only after this. */
+  closing: Promise<void> | null = null;
+
   constructor(options: Partial<PanelOptions> = {}) {
     this.panel = fakePanel({}, { connections: this.connections, transport: this.#answer, ...options });
   }
@@ -46,6 +49,7 @@ export class Service {
       return answer instanceof Response ? answer : json(answer);
     }
     if (route.startsWith("DELETE /api/terminal/")) {
+      await this.closing;
       const id = decodeURIComponent(route.split("/").at(-1)!);
       this.terminals = this.terminals?.filter((one) => one.id !== id) ?? null;
       return new Response("{}");

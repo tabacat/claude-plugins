@@ -138,7 +138,7 @@ export class Chat {
       if (this.#run !== run) return;
       const status = error instanceof ApiError ? error.status : 0;
       this.phase = status === 404 ? "gone" : "error";
-      if (status !== 403 && status !== 401 && status !== 404) this.#later(HISTORY_RETRY_MS); // with an old token no attempt helps
+      if (status !== 403 && status !== 404) this.#later(HISTORY_RETRY_MS); // with an old token no attempt helps
       return;
     }
     if (this.#run !== run) return;

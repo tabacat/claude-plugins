@@ -77,13 +77,13 @@
   .count { font-size: 11.5px; color: var(--faint); }
   .list {
     position: absolute; z-index: 20; top: 46px; left: 12px; box-sizing: content-box; width: 340px; max-width: calc(100% - 24px); max-height: 420px;
-    overflow-y: auto; padding: 6px; border-radius: 10px; background: var(--surface); box-shadow: 0 12px 32px rgba(20, 30, 22, .22), 0 0 0 1px var(--rule);
+    overflow-y: auto; padding: 6px; border-radius: 10px; background: var(--surface); box-shadow: var(--sh-pop);
   }
   .group { padding: 8px 8px 3px; font-size: 11.5px; font-weight: 600; color: var(--faint); }
   .row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px; text-align: left; }
   .row:hover { background: var(--surface-2); }
   .on, .on:hover { background: var(--live-bg); box-shadow: inset 0 0 0 1px var(--run); }
-  .row :global(.dot:not(.run, .wait, .fail)) { background: #8F978F; }
+  .row :global(.dot:not(.run, .wait, .fail)) { background: var(--st-off); }
   .text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .faint { color: var(--faint); }
   .state { font-size: 11.5px; color: var(--faint); white-space: nowrap; }

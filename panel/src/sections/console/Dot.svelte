@@ -8,7 +8,7 @@
 <span class={["dot", tone, { large }]}></span>
 
 <style>
-  .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #8F978F; }
+  .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--st-off); }
   .large { width: 10px; height: 10px; background: var(--muted); }
   .run { background: var(--run); }
   .wait { background: var(--wait-ring); }

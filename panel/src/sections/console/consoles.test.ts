@@ -131,6 +131,26 @@ describe("opening from other sections", () => {
     expect(service.connections.sockets).toHaveLength(0);
   });
 
+  test.each([
+    ["its own terminal", "t-late", ["t-late"]],
+    ["the same terminal", "t-new", []],
+  ])("a tab that closed and opened again before the answers; the first one brings %s", async (_, first, closed) => {
+    await start();
+    const answers: ((body: object) => void)[] = [];
+    service.action = () => new Promise((resolve) => answers.push(resolve));
+    openCoordinator(service.panel);
+    await settle();
+    void consoles.close(consoles.tabs[0]!);
+    openCoordinator(service.panel);
+    await settle();
+    answers[0]!({ terminal: first, kind: "coordinator" });
+    await settle();
+    answers[1]!({ terminal: "t-new", kind: "coordinator" });
+    await settle();
+    expect(service.closed).toEqual(closed);
+    expect(consoles.tabs.map((tab) => [tab.terminal, tab.state])).toEqual([["t-new", "running"]]);
+  });
+
   test("the coordinator opens by itself when the user has trusted the folder, one time", async () => {
     await start();
     let trusted = false;
@@ -335,6 +355,25 @@ describe("a tab follows its task", () => {
     expect(service.actions).toHaveLength(2);
     expect(service.closed).toEqual(["t-cache-cart-totals"]);
     expect(tabOf("cache-cart-totals")).toMatchObject({ sid: "c-next", terminal: "t-next", state: "running" });
+  });
+
+  test("but not when the user opened its chat while the old terminal closed", async () => {
+    await start();
+    await open("cache-cart-totals");
+    const items = service.items("cache-cart-totals");
+    items.at(-1)!.state = "ended";
+    items.push({ ...items.at(-1)!, key: "work2", sid: "c-next", state: "working", continues: "c-cache-cart-totals-work" });
+    let end = () => undefined as void;
+    service.closing = new Promise((resolve) => (end = resolve));
+    await service.tick();
+    expect(service.closed).toEqual(["t-cache-cart-totals"]);
+    service.action = () => ({ kind: "chat", sid: "c-cache-cart-totals-work" });
+    void consoles.open("open_session", "shop-api", "cache-cart-totals", "c-cache-cart-totals-work");
+    await settle();
+    end();
+    await settle();
+    expect(service.actions).toHaveLength(2);
+    expect(tabOf("cache-cart-totals").kind).toBe("chat");
   });
 
   test("a failed attempt is not made again for the same session", async () => {

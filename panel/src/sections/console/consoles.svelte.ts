@@ -66,6 +66,8 @@ export class Consoles implements TabOwner {
   #consoleShown = false;
   #windows: Windows | null = null;
   #saved = "";
+  /** By the key of a tab: the openings without an answer yet, and the terminals that came for a tab that was closed meanwhile. */
+  readonly #openings = new Map<string, { waiting: number; late: Set<string> }>();
 
   /** The console on screen; null while the column shows the current steps or no console is open. */
   readonly active = $derived.by((): Tab | null => {
@@ -277,14 +279,16 @@ export class Consoles implements TabOwner {
   /** The service chooses how to join the session and answers with its terminal or chat. `quiet`: the tab does it by itself. */
   async open(action: OpenAction, project: string, task: string | null, sid: string | null = null, quiet = false): Promise<void> {
     if (project === HOME) return this.openHome({ quiet });
-    const had = this.get(tabKey(project, task));
+    const key = tabKey(project, task);
+    const had = this.get(key);
     if (had?.busy) return quiet ? undefined : this.show(had);
     if (had) had.busy = true;
+    this.#startOpening(key);
     try {
       const answer = await this.panel.api.action({ action, project, ...(task ? { id: task } : {}), ...(sid ? { sid } : {}), target: "panel" });
-      if (had?.closed) return this.#closeLate(had, answer.terminal);
+      if (had?.closed) return this.#addLate(key, answer.terminal);
       if (await this.#elsewhere(answer.terminal, quiet)) return;
-      if (had?.closed) return this.#closeLate(had, answer.terminal);
+      if (had?.closed) return this.#addLate(key, answer.terminal);
       const tab = this.add(project, task, answer.kind ?? "attach");
       tab.busy = false;
       tab.bind(answer);
@@ -296,12 +300,28 @@ export class Consoles implements TabOwner {
       if (!isSilent(error) && !quiet) toastError(T("Консоль не открылась: ", "The console did not open: ") + (error as Error).message);
     } finally {
       if (had) had.busy = false;
+      this.#endOpening(key);
     }
   }
 
-  /** The user closed the tab before the answer came: the terminal that it brought closes too. */
-  #closeLate(tab: Tab, terminal: string | null | undefined): void {
-    if (!this.get(tab.key)) void closeTerminal(this.panel, terminal ?? null);
+  #startOpening(key: string): void {
+    const opening = this.#openings.get(key) ?? { waiting: 0, late: new Set() };
+    opening.waiting++;
+    this.#openings.set(key, opening);
+  }
+
+  /** The user closed the tab before the answer came: the terminal that it brought must close too. */
+  #addLate(key: string, terminal: string | null | undefined): void {
+    if (terminal) this.#openings.get(key)?.late.add(terminal);
+  }
+
+  /** The user can open the same tab again meanwhile, and the service can give it the same terminal: so the last answer decides. */
+  #endOpening(key: string): void {
+    const opening = this.#openings.get(key);
+    if (!opening || --opening.waiting) return;
+    this.#openings.delete(key);
+    const used = new Set([...this.tabs.map((tab) => tab.terminal), ...movedOut.list()]);
+    for (const terminal of opening.late) if (!used.has(terminal)) void closeTerminal(this.panel, terminal);
   }
 
   /**
@@ -314,13 +334,14 @@ export class Consoles implements TabOwner {
     if (tab.busy) return show();
     if (!auto) tab.trustRetried = false;
     tab.busy = true;
+    this.#startOpening(tab.key);
     if (tab.state !== "running") Object.assign(tab, { conn: "connecting", state: "exited" });
     show();
     try {
       const answer = await this.panel.api.action({ action: "open_orchestrator", home: true, target: "panel" });
-      if (tab.closed) return this.#closeLate(tab, answer.terminal);
+      if (tab.closed) return this.#addLate(tab.key, answer.terminal);
       if (await this.#elsewhere(answer.terminal, quiet)) return this.#remove(tab);
-      if (tab.closed) return this.#closeLate(tab, answer.terminal);
+      if (tab.closed) return this.#addLate(tab.key, answer.terminal);
       tab.busy = false;
       tab.bind(answer);
       if (answer.trust) {
@@ -331,6 +352,7 @@ export class Consoles implements TabOwner {
       if (!isSilent(error)) toastError(T("Координатор не открылся: ", "The coordinator did not open: ") + (error as Error).message);
     } finally {
       tab.busy = false;
+      this.#endOpening(tab.key);
     }
   }
 
@@ -417,6 +439,7 @@ export class Consoles implements TabOwner {
       this.#consoleShown = ui.console = true;
       ui.consoleWide = !!saved.wide;
     }
+    if (docked && innerWidth < WIDE) ui.drawer = true; // the user pressed "Back to the panel": the console must be on screen
     docked?.focus();
     this.#restored = true;
     if (this.panel.store.state) this.#tick();
@@ -485,7 +508,7 @@ export class Consoles implements TabOwner {
     if (act === "end") return;
     if (tab.terminal) await tab.detach();
     // While the terminal closed the user could have opened something else in this tab.
-    if (tab.closed || tab.busy || tab.sid !== sid || tab.terminal) return;
+    if (tab.closed || tab.busy || tab.kind !== "attach" || tab.sid !== sid || tab.terminal) return;
     await this.open("open_session", tab.project, tab.task, sid, true);
   }
 }

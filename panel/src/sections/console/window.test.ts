@@ -79,6 +79,7 @@ test("without a panel the window becomes one, with this tab shown", async () => 
   await settle(1500);
   expect(replace).toHaveBeenCalledWith("/");
   stop!();
+  vi.stubGlobal("innerWidth", 800);
   const next = new Service();
   next.terminals = [terminal("t2", "csv-export"), terminal("t1", "cache-cart-totals")];
   expect(sessionStorage.getItem("aiflow.consoles.dock")).toBe("t|shop-api|cache-cart-totals");
@@ -86,6 +87,7 @@ test("without a panel the window becomes one, with this tab shown", async () => 
   stop = consoles.start();
   await settle(500);
   expect(consoles.active?.task).toBe("cache-cart-totals");
+  expect(next.panel.ui.drawer).toBe(true); // a narrow window shows the column only in the drawer
   expect(sessionStorage.getItem("aiflow.consoles.dock")).toBeNull();
 });
 

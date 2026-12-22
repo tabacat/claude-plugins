@@ -106,13 +106,15 @@ describe("the stream", () => {
     chat.bind("s1");
     await settle();
     expect(chat.phase).toBe("gone");
-    service.histories.s2 = json({ error: "broken" }, 500);
-    chat.bind("s2");
-    await settle();
-    expect(chat.phase).toBe("error");
-    service.histories.s2 = history([text("back")]);
-    await settle(3000);
-    expect(chat.phase).toBe("ready");
+    for (const status of [500, 401]) {
+      service.histories[status] = json({ error: "broken" }, status);
+      chat.bind(String(status));
+      await settle();
+      expect(chat.phase).toBe("error");
+      service.histories[status] = history([text("back")]);
+      await settle(3000);
+      expect(chat.phase).toBe("ready");
+    }
     service.histories.s3 = json({}, 403);
     chat.bind("s3");
     await settle();
