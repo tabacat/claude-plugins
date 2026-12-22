@@ -49,7 +49,7 @@
     background: var(--surface); color: var(--ink); cursor: pointer;
   }
   button:hover { background: var(--surface-2); }
-  .place { flex: 1; min-height: 0; padding: 12px 14px; background: #181C19; color: #AEB6AF; font: 12.5px/1.55 "JetBrains Mono", var(--mono); }
+  .place { flex: 1; min-height: 0; padding: 12px 14px; background: var(--term-bg); color: var(--term-muted); font: 12.5px/1.55 "JetBrains Mono", var(--mono); }
   .titlebar {
     -webkit-app-region: drag; min-height: env(titlebar-area-height, 40px);
     padding-right: max(12px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px))));

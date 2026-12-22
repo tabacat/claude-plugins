@@ -10,22 +10,20 @@
   нода, hub), его установщики (Velopack `Setup.exe` для Windows, `dotnet/install.sh` для Linux) и выпуски
   `<версия>` (до 2.0 — `app-v<версия>`). Карта проектов — `dotnet/README.md` и `dotnet/ARCHITECTURE.md`.
 - `dotnet/src/Aiflow.Core/AppFiles/` — встроенные тексты: `prompts/` (промпты планировщика), `templates/` (файлы
-  `aiflow init` и промпты ревьюера); `dotnet/src/Aiflow.Web/Panel/ui.html` — разметка страницы панели, её стили —
-  `Panel/web/css/*.css`, её код — ES-модули `Panel/web/js/*.js` (вход `main.js`, общее изменяемое состояние — объект
-  `S` из `state.js`); `dotnet/src/Aiflow.Web/Panel/web/` — также значки, шрифты, манифесты PWA панели,
-  `vendor/` (xterm.js, addon-fit и addon-webgl с лицензиями для консоли панели: PTY в службе, `Aiflow.Service/Terminal/`).
+  `aiflow init` и промпты ревьюера); `dotnet/src/Aiflow.Web/Panel/web/` — значки и манифесты PWA панели. Сама страница
+  панели — сборка `panel/` (ниже); терминалы её консоли — PTY в службе, `Aiflow.Service/Terminal/`.
   `AppFiles/home/aiflow-home.md` — скилл координатора aiflow (`Aiflow.Queue/HomeCoordinator`: чат Claude в домашней
   папке aiflow, кнопка «Координатор» панели); пишется в `<home>/.claude/skills/aiflow-home/SKILL.md`.
   Терминалы Windows работают на встроенном ConPTY: `conpty.dll` и `x64\`/`arm64\OpenConsole.exe` лежат файлами рядом
   с `aiflow.exe` (`KeepConPtyOutOfBundle` в `Aiflow.csproj`); без них Porta.Pty берёт системный conhost, и `dotnet run`
   тоже его использует (в службе одна строка журнала называет хост).
-  Вкладку консоли можно вынести в окно: `/terminal/<id>` (только локальная панель) — та же `ui.html` в режиме одной
+  Вкладку консоли можно вынести в окно: `/terminal/<id>` (только локальная панель) — та же страница в режиме одной
   консоли; окно и панель договариваются через `BroadcastChannel("aiflow-terminal")`, вынесенные id — в
   `localStorage["aiflow.consoles.out"]`; закрытие окна закрывает консоль (`DELETE /api/terminal/{id}`).
   Агентские CLI машины: каталог и ключ `tools` файла службы — `Aiflow.Core/CliTools/` (`CliCatalog`, `CliToolConfig`;
   ключи машины `tools` и `tools_setup` в проекты не копируются), проверки версий, входа и моделей с кэшем на 60 с —
   `Aiflow.Service/CliTools/CliDetector`, действия карточки «Инструменты» и мастера первого запуска —
-  `Actions/PanelActions.Tools.cs`, разметка — `Panel/web/js/tools.js` (только локальная панель).
+  `Actions/PanelActions.Tools.cs`, разметка — `panel/src/sections/settings/` (только локальная панель).
 - `plugins/aiflow/cli/` — плагин aiflow для других агентских CLI (ручная работа в них): `codex/` (локальный
   маркетплейс и плагин Codex), `gemini/`, `qwen/` (расширения), `opencode/` (агент), общий `AIFLOW.md`; навыки —
   общие `plugins/aiflow/skills/`. Приложение встраивает их с префиксом `plugin/` (`AppFiles.PluginFiles`) и пишет
@@ -46,9 +44,10 @@
   Одна служба на домашнюю папку: мьютекс `Global\aiflow-service-<ключ>` и канал `aiflow-<ключ>` (ключ — начало
   SHA-256 пути домашней папки); клиенты и оболочка не открывают окно сами, а шлют службе `show` (`ping`, `stop`,
   `panel_link`).
-- `panel/` — новая панель на Svelte 5 (TypeScript, Vite, Storybook), перенос `dotnet/src/Aiflow.Web/Panel`. Приложение её пока
-  не отдаёт, в релиз она не входит; CI (задание `panel`) проверяет её на Windows и Linux. Команды, папки и правила разделов —
-  в `panel/README.md`.
+- `panel/` — страница панели на Svelte 5 (TypeScript, Vite, Storybook). Сборка `Aiflow.Web` сама собирает её на Node 24.2+ и
+  встраивает `panel/dist` в приложение (`Aiflow.Web/Panel.targets`; повторно — только после изменений в `panel/`; готовую
+  сборку даёт `-p:PanelDist=<папка>`, так делают Dockerfile). Команды, папки, правила разделов и Storybook — в `panel/README.md`.
+- `tools/readme-shots/` — скрипт, который снимает скриншоты панели для README с демо-панели.
 - `dotnet/protocol/` — контракт протокола нода ↔ сервер v1: JSON Schema, примеры, вектор подписи (проверяют тесты hub в `dotnet/tests`).
 - `plugins/aiflow/` — плагин, только тексты: без бинарника и скриптов, хуки и мониторы вызывают `aiflow` из PATH.
 - `plugins/aiflow/agents/` — агенты: orchestrator, planner, worker, session, explorer, researcher (`worker.md` встроен в приложение).
@@ -113,12 +112,12 @@
   `planner_context`, `worker_context`, у opencode всегда 200K, у остальных 500K); выбранный в панели
   (`session_window`, `window_source: "session"`) пробуждение не перезаписывает. Codex, кроме того, сам сжимает историю
   посреди хода на `model_auto_compact_token_limit` (порог записи на момент запуска держателя). Состав контекста —
-  событие `context`, только то, что сообщил CLI; окно «Контекст» чата (`js/chat-context.js`) считает долю от порога, а
+  событие `context`, только то, что сообщил CLI; окно «Контекст» чата (`panel/src/sections/console/chat/`) считает долю от порога, а
   не от окна модели. Antigravity CLI, Cursor CLI и Qwen Code сжать контекст по команде не умеют: порог для них не задаётся
   (`compact: false`). Так же, если версия CLI ответила, что не знает маршрута сжатия: держатель помнит её в
   `compact_missing` и пробует снова только после обновления CLI. Простаивающую сессию держатель закрывает (`session_idle_minutes`). Панель читает лог через
   `GET /api/session/<sid>/history` и `…/events` (SSE), команды шлёт действиями `session_*`: вкладка консоли такой
-  сессии — чат (`Panel/web/js/chat.js`, `css/chat.css`) вместо xterm; `open_session` отвечает `kind: "chat"`, строки
+  сессии — чат (`panel/src/sections/console/chat/`) вместо xterm; `open_session` отвечает `kind: "chat"`, строки
   шагов держателя несут `chat: true`. Консоль CLI —
   `aiflow session-events <sid> --follow`. Поправка к работающей сессии уходит в неё сообщением; Qwen Code
   и Cursor CLI сообщение посреди хода не берут (`HolderCli.SteersMidTurn`): поправку отдаёт хук входящих (у Cursor

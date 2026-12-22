@@ -89,6 +89,17 @@ describe("busy", () => {
     expect(localStorage.getItem("aiflow.busy")).not.toContain("elsewhere");
   });
 
+  test.each([
+    [{ queued: true }, "The cancel applies after the current queue pass"],
+    [{ warnings: ["the PR is still open"] }, "Cancelled, but: the PR is still open"],
+    [{ cancelled: ["a", "b", "c"] }, "Tasks cancelled: 3"],
+  ])("a cancel says how it went: %o", async (result, text) => {
+    action.mockReturnValue(json(result));
+    const { actions } = await open();
+    await actions.act({ action: "cancel", project, id: task.id });
+    expect(toasts.text).toBe(text);
+  });
+
   test("the mark survives a reload and reaches the other windows", async () => {
     const first = await open();
     await first.actions.act({ action: "retry", project, id: task.id });

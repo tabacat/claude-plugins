@@ -1,17 +1,15 @@
-# The aiflow panel in Svelte
+# The aiflow panel
 
-A rewrite of the panel in `dotnet/src/Aiflow.Web/Panel` (`ui.html`, `web/`). **The app does not serve it yet**: users get the old
-panel until the switch. The look and the behaviour are the ones of the old panel, `aiflow ui --demo` is the reference.
+The page of the aiflow panel: Svelte 5, TypeScript, Vite, Storybook. The local service, the server, the installed app and the window of
+the desktop app all show it.
 
-The port started from commit `2dc1400ff89d948d6dfcca0398e36b5c33eaf6af`. Later changes of the old panel are not here; to see them:
-
-```
-git log 2dc1400ff89d948d6dfcca0398e36b5c33eaf6af.. -- dotnet/src/Aiflow.Web/Panel
-```
+The app contains the build of this folder. `dotnet build` and `dotnet run` make it themselves
+(`dotnet/src/Aiflow.Web/Panel.targets`) when something here has changed: `npm ci` after a change of the lock file, then `npm run build`. The
+backend serves `dist/index.html` with its values in place of `__AIFLOW_*__`, `dist/assets` and `dist/licenses`.
 
 ## Commands
 
-Node 24. All commands run in `panel/`, after `npm ci`.
+Node 24.2 or newer. All commands run in `panel/`, after `npm ci`.
 
 | Command | What it does |
 | --- | --- |
@@ -46,7 +44,7 @@ The dev server asks the backend for the page on each load and puts its token, mo
 | `src/frame` | the page: header, three columns, tabs, drawer, strip, banner, first load, no projects |
 | `src/sections/<name>` | the content; one entry point `index.ts` for each section |
 | `src/fixtures` | captured states and answers, and a panel without a backend, for stories and tests |
-| `dev`, `scripts`, `.storybook` | dev server, build check and capture, Storybook |
+| `dev`, `scripts`, `.storybook` | dev server; build for the app, build check, licences and capture; Storybook |
 
 ## Rules for a section
 
@@ -62,7 +60,7 @@ The dev server asks the backend for the page on each load and puts its token, mo
    focus, selection and scroll.
 6. Types of `/api/state`, the actions of the queue and commands are in `src/lib/types.ts`. The request and the answer of a route or an action
    that only one section uses have their types in that section: `api.action` takes any request with an `action`.
-7. `localStorage` keys keep the names and formats of the old panel. Read and write them with `src/lib/storage.ts`.
+7. The names and formats of the `localStorage` keys must not change: browsers of the users have them. Read and write them with `src/lib/storage.ts`.
 8. Windows of a section go into its `…Windows` component: the frame keeps it mounted over every tab. A component inside a tab or the right
    column can be hidden together with its place.
 
@@ -91,12 +89,19 @@ Good to know:
   own `Escape`.
 - Event streams, sockets and the channel between windows go through `panel.connections`, not through `EventSource` and `WebSocket` directly. In a
   test or a story `FakeConnections` from `src/fixtures/connections.ts` takes their place.
-- xterm.js is a chunk of its own and loads with the first terminal. Its licences are in `src/sections/console/terminal/licenses`.
+- xterm.js is a chunk of its own and loads with the first terminal. A page that stays open over an update of the app does not find that
+  chunk any more: the console then says so and offers to reload the page.
+- The build puts the licences of the fonts, xterm.js and Svelte into `dist/licenses` (`scripts/licenses.ts`). A new package or font in the
+  page needs its licence there.
 - The server refuses the settings actions of a computer (`get_tools`, `get_machine_settings`, `check_update` and others). A section asks for them only
   when `panel.server` is false.
 - The project settings have no list of options in the panel: the service sends the sections, the texts and the defaults.
 
 ## Stories
+
+`npm run storybook` opens every section and every part of the kit without a backend. In an aiflow task start it with
+`aiflow serve <task id> --name storybook --dir panel -- npm run storybook -- --port {port} --exact-port`: a direct link to a story is
+`<address>/?path=/story/<story id>`.
 
 `*.stories.svelte` with `defineMeta` from `@storybook/svelte-vite`. The toolbar has the theme, the language and the mode. A story of a section makes its
 panel with `fakePanel` and `fixture` from `src/fixtures`: see `src/frame/FrameStage.svelte`,

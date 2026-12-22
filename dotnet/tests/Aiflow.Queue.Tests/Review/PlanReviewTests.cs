@@ -107,6 +107,7 @@ public sealed class PlanReviewMainTests : RussianTests
         Assert.Contains("сделать экспорт в CSV", brief, StringComparison.Ordinal); // the reviewer checks the plan against it
         Assert.Contains("- b: Импорт", brief, StringComparison.Ordinal); // the tasks in work, for overlaps
         Assert.DoesNotContain("- c:", brief, StringComparison.Ordinal); // finished ones do not matter
+        Assert.Contains("draft: …", brief, StringComparison.Ordinal); // the branch can hold a UI draft: not the work itself
         Assert.StartsWith(PlanReview.Marker, _f.Comments[0], StringComparison.Ordinal);
         Assert.Contains(Comments.Markers, m => _f.Comments[0].Contains(m, StringComparison.Ordinal)); // not a human comment
     }

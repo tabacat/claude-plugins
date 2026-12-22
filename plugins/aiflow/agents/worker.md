@@ -108,6 +108,10 @@ what the planner found (files, locations, how to check). Do not repeat that sear
      `components/ui/`. Do not guess the style from adjacent pages. If the artifact cannot be read
      (no claude.ai login, no access, artifacts disabled, a dead link), stop and report
      `--status blocked` with the cause. Never publish, update or delete artifacts.
+     When the section "UI" names stories of a draft, the commit `draft: <id>` in the branch has the
+     component. That draft is the design: connect this component, do not make a second one, and keep
+     its stories up to date. A difference in look needs a remark of the user or a reason in
+     "Decisions". The draft is not approved separately: do not ask for it.
    - Obey "Tool calls" above: all edits of one file, and edits of related files, in one message.
    - The session compacts its context when it becomes large. After a compaction, read the
      plan again (`gh pr view <number>`) and `git status`, then continue.

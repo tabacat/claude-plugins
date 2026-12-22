@@ -8,7 +8,7 @@ import { Chat } from "./chat/chat.svelte.ts";
 import ChatView from "./chat/ChatView.svelte";
 import { openCoordinator, openedSession, openProjectChat, openSession } from "./index.ts";
 import { event, history, resetPage, Service, settle, terminal } from "./testing/service.ts";
-import { terminals } from "./testing/xterm.ts";
+import { page, terminals } from "./testing/xterm.ts";
 import Lightbox from "./terminal/Lightbox.svelte";
 
 vi.mock("./terminal/xterm.ts", () => import("./testing/xterm.ts"));
@@ -30,8 +30,8 @@ describe("the console on the page", () => {
   const names = () => tabs().map((tab) => tab.dataset.key!.split("|").at(-1));
   const menuItem = (name: string) => fireEvent.click(screen.getByRole("menuitem", { name }));
 
-  async function open() {
-    service = new Service();
+  async function open(options: ConstructorParameters<typeof Service>[0] = {}) {
+    service = new Service(options);
     service.terminals = ["cache-cart-totals", "csv-export", "dark-mode"].map((task) => terminal(`t-${task}`, task));
     localStorage.setItem("aiflow.consoles", JSON.stringify({ tabs: [], mode: "tabs" }));
     render(Frame, { panel: service.panel });
@@ -107,6 +107,37 @@ describe("the console on the page", () => {
     expect(terminals.map((term) => term.host.parentElement)).toEqual(hosts);
   });
 
+  test("a page that is older than the app says so and reloads only by the button", async () => {
+    page.fails = true;
+    const reload = vi.fn();
+    await open({ reload });
+    expect(screen.getByText(/The panel was updated while this page was open/)).toBeTruthy();
+    expect(reload).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  test("the coordinator that waits for trust says so too: there is no console to answer in", async () => {
+    await open();
+    page.fails = true;
+    service.action = ({ action }) => (action === "home_trusted" ? { trusted: false } : { terminal: "t-trust", kind: "trust", trust: true });
+    openCoordinator(service.panel);
+    await settle();
+    expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
+    expect(screen.queryByText(/answer the prompt in the console below/)).toBeNull();
+  });
+
+  test("a task that has not started says what it waits for", async () => {
+    await open();
+    Object.assign(service.task("dark-mode"), { state: "new", session: null, sessions: [], session_steps: { items: [], rounds: [] }, waits_for: ["csv-export (merge)"] });
+    await service.tick();
+    await fireEvent.click(screen.getByRole("button", { name: "Close console dark-mode" }));
+    openSession(service.panel, "shop-api", "dark-mode");
+    await settle();
+    expect(screen.getByText("◆ Does not start until this is ready: csv-export")).toBeTruthy();
+    expect(screen.getByText(/not started yet/)).toBeTruthy();
+  });
+
   test("the server has no console and opens no connection", async () => {
     service = new Service({ mode: "server" });
     render(Frame, { panel: service.panel });
@@ -121,7 +152,7 @@ describe("the console on the page", () => {
     expect(service.calls.filter((call) => call.route.startsWith("POST "))).toEqual([]);
     expect(service.connections.channels).toBe(0);
     expect(service.connections.sockets).toHaveLength(0);
-    expect(service.calls.some((call) => call.route === "GET /api/terminals")).toBe(false);
+    expect(service.calls.some((call) => ["GET /api/terminals", "POST /api/panel-log"].includes(call.route))).toBe(false);
   });
 });
 

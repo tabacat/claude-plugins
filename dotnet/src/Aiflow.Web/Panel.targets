@@ -1,0 +1,86 @@
+<Project>
+  <!-- The panel page (panel/ of the repository, Svelte) as embedded files of this assembly: panel/index.html, panel/assets/*
+       and panel/licenses/*.
+
+       The build makes panel/dist itself with Node 24.2 or newer and npm, only when a file of panel/ has changed, appeared or gone since
+       the last good build: the script writes the list of the files and their hashes into dist/.inputs as its last step.
+       -p:PanelDist=<folder> (absolute, or relative to the current directory) embeds a ready build and needs no Node: the
+       Dockerfiles use it.
+       Editors and `dotnet format` load the project with a design-time build: it neither builds nor embeds the panel. -->
+  <PropertyGroup>
+    <PanelRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', '..', 'panel'))</PanelRoot>
+    <_PanelDist>$(PanelRoot)dist/</_PanelDist>
+    <_PanelDist Condition="'$(PanelDist)' != ''">$([MSBuild]::NormalizeDirectory('$(MSBuildStartupDirectory)', '$(PanelDist)'))</_PanelDist>
+    <_PanelSkip Condition="'$(DesignTimeBuild)' == 'true' Or '$(SkipCompilerExecution)' == 'true' Or '$(NoBuild)' == 'true'">true</_PanelSkip>
+  </PropertyGroup>
+
+  <Target Name="FindPanelChanges" Condition="'$(_PanelSkip)' != 'true' And '$(PanelDist)' == ''">
+    <PropertyGroup>
+      <_PanelInputs>$(MSBuildProjectDirectory)/$(IntermediateOutputPath)panel.inputs</_PanelInputs>
+    </PropertyGroup>
+    <ItemGroup>
+      <_PanelInput Include="$(PanelRoot)src/**;$(PanelRoot)dev/**;$(PanelRoot)scripts/**" Exclude="$(PanelRoot)**/*.test.ts;$(PanelRoot)**/*.stories.svelte" />
+      <_PanelInput Include="$(PanelRoot)index.html;$(PanelRoot)package.json;$(PanelRoot)package-lock.json;$(PanelRoot)tsconfig.json;$(PanelRoot)vite.config.ts" />
+    </ItemGroup>
+    <GetFileHash Files="@(_PanelInput)">
+      <Output TaskParameter="Items" ItemName="_PanelHashed" />
+    </GetFileHash>
+    <ReadLinesFromFile File="$(_PanelDist).inputs" Condition="Exists('$(_PanelDist).inputs')">
+      <Output TaskParameter="Lines" ItemName="_PanelBuilt" />
+    </ReadLinesFromFile>
+    <!-- Two sets, not two texts: the order of a glob is not fixed. -->
+    <ItemGroup>
+      <_PanelNow Include="@(_PanelHashed->'%(FileHash) %(Identity)')" />
+      <_PanelChange Include="@(_PanelNow)" Exclude="@(_PanelBuilt)" />
+      <_PanelChange Include="@(_PanelBuilt)" Exclude="@(_PanelNow)" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_PanelInputs)" Lines="@(_PanelNow)" Overwrite="true" Condition="'@(_PanelChange)' != ''" />
+  </Target>
+
+  <Target Name="BuildPanel" Condition="'@(_PanelChange)' != ''">
+    <!-- npm and Vite print lines that look like compiler errors and warnings: the output is not parsed. -->
+    <Exec Command="node --version" ConsoleToMSBuild="true" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true"
+          StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_PanelNode" />
+    </Exec>
+    <PropertyGroup>
+      <_PanelNodeOk>$([System.Text.RegularExpressions.Regex]::IsMatch('$(_PanelNode)', '^v(24\.([2-9]|\d\d)|2[5-9]\.|[3-9]\d\.|\d{3,}\.)'))</_PanelNodeOk>
+      <_PanelNodeFound>none</_PanelNodeFound>
+      <_PanelNodeFound Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(_PanelNode)', '^v\d'))">$(_PanelNode)</_PanelNodeFound>
+    </PropertyGroup>
+    <Error Condition="'$(_PanelNodeOk)' != 'True'"
+           Text="The build of the panel needs Node.js 24.2 or newer with npm (found: $(_PanelNodeFound)). Install it from https://nodejs.org and build again, or give a ready build of panel/ with -p:PanelDist=&lt;folder&gt;." />
+    <Message Importance="high" Text="Building the panel in $(PanelRoot)" />
+    <Exec Command="node scripts/build-for-app.ts &quot;$(_PanelInputs)&quot;" WorkingDirectory="$(PanelRoot)" ConsoleToMSBuild="true" IgnoreExitCode="true"
+          IgnoreStandardErrorWarningFormat="true" StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ExitCode" PropertyName="_PanelExit" />
+      <Output TaskParameter="ConsoleOutput" ItemName="_PanelOutput" />
+    </Exec>
+    <Error Condition="'$(_PanelExit)' != '0'" Text="The panel was not built:%0A@(_PanelOutput, '%0A')" />
+  </Target>
+
+  <Target Name="EmbedPanel" BeforeTargets="AssignTargetPaths" DependsOnTargets="FindPanelChanges;BuildPanel" Condition="'$(_PanelSkip)' != 'true'">
+    <Error Condition="!Exists('$(_PanelDist)index.html')" Text="No build of the panel in $(_PanelDist): index.html is missing." />
+    <!-- Here and not at the top of the project: on a clean checkout there is no dist before the target above. -->
+    <ItemGroup>
+      <_PanelAsset Include="$(_PanelDist)assets/*" />
+      <_PanelLicense Include="$(_PanelDist)licenses/*" />
+      <_PanelFile Include="$(_PanelDist)index.html" LogicalName="panel/index.html" />
+      <_PanelFile Include="@(_PanelAsset)" LogicalName="panel/assets/%(Filename)%(Extension)" />
+      <_PanelFile Include="@(_PanelLicense)" LogicalName="panel/licenses/%(Filename)%(Extension)" />
+      <EmbeddedResource Include="@(_PanelFile)" WithCulture="false" />
+    </ItemGroup>
+    <!-- The compiler runs again when the set of files or a file has changed, also to an older one (another PanelDist). -->
+    <GetFileHash Files="@(_PanelFile)">
+      <Output TaskParameter="Items" ItemName="_PanelEmbedded" />
+    </GetFileHash>
+    <PropertyGroup>
+      <_PanelEmbeddedList>$(IntermediateOutputPath)panel.embedded</_PanelEmbeddedList>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_PanelEmbeddedList)" Lines="@(_PanelEmbedded->'%(FileHash) %(LogicalName)')" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <CustomAdditionalCompileInputs Include="$(_PanelEmbeddedList)" />
+      <FileWrites Include="$(_PanelEmbeddedList);$(_PanelInputs)" />
+    </ItemGroup>
+  </Target>
+</Project>

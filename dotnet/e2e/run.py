@@ -26,6 +26,7 @@ import io
 import ipaddress
 import json
 import os
+import re
 import shutil
 import socket
 import ssl
@@ -197,6 +198,14 @@ class Api:
             parsed = raw.decode("utf-8", "replace")[:300]
         return status, parsed
 
+    def text(self, path: str) -> tuple[str, str]:
+        """The content type and the whole text of a page or a file; anything but 200 fails the step."""
+        try:
+            with self.opener.open(BASE + path, timeout=30) as r:
+                return r.headers.get("Content-Type") or "", r.read().decode("utf-8")
+        except urllib.error.HTTPError as e:
+            raise StepFailed(f"GET {path} answered {e.code}") from e
+
     def expect(self, method: str, path: str, body=None, statuses=(200,), timeout: float = 30) -> Any:
         status, data = self.call(method, path, body, timeout)
         if status not in statuses:
@@ -331,6 +340,19 @@ def check_engine() -> None:
     log(line)
 
 
+def check_panel(api: Api) -> None:
+    """The signed-in user gets the panel page, and the script and the style that it names come from the image too."""
+    kind, page = api.text("/")
+    files = re.findall(r'(?:src|href)="(/assets/[^"]+\.(?:js|css))"', page)
+    if not kind.startswith("text/html") or "__AIFLOW_" in page or {f.rsplit(".", 1)[1] for f in files} != {"js", "css"}:
+        raise StepFailed(f"GET / is not the panel page ({kind}, files {files}): {page[:500]}")
+    for file in files:
+        kind, text = api.text(file)
+        if not kind.startswith("text/javascript" if file.endswith(".js") else "text/css") or not text:
+            raise StepFailed(f"GET {file} answered {kind} with {len(text)} characters")
+    log(f"the panel page and {len(files)} files of it")
+
+
 def scenario() -> None:
     log(f"building and starting the services (project {PROJECT}, port {PORT}, node image {NODE_IMAGE}"
         + (f", server image {SERVER_IMAGE}" if SERVER_IMAGE else "") + ")")
@@ -355,6 +377,7 @@ def scenario() -> None:
     if session.get("user") != USER or not session.get("token"):
         raise StepFailed(f"GET /api/session after the test sign-in: {session}")
     api.token = session["token"]
+    check_panel(api)
 
     step(1, "aiflow node join")
     p = node_cli("node", "join", ORIGIN, "--name", NODE_NAME, check=False)

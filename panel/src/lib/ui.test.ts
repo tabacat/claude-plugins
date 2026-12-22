@@ -138,6 +138,8 @@ describe("language and format", () => {
   test("tokens, money and durations", () => {
     expect([tokens(950), tokens(12_400), tokens(3_440_000), tokens(null)]).toEqual(["950", "12k", "3.4M", "0"]);
     expect([money(0), money(0.004), money(1.5), money(250), money(null)]).toEqual(["$0", "$0.004", "$1.50", "$250", "—"]);
+    for (const wrong of ["12", "<u>7</u>", true, [7], { a: 7 }, NaN, undefined])
+      expect([number(wrong), tokens(wrong), money(wrong), rowMoney(wrong)]).toEqual(["0", "0", "—", "—"]);
     expect([rowMoney(0.31), rowMoney(0.004)]).toEqual(["$0.31", "$0.004"]);
     expect([duration(0.4), duration(150), duration(4320)]).toEqual(["under a minute", "2.5 h", "3.0 d"]);
     expect([cacheHit({ input: 10, cache_read: 80, cache_write: 10 }), cacheHit(null)]).toEqual(["80%", "—"]);

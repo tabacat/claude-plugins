@@ -156,6 +156,13 @@
   --stage-review: light-dark(#1F4FA8, #6F9BF0);
   --stage-merge: var(--hook-ok);
   --sh-tip: 0 2px 8px rgba(0, 0, 0, .12);
+  /* The place of a terminal, dark in both themes; terminal/xterm.ts gives the same background and text to xterm.js */
+  --term-bg: #181C19;
+  --term-ink: #E3E7E3;
+  --term-muted: #AEB6AF;
+  --term-line: #4A534C;
+  --term-hover: #262C27;
+  --term-blocked: #B49CE8;
   /* The background of a project group in the list */
   --grp-bg: light-dark(#F5F6F4, #1F2621);
 }

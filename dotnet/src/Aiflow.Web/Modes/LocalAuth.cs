@@ -64,9 +64,9 @@ public sealed class LocalAuth(string token, int port, bool service = true, DemoP
     }
 
     /// <summary>
-    /// The paths that need no sign-in: the sign-in itself, the files of the installed app and the styles, modules and
-    /// fonts of the page, which hold no data (a browser asks for some of them without cookies). Exact and case-sensitive:
-    /// any other spelling needs the sign-in.
+    /// The paths that need no sign-in: the sign-in itself, the files of the installed app, and the built files and licences
+    /// of the page, which hold no data (a browser asks for some of them without cookies). Exact and case-sensitive: any
+    /// other spelling needs the sign-in.
     /// </summary>
     public static bool IsPublic(string path)
     {
@@ -76,8 +76,7 @@ public sealed class LocalAuth(string token, int port, bool service = true, DemoP
         }
 
         var parts = path.Split('/');
-        return parts is ["", ("fonts" or "vendor" or "css" or "js"), { Length: > 0 }]
-            or ["", "terminal", ("fonts" or "vendor" or "css" or "js"), { Length: > 0 }]
+        return parts is ["", ("assets" or "licenses"), { Length: > 0 }]
             || (parts is ["", var icon] && icon.StartsWith("icon-", StringComparison.Ordinal) && icon.EndsWith(".png", StringComparison.Ordinal));
     }
 

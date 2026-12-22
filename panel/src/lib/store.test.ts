@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { fakePanel, fixture, json } from "../fixtures/index.ts";
+import { toasts } from "../kit/toast.svelte.ts";
 import type { Panel } from "./panel.svelte.ts";
 import { lang, setLang } from "./lang.svelte.ts";
 import type { PanelState } from "./types.ts";
@@ -88,6 +89,22 @@ test("a change that /api/wait reports is loaded at once; after a failure the cou
   expect(waits).toHaveLength(3);
   await vi.advanceTimersByTimeAsync(5000);
   expect(waits.at(-1)!.url).toBe("/api/wait");
+});
+
+test("the merge of the last live task is announced once: the board becomes empty", async () => {
+  const now = fixture("board");
+  const project = now.projects.find(({ tasks }) => tasks?.length)!;
+  const task = project.tasks!.find(({ state }) => !["merged", "done", "cancelled"].includes(state))!;
+  project.tasks = [task];
+  now.projects = [project];
+  await start(fakePanel({ "GET /api/state": () => structuredClone(now) }));
+  toasts.text = "";
+  task.state = "merged";
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(toasts.text).toBe(`Task ${task.id} is merged`);
+  toasts.text = "";
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(toasts.text).toBe("");
 });
 
 test("the server has no /api/wait", async () => {

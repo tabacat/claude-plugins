@@ -3,8 +3,16 @@
 #                   The image has no Python.
 #   python-legacy — an old node: plugins/aiflow/ of the last commit with the Python engine, from the build context
 #                   `legacy` that run.py makes with `git archive`. Protocol v1 still has to serve it.
-# Build context: the repository root (Dockerfile.dockerignore next to this file lets in only the .NET build inputs and
+# Build context: the repository root (Dockerfile.dockerignore next to this file lets in only the build inputs of the app and
 # the entrypoint). Both targets keep git and openssl: the certs service runs this image and make-certs.sh needs openssl.
+
+# The page of the panel (panel/). Its files are the same for every platform.
+FROM --platform=$BUILDPLATFORM node:24-slim AS panel
+WORKDIR /panel
+COPY panel/package.json panel/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY panel/ ./
+RUN npm run build
 
 # The executable as the publish job builds it: self-contained single file for the platform of the image.
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS dotnet-build
@@ -15,8 +23,9 @@ COPY dotnet/src/ src/
 COPY plugins/aiflow/agents/ /src/plugins/aiflow/agents/
 COPY plugins/aiflow/skills/ /src/plugins/aiflow/skills/
 COPY plugins/aiflow/cli/ /src/plugins/aiflow/cli/
+COPY --from=panel /panel/dist/ /panel-dist/
 RUN case "${TARGETARCH:-amd64}" in arm64) rid=linux-arm64 ;; *) rid=linux-x64 ;; esac \
-    && dotnet publish src/Aiflow/Aiflow.csproj -c Release -r "$rid" -o /out
+    && dotnet publish src/Aiflow/Aiflow.csproj -c Release -r "$rid" -p:PanelDist=/panel-dist -o /out
 
 FROM debian:bookworm-slim AS dotnet
 RUN apt-get update \

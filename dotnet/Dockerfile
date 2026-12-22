@@ -1,5 +1,14 @@
 # Build context: the repository root (`docker build -f dotnet/Dockerfile .`). The app embeds texts of the plugin from
 # the same commit (agents/, skills/, cli/); Dockerfile.dockerignore lets in only the build inputs.
+
+# The page of the panel (panel/). Its files are the same for every platform.
+FROM --platform=$BUILDPLATFORM node:24-slim AS panel
+WORKDIR /panel
+COPY panel/package.json panel/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY panel/ ./
+RUN npm run build
+
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src/dotnet
 
@@ -9,7 +18,7 @@ COPY dotnet/src/Aiflow.Core/Aiflow.Core.csproj src/Aiflow.Core/
 COPY dotnet/src/Aiflow.Tools/Aiflow.Tools.csproj src/Aiflow.Tools/
 COPY dotnet/src/Aiflow.Queue/Aiflow.Queue.csproj src/Aiflow.Queue/
 COPY dotnet/src/Aiflow.View/Aiflow.View.csproj src/Aiflow.View/
-COPY dotnet/src/Aiflow.Web/Aiflow.Web.csproj src/Aiflow.Web/
+COPY dotnet/src/Aiflow.Web/Aiflow.Web.csproj dotnet/src/Aiflow.Web/Panel.targets src/Aiflow.Web/
 COPY dotnet/src/Aiflow.Service/Aiflow.Service.csproj src/Aiflow.Service/
 RUN dotnet restore src/Aiflow/Aiflow.csproj
 
@@ -17,8 +26,9 @@ COPY dotnet/src/ src/
 COPY plugins/aiflow/agents/ /src/plugins/aiflow/agents/
 COPY plugins/aiflow/skills/ /src/plugins/aiflow/skills/
 COPY plugins/aiflow/cli/ /src/plugins/aiflow/cli/
+COPY --from=panel /panel/dist/ /panel-dist/
 # No runtime identifier: the image gets the framework-dependent build, the runtime is in the base image.
-RUN dotnet publish src/Aiflow/Aiflow.csproj -c Release --no-restore -o /app
+RUN dotnet publish src/Aiflow/Aiflow.csproj -c Release --no-restore -p:PanelDist=/panel-dist -o /app
 
 # The chiseled image has no shell: create /data here and copy it with the app user (UID 1654) as the owner,
 # so a fresh named volume mounted on /data is writable.

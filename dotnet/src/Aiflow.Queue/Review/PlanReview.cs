@@ -63,8 +63,10 @@ public static class PlanReview
         var title = pr.ContainsKey("title") ? JsonRead.Str(pr["title"]) : string.Empty;
         var output = new StringBuilder(
             $"# Plan in PR #{n}: {title}\n\nBase branch: {baseBranch}. The current directory is the repository. "
-            + $"The PR has no code changes yet: it carries only the plan. Read the plan: `gh pr view {n}`. Then read "
-            + "the repository files that the plan names, to check its statements about the code.\n"
+            + "The work has not started: the PR carries only the plan and, for a task with an interface, sometimes a UI "
+            + "draft (a commit `draft: …` with a component and its Storybook stories; do not review its code). "
+            + $"Read the plan: `gh pr view {n}`. Then read the repository files that the plan names, to check its "
+            + "statements about the code.\n"
             + ReviewTexts.ProjectRules(baseBranch));
         var text = (JsonRead.Truthy(task?["text"]) ? JsonRead.Str(task!["text"]) : string.Empty).Trim(Reviewer.Whitespace);
         if (text.Length > 0)

@@ -7,7 +7,7 @@ import { getConsoles, type Consoles } from "./consoles.svelte.ts";
 import { openCoordinator, openedSession, openProjectChat, openSession } from "./index.ts";
 import type { Tab } from "./tab.svelte.ts";
 import { history, resetPage, Service, settle, terminal } from "./testing/service.ts";
-import { terminals } from "./testing/xterm.ts";
+import { page, terminals } from "./testing/xterm.ts";
 
 vi.mock("./terminal/xterm.ts", () => import("./testing/xterm.ts"));
 
@@ -117,6 +117,21 @@ describe("opening from other sections", () => {
     expect(keys()).toEqual([]);
   });
 
+  test("a terminal that does not load while the service is down can be tried again", async () => {
+    await start();
+    service.action = () => ({ terminal: "t-one", kind: "attach" });
+    service.terminals = null;
+    page.fails = true;
+    openSession(service.panel, "shop-api", "cache-cart-totals");
+    await settle();
+    const tab = tabOf("cache-cart-totals");
+    expect(tab.conn).toBe("error"); // not "stale": a reload would not help
+    page.fails = false;
+    await tab.connect();
+    service.connections.openSockets[0]!.accept();
+    expect(tab.conn).toBe("open");
+  });
+
   test("a tab that closed before the answer takes its terminal with it", async () => {
     await start();
     let answer = (_: object) => undefined as void;
@@ -177,6 +192,7 @@ describe("the list of tabs", () => {
     await openThree();
     await consoles.close(tabOf("dark-mode"));
     expect(service.closed).toEqual(["t-dark-mode"]);
+    expect(service.actions.map((body) => body.action)).toEqual(["open_session", "open_session", "open_session"]); // the session itself goes on
     expect(consoles.active?.task).toBe("csv-export");
     await consoles.close(tabOf("csv-export"));
     await consoles.close(tabOf("cache-cart-totals"));

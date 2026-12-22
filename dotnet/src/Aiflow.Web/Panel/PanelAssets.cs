@@ -1,13 +1,13 @@
 using System.Reflection;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Aiflow.Server.Panel;
 
 /// <summary>
-/// The panel page template, its styles and modules, and the PWA files (embedded from <c>Panel/</c> of this project).
-/// The template and the files it references are checked once at startup.
+/// The panel page and its files (the build of <c>panel/</c> in the root of the repository, embedded by
+/// <c>Panel.targets</c>), and the icons and manifests of the installed app (<c>Panel/web/</c> of this project). They are
+/// checked once at startup.
 /// </summary>
 public sealed partial class PanelAssets
 {
@@ -24,52 +24,29 @@ public sealed partial class PanelAssets
 
     private static readonly string[] Placeholders = [Mode, Token, Lang, Nonce, Terminal];
 
-    private const string FontsPrefix = "panel/web/fonts/";
-
-    private const string VendorPrefix = "panel/web/vendor/";
-
-    private const string CssPrefix = "panel/web/css/";
-
-    private const string JsPrefix = "panel/web/js/";
-
     private static readonly string[] Languages = ["ru", "en"];
 
     private readonly IReadOnlyDictionary<string, byte[]> _manifests;
 
-    private PanelAssets(string template, byte[] manifest, byte[] icon192, byte[] icon512, IReadOnlyDictionary<string, byte[]> fonts,
-        IReadOnlyDictionary<string, byte[]> manifests, IReadOnlyDictionary<string, byte[]> vendor,
-        IReadOnlyDictionary<string, byte[]> css, IReadOnlyDictionary<string, byte[]> js)
+    private PanelAssets(string template, IReadOnlyDictionary<string, byte[]> assets, IReadOnlyDictionary<string, byte[]> licenses,
+        byte[] manifest, IReadOnlyDictionary<string, byte[]> manifests, byte[] icon192, byte[] icon512)
     {
         Template = template;
+        Assets = assets;
+        Licenses = licenses;
         Manifest = manifest;
+        _manifests = manifests;
         Icon192 = icon192;
         Icon512 = icon512;
-        Fonts = fonts;
-        Vendor = vendor;
-        Css = Tagged(css);
-        Js = Tagged(js);
-        _manifests = manifests;
     }
 
-    /// <summary>A style or module file of the page and its strong ETag (a hash of the content).</summary>
-    public sealed record PageFile(byte[] Bytes, string ETag);
-
-    /// <summary>The files of the plugin fonts folder by file name (exact, ordinal). Empty when the folder has none.</summary>
-    public IReadOnlyDictionary<string, byte[]> Fonts { get; }
-
-    /// <summary>
-    /// The third-party scripts and styles of the panel (<c>Panel/web/vendor/</c>: xterm.js, its fit and WebGL addons, their
-    /// licences) by file name (exact, ordinal).
-    /// </summary>
-    public IReadOnlyDictionary<string, byte[]> Vendor { get; }
-
-    /// <summary>The styles of the page (<c>Panel/web/css/</c>) by file name (exact, ordinal).</summary>
-    public IReadOnlyDictionary<string, PageFile> Css { get; }
-
-    /// <summary>The ES modules of the page (<c>Panel/web/js/</c>, entry <c>main.js</c>) by file name (exact, ordinal).</summary>
-    public IReadOnlyDictionary<string, PageFile> Js { get; }
-
     public string Template { get; }
+
+    /// <summary>The scripts, styles and fonts of the page by file name (exact, ordinal). A name has a hash of the content.</summary>
+    public IReadOnlyDictionary<string, byte[]> Assets { get; }
+
+    /// <summary>The licence texts of the fonts and packages in the page by file name (exact, ordinal).</summary>
+    public IReadOnlyDictionary<string, byte[]> Licenses { get; }
 
     /// <summary>The manifest of the language given at load (the hub: the language of its options).</summary>
     public byte[] Manifest { get; }
@@ -83,94 +60,59 @@ public sealed partial class PanelAssets
 
     public byte[] Icon512 { get; }
 
-    /// <summary>
-    /// Loads the embedded files for <paramref name="lang"/>; throws when the template lacks a placeholder or a style or
-    /// module that the template or a module references is not embedded.
-    /// </summary>
+    /// <summary>Loads the embedded files for <paramref name="lang"/>; throws when <see cref="Check"/> finds a problem.</summary>
     public static PanelAssets Load(string lang)
     {
         var assembly = typeof(PanelAssets).Assembly;
         var manifests = Languages.ToDictionary(lg => lg, lg => Read(assembly, $"panel/web/manifest.{lg}.webmanifest"), StringComparer.Ordinal);
-        return Create(
-            Encoding.UTF8.GetString(Read(assembly, "panel/ui.html")),
+        var template = Encoding.UTF8.GetString(Read(assembly, "panel/index.html"));
+        var assets = Folder(assembly, "panel/assets/");
+        Check(template, assets);
+        return new PanelAssets(
+            template,
+            assets,
+            Folder(assembly, "panel/licenses/"),
             manifests.TryGetValue(lang, out var own) ? own : Read(assembly, $"panel/web/manifest.{lang}.webmanifest"),
-            Read(assembly, "panel/web/icon-192.png"),
-            Read(assembly, "panel/web/icon-512.png"),
-            Folder(assembly, FontsPrefix),
             manifests,
-            Folder(assembly, VendorPrefix),
-            Folder(assembly, CssPrefix),
-            Folder(assembly, JsPrefix));
+            Read(assembly, "panel/web/icon-192.png"),
+            Read(assembly, "panel/web/icon-512.png"));
     }
 
     /// <summary>
-    /// Builds the assets from given files. Throws when the template lacks a placeholder. When <paramref name="css"/> or
-    /// <paramref name="js"/> is given, also throws when a <c>css/…</c> or <c>js/…</c> file that the template references, or a
-    /// module that a module imports, is not among them.
+    /// Throws when the page lacks a placeholder, or when the page, a script or a style refers to a file of
+    /// <c>/assets/</c> that is not in <paramref name="assets"/>: in the browser such a page would stay empty without a word.
     /// </summary>
-    public static PanelAssets Create(
-        string template, byte[] manifest, byte[] icon192, byte[] icon512, IReadOnlyDictionary<string, byte[]>? fonts = null,
-        IReadOnlyDictionary<string, byte[]>? manifests = null, IReadOnlyDictionary<string, byte[]>? vendor = null,
-        IReadOnlyDictionary<string, byte[]>? css = null, IReadOnlyDictionary<string, byte[]>? js = null)
+    public static void Check(string template, IReadOnlyDictionary<string, byte[]> assets)
     {
         foreach (var placeholder in Placeholders)
         {
             if (!template.Contains(placeholder, StringComparison.Ordinal))
             {
-                throw new InvalidOperationException($"The panel page (ui.html) has no {placeholder} placeholder.");
+                throw new InvalidOperationException($"The panel page (index.html) has no {placeholder} placeholder.");
             }
         }
 
-        var empty = new Dictionary<string, byte[]>(StringComparer.Ordinal);
-        if (css is not null || js is not null)
-        {
-            CheckReferences(template, css ?? empty, js ?? empty);
-        }
-
-        return new PanelAssets(
-            template, manifest, icon192, icon512, fonts ?? empty, manifests ?? empty, vendor ?? empty, css ?? empty, js ?? empty);
-    }
-
-    /// <summary>The <c>css/…</c> and <c>js/…</c> files of the page: in <c>href</c> and <c>src</c> attributes of the template.</summary>
-    [GeneratedRegex("""(?:href|src)="(css|js)/([^"]+)"[^>]*>""")]
-    private static partial Regex TemplateReference();
-
-    /// <summary>The static imports of a module: <c>import … from "./x.js"</c> and <c>import "./x.js"</c>.</summary>
-    [GeneratedRegex("""^\s*(?:import|export)\b[^;"]*?(?:from\s*)?"\./([^"]+)";""", RegexOptions.Multiline)]
-    private static partial Regex ModuleImport();
-
-    // a page that loads a missing module fails silently in the browser: the service refuses to start instead
-    private static void CheckReferences(string template, IReadOnlyDictionary<string, byte[]> css, IReadOnlyDictionary<string, byte[]> js)
-    {
-        var missing = new List<string>();
-        foreach (Match m in TemplateReference().Matches(template))
-        {
-            var (folder, file) = (m.Groups[1].Value, m.Groups[2].Value);
-            if (!(folder == "css" ? css : js).ContainsKey(file))
-            {
-                missing.Add($"{folder}/{file} (ui.html)");
-            }
-        }
-
-        foreach (var (name, bytes) in js)
-        {
-            foreach (Match m in ModuleImport().Matches(Encoding.UTF8.GetString(bytes)))
-            {
-                if (!js.ContainsKey(m.Groups[1].Value))
-                {
-                    missing.Add($"js/{m.Groups[1].Value} (js/{name})");
-                }
-            }
-        }
-
+        var texts = assets.Where(asset => Path.GetExtension(asset.Key) is ".js" or ".css")
+            .Select(asset => (asset.Key, Text: Encoding.UTF8.GetString(asset.Value)))
+            .Prepend((Key: "index.html", Text: template));
+        var missing = texts
+            .SelectMany(file => AssetReference().Matches(file.Text).Select(match => (file.Key, Asset: match.Groups[1].Value)))
+            .Where(reference => !assets.ContainsKey(reference.Asset))
+            .Select(reference => $"{reference.Asset} ({reference.Key})")
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
         if (missing.Count > 0)
         {
             throw new InvalidOperationException($"Panel files referenced but not embedded: {string.Join(", ", missing)}.");
         }
     }
 
-    private static Dictionary<string, PageFile> Tagged(IReadOnlyDictionary<string, byte[]> files) => files.ToDictionary(
-        f => f.Key, f => new PageFile(f.Value, $"\"{Convert.ToHexStringLower(SHA256.HashData(f.Value))[..32]}\""), StringComparer.Ordinal);
+    /// <summary>
+    /// An asset as the build writes it: <c>/assets/x</c> in the page and the styles, <c>"assets/x"</c> in the list of files
+    /// that a script loads later, <c>import("./x.js")</c> in the script.
+    /// </summary>
+    [GeneratedRegex("""(?:["'(/]assets/|import\(["'`]\./)([\w.-]+)""")]
+    private static partial Regex AssetReference();
 
     // the embedded files under one folder, by file name
     private static Dictionary<string, byte[]> Folder(Assembly assembly, string prefix) => assembly.GetManifestResourceNames()

@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Aiflow.Server.Modes;
 using Aiflow.Server.Tests.Nodes;
+using Aiflow.Server.Tests.Panel;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -276,8 +277,7 @@ public sealed partial class PanelSignInTests() : LocalCase("en")
     private static readonly HashSet<string> PublicRoutes = new(StringComparer.Ordinal)
     {
         "/signin", "/sw.js", "/offline.html", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png",
-        "/fonts/{file}", "/vendor/{file}", "/css/{file}", "/js/{file}",
-        "/terminal/fonts/{file}", "/terminal/vendor/{file}", "/terminal/css/{file}", "/terminal/js/{file}",
+        "/assets/{file}", "/licenses/{file}",
     };
 
     // these ask for the token of the page itself, the cookie is not enough
@@ -333,13 +333,23 @@ public sealed partial class PanelSignInTests() : LocalCase("en")
 
     [Theory]
     [InlineData("/SW.JS")]
-    [InlineData("/js/")]
-    [InlineData("/terminal/js/")]
-    [InlineData("/js/a/b.js")]
+    [InlineData("/assets/")]
+    [InlineData("/Assets/a.js")]
+    [InlineData("/assets/a/b.js")]
+    [InlineData("/terminal/assets/a.js")]
     [InlineData("/icon-a/b.png")]
     [InlineData("/nothing")]
     [InlineData("/API/state")]
     public async Task Another_spelling_of_a_path_needs_the_sign_in(string path)
+    {
+        await using var host = await StartAsync();
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.BrowseAsync(path)).Status);
+    }
+
+    [Theory]
+    [MemberData(nameof(PanelFiles.OldPaths), MemberType = typeof(PanelFiles))]
+    public async Task Paths_of_the_old_page_are_not_public(string path)
     {
         await using var host = await StartAsync();
 

@@ -21,7 +21,7 @@ const OVERLAY_HEIGHT = 40;
 const RETRY_MS = 3000;
 // a hidden window asks the service this often whether it still runs: the shell quits when it does not
 const HIDDEN_PING_MS = 15000;
-// the panel tokens (ui.html): --bg, --surface, --ink of the light and the dark theme, until the page sends its own
+// the panel tokens (panel/src/styles/tokens.css): --bg, --surface, --ink of the light and the dark theme, until the page sends its own
 const LIGHT = { bg: "#EEF0ED", color: "#FFFFFF", symbolColor: "#1C211D" };
 const DARK = { bg: "#111613", color: "#1A211C", symbolColor: "#EEF2EF" };
 
