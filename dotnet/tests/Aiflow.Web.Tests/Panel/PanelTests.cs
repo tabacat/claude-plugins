@@ -1178,18 +1178,28 @@ public sealed partial class PanelTests : IDisposable
     }
 
     [Theory]
-    // requests 1, 2, 3 in the order of their answers ("!" fails): what is drawn, and whether the page is offline at the end
+    // requests 1, 2, 3 in the order of their answers ("!" fails, "~" comes while text is selected; the selection ends after
+    // the last answer): what is drawn, and whether the page is offline at the end
     [InlineData("1 2 3", "1 2 3", false)]
     [InlineData("2 1 3", "2 3", false)]
     [InlineData("3 1! 2", "3", false)]
     [InlineData("3! 1 2", "", true)]
+    // a state put off by a selection is drawn when the selection ends, unless a newer one is drawn before that
+    [InlineData("1 2~", "1 2", false)]
+    [InlineData("1~ 2", "2", false)]
     public void An_old_state_never_replaces_a_newer_one(string answers, string drawn, bool offline)
     {
+        // the end of a selection as render.js handles it
+        var render = PanelFiles.Read("js/render.js");
+        var start = render.IndexOf("if (S.pendingState && !selecting())", StringComparison.Ordinal);
+        Assert.True(start >= 0, "render.js draws the state put off by a selection");
+        var selectionEnd = render[start..render.IndexOf('\n', start)];
+
         var result = Node("""
-            const S = { last: null }, requests = [], drawn = [];
-            let off = false;
+            const S = { last: null, pendingState: null }, requests = [], drawn = [];
+            let off = false, selected = false;
             const api = () => new Promise((ok, fail) => requests.push({ ok, fail }));
-            const selecting = () => false, psFoldersState = () => {}, syncPulse = () => {}, checkPendingOpen = () => {};
+            const selecting = () => selected, psFoldersState = () => {}, syncPulse = () => {}, checkPendingOpen = () => {};
             const render = (s) => { S.last = s; drawn.push(s.n); };
 
             """ + Module("js/load.js") + """
@@ -1201,9 +1211,14 @@ public sealed partial class PanelTests : IDisposable
               load(); load(); load();
               for (const a of input[0].split(" ")) {
                 const n = parseInt(a, 10);
+                selected = a.endsWith("~");
                 if (a.endsWith("!")) requests[n - 1].fail(new Error("down")); else requests[n - 1].ok({ data: { n, projects: [] } });
                 await new Promise(r => setImmediate(r));
               }
+              selected = false;
+
+            """ + selectionEnd + """
+
               process.stdout.write(JSON.stringify({ drawn: drawn.join(" "), off }));
             })();
             """, new JsonArray(answers));
