@@ -32,13 +32,13 @@ public sealed class LocalSettingsTests() : LocalCase("en"), IDisposable
     }
 
     [Fact]
-    public async Task Settings_of_a_known_project_are_not_ported_yet()
+    public async Task Settings_without_a_handler_are_an_unknown_action()
     {
         await using var host = await StartAsync([]);
 
         var reply = await host.GetAsync("/api/settings?project=" + PanelLinks.ProjectKey(_project.Root));
 
-        LocalAssert.Error(reply, HttpStatusCode.NotImplemented, "action \"get_settings\" is not ported to .NET yet");
+        LocalAssert.Error(reply, HttpStatusCode.BadRequest, "unknown action");
     }
 
     [Fact]

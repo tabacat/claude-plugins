@@ -6,12 +6,11 @@ using static Aiflow.Core.Lang;
 namespace Aiflow.Commands;
 
 /// <summary>
-/// The short commands of the queue (<c>cmd_pause</c>, <c>cmd_resume</c>, <c>cmd_fix_base</c>, <c>cmd_hold</c> with
-/// <c>unhold</c>, <c>cmd_retry</c>): each puts one command into the queue through <see cref="TickCommand.QueueOrApply"/>.
+/// The short commands of the queue (<c>pause</c>, <c>resume</c>, <c>fix-base</c>, <c>hold</c> with <c>unhold</c>,
+/// <c>retry</c>): each puts one command into the queue through <see cref="TickCommand.QueueOrApply"/>.
 /// </summary>
 public static class QueueControlCommands
 {
-    /// <summary><c>cmd_pause</c>.</summary>
     public static int Pause(CliContext c)
     {
         TickCommand.QueueOrApply(c, c.Store(c.Root), new JsonObject { ["cmd"] = "pause", ["reason"] = c.Args.Str("reason") ?? string.Empty });
@@ -20,7 +19,7 @@ public static class QueueControlCommands
         return 0;
     }
 
-    /// <summary><c>cmd_resume</c>: lifts the manual pauses; <c>--red</c> lets review and merge go on with a red base branch.</summary>
+    /// <summary>Lifts the manual pauses; <c>--red</c> lets review and merge go on with a red base branch.</summary>
     public static int Resume(CliContext c)
     {
         var store = c.Store(c.Root);
@@ -64,7 +63,7 @@ public static class QueueControlCommands
         return 0;
     }
 
-    /// <summary><c>cmd_fix_base</c>: adds a task that fixes the red base branch (with <c>base_fix</c> "ask" the queue does not).</summary>
+    /// <summary>Adds a task that fixes the red base branch (with <c>base_fix</c> "ask" the queue does not).</summary>
     public static int FixBase(CliContext c)
     {
         var store = c.Store(c.Root);
@@ -81,7 +80,9 @@ public static class QueueControlCommands
         return 0;
     }
 
-    /// <summary><c>cmd_hold</c>: pauses one task (<c>hold</c>) or lifts its pause (<c>unhold</c>); "project/id" is a task of a neighbour.</summary>
+    /// <summary>
+    /// Pauses one task (<c>hold</c>) or lifts its pause (<c>unhold</c>); "project/id" is a task of a neighbour.
+    /// </summary>
     public static int Hold(CliContext c)
     {
         var on = c.Args.Str("cmd") == "hold";
@@ -106,7 +107,7 @@ public static class QueueControlCommands
         return 0;
     }
 
-    /// <summary><c>cmd_retry</c>: queues a retry; "project/id" is a task of a neighbour.</summary>
+    /// <summary>Queues a retry; "project/id" is a task of a neighbour.</summary>
     public static int Retry(CliContext c)
     {
         var id = c.Args.Str("id")!;

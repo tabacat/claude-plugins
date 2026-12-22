@@ -5,8 +5,8 @@ using Aiflow.Core;
 namespace Aiflow.Queue.Review;
 
 /// <summary>
-/// <c>finish</c> of <c>review.py</c>: the round is over. Python ends it with <c>sys.exit</c>, so the <c>finally</c>
-/// blocks still run; here an exception, caught by <see cref="ReviewRound.Main"/>, does the same.
+/// The round is over. It is an exception, caught by <see cref="ReviewRound.Main"/>, so that the <c>finally</c> blocks
+/// on the way out still run.
 /// </summary>
 public sealed class ReviewFinished(string status, int code) : Exception(status)
 {

@@ -3,8 +3,8 @@ using System.Text.Json.Nodes;
 namespace Aiflow.Tools.Tests;
 
 /// <summary>
-/// <c>test_session_list.SubagentTranscript</c>: an Agent call in the conversation links to the subagent's log, also when
-/// the log lies in the folder of an earlier session of the task.
+/// An Agent call in the conversation links to the subagent's log, also when the log lies in the folder of an earlier
+/// session of the task.
 /// </summary>
 [Collection(ProcessStateCollection.Name)]
 public sealed class SubagentTranscriptTests : IDisposable

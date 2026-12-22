@@ -2,10 +2,7 @@ using System.Text.RegularExpressions;
 
 namespace Aiflow.Tools;
 
-/// <summary>
-/// The environment of the <c>claude</c> calls (<c>dedupe_path</c>, <c>claude_env</c>, <c>PLUGIN_BIN_RE</c>,
-/// <c>SESSION_SETTINGS</c> of <c>aiflow_tools.py</c>).
-/// </summary>
+/// <summary>The environment of the <c>claude</c> calls.</summary>
 public static partial class ClaudeEnv
 {
     /// <summary>
@@ -14,14 +11,14 @@ public static partial class ClaudeEnv
     /// </summary>
     public const string SessionSettings = "{\"env\":{\"CLAUDE_CODE_FORK_SUBAGENT\":\"0\"}}";
 
-    /// <summary><c>PLUGIN_BIN_RE</c>: the <c>bin</c> folder of an installed aiflow plugin.</summary>
+    /// <summary>The <c>bin</c> folder of an installed aiflow plugin.</summary>
     [GeneratedRegex(@"[\\/]plugins[\\/]cache[\\/][^\\/]+[\\/]aiflow[\\/][^\\/]+[\\/]bin[\\/]?$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     public static partial Regex PluginBinRegex();
 
     /// <summary>
-    /// <c>dedupe_path</c>: PATH without repeats and empty parts; the order and spelling of the first one stay. Paths
-    /// that differ only in case (Windows) or a trailing slash are the same.
+    /// PATH without repeats and empty parts; the order and spelling of the first one stay. Paths that differ only in
+    /// case (Windows) or a trailing slash are the same.
     /// </summary>
     public static string DedupePath(string? path, string? sep = null)
     {
@@ -51,8 +48,8 @@ public static partial class ClaudeEnv
     }
 
     /// <summary>
-    /// <c>claude_env</c>: the environment for <c>claude</c>: PATH without the <c>bin</c> folders of the aiflow plugin and
-    /// without repeats. Claude adds the <c>bin</c> of the current plugin version itself; an inherited old one would make
+    /// The environment for <c>claude</c>: PATH without the <c>bin</c> folders of the aiflow plugin and without
+    /// repeats. Claude adds the <c>bin</c> of the current plugin version itself; an inherited old one would make
     /// <c>aiflow</c> in new sessions the old version.
     /// </summary>
     public static Dictionary<string, string> Env(IReadOnlyDictionary<string, string>? environ = null)
@@ -67,7 +64,7 @@ public static partial class ClaudeEnv
         return env;
     }
 
-    /// <summary><c>os.path.normcase</c>: lower case and backslashes on Windows, the path as it is elsewhere.</summary>
+    /// <summary>Lower case and backslashes on Windows, the path as it is elsewhere.</summary>
     public static string NormCase(string path) =>
         OperatingSystem.IsWindows() ? path.Replace('/', '\\').ToLowerInvariant() : path;
 }

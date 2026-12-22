@@ -3,8 +3,8 @@ using System.Text.Json.Nodes;
 namespace Aiflow.Core.Tests;
 
 /// <summary>
-/// The rest of <c>aiflow_core.py</c>: plan questions and approval, amendments, protected paths, reason codes, comments,
-/// limits and <c>after_merge_rerun</c> (<c>test_dispatcher.py</c>, <c>test_amend_moved.py</c>, <c>test_gh_account.py</c>).
+/// Small helpers: plan questions and approval, amendments, protected paths, reason codes, comments, limits, the rerun
+/// of the after-merge scripts, close matches and the note about an unknown model.
 /// Texts that depend on the language are checked in <see cref="RussianTextTests"/>.
 /// </summary>
 public sealed class CoreHelpersTests : IDisposable
@@ -220,7 +220,7 @@ public sealed class CoreHelpersTests : IDisposable
 
         Assert.Equal("state", AfterMerge.AfterMergeRerun(new JsonObject { ["state"] = "done", ["after_merge"] = am.DeepClone() }, cmds, 0).Reason);
         Assert.Equal("state", AfterMerge.AfterMergeRerun(t, [], 0).Reason);
-        // an empty after_merge is falsy in Python: "state", not "busy"
+        // an empty after_merge counts as none: "state", not "busy"
         Assert.Equal("state", AfterMerge.AfterMergeRerun(new JsonObject { ["state"] = "merged", ["after_merge"] = new JsonObject() }, cmds, 0).Reason);
         Assert.Equal("busy", AfterMerge.AfterMergeRerun(new JsonObject { ["state"] = "merged", ["after_merge"] = new JsonObject { ["status"] = "" } }, cmds, 0).Reason);
         Assert.Equal("index", AfterMerge.AfterMergeRerun(t, cmds, 4).Reason);
@@ -261,7 +261,7 @@ public sealed class CoreHelpersTests : IDisposable
     [Fact]
     public void CloseMatchesWithAPopularElementInALongWord()
     {
-        // 250 characters: "a" is on more than 1% of the places and is junk for the lookup (autojunk)
+        // 250 characters: "a" is on more than 1% of the places and is not looked up
         var word = new string('a', 240) + "bcdefghijk";
         Assert.Equal([word + "x"], TextTools.CloseMatches(word, [word + "x", "bcdefghijk"], 2));
     }

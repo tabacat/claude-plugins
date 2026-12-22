@@ -13,8 +13,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Aiflow.Service.Tests;
 
 /// <summary>
-/// The routes of the local panel with the real tools of the service: the
-/// version (<c>test_version_update.py</c>), the chat interface and the webhook of a source (<c>test_events.py</c>).
+/// The routes of the local panel with the real tools of the service: the version, the chat interface and the webhook
+/// of a source.
 /// </summary>
 public sealed class PanelRoutesTests : PanelCase
 {

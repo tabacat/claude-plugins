@@ -6,14 +6,14 @@ namespace Aiflow.Queue.Dispatch;
 /// <summary>The worktree of a task: its setup after the first launch and its removal after the end.</summary>
 public partial class Dispatcher
 {
-    /// <summary><c>DROP_TRIES</c>: after this many failed removals the worktree is kept and the user is told.</summary>
+    /// <summary>After this many failed removals the worktree is kept and the user is told.</summary>
     public const int DropTries = 3;
 
     /// <summary>
-    /// <c>setup_worktree</c>: prepares the worktree of the task with the <c>worktree_setup</c> commands, once, in the
-    /// background. The launch of the first session creates the worktree; while the folder is not there, the next pass
-    /// tries again. <c>aiflow setup-worktree</c> writes the result to <c>runs/&lt;id&gt;/setup.json</c>;
-    /// a failure is told once, and the task goes on without a prepared worktree.
+    /// Prepares the worktree of the task with the <c>worktree_setup</c> commands, once, in the background. The launch
+    /// of the first session creates the worktree; while the folder is not there, the next pass tries again.
+    /// <c>aiflow setup-worktree</c> writes the result to <c>.aiflow/&lt;id&gt;/setup.json</c>; a failure is told once,
+    /// and the task goes on without a prepared worktree.
     /// </summary>
     internal void SetupWorktree(JsonObject t)
     {
@@ -75,10 +75,9 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>drop_worktree</c>: removes the worktree of a finished task (<c>.claude/worktrees/&lt;id&gt;</c>)
-    /// <c>worktree_keep_hours</c> after its end, when no session of the task works and no review runs; by a
-    /// background process, one worktree at a time in the project. The branch stays, uncommitted work goes to
-    /// <c>git stash</c>. Returns whether the task changed.
+    /// Removes the worktree of a finished task (<c>.claude/worktrees/&lt;id&gt;</c>) <c>worktree_keep_hours</c> after
+    /// its end, when no session of the task works and no review runs; by a background process, one worktree at a time
+    /// in the project. The branch stays, uncommitted work goes to <c>git stash</c>. Returns whether the task changed.
     /// </summary>
     internal bool DropWorktree(JsonObject t)
     {
@@ -193,8 +192,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>worktree_holders</c>: the live session processes that sit in the worktree: the sessions of the task and any
-    /// session whose folder is in the worktree.
+    /// The live session processes that sit in the worktree: the sessions of the task and any session whose folder is in
+    /// the worktree.
     /// </summary>
     internal List<JsonObject> WorktreeHolders(JsonObject t, string wt)
     {
@@ -228,8 +227,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>drop_failed</c>: a removal failed. After <see cref="DropTries"/> tries the worktree is kept and the user is
-    /// told; before that the next try is <c>30 × tries</c> minutes later.
+    /// A removal failed. After <see cref="DropTries"/> tries the worktree is kept and the user is told; before that the
+    /// next try is <c>30 × tries</c> minutes later.
     /// </summary>
     internal bool DropFailed(JsonObject t, string why)
     {
@@ -273,8 +272,7 @@ public partial class Dispatcher
         }
     }
 
-    // os.path.normcase(os.path.normpath(p)): one separator, no "." and "..", and on Windows the case of the letters
-    // does not count
+    // the full path to compare: one separator, no "." and "..", none at the end, and on Windows in lower case
     private static string NormPath(string p)
     {
         string full;

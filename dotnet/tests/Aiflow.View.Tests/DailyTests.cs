@@ -3,7 +3,7 @@ using Aiflow.Core;
 
 namespace Aiflow.View.Tests;
 
-/// <summary>Ports of <c>test_daily.py</c> and the <c>Daily</c> part of <c>test_cache_hit.py</c>.</summary>
+/// <summary><see cref="Daily"/>: the tasks, cost, tokens and cache share of each day.</summary>
 [Collection(ProcessStateCollection.Name)]
 public sealed class DailyTests : ViewCase
 {

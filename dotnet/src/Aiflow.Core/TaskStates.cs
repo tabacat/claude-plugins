@@ -3,17 +3,17 @@ using System.Text.RegularExpressions;
 
 namespace Aiflow.Core;
 
-/// <summary>A stretch of time a task spent on one board step (<c>step_spans</c>).</summary>
+/// <summary>A stretch of time a task spent on one board step.</summary>
 public readonly record struct StepSpan(DateTimeOffset Start, DateTimeOffset End, int Station, bool Human);
 
-/// <summary>Task states, kinds, board steps and queue pauses (<c>aiflow_core.py</c>).</summary>
+/// <summary>Task states, kinds, board steps and queue pauses.</summary>
 public static partial class TaskStates
 {
-    /// <summary><c>STAGES</c>: the main path of a task.</summary>
+    /// <summary>The main path of a task.</summary>
     public static readonly IReadOnlyList<string> Stages =
         ["new", "planning", "plan_review", "in_progress", "ready", "in_review", "merged", "done"];
 
-    /// <summary><c>STATION</c>: the board step of each state; done is the last step, where every finished task stands.</summary>
+    /// <summary>The board step of each state; done is the last step, where every finished task stands.</summary>
     public static readonly IReadOnlyDictionary<string, int> Station = new Dictionary<string, int>
     {
         ["new"] = 0,
@@ -32,28 +32,28 @@ public static partial class TaskStates
         ["done"] = 7,
     };
 
-    /// <summary><c>HISTORY_KEEP</c>: how many last transitions a task keeps.</summary>
+    /// <summary>How many last transitions a task keeps.</summary>
     public const int HistoryKeep = 60;
 
-    /// <summary><c>SIDE_STATES</c>.</summary>
+    /// <summary>The states beside the main path.</summary>
     public static readonly IReadOnlyList<string> SideStates = ["needs_human", "cancelled", "discussing", "answered", "approved"];
 
-    /// <summary><c>TALK_KINDS</c>: a talk in the planner session; a PR only by agreement.</summary>
+    /// <summary>A talk in the planner session; a PR only by agreement.</summary>
     public static readonly IReadOnlyList<string> TalkKinds = ["discuss", "ask"];
 
-    /// <summary><c>GOAL_STATES</c>.</summary>
+    /// <summary>The states of a goal at work.</summary>
     public static readonly IReadOnlySet<string> GoalStates = new HashSet<string> { "goal_working", "goal_waiting" };
 
-    /// <summary><c>KINDS</c>, in Python's order.</summary>
+    /// <summary>The kinds of a task.</summary>
     public static readonly IReadOnlyList<string> Kinds = ["task", "discuss", "ask", "session", "goal"];
 
-    /// <summary><c>IMPLEMENTING</c>.</summary>
+    /// <summary>The planner or the worker works on the task.</summary>
     public static readonly IReadOnlySet<string> Implementing = new HashSet<string> { "planning", "in_progress" };
 
-    /// <summary><c>TERMINAL</c>.</summary>
+    /// <summary>The task is over: finished or cancelled.</summary>
     public static readonly IReadOnlySet<string> Terminal = new HashSet<string> { "merged", "done", "cancelled" };
 
-    /// <summary><c>FINISHED</c>: the task is done, the tasks after it may start.</summary>
+    /// <summary>The task is done, the tasks after it may start.</summary>
     public static readonly IReadOnlySet<string> Finished = new HashSet<string> { "merged", "done" };
 
     /// <summary>
@@ -63,19 +63,19 @@ public static partial class TaskStates
     public static readonly IReadOnlySet<string> ReviewedOrFinished =
         new HashSet<string> { "ready", "in_review", "merged", "done" };
 
-    /// <summary><c>COMPLEXITIES</c>, in Python's order.</summary>
+    /// <summary>The complexities of a task.</summary>
     public static readonly IReadOnlyList<string> Complexities = ["trivial", "simple", "complex"];
 
-    /// <summary><c>WORKER_STAGES</c>.</summary>
+    /// <summary>The states from the start of the worker to the merge.</summary>
     public static readonly IReadOnlySet<string> WorkerStages = new HashSet<string> { "in_progress", "ready", "in_review" };
 
-    /// <summary><c>MANUAL_PAUSES</c>: pause reasons a person lifts with <c>aiflow resume</c>.</summary>
+    /// <summary>Pause reasons a person lifts with <c>aiflow resume</c>.</summary>
     public static readonly IReadOnlyList<string> ManualPauses = ["manual", "rate_limit", "trust"];
 
-    /// <summary><c>REVIEW_PAUSES</c>: reasons that hold only review and merge.</summary>
+    /// <summary>Reasons that hold only review and merge.</summary>
     public static readonly IReadOnlyList<string> ReviewPauses = ["integration_red", "runners_offline", "github_outage"];
 
-    /// <summary><c>PAUSE_LIFTS</c>: what lifts a pause that <c>aiflow resume</c> does not lift.</summary>
+    /// <summary>What lifts a pause that <c>aiflow resume</c> does not lift.</summary>
     public static readonly LDict<string> PauseLifts = new()
     {
         { "integration_red", "ревью и мерж продолжатся сами, когда сборка базовой ветки позеленеет",
@@ -90,7 +90,7 @@ public static partial class TaskStates
             + "base_branch in .aiflow/config.json" },
     };
 
-    /// <summary><c>PAUSE_NAMES</c>.</summary>
+    /// <summary>The names of those pauses for a person.</summary>
     public static readonly LDict<string> PauseNames = new()
     {
         { "integration_red", "базовая ветка красная", "base branch is red" },
@@ -99,7 +99,7 @@ public static partial class TaskStates
         { "base_missing", "нет базовой ветки", "no base branch" },
     };
 
-    /// <summary><c>STAGE_LABEL</c>: the name of each state for a person.</summary>
+    /// <summary>The name of each state for a person.</summary>
     public static readonly LDict<string> StageLabel = new()
     {
         { "new", "в очереди", "queued" },
@@ -120,7 +120,7 @@ public static partial class TaskStates
         { "cancelled", "снята", "cancelled" },
     };
 
-    /// <summary><c>TASK_ID_RE</c>: the id of a new task: Latin letters, digits and hyphens, up to 48 characters.</summary>
+    /// <summary>The id of a new task: Latin letters, digits and hyphens, up to 48 characters.</summary>
     [GeneratedRegex(@"^[a-z0-9][a-z0-9-]{0,47}\z")]
     public static partial Regex TaskIdRegex();
 
@@ -132,8 +132,8 @@ public static partial class TaskStates
         !string.IsNullOrEmpty(id) && id is not ("." or "..") && !id.Any(c => c is '/' or '\\' or ':' || char.IsControl(c));
 
     /// <summary>
-    /// <c>base_fix_mode</c>: what to do with a red base branch: <c>ask</c>, <c>auto</c> or <c>off</c>. An unknown
-    /// value is <c>ask</c>: asking is safer.
+    /// What to do with a red base branch: <c>ask</c>, <c>auto</c> or <c>off</c>. An unknown value is <c>ask</c>: asking
+    /// is safer.
     /// </summary>
     public static string BaseFixMode(JsonObject? cfg)
     {
@@ -141,17 +141,17 @@ public static partial class TaskStates
         return v is "auto" or "off" ? v : "ask";
     }
 
-    /// <summary><c>queue_pauses</c>: reasons that stop the whole queue.</summary>
+    /// <summary>Reasons that stop the whole queue.</summary>
     public static List<string> QueuePauses(JsonObject? pauses) =>
         TextTools.Sorted(Keys(pauses).Where(r => !ReviewPauses.Contains(r)));
 
-    /// <summary><c>kept_pauses</c>: reasons that "resume" does not lift.</summary>
+    /// <summary>Reasons that "resume" does not lift.</summary>
     public static List<string> KeptPauses(JsonObject? pauses) =>
         TextTools.Sorted(Keys(pauses).Where(r => !ManualPauses.Contains(r)));
 
     /// <summary>
-    /// <c>blocking_pauses</c>: why review and merge of this task wait. A red base branch does not hold the task that
-    /// fixes it (<c>base_fix</c>).
+    /// Why review and merge of this task wait. A red base branch does not hold the task that fixes it
+    /// (<c>base_fix</c>).
     /// </summary>
     public static List<string> BlockingPauses(JsonObject? pauses, JsonObject? task = null)
     {
@@ -164,7 +164,7 @@ public static partial class TaskStates
         return reasons;
     }
 
-    /// <summary><c>kept_pause_text</c>: why the queue still stands and what to do, in one line.</summary>
+    /// <summary>Why the queue still stands and what to do, in one line.</summary>
     public static string KeptPauseText(IEnumerable<string> reasons)
     {
         var lifts = Lang.L("пауза снимется сама", "the pause lifts on its own");
@@ -174,8 +174,8 @@ public static partial class TaskStates
     }
 
     /// <summary>
-    /// <c>visited_stations</c>: the board steps the task went through. Kept in the task (<c>stations</c>); a task of an
-    /// earlier version counts them by its history, and when its start was cut off, every step up to the farthest one.
+    /// The board steps the task went through. Kept in the task (<c>stations</c>); a task of an earlier version counts
+    /// them by its history, and when its start was cut off, every step up to the farthest one.
     /// </summary>
     public static SortedSet<int> VisitedStations(JsonObject t)
     {
@@ -215,8 +215,8 @@ public static partial class TaskStates
     }
 
     /// <summary>
-    /// <c>step_spans</c>: the stretches of the task's time by board step, from the history of transitions. "Needs a
-    /// person" belongs to the step where the task stopped. An unfinished stretch lasts until now.
+    /// The stretches of the task's time by board step, from the history of transitions. "Needs a person" belongs to the
+    /// step where the task stopped. An unfinished stretch lasts until now.
     /// </summary>
     public static List<StepSpan> StepSpans(JsonObject t, TimeProvider? clock = null)
     {
@@ -257,7 +257,7 @@ public static partial class TaskStates
         return output;
     }
 
-    /// <summary><c>step_finder</c>: time → the board step the task stood on then (a number as a string), or null.</summary>
+    /// <summary>Time → the board step the task stood on then (a number as a string), or null.</summary>
     public static Func<string?, string?> StepFinder(JsonObject t, TimeProvider? clock = null)
     {
         var spans = StepSpans(t, clock);
@@ -281,15 +281,15 @@ public static partial class TaskStates
         };
     }
 
-    /// <summary><c>is_interactive</c>: the worker works with the user in its session and waits for them.</summary>
+    /// <summary>The worker works with the user in its session and waits for them.</summary>
     public static bool IsInteractive(JsonObject t) => JsonRead.Truthy(t["interactive"]) || JsonRead.AsString(t["kind"]) == "session";
 
-    /// <summary><c>holds_no_slot</c>: the task waits for a person and holds no concurrency slot.</summary>
+    /// <summary>The task waits for a person and holds no concurrency slot.</summary>
     public static bool HoldsNoSlot(JsonObject t) =>
         JsonRead.AsString(t["kind"]) == "session"
         || (JsonRead.Truthy(t["interactive"]) && JsonRead.AsString(t["state"]) is "approved" or "in_progress");
 
-    /// <summary><c>is_direct</c>: a task without a plan, the worker does it at once.</summary>
+    /// <summary>A task without a plan, the worker does it at once.</summary>
     public static bool IsDirect(JsonObject t) => JsonRead.Truthy(t["direct"]) || JsonRead.AsString(t["complexity"]) == "trivial";
 
     private static string? HistoryAt(JsonObject h) => JsonRead.Truthy(h["at"]) ? JsonRead.Str(h["at"]) : null;

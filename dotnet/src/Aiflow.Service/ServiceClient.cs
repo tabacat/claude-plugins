@@ -7,14 +7,13 @@ using Aiflow.Core;
 namespace Aiflow.Service;
 
 /// <summary>
-/// What the commands need of the aiflow service on this machine (<c>home</c>, <c>projects</c>, <c>register</c>,
-/// <c>global_config</c>, <c>panel_token</c>, <c>notify_token</c>, <c>panel_action</c> and <c>poke</c> of
-/// <c>aiflow_service.py</c>): the project registry and tokens in the aiflow home, and the actions of the panel over
-/// HTTP. Tests give their own HTTP handler and panel address.
+/// What the commands need of the aiflow service on this machine: the project registry, the settings and the tokens in
+/// the aiflow home, the actions of the panel over HTTP and the poke of a project through the pipe. Tests give their own
+/// HTTP handler and panel address.
 /// </summary>
 public sealed class ServiceClient
 {
-    /// <summary><c>DEFAULT_PORT</c>: the port of the panel when <c>config.json</c> names none.</summary>
+    /// <summary>The port of the panel when <c>config.json</c> names none.</summary>
     public const int DefaultPort = 8765;
 
     private readonly HttpMessageHandler? _handler;
@@ -35,16 +34,16 @@ public sealed class ServiceClient
         _clock = clock;
     }
 
-    /// <summary><c>home</c>: <c>AIFLOW_HOME</c>, else <c>~/.aiflow</c>.</summary>
+    /// <summary>The aiflow home: <c>AIFLOW_HOME</c>, else <c>~/.aiflow</c>.</summary>
     public static string Home() => AiflowPaths.Home();
 
-    /// <summary><c>norm</c>: the resolved path of a root.</summary>
+    /// <summary>The resolved path of a root.</summary>
     public static string Norm(string root) => RealPath.Resolve(root);
 
-    /// <summary><c>panel_url(info())</c>: the address of the running panel, or <c>""</c>.</summary>
+    /// <summary>The address of the running panel, or <c>""</c>.</summary>
     public string PanelUrl() => _panelUrl();
 
-    /// <summary><c>projects</c>: the roots in the registry, once per project key.</summary>
+    /// <summary>The roots in the registry, once per project key.</summary>
     public List<string> Projects()
     {
         var output = new List<string>();
@@ -61,7 +60,7 @@ public sealed class ServiceClient
         return output;
     }
 
-    /// <summary><c>register</c>: adds the project to the registry; true when it was not there.</summary>
+    /// <summary>Adds the project to the registry; true when it was not there.</summary>
     public bool Register(string root)
     {
         var key = PanelLinks.ProjectKey(root);
@@ -70,7 +69,7 @@ public sealed class ServiceClient
             : [.. es, new JsonObject { ["root"] = Norm(root), ["added_at"] = Time.Iso(_clock) }]);
     }
 
-    /// <summary><c>forget</c>: removes the project from the registry; true when it was there.</summary>
+    /// <summary>Removes the project from the registry; true when it was there.</summary>
     public bool Forget(string root)
     {
         var key = PanelLinks.ProjectKey(root);
@@ -79,7 +78,7 @@ public sealed class ServiceClient
             : null);
     }
 
-    /// <summary><c>global_config</c>:<c>{"ui_port": 8765}</c> updated with <c>config.json</c> of the home.</summary>
+    /// <summary>The service settings: <c>{"ui_port": 8765}</c> updated with <c>config.json</c> of the home.</summary>
     public static JsonObject GlobalConfig()
     {
         var cfg = new JsonObject { ["ui_port"] = DefaultPort };
@@ -95,12 +94,12 @@ public sealed class ServiceClient
     }
 
     /// <summary>
-    /// Compares two versions. The numeric core (before <c>-</c>; build metadata after <c>+</c> is dropped) compares as
-    /// <c>_version_tuple</c> of Python: the numbers between dots in order, a longer tuple is larger when the shorter one is
-    /// its start; a core with a part that is not a number is <c>(0,)</c>. With equal cores the pre-release part decides by
-    /// SemVer: no pre-release is above any pre-release (<c>2.3.0 &gt; 2.3.0-99.gabc1234</c>); the dot-separated
-    /// identifiers compare in order, numbers numerically, text ordinally, a number below text, and a shorter list is
-    /// lower when it is the start of the longer one.
+    /// Compares two versions. The numeric core (before <c>-</c>; build metadata after <c>+</c> is dropped) compares by
+    /// the numbers between dots in order, a longer core is larger when the shorter one is its start; a core with a part
+    /// that is not a number counts as <c>0</c>. With equal cores the pre-release part decides by SemVer: no pre-release
+    /// is above any pre-release (<c>2.3.0 &gt; 2.3.0-99.gabc1234</c>); the dot-separated identifiers compare in order,
+    /// numbers numerically, text ordinally, a number below text, and a shorter list is lower when it is the start of
+    /// the longer one.
     /// </summary>
     public static int CompareVersions(string a, string b)
     {
@@ -188,10 +187,10 @@ public sealed class ServiceClient
         return parts;
     }
 
-    /// <summary><c>panel_token</c>: the token of the panel, kept between restarts of the service.</summary>
+    /// <summary>The token of the panel, kept between restarts of the service.</summary>
     public static string PanelToken() => Token("panel.token");
 
-    /// <summary><c>notify_token</c>: the token of <c>POST /api/notify</c>.</summary>
+    /// <summary>The token of <c>POST /api/notify</c>.</summary>
     public static string NotifyToken() => Token("notify.token");
 
     /// <summary>
@@ -214,8 +213,8 @@ public sealed class ServiceClient
     }
 
     /// <summary>
-    /// <c>panel_action</c>: an action of the panel on behalf of the user of this machine, the same request as the panel
-    /// page sends. Returns whether it worked, the error text and the answer of the panel.
+    /// An action of the panel on behalf of the user of this machine, the same request as the panel page sends. Returns
+    /// whether it worked, the error text and the answer of the panel.
     /// </summary>
     public (bool Ok, string Error, JsonObject Data) PanelAction(string baseUrl, string action, string tid, string project,
         JsonObject? extra = null)
@@ -259,10 +258,11 @@ public sealed class ServiceClient
     }
 
     /// <summary>
-    /// The service half of <c>cmd_notify</c>: <c>POST /api/notify</c> with the event; the service delivers it and wakes
-    /// the session at once. Returns the first result of its answer (<c>{ok, project, task}</c>, <c>{ok, duplicate}</c> or
-    /// <c>{ok: false, error}</c>), or null when the service is not there or did not answer with a result: no address, a
-    /// network error, a status that is not 2xx, a body that is not JSON, no <c>results</c>.
+    /// The service half of <c>aiflow notify</c>: <c>POST /api/notify</c> with the event; the service delivers it and
+    /// wakes the session at once. Returns the first result of its answer (<c>{ok, project, task}</c>,
+    /// <c>{ok, duplicate}</c> or <c>{ok: false, error}</c>), or null when the service is not there or
+    /// did not answer with a result: no address, a network error, a status that is not 2xx, a body that is not JSON, no
+    /// <c>results</c>.
     /// </summary>
     public JsonObject? Notify(JsonObject ev)
     {
@@ -300,8 +300,8 @@ public sealed class ServiceClient
     }
 
     /// <summary>
-    /// <c>poke</c>: something local changed in the queue of the project and the service runs the passes: ask it to pass
-    /// this project now. It goes through the pipe of the service (<c>hurry</c>), never through the panel, which may be
+    /// Something local changed in the queue of the project and the service runs the passes: asks it to pass this
+    /// project now. It goes through the pipe of the service (<c>hurry</c>), never through the panel, which may be
     /// turned off. Any failure is ignored: the usual pass takes the change.
     /// </summary>
     public void Poke(string root)
@@ -341,7 +341,7 @@ public sealed class ServiceClient
             ? items.OfType<JsonObject>().Where(e => JsonRead.Truthy(e["root"]))
             : []];
 
-    // _edit_registry: change(entries) under projects.lock; null: nothing to change
+    // writes change(entries) under projects.lock; null: nothing to change
     private bool EditRegistry(Func<List<JsonObject>, List<JsonObject>?> change)
     {
         Directory.CreateDirectory(Home());
@@ -368,7 +368,7 @@ public sealed class ServiceClient
         }
     }
 
-    // _token: the token in the file of the home; a new one (token_urlsafe(24)) when there is none
+    // the token in the file of the home; a new one (24 random bytes in URL-safe Base64) when there is none
     private static string Token(string name)
     {
         var path = Path.Combine(Home(), name);

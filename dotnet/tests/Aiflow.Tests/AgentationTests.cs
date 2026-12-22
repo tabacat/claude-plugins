@@ -6,8 +6,8 @@ using Aiflow.Testing;
 namespace Aiflow.Tests;
 
 /// <summary>
-/// The agentation adapter: the SSE stream of the server and the webhooks of the toolbar give aiflow events
-/// (<c>test_agentation.py</c>, at the level of the functions: the delivery is checked by the amend commands of the task).
+/// The agentation adapter: the SSE stream of the server and the webhooks of the toolbar give aiflow events. The
+/// delivery is checked by the amend commands of the task.
 /// </summary>
 public sealed class AgentationTests : IDisposable
 {

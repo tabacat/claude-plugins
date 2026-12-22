@@ -6,7 +6,7 @@ namespace Aiflow.Queue.Prompts;
 
 public static partial class Prompts
 {
-    /// <summary><c>STAGE_ROLE</c>: the role of the session of each working state.</summary>
+    /// <summary>The role of the session of each working state.</summary>
     public static readonly IReadOnlyDictionary<string, string> StageRole = new Dictionary<string, string>
     {
         ["planning"] = "planner",
@@ -17,7 +17,7 @@ public static partial class Prompts
         ["in_review"] = "worker",
     };
 
-    /// <summary><c>RESUME_FINISH</c>: how a resumed session finishes, by state; <c>{id}</c> and <c>{pr}</c> are filled in.</summary>
+    /// <summary>How a resumed session finishes, by state; <c>{id}</c> and <c>{pr}</c> are filled in.</summary>
     public static readonly IReadOnlyDictionary<string, string> ResumeFinish = new Dictionary<string, string>
     {
         ["discussing"] = "Continue the discussion with the user. Open a PR only when you agree. The result is aiflow report "
@@ -37,7 +37,7 @@ public static partial class Prompts
             + "instructions.",
     };
 
-    /// <summary><c>planner_prompt</c>: the first message of the planner of a task.</summary>
+    /// <summary>The first message of the planner of a task.</summary>
     public static string PlannerPrompt(Store store, JsonObject t, JsonObject cfg)
     {
         var tid = JsonRead.Str(t["id"]);
@@ -80,8 +80,8 @@ public static partial class Prompts
     }
 
     /// <summary>
-    /// <c>plan_check_prompt</c>: the findings of the plan reviewer, for the planner. <paramref name="again"/>: the
-    /// reviewer looks at the corrected plan once more.
+    /// The findings of the plan reviewer, for the planner. <paramref name="again"/>: the reviewer looks at the
+    /// corrected plan once more.
     /// </summary>
     public static string PlanCheckPrompt(JsonObject t, JsonObject result, bool again = false)
     {
@@ -110,7 +110,7 @@ public static partial class Prompts
                   + "In your last message, say what you changed and that the plan waits for the user's approval in the PR.");
     }
 
-    /// <summary><c>revise_prompt</c>: new comments on the plan, for the planner.</summary>
+    /// <summary>New comments on the plan, for the planner.</summary>
     public static string RevisePrompt(JsonObject t, IEnumerable<JsonObject> comments)
     {
         var quoted = string.Join("\n\n", comments.Select(c =>
@@ -127,7 +127,9 @@ public static partial class Prompts
             + "--summary \"<what changed>\".";
     }
 
-    /// <summary><c>worker_prompt</c>: the first message of the worker of a planned task. <paramref name="retry"/>: a new attempt after a stop.</summary>
+    /// <summary>
+    /// The first message of the worker of a planned task. <paramref name="retry"/>: a new attempt after a stop.
+    /// </summary>
     public static string WorkerPrompt(Store store, JsonObject t, JsonObject cfg, bool retry = false)
     {
         var id = JsonRead.Str(t["id"]);
@@ -159,7 +161,7 @@ public static partial class Prompts
     }
 
     /// <summary>
-    /// <c>base_fix_text</c>: the text of the task the queue makes itself when the base branch is red after a merge.
+    /// The text of the task the queue makes itself when the base branch is red after a merge.
     /// <paramref name="run"/> is the failed run of <c>gh run list</c>, <paramref name="recent"/> the tasks merged last.
     /// </summary>
     public static string BaseFixText(string baseBranch, JsonObject run, string log, IEnumerable<JsonObject> recent, long reruns)
@@ -190,7 +192,9 @@ public static partial class Prompts
         return string.Join("\n", lines.Where(x => x is not null));
     }
 
-    /// <summary><c>direct_prompt</c>: a task without a plan: the worker does it at once, by the planner's instructions when there are any.</summary>
+    /// <summary>
+    /// A task without a plan: the worker does it at once, by the planner's instructions when there are any.
+    /// </summary>
     public static string DirectPrompt(Store store, JsonObject t, JsonObject cfg)
     {
         var id = JsonRead.Str(t["id"]);
@@ -215,7 +219,7 @@ public static partial class Prompts
             cfg);
     }
 
-    /// <summary><c>serve_note</c>: how to keep a dev server: only with aiflow serve, never with a background Bash command.</summary>
+    /// <summary>How to keep a dev server: only with aiflow serve, never with a background Bash command.</summary>
     public static string ServeNote(JsonObject t, JsonObject cfg)
     {
         var id = JsonRead.Str(t["id"]);
@@ -231,7 +235,9 @@ public static partial class Prompts
             + "the process. aiflow restarts a process that exits and stops them all when the task is finished.\n";
     }
 
-    /// <summary><c>interactive_note</c>: a task with <c>interactive: true</c>: after the implementation the worker waits for the user in its session.</summary>
+    /// <summary>
+    /// A task with <c>interactive: true</c>: after the implementation the worker waits for the user in its session.
+    /// </summary>
     public static string InteractiveNote(JsonObject t, JsonObject cfg)
     {
         if (!JsonRead.Truthy(t["interactive"]) || JsonRead.AsString(t["kind"]) == "session")
@@ -249,7 +255,7 @@ public static partial class Prompts
             + "wants the PR left open without the review and the merge). " + ServeNote(t, cfg);
     }
 
-    /// <summary><c>session_prompt</c>: a task of kind <c>session</c>: an interactive session; the task text is its scenario.</summary>
+    /// <summary>A task of kind <c>session</c>: an interactive session; the task text is its scenario.</summary>
     public static string SessionPrompt(Store store, JsonObject t, JsonObject cfg)
     {
         var tid = JsonRead.Str(t["id"]);
@@ -271,7 +277,7 @@ public static partial class Prompts
             cfg);
     }
 
-    /// <summary><c>discuss_prompt</c>: a task of kind <c>discuss</c>: a discussion with the user, a PR only when they agree.</summary>
+    /// <summary>A task of kind <c>discuss</c>: a discussion with the user, a PR only when they agree.</summary>
     public static string DiscussPrompt(Store store, JsonObject t, JsonObject cfg)
     {
         var tid = JsonRead.Str(t["id"]);
@@ -303,7 +309,9 @@ public static partial class Prompts
             cfg);
     }
 
-    /// <summary><c>ask_prompt</c>: a task of kind <c>ask</c>: a question about the code; a plan only when the user asks for a change.</summary>
+    /// <summary>
+    /// A task of kind <c>ask</c>: a question about the code; a plan only when the user asks for a change.
+    /// </summary>
     public static string AskPrompt(Store store, JsonObject t, JsonObject cfg)
     {
         var tid = JsonRead.Str(t["id"]);
@@ -324,7 +332,7 @@ public static partial class Prompts
             cfg);
     }
 
-    /// <summary><c>review_prompt</c>: the worker's turn for the review of its PR.</summary>
+    /// <summary>The worker's turn for the review of its PR.</summary>
     public static string ReviewPrompt(JsonObject t, JsonObject cfg)
     {
         var where = JsonRead.Truthy(t["self_executed"]) || JsonRead.AsString(t["kind"]) == "session"
@@ -338,8 +346,8 @@ public static partial class Prompts
     }
 
     /// <summary>
-    /// <c>review_result_prompt</c>: aiflow ran the review itself, and its <paramref name="status"/> needs work of the
-    /// model: fixes, a merge, an answer to a human.
+    /// For the worker when aiflow ran the review itself, and its <paramref name="status"/> needs work of the model:
+    /// fixes, a merge, an answer to a human.
     /// </summary>
     public static string ReviewResultPrompt(Store store, JsonObject t, JsonObject cfg, string status)
     {
@@ -354,7 +362,7 @@ public static partial class Prompts
             + $"aiflow review --pr {pr} yourself and continue until a final status.";
     }
 
-    /// <summary><c>ci_fix_prompt</c>: the PR is approved, but CI checks failed after that.</summary>
+    /// <summary>The PR is approved, but CI checks failed after that.</summary>
     public static string CiFixPrompt(JsonObject t, IReadOnlyList<string> failed)
     {
         var pr = JsonRead.Str(t["pr"]);
@@ -365,8 +373,8 @@ public static partial class Prompts
     }
 
     /// <summary>
-    /// <c>resume_prompt</c>: the prompt that resumes the same session after a stop. <paramref name="why"/> is the cause
-    /// as the panel shows it, <paramref name="baseBranch"/> the base branch now.
+    /// The prompt that resumes the same session after a stop. <paramref name="why"/> is the cause as the panel shows
+    /// it, <paramref name="baseBranch"/> the base branch now.
     /// </summary>
     public static string ResumePrompt(JsonObject t, string state, string why, string baseBranch)
     {
@@ -385,7 +393,7 @@ public static partial class Prompts
             + FormatFields().Replace(finish, m => m.Groups[1].Value == "id" ? id : pr);
     }
 
-    // the fields of str.format in RESUME_FINISH
+    // the fields to fill in in the texts of ResumeFinish
     [GeneratedRegex(@"\{(id|pr)\}", RegexOptions.CultureInvariant)]
     private static partial Regex FormatFields();
 }

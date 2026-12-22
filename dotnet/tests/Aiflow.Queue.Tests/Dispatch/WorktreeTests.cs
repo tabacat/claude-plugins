@@ -4,8 +4,7 @@ using Aiflow.Queue.Dispatch;
 namespace Aiflow.Queue.Tests.Dispatch;
 
 /// <summary>
-/// <c>WorktreeSetup</c> of <c>test_dispatcher.py</c>: a new worktree of a task is prepared with the
-/// <c>worktree_setup</c> commands, once, in the background.
+/// A new worktree of a task is prepared with the <c>worktree_setup</c> commands, once, in the background.
 /// </summary>
 public sealed class WorktreeSetupTests : ProjectCase
 {
@@ -110,10 +109,7 @@ public sealed class WorktreeSetupTests : ProjectCase
     }
 }
 
-/// <summary>
-/// <c>Queue</c> of <c>test_worktree_drop.py</c>: when the queue removes the worktree of a finished task
-/// (<c>.claude/worktrees/&lt;id&gt;</c>).
-/// </summary>
+/// <summary>When the queue removes the worktree of a finished task (<c>.claude/worktrees/&lt;id&gt;</c>).</summary>
 public sealed class WorktreeDropTests : ProjectCase
 {
     private string Finished(string tid = "a", string state = "merged", double minutesAgo = 90, JsonObject? more = null)

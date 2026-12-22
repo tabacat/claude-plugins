@@ -10,28 +10,25 @@ namespace Aiflow.Core;
 /// </summary>
 public interface IPanelLinks
 {
-    /// <summary><c>panel_url</c>: <c>http://127.0.0.1:{port}/</c> of the running service, or <c>""</c>.</summary>
+    /// <summary>The panel of the running service, <c>http://127.0.0.1:{port}/</c>, or <c>""</c>.</summary>
     string PanelUrl();
 
-    /// <summary><c>protocol_registered</c>: <c>aiflow://</c> addresses are opened by this installation.</summary>
+    /// <summary>This installation opens <c>aiflow://</c> addresses.</summary>
     bool ProtocolRegistered();
 }
 
-/// <summary>
-/// The links of the panel (<c>project_key</c>, <c>info</c>, <c>panel_url</c>, <c>task_open_url</c> and
-/// <c>protocol_registered</c> of <c>aiflow_service.py</c>).
-/// </summary>
+/// <summary>The links of the panel.</summary>
 public static class PanelLinks
 {
-    /// <summary><c>APP_SCHEME</c>: the scheme of the addresses the service opens.</summary>
+    /// <summary>The scheme of the addresses the service opens.</summary>
     public const string AppScheme = "aiflow";
 
-    /// <summary><c>PROTOCOL_KEY</c>: the key of the <c>aiflow://</c> scheme in <c>HKCU</c>.</summary>
+    /// <summary>The key of the <c>aiflow://</c> scheme in <c>HKCU</c>.</summary>
     public const string ProtocolKey = @"Software\Classes\aiflow";
 
     /// <summary>
-    /// <c>project_key</c>: the first 10 hex digits of SHA-1 over the resolved root, with the case and separators of the
-    /// system (<c>os.path.normcase</c>: on Windows lower case and backslashes).
+    /// The key of a project: the first 10 hex digits of SHA-1 over the resolved root (on Windows in lower case and with
+    /// backslashes).
     /// </summary>
     public static string ProjectKey(string root)
     {
@@ -45,8 +42,8 @@ public static class PanelLinks
     }
 
     /// <summary>
-    /// <c>info</c>: the running service: the body of <c>service.lock</c> while its owner is alive, over
-    /// <c>service.json</c> when that file has the same pid; <c>null</c> when no service runs.
+    /// The running service: the body of <c>service.lock</c> while its owner is alive, over <c>service.json</c> when
+    /// that file has the same pid; <c>null</c> when no service runs.
     /// </summary>
     public static JsonObject? ServiceInfo()
     {
@@ -72,7 +69,7 @@ public static class PanelLinks
         return merged;
     }
 
-    /// <summary><c>panel_url</c>: the address of the panel in <paramref name="info"/>, or <c>""</c> without a port.</summary>
+    /// <summary>The address of the panel in <paramref name="info"/>, or <c>""</c> without a port.</summary>
     public static string PanelUrl(JsonObject? info)
     {
         var port = info?["port"];
@@ -80,7 +77,7 @@ public static class PanelLinks
     }
 
     /// <summary>
-    /// <c>task_open_url</c>: the link that opens the session of a task. <c>""</c> when the service has no panel port.
+    /// The link that opens the session of a task. <c>""</c> when the service has no panel port.
     /// With <paramref name="app"/> the service opens it (<c>aiflow://open?…</c>), otherwise the panel (<c>#open=…</c>).
     /// A chat or terminal makes only http(s) links clickable: its output (enqueue, status) uses the panel form.
     /// </summary>
@@ -116,13 +113,13 @@ public static class PanelLinks
     }
 
     /// <summary>
-    /// <c>protocol_registered</c>: the command of <c>aiflow://</c> in <c>HKCU</c> is <paramref name="expectedCommand"/>.
-    /// Windows only; <c>false</c> without a command to compare with.
+    /// The command of <c>aiflow://</c> in <c>HKCU</c> is <paramref name="expectedCommand"/>. Windows only; <c>false</c>
+    /// without a command to compare with.
     /// </summary>
     public static bool ProtocolRegistered(string? expectedCommand) =>
         !string.IsNullOrEmpty(expectedCommand) && RegisteredCommand() == expectedCommand;
 
-    // urllib.parse.quote_plus: letters, digits and "_.-~" stay, a space is "+", the rest is %XX of UTF-8
+    // letters, digits and "_.-~" stay, a space is "+", the rest is %XX of UTF-8
     private static string QuotePlus(string s)
     {
         var output = new StringBuilder();

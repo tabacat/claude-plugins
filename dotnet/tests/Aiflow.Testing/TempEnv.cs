@@ -6,9 +6,8 @@ namespace Aiflow.Testing;
 
 /// <summary>
 /// Temporary folders for the aiflow home (<c>AIFLOW_HOME</c>), the Claude folder (<c>CLAUDE_CONFIG_DIR</c>) and the
-/// data folder of opencode (<c>XDG_DATA_HOME</c>), as the Python tests set them with <c>mock.patch.dict(os.environ)</c>.
-/// The old values come back on dispose. The variables are process-wide: a test that uses this runs in a collection
-/// without parallel runs.
+/// data folder of opencode (<c>XDG_DATA_HOME</c>). The old values come back on dispose. The variables are process-wide:
+/// a test that uses this runs in a collection without parallel runs.
 /// </summary>
 public sealed class TempEnv : IDisposable
 {

@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 
 namespace Aiflow.Tools.Tests;
 
-/// <summary><c>test_gh_account.Labels</c> 1-3: a label the repository lacks is created and set again; a failure is an error.</summary>
+/// <summary>A label the repository lacks is created and set again; a failure is an error.</summary>
 [Collection(ProcessStateCollection.Name)]
 public sealed class LabelsTests : RussianTests
 {

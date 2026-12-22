@@ -8,9 +8,9 @@ using Aiflow.Tools.Sessions;
 namespace Aiflow.Queue.Tests.Review;
 
 /// <summary>
-/// <c>test_review.py</c> <c>Reviewer</c>: the opencode reviewer in a holder session: its fixed launch, usage, the idle
-/// guard, the answers to its asks, the repair in the same session, the continuation of the last round. Instead of the
-/// holder: <see cref="FakeAgentCli"/>; the event stream of a one-shot run: <c>Aiflow.FakeOpencode</c>.
+/// The opencode reviewer in a holder session: its fixed launch, usage, the idle guard, the answers to its asks, the
+/// repair in the same session, the continuation of the last round. Instead of the holder: <see cref="FakeAgentCli"/>;
+/// the event stream of a one-shot run: <c>Aiflow.FakeOpencode</c>.
 /// </summary>
 [Collection(ProcessStateCollection.Name)]
 public sealed class ReviewerTests : RussianTests
@@ -636,7 +636,6 @@ public sealed class ReviewerTests : RussianTests
         Assert.Equal("уточнить", JsonRead.Str(PlanReview.NormalizePlan(plan).Findings[0]["text"]));
     }
 
-    // test_review.py Pieces
     [Fact]
     public void UnknownSeverityIsBlocking()
     {
@@ -697,7 +696,6 @@ public sealed class ReviewerTests : RussianTests
         Assert.Equal("""{"comments": []}""", AiflowJson.Line(Reviewer.CoerceReply(Json("""{"comments": []}"""), "comments")));
     }
 
-    // test_opencode2.py Events
     [Fact]
     public void ToolNoteOfAnOpencode2PathIsItsName() =>
         Assert.EndsWith("app.py", Reviewer.ToolNote(Json("""{"tool": "read", "state": {"input": {"path": "C:\\repo\\src\\app.py"}}}""")),
@@ -765,7 +763,7 @@ public sealed class ReviewerTests : RussianTests
         Assert.Equal("Own rules\n", File.ReadAllText(Path.Combine(job, "aiflow-reviewer.md")));
     }
 
-    // test_gh_account.py Reviewer: gh inside the reviewer (gh pr view, gh pr diff) acts as the project's account
+    // gh inside the reviewer (gh pr view, gh pr diff) acts as the project's account
     [Fact]
     public void ReviewerGhActsAsTheProjectAccount()
     {

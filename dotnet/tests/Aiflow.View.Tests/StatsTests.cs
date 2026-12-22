@@ -4,7 +4,7 @@ using Aiflow.Core;
 
 namespace Aiflow.View.Tests;
 
-/// <summary>Ports of <c>test_dispatcher.Stats</c> (the statistics half) and the statistics part of <c>test_lang_view</c>.</summary>
+/// <summary>The statistics of the project; the English text is in <see cref="EnglishStatsTests"/>.</summary>
 [Collection(ProcessStateCollection.Name)]
 public sealed class StatsTests : ViewCase
 {
@@ -153,7 +153,7 @@ public sealed class StatsTests : ViewCase
             ["history"] = History((80, "new", "in_review", null, null), (30, "in_review", "merged", null, null)),
         });
         var empty = Stats.Build(Store, 30, [], Clock);
-        Assert.Equal("""{"total":0,"median":null,"tasks":0}""", Compact(empty["cost"]));  // round(sum([]), 2) is the integer 0
+        Assert.Equal("""{"total":0,"median":null,"tasks":0}""", Compact(empty["cost"]));  // no tasks: the integer 0
         var s = Stats.Build(Store, 30, null, Clock);
         Assert.Equal("""{"by_round":{},"reviewed":0,"average":null}""", Compact(s["rounds"]));
         Assert.Equal("""{"median":1.0,"p90":1.0,"tasks":1}""", Compact(s["hours"]));
@@ -174,7 +174,7 @@ public sealed class StatsTests : ViewCase
 
 }
 
-/// <summary>The English half of <c>test_lang_view.test_status_and_stats_print_english</c>.</summary>
+/// <summary>The statistics in English.</summary>
 [Collection(ProcessStateCollection.Name)]
 public sealed class EnglishStatsTests() : ViewCase("en")
 {

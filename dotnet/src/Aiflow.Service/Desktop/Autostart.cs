@@ -13,7 +13,7 @@ namespace Aiflow.Service.Desktop;
 /// </summary>
 public sealed record DesktopPlaces
 {
-    /// <summary><c>RUN_KEY</c>: the autostart programs of the user in <c>HKCU</c>.</summary>
+    /// <summary>The autostart programs of the user in <c>HKCU</c>.</summary>
     public const string WindowsRunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
     /// <summary>The operating system: <c>windows</c>, <c>macos</c> or <c>linux</c>.</summary>
@@ -22,7 +22,7 @@ public sealed record DesktopPlaces
     /// <summary>The aiflow home (<c>~/.aiflow</c>).</summary>
     public Func<string> Home { get; init; } = ServiceClient.Home;
 
-    /// <summary>The home folder of the user (<c>Path.home()</c>).</summary>
+    /// <summary>The home folder of the user.</summary>
     public string UserHome { get; init; } = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
     /// <summary>The Start menu programs folder of the user (Windows): its <c>Startup</c> holds the shortcut.</summary>
@@ -40,19 +40,19 @@ public sealed record DesktopPlaces
     /// <summary>The key of the user environment under <c>HKCU</c> (its <c>Path</c>).</summary>
     public string EnvironmentKey { get; init; } = "Environment";
 
-    /// <summary><c>shutil.which</c>: PowerShell.</summary>
+    /// <summary>Finds a program on <c>PATH</c> (PowerShell); null: it is not there.</summary>
     public Func<string, string?> Which { get; init; } = ProcessRunner.Which;
 
     /// <summary>Runs PowerShell (the WMI start).</summary>
     public RunProcess Run { get; init; } = ProcessRunner.Default;
 
-    /// <summary><c>os.environ.get</c>: <c>AIFLOW_HOME</c> of the WMI rule.</summary>
+    /// <summary>Reads an environment variable: <c>AIFLOW_HOME</c> of the WMI rule.</summary>
     public Func<string, string?> Variable { get; init; } = Environment.GetEnvironmentVariable;
 
     /// <summary>Tells the open programs that the user environment changed (<c>WM_SETTINGCHANGE</c>).</summary>
     public Action BroadcastEnvironment { get; init; } = UserPath.Broadcast;
 
-    /// <summary>The .NET binary that the entries run (this executable), or null.</summary>
+    /// <summary>The binary that the entries run (this executable), or null.</summary>
     public Func<string?> Exe { get; init; } = () => Environment.ProcessPath;
 
     /// <summary>Windows: <c>conhost.exe</c> that starts the binary without a window (<see cref="DesktopCommands.Conhost"/>), or null.</summary>
@@ -80,18 +80,16 @@ public sealed record DesktopPlaces
 }
 
 /// <summary>
-/// The start of the service at sign-in (<c>STARTUP_LNK</c>, <c>_write_startup_lnk</c>, <c>_remember_autostart</c>,
-/// <c>autostart</c>, <c>autostart_missing</c>, <c>heal_autostart</c>, <c>autostart_enabled</c>, <c>_spawn_wmi</c>) and
-/// the MCP entry of the Claude app. Every entry runs the binary with <c>desktop &lt;mode&gt;</c>.
+/// The start of the service at sign-in and the MCP entry of the Claude app. Every autostart entry runs the binary with
+/// <c>desktop &lt;mode&gt;</c>.
 /// </summary>
 public static class Autostart
 {
-    /// <summary><c>STARTUP_LNK</c>: not <c>aiflow.lnk</c>, the name of the shortcut of the installed app.</summary>
+    /// <summary>The autostart shortcut: not <c>aiflow.lnk</c>, the shortcut of the installed app.</summary>
     public const string StartupLnkName = "aiflow service.lnk";
 
     /// <summary>
-    /// <c>desktop_entry</c>: the entry of <c>mcpServers</c> in <c>claude_desktop_config.json</c>: the installed binary
-    /// with <c>mcp</c>.
+    /// The entry of <c>mcpServers</c> in <c>claude_desktop_config.json</c>: the installed binary with <c>mcp</c>.
     /// </summary>
     public static JsonObject DesktopEntry(DesktopPlaces p) => new()
     {
@@ -99,10 +97,10 @@ public static class Autostart
         ["args"] = new JsonArray("mcp"),
     };
 
-    /// <summary><c>startup_lnk</c>: the autostart shortcut in the <c>Startup</c> folder of the user (Windows).</summary>
+    /// <summary>The autostart shortcut in the <c>Startup</c> folder of the user (Windows).</summary>
     public static string StartupLnk(DesktopPlaces p) => Path.Combine(p.Programs(), "Startup", StartupLnkName);
 
-    /// <summary><c>_remember_autostart</c>: the choice of the user in <c>config.json</c> of the home.</summary>
+    /// <summary>Writes the choice of the user into <c>config.json</c> of the home.</summary>
     public static void Remember(DesktopPlaces p, bool enable)
     {
         var path = Path.Combine(p.Home(), "config.json");
@@ -131,10 +129,10 @@ public static class Autostart
     }
 
     /// <summary>
-    /// <c>autostart</c>: starts (or no longer starts) the service at sign-in; → where. Windows: the <c>Run</c> value and
-    /// the startup shortcut, both (other programs removed the <c>Run</c> value at sign-in); Linux: an autostart desktop
-    /// file. Each runs the binary with <c>desktop service</c> (on Windows through <c>conhost --headless</c>: no
-    /// window). macOS has no binary: an error.
+    /// Starts (or no longer starts) the service at sign-in; → where. Windows: the <c>Run</c> value and the startup
+    /// shortcut, both (other programs removed the <c>Run</c> value at sign-in); Linux: an autostart desktop file. Each
+    /// runs the binary with <c>desktop service</c> (on Windows through <c>conhost --headless</c>: no window). macOS has
+    /// no binary: an error.
     /// </summary>
     public static string Enable(DesktopPlaces p, bool enable)
     {
@@ -209,7 +207,7 @@ public static class Autostart
         return File.Exists(desktop) && File.ReadAllText(desktop, Encoding.UTF8) != expected ? [desktop] : [];
     }
 
-    /// <summary><c>autostart_missing</c>: the parts of the autostart that are not there.</summary>
+    /// <summary>The parts of the autostart that are not there.</summary>
     public static List<string> Missing(DesktopPlaces p)
     {
         if (!p.Windows)
@@ -231,7 +229,7 @@ public static class Autostart
         return missing;
     }
 
-    /// <summary><c>autostart_enabled</c>: the service starts at sign-in (never on macOS).</summary>
+    /// <summary>The service starts at sign-in (never on macOS).</summary>
     public static bool Enabled(DesktopPlaces p)
     {
         if (p.Windows)
@@ -243,9 +241,9 @@ public static class Autostart
     }
 
     /// <summary>
-    /// <c>heal_autostart</c>: the user turned the autostart on (<c>autostart: true</c> in <c>config.json</c>) and a part
-    /// of it is gone: it comes back. An autostart from before the choice was written is remembered as on. → the line of
-    /// the log, or empty. Nothing on macOS, which has no autostart.
+    /// The user turned the autostart on (<c>autostart: true</c> in <c>config.json</c>) and a part of it is gone or
+    /// stale (<see cref="Stale"/>): it is written again. An autostart from before the choice was written is remembered
+    /// as on. → the line of the log, or empty. Nothing on macOS, which has no autostart.
     /// </summary>
     public static string Heal(DesktopPlaces p)
     {
@@ -289,10 +287,10 @@ public static class Autostart
     }
 
     /// <summary>
-    /// <c>_spawn_wmi</c>: Windows: starts the service through WMI (<c>Win32_Process.Create</c>): the WMI service creates
-    /// the process, so it is not in the job object of the caller (the Claude app keeps its sessions in one, and a service
-    /// started from there died with the app). WMI passes no environment: with <c>AIFLOW_HOME</c> set this way is not
-    /// taken, because the service would lose that home. False: not started.
+    /// Windows: starts the service through WMI (<c>Win32_Process.Create</c>): the WMI service creates the process, so
+    /// it is not in the job object of the caller (the Claude app keeps its sessions in one, and a service started from
+    /// there died with the app). WMI passes no environment: with <c>AIFLOW_HOME</c> set this way is not taken, because
+    /// the service would lose that home. False: not started.
     /// </summary>
     public static bool SpawnWmi(DesktopPlaces p) =>
         p.Binary() is { } exe && StartWmi(p, DesktopCommands.ServiceLine(p.Conhost(), exe), p.Home());
@@ -363,8 +361,8 @@ public static class Autostart
     }
 
     /// <summary>
-    /// <c>_write_startup_lnk</c>: a Windows shortcut written inside this process through the shell objects
-    /// (<see cref="DesktopPlaces.WriteLink"/>), not through a PowerShell that can hang on a cold machine.
+    /// Writes a Windows shortcut inside this process through the shell objects (<see cref="DesktopPlaces.WriteLink"/>),
+    /// not through a PowerShell that can hang on a cold machine.
     /// <paramref name="icon"/>: the icon file, or null for the one of the target.
     /// </summary>
     public static void WriteShortcut(DesktopPlaces p, string lnk, string target, string arguments, string description,

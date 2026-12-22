@@ -6,15 +6,14 @@ namespace Aiflow.Queue.Prompts;
 
 /// <summary>
 /// The texts that start and wake the sessions of tasks, and what goes into them: the search rule, the task text, the
-/// dependencies of the task, the neighbour projects, the user's amendments (<c>aiflow_prompts.py</c>). Every builder
-/// gives the same text as its Python function, character for character; the method names are the Python names.
+/// dependencies of the task, the neighbour projects, the user's amendments.
 /// </summary>
 public static partial class Prompts
 {
-    /// <summary><c>EXPLORERS</c>: who answers questions about the code.</summary>
+    /// <summary>Who answers questions about the code.</summary>
     public static readonly IReadOnlyList<string> Explorers = ["aiflow", "project"];
 
-    /// <summary><c>SEARCH_HEAD</c>.</summary>
+    /// <summary>The start of the code search rule: what to read in full and what not to search with Bash.</summary>
     public const string SearchHead =
         "How to search the code. There are two cases. "
         + "1) A file that you change, or that your decision depends on: read it yourself, one time, in full, with Read. "
@@ -22,26 +21,28 @@ public static partial class Prompts
         + "how many places; for example \"every place that creates TaxonRefDto\"): do not answer it with grep, git grep, "
         + "sed or cat through Bash. Their full output stays in your context and you pay for it in each later request. ";
 
-    /// <summary><c>LSP_RULE</c>.</summary>
+    /// <summary>The part of the code search rule about one symbol: the LSP tool first.</summary>
     public const string LspRule =
         "For one symbol (where it is declared, its signature, who calls or implements it, every usage) use the "
         + "LSP tool first: workspaceSymbol, goToDefinition, findReferences, documentSymbol give a few exact lines "
         + "in one call. It is deferred: load it one time with ToolSearch, `select:LSP`. ";
 
-    /// <summary><c>TASK_INLINE_MAX</c>: characters (code points); a longer task goes as the path of its file.</summary>
+    /// <summary>
+    /// The longest task text in the first message, in code points; a longer task goes as the path of its file.
+    /// </summary>
     public const int TaskInlineMax = 12000;
 
-    /// <summary><c>TASK_END</c>.</summary>
+    /// <summary>The line after the task text; <see cref="WithSearchRule"/> puts the rules after it.</summary>
     public const string TaskEnd = "(end of the task)";
 
-    /// <summary><c>USER_MESSAGE_RULE</c>.</summary>
+    /// <summary>What the field <c>user_message</c> of a task is and how it relates to the field <c>text</c>.</summary>
     public const string UserMessageRule =
         "The field user_message is the user's own messages, as written, from which the coordinator made this task; "
         + "the field text is the coordinator's wording and can omit things. The task is what the user asked in "
         + "user_message (text adds the coordinator's clarifications): do not drop a request because text does not have it. "
         + "Ignore only what is clearly not about this task (a question about the queue state, a greeting).";
 
-    /// <summary><c>explorer_mode</c>: <c>aiflow</c> or <c>project</c>; an unknown value is <c>aiflow</c>.</summary>
+    /// <summary>The setting <c>explorer</c>: <c>aiflow</c> (also for an unknown value) or <c>project</c>.</summary>
     public static string ExplorerMode(JsonObject cfg)
     {
         var v = JsonRead.Str(JsonRead.Or(cfg["explorer"], "aiflow")).ToLowerInvariant();
@@ -49,8 +50,8 @@ public static partial class Prompts
     }
 
     /// <summary>
-    /// <c>guard_mode</c>: the search hook mode <c>note</c>, <c>deny</c> or <c>off</c>. <c>true</c> of an old version is
-    /// the default (<c>deny</c>), <c>false</c> is off.
+    /// The search hook mode <c>note</c>, <c>deny</c> or <c>off</c>. <c>true</c> of an earlier version is the default
+    /// (<c>deny</c>), <c>false</c> is off.
     /// </summary>
     public static string GuardMode(JsonObject cfg)
     {
@@ -64,7 +65,7 @@ public static partial class Prompts
         return s is "off" or "false" or "none" ? "off" : s == "note" ? "note" : "deny";
     }
 
-    /// <summary><c>guard_note</c>: the session is told in advance that a symbol search over the tree is refused.</summary>
+    /// <summary>The session is told in advance that a symbol search over the tree is refused.</summary>
     public static string GuardNote(JsonObject cfg) =>
         GuardMode(cfg) != "deny"
             ? string.Empty
@@ -72,8 +73,8 @@ public static partial class Prompts
               + "grep -r, rg, the Grep tool): the refusal names what still works.";
 
     /// <summary>
-    /// <c>search_rule</c>: the code search rule of the first message of a session. With <c>explorer: project</c> the
-    /// tools of aiflow are not named: the project's CLAUDE.md and agents decide.
+    /// The code search rule of the first message of a session. With <c>explorer: project</c> the tools of aiflow are
+    /// not named: the project's CLAUDE.md and agents decide.
     /// </summary>
     public static string SearchRule(JsonObject cfg)
     {
@@ -89,8 +90,8 @@ public static partial class Prompts
     }
 
     /// <summary>
-    /// <c>task_text</c>: the task right in the first message: its text, the user's messages, the design link. A task
-    /// longer than <see cref="TaskInlineMax"/> code points goes as the path of its file.
+    /// The task right in the first message: its text, the user's messages, the design link. A task longer than
+    /// <see cref="TaskInlineMax"/> code points goes as the path of its file.
     /// </summary>
     public static string TaskText(Store store, JsonObject t)
     {
@@ -117,10 +118,12 @@ public static partial class Prompts
         return $"{body}\n{TaskEnd}\n";
     }
 
-    /// <summary><c>test_command</c>: the test command of the project, its whitespace collapsed; empty when not set.</summary>
+    /// <summary>
+    /// The setting <c>test_command</c>, the test command of the project, its whitespace collapsed; empty when not set.
+    /// </summary>
     public static string TestCommand(JsonObject cfg) => string.Join(' ', SplitWords(StrOr(cfg["test_command"])));
 
-    /// <summary><c>test_rule</c>: tests run only with <c>test_command</c>; empty without the setting.</summary>
+    /// <summary>The rule that tests run only with <c>test_command</c>; empty without the setting.</summary>
     public static string TestRule(JsonObject cfg)
     {
         var cmd = TestCommand(cfg);
@@ -139,8 +142,8 @@ public static partial class Prompts
     }
 
     /// <summary>
-    /// <c>protected_note</c>: the protected paths of the project and those this task may change, from the project
-    /// setting (not the default list of the worker's rules).
+    /// The protected paths of the project and those this task may change, from the project setting (not the default
+    /// list of the worker's rules).
     /// </summary>
     public static string ProtectedNote(JsonObject t, JsonObject cfg)
     {
@@ -194,9 +197,9 @@ public static partial class Prompts
         + "only for your own subagents. The chat aiflow-home belongs to the user: never write to it.";
 
     /// <summary>
-    /// <c>with_search_rule</c>: puts the search rule, the test rule and <see cref="CoordinatorRule"/> right after the
-    /// task, before the paths and the reports: at the end of a long message they were not noticed. Every first message
-    /// of a task session goes through here.
+    /// Puts the search rule, the test rule and <see cref="CoordinatorRule"/> right after the task, before the paths and
+    /// the reports: at the end of a long message they were not noticed. Every first message of a task session goes
+    /// through here.
     /// </summary>
     public static string WithSearchRule(string prompt, JsonObject cfg)
     {
@@ -216,26 +219,26 @@ public static partial class Prompts
         return prompt[..(end + 1)] + rule + "\n" + prompt[(end + 1)..];
     }
 
-    /// <summary><c>user_message_note</c>: <see cref="UserMessageRule"/> for a task with <c>user_message</c>.</summary>
+    /// <summary><see cref="UserMessageRule"/> for a task with <c>user_message</c>.</summary>
     public static string UserMessageNote(JsonObject t) => JsonRead.Truthy(t["user_message"]) ? UserMessageRule + "\n" : string.Empty;
 
-    // str(x or "")
+    // the value as text; a missing, empty, zero or false value is ""
     private static string StrOr(JsonNode? node) => JsonRead.Truthy(node) ? JsonRead.Str(node) : string.Empty;
 
-    // t.get(key, default): a missing key is the default, a present null is "None"
+    // the value of the key as text: a missing key is the fallback, a present null is "None"
     private static string Get(JsonObject t, string key, string fallback = "") =>
         t.TryGetPropertyValue(key, out var value) ? JsonRead.Str(value) : fallback;
 
     // the items of a list setting; a value that is not a list is no items
     private static IEnumerable<JsonNode?> Items(JsonNode? node) => JsonRead.Or(node, null) as JsonArray ?? [];
 
-    // str.split() without arguments
+    // the words between runs of white space, no empty ones
     private static string[] SplitWords(string s) => s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
 
-    // len() of a Python str: code points, not UTF-16 units
+    // the length in code points, not UTF-16 units
     private static int CodePoints(string s) => s.EnumerateRunes().Count();
 
-    // s[:n] of a Python str
+    // the first n code points
     private static string HeadCodePoints(string s, int n) => string.Concat(s.EnumerateRunes().Take(n).Select(r => r.ToString()));
 
     // Claude Code service blocks are not the user's words (tasks before 0.2.165)

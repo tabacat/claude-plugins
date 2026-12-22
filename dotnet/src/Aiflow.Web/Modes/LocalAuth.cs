@@ -13,9 +13,8 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace Aiflow.Server.Modes;
 
 /// <summary>
-/// The local panel of the service (the HTTP part of <c>aiflow_ui.py</c>): Kestrel listens on <c>127.0.0.1</c> only,
-/// every request must name <c>127.0.0.1</c> or <c>localhost</c> as its host, and every POST and DELETE carries the panel
-/// token in <c>X-Aiflow-Token</c>. The page and every read route need the sign-in cookie (<see cref="PanelSignIn"/>) or
+/// The local panel of the service: Kestrel listens on <c>127.0.0.1</c> only, every request must name <c>127.0.0.1</c> or
+/// <c>localhost</c> as its host, and every POST and DELETE carries the panel token in <c>X-Aiflow-Token</c>. The page and every read route need the sign-in cookie (<see cref="PanelSignIn"/>) or
 /// that header; a route is closed unless <see cref="IsPublic"/> names it. No antiforgery, database or node protocol. The
 /// terminals of the panel (<see cref="TerminalRoutes"/>) are only here.
 /// <paramref name="service"/>: the panel of the service. Only it has <c>POST /api/notify</c> (with CORS and the notify
@@ -57,7 +56,7 @@ public sealed class LocalAuth(string token, int port, bool service = true, DemoP
 
     public override string StateNow(DateTimeOffset now) => Time.Iso(now);
 
-    /// <summary><c>_host_ok</c>: the host of the request without the port is <c>127.0.0.1</c> or <c>localhost</c>.</summary>
+    /// <summary>The host of the request without the port is <c>127.0.0.1</c> or <c>localhost</c>.</summary>
     public static bool HostOk(string? host)
     {
         var name = (host ?? string.Empty).Split(':')[0];
@@ -193,7 +192,7 @@ public sealed class LocalAuth(string token, int port, bool service = true, DemoP
         return Results.Json(new { gen = await feed.WaitAsync(gen, WaitTimeout, context.RequestAborted) });
     }
 
-    // _notify: an external event becomes an amendment of a task. The token is notify.token, in the header or ?token=
+    // POST /api/notify: an external event becomes an amendment of a task. The token is notify.token, in the header or ?token=
     // (the webhook of another tool sets no headers); the query, without the token, fills the fields of each event
     private static async Task<IResult> NotifyAsync(HttpContext context, IEventSink sink)
     {

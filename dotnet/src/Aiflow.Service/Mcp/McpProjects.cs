@@ -5,7 +5,7 @@ using Aiflow.View;
 
 namespace Aiflow.Service.Mcp;
 
-/// <summary>Where the MCP server takes the states of the projects from (<c>load_projects</c> of <c>aiflow_mcp.py</c>).</summary>
+/// <summary>Where the MCP server takes the states of the projects from.</summary>
 public interface IMcpProjects
 {
     /// <summary>The state of each project (the shape of a project in <c>/api/state</c>).</summary>

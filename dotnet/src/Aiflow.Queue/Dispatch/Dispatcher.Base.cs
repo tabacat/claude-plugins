@@ -8,39 +8,39 @@ namespace Aiflow.Queue.Dispatch;
 /// <summary>The base branch: whether it is on origin, its CI (the header and the red-branch pause), and the CI runners.</summary>
 public partial class Dispatcher
 {
-    /// <summary><c>BASE_RERUN_WAIT</c>: minutes to wait until GitHub shows the rerun build as running.</summary>
+    /// <summary>Minutes to wait until GitHub shows the rerun build as running.</summary>
     public const double BaseRerunWait = 10;
 
-    /// <summary><c>BASE_INFRA_RERUN_WAIT</c>: minutes between the reruns of a build that failed because of a runner or the network.</summary>
+    /// <summary>Minutes between the reruns of a build that failed because of a runner.</summary>
     public const double BaseInfraRerunWait = 15;
 
     /// <summary>
-    /// <c>BASE_CI_MINUTES</c>: how often the CI of the base branch is read for the project header while nothing runs and
+    /// How often the CI of the base branch is read for the project header while nothing runs and
     /// <c>watch_integration</c> is off.
     /// </summary>
     public const double BaseCiMinutes = 2;
 
-    /// <summary><c>RUNNERS_CHECK_MINUTES</c>: how often the list of CI runners is read while they are fine.</summary>
+    /// <summary>How often the list of CI runners is read while they are fine.</summary>
     public const double RunnersCheckMinutes = 3;
 
-    /// <summary><c>RUNNERS_OFFLINE_MINUTES</c>: how long the runners must be offline in a row for the <c>runners_offline</c> pause.</summary>
+    /// <summary>How long the runners must be offline in a row for the <c>runners_offline</c> pause.</summary>
     public const double RunnersOfflineMinutes = 5;
 
-    // _BASE_SEEN: (project, base branch) → when it was checked and whether the branch is on origin (null: unknown).
-    // It lives for the process, as in Python: each pass builds a new Dispatcher.
+    // (project, base branch) → when it was checked and whether the branch is on origin (null: unknown).
+    // It lives for the process: each pass builds a new Dispatcher.
     private static readonly ConcurrentDictionary<(string Root, string Branch), (DateTimeOffset At, bool? Found)> BaseSeen = new();
 
     /// <summary>
     /// Records what <see cref="CheckBase"/> found for the branch of the project (<paramref name="found"/> null: it could
-    /// not check), as the Python tests write <c>_BASE_SEEN</c>: a test runs without <c>git ls-remote</c>.
+    /// not check): with it a test runs without <c>git ls-remote</c>.
     /// </summary>
     public static void SeeBase(string root, string branch, bool? found, DateTimeOffset at) =>
         BaseSeen[(root, branch)] = (at, found);
 
-    /// <summary>Empties the cache of <see cref="CheckBase"/> (<c>_BASE_SEEN</c>).</summary>
+    /// <summary>Empties the cache of <see cref="CheckBase"/>.</summary>
     public static void ForgetBaseSeen() => BaseSeen.Clear();
 
-    /// <summary><c>check_base</c>: no base branch on origin: a pause, not sessions that run into it.</summary>
+    /// <summary>No base branch on origin: a pause, not sessions that run into it.</summary>
     public void CheckBase()
     {
         var @base = BaseBranch;
@@ -85,10 +85,9 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>check_runners</c>: all self-hosted runners are offline: review and merge wait (the pause
-    /// <c>runners_offline</c>), planning and code go on. The pause comes only when the runners are offline
-    /// <see cref="RunnersOfflineMinutes"/> in a row. The list is read every <see cref="RunnersCheckMinutes"/>; while the
-    /// runners are offline or the pause stands, every pass.
+    /// All self-hosted runners are offline: review and merge wait (the pause <c>runners_offline</c>), planning and code
+    /// go on. The pause comes only when the runners are offline <see cref="RunnersOfflineMinutes"/> in a row. The list
+    /// is read every <see cref="RunnersCheckMinutes"/>; while the runners are offline or the pause stands, every pass.
     /// </summary>
     public void CheckRunners()
     {
@@ -131,10 +130,10 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>check_base_ci</c>: the CI of the base branch for the project header (<c>q["base_ci"]</c>) and, with
-    /// <c>watch_integration</c>, for the pause <c>integration_red</c>: one <c>gh run list</c> a pass feeds both.
-    /// Without <c>watch_integration</c> it is read at most every <see cref="BaseCiMinutes"/>, and every pass while
-    /// something runs. A failure of gh keeps the old value.
+    /// The CI of the base branch for the project header (<c>q["base_ci"]</c>) and, with <c>watch_integration</c>, for
+    /// the pause <c>integration_red</c>: one <c>gh run list</c> a pass feeds both. Without <c>watch_integration</c> it
+    /// is read at most every <see cref="BaseCiMinutes"/>, and every pass while something runs. A failure of gh keeps
+    /// the old value.
     /// </summary>
     public void CheckBaseCi()
     {
@@ -291,9 +290,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>check_integration</c>: a finished build of the base branch. Red: the pause <c>integration_red</c> (unless the
-    /// user continued on this very build) and the repair by <see cref="FixBase"/>; green: the pause and the repair
-    /// records go.
+    /// A finished build of the base branch. Red: the pause <c>integration_red</c> (unless the user continued on this
+    /// very build) and the repair by <see cref="FixBase"/>; green: the pause and the repair records go.
     /// </summary>
     public void CheckIntegration(JsonObject? r)
     {
@@ -375,15 +373,15 @@ public partial class Dispatcher
         }
     }
 
-    // str(r.get("headSha") or r.get("url") or "")
+    // the commit of the build, else its address, else ""
     private static string RunSha(JsonObject r) => JsonRead.Str(JsonRead.Or(r["headSha"], JsonRead.Or(r["url"], string.Empty)));
 
-    // r.get(key, "") in an f-string: "" without the key, the value as Python prints it otherwise
+    // the value of the key as text: "" without the key, "None" for null
     private static string Get(JsonObject r, string key) => r.ContainsKey(key) ? TextOf(r[key]) : string.Empty;
 
     private static string TextOf(JsonNode? v) => v is null ? "None" : JsonRead.Str(v);
 
-    // x == n of Python for a JSON value and an int: only a number equals a number
+    // the JSON value is the number n: a text or true never equals a number
     private static bool SameNumber(JsonNode? x, long n) =>
         x is JsonValue v && v.GetValueKind() == JsonValueKind.Number
         && (v.TryGetValue<long>(out var l) ? l == n : v.TryGetValue<double>(out var d) && d == n);

@@ -6,12 +6,12 @@ using Aiflow.Core;
 namespace Aiflow.Queue.Review;
 
 /// <summary>
-/// The answer of the code reviewer and how it goes to GitHub (<c>review.py</c>): <c>normalize</c>, the review text,
-/// the review event, the comments on whole files and the publication of a round.
+/// The answer of the code reviewer and how it goes to GitHub: the findings, the review text, the review event, the
+/// comments on whole files and the publication of a round.
 /// </summary>
 public static class ReviewPublish
 {
-    /// <summary><c>SEVERITY</c>: the known severities; any other one is blocking (fail-closed).</summary>
+    /// <summary>The known severities; any other one is blocking (fail-closed).</summary>
     public static readonly IReadOnlyDictionary<string, string> Severity = new Dictionary<string, string>
     {
         ["blocking"] = "blocking",
@@ -23,9 +23,9 @@ public static class ReviewPublish
     public const int RawFindingChars = 1000;
 
     /// <summary>
-    /// <c>normalize</c>: the verdict, the findings and the summary of the reviewer's answer. A nit is fixed too: the
-    /// verdict is "approve" only without any finding. <paramref name="truncated"/>: the diff is large, and an answer
-    /// without <c>"diff_fully_read": true</c> gets a blocking finding. An item that is not an object, or has no text, is a
+    /// The verdict, the findings and the summary of the reviewer's answer. A nit is fixed too: the verdict is "approve"
+    /// only without any finding. <paramref name="truncated"/>: the diff is large, and an answer without
+    /// <c>"diff_fully_read": true</c> gets a blocking finding. An item that is not an object, or has no text, is a
     /// blocking finding with the item itself as its text; only an empty item (null, an empty string, <c>{}</c>) is skipped.
     /// </summary>
     public static (string Verdict, List<JsonObject> Comments, string Summary) Normalize(JsonObject data, bool truncated)
@@ -69,7 +69,7 @@ public static class ReviewPublish
         return (comments.Count > 0 ? "changes" : "approve", comments, Get(data, "summary").Trim(Reviewer.Whitespace));
     }
 
-    /// <summary><c>format_body</c>: the text of the review: the verdict, the summary and the findings with no place in the code.</summary>
+    /// <summary>The text of the review: the verdict, the summary and the findings with no place in the code.</summary>
     public static string FormatBody(long rnd, long maxRounds, string verdict, string summary, IReadOnlyList<JsonObject> offDiff,
         int inlineCount)
     {
@@ -120,16 +120,16 @@ public static class ReviewPublish
     }
 
     /// <summary>
-    /// <c>review_event</c>: GitHub takes neither APPROVE nor REQUEST_CHANGES from the author of the PR: with the own
-    /// account the text carries the verdict, and the review round merges itself.
+    /// The event of the review. GitHub takes neither APPROVE nor REQUEST_CHANGES from the author of the PR: with the
+    /// own account the text carries the verdict, and the review round merges itself.
     /// </summary>
     public static string ReviewEvent(string identity, string verdict) =>
         identity == "self" ? "COMMENT" : verdict == "approve" ? "APPROVE" : "REQUEST_CHANGES";
 
     /// <summary>
-    /// <c>file_comment</c>: a finding on a line outside the diff. GitHub does not attach a comment to such a line, but it
-    /// attaches one to the whole file (<c>subject_type: file</c>) if the file is in the PR. The finding gets its own
-    /// thread. → the comment id, or null when GitHub refused.
+    /// Publishes a finding on a line outside the diff. GitHub does not attach a comment to such a line, but it attaches
+    /// one to the whole file (<c>subject_type: file</c>) if the file is in the PR. The finding gets its own thread. →
+    /// the comment id, or null when GitHub refused.
     /// </summary>
     public static long? FileComment(IReviewRunner r, long pr, string? headSha, JsonObject c, string tmp)
     {
@@ -163,9 +163,9 @@ public static class ReviewPublish
     }
 
     /// <summary>
-    /// <c>publish</c>: publishes the round. A finding on a diff line is a line comment; on another line of a file of the
-    /// PR a comment on the whole file; on a file that is not in the PR an item of the list in the review text. → the
-    /// findings with their <c>comment_id</c> (null for the list items).
+    /// Publishes the round. A finding on a diff line is a line comment; on another line of a file of the PR a comment
+    /// on the whole file; on a file that is not in the PR an item of the list in the review text. → the findings with
+    /// their <c>comment_id</c> (null for the list items).
     /// </summary>
     public static List<JsonObject> Publish(IReviewRunner r, long pr, string? headSha, string verdict, long rnd, long maxRounds,
         string summary, IReadOnlyList<JsonObject> comments, IReadOnlyDictionary<string, HashSet<int>> lines, string tmp,
@@ -231,7 +231,7 @@ public static class ReviewPublish
         return output;
     }
 
-    /// <summary><c>str(d.get(key, ""))</c>: a missing key is empty, a null is "None".</summary>
+    /// <summary>The value of the key as text: a missing key is empty, a null is "None".</summary>
     private static string Get(JsonObject d, string key) => d.ContainsKey(key) ? JsonRead.Str(d[key]) : string.Empty;
 
     private static string Text(JsonNode? node) => JsonRead.Truthy(node) ? JsonRead.Str(node) : string.Empty;

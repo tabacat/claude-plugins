@@ -4,7 +4,7 @@ using Aiflow.Hooks;
 
 namespace Aiflow.Tests.Hooks;
 
-/// <summary>What the search hook refuses: the commands come from real worker sessions (<c>test_search_guard.py</c>).</summary>
+/// <summary>What the search hook refuses: the commands come from real worker sessions.</summary>
 public sealed class SearchGuardRulesTests
 {
     private const string Wt = "C:/repo/.claude/worktrees/a";

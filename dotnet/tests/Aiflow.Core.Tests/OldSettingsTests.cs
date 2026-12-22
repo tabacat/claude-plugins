@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace Aiflow.Core.Tests;
 
-/// <summary><c>OldSettings</c> of <c>test_dispatcher.py</c>, the first two tests: advice about defaults of earlier versions.</summary>
+/// <summary>Advice about defaults of earlier versions.</summary>
 public sealed class OldSettingsTests : IDisposable
 {
     private readonly TempProject _p = new();

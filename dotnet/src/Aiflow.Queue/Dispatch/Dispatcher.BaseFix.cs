@@ -11,9 +11,9 @@ namespace Aiflow.Queue.Dispatch;
 public partial class Dispatcher
 {
     /// <summary>
-    /// <c>red_build</c>: the red build of the base branch that holds review and merge: {sha, url}. The record
-    /// <c>base_red</c> comes with the check of the build; before it (a queue written by an earlier version) it is taken
-    /// from <c>base_fix</c> or from the address in the pause.
+    /// The red build of the base branch that holds review and merge: {sha, url}. The record <c>base_red</c> comes with
+    /// the check of the build; before it (a queue written by an earlier version) it is taken from <c>base_fix</c> or
+    /// from the address in the pause.
     /// </summary>
     public JsonObject RedBuild()
     {
@@ -34,9 +34,9 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>accept_red</c>: the user continued review and merge with a red base branch: another task already fixes it, or
-    /// the build fails not because of the code. The decision is about this commit: when the next one turns red, the
-    /// pause returns.
+    /// The command <c>accept_red</c>: the user continued review and merge with a red base branch: another task already
+    /// fixes it, or the build fails not because of the code. The decision is about this commit: when the next one turns
+    /// red, the pause returns.
     /// </summary>
     public void AcceptRed()
     {
@@ -56,8 +56,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>want_base_fix</c>: the user asked for a task that fixes the red base branch. The next check of the build
-    /// (<see cref="FixBase"/>) adds it: it needs the build itself, which is not here.
+    /// The command <c>fix_base</c>: the user asked for a task that fixes the red base branch. The next check of the
+    /// build (<see cref="FixBase"/>) adds it: it needs the build itself, which is not here.
     /// </summary>
     public void WantBaseFix()
     {
@@ -93,7 +93,9 @@ public partial class Dispatcher
         Q["base_fix"] = fix;
     }
 
-    /// <summary><c>base_fix_for</c>: the record <c>base_fix</c> of this red build: sha, reruns, task. Another commit turned red: a new record.</summary>
+    /// <summary>
+    /// The record <c>base_fix</c> of this red build: sha, reruns, task. Another commit turned red: a new record.
+    /// </summary>
     public JsonObject BaseFixFor(JsonObject r)
     {
         var sha = RunSha(r);
@@ -108,10 +110,10 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>runner_never_comes</c>: the build failed without a runner, and one of its jobs was already rerun
-    /// <see cref="CiInfraRecord.Limit"/> times (the record of the project, shared with the review). Then the pause
-    /// <c>integration_red</c> would wait for nothing: there is none (or it is lifted), and the human is told once that no
-    /// runner comes. A task the user asked for is not stopped by this.
+    /// The build failed without a runner, and one of its jobs was already rerun <see cref="CiInfraRecord.Limit"/> times
+    /// (the record of the project, shared with the review). Then the pause <c>integration_red</c> would wait for
+    /// nothing: there is none (or it is lifted), and the human is told once that no runner comes. A task the user asked
+    /// for is not stopped by this.
     /// </summary>
     public bool RunnerNeverComes(JsonObject r, JsonObject fix)
     {
@@ -158,9 +160,9 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>fix_base</c>: a red base branch is fixed without a human. First the failed jobs of the build are rerun: a
-    /// flaky test usually passes the second time, and that costs no token. When they fail again, a fix task is added.
-    /// What was already done for this build is in <c>queue.json</c> (<c>base_fix</c>): sha, reruns, task.
+    /// A red base branch is fixed without a human. First the failed jobs of the build are rerun: a flaky test usually
+    /// passes the second time, and that costs no token. When they fail again, a fix task is added. What was already
+    /// done for this build is in <c>queue.json</c> (<c>base_fix</c>): sha, reruns, task.
     /// </summary>
     public void FixBase(JsonObject r, JsonObject fix)
     {
@@ -189,9 +191,9 @@ public partial class Dispatcher
 
         if (JsonRead.Truthy(fix["infra"]) && !wanted)
         {
-            // not the code: no task, the failed jobs are rerun every BASE_INFRA_RERUN_WAIT minutes until the runner or
-            // the network is back. A rerun that waits in the GitHub queue does not come here: check_integration looks
-            // at finished builds only
+            // not the code: no task, the failed jobs are rerun at an interval (BaseInfraRerunWait for a runner,
+            // BaseInfra.Minutes for the network) until the runner or the network is back. A rerun that waits in the
+            // GitHub queue does not come here: CheckIntegration looks at finished builds only
             var network = JsonRead.AsString(fix["infra_kind"]) == "network";
             if (AgeMinutes(fix["rerun_at"]) < (network ? BaseInfra.Minutes(Cfg) : BaseInfraRerunWait))
             {
@@ -317,8 +319,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>enqueue_base_fix</c>: adds a task that fixes the base branch. It has no plan: the worker starts at once, and
-    /// the pause "the branch is red" does not stop it (<c>blocking_pauses</c>).
+    /// Adds a task that fixes the base branch. It has no plan: the worker starts at once, and the pause "the branch is
+    /// red" does not stop it (<see cref="TaskStates.BlockingPauses"/>).
     /// </summary>
     public string EnqueueBaseFix(JsonObject r, JsonObject fix)
     {
@@ -384,8 +386,8 @@ public partial class Dispatcher
         return tid;
     }
 
-    // fix_task_busy: a task already fixes the build. A cancelled one does not count; a finished one does not count when
-    // the user asked for a new one
+    // a task already fixes the build. A cancelled one does not count; a finished one does not count when the user asked
+    // for a new one
     private bool FixTaskBusy(JsonObject fix)
     {
         if (!JsonRead.Truthy(fix["task"]))
@@ -397,8 +399,8 @@ public partial class Dispatcher
         return state != "cancelled" && !(JsonRead.Truthy(fix["wanted"]) && state is not null && TaskStates.Terminal.Contains(state));
     }
 
-    // read_base_infra: why the build failed, the runner or the code. Read once per attempt: each attempt has its own
-    // cause, a runner could fail on the rerun, or come back and the code fail. infra: the text for a human, infra_jobs: the
+    // why the build failed: a runner, the network or the code. Read once per attempt: each attempt has its own cause, a
+    // runner could fail on the rerun, or come back and the code fail. infra: the text for a human, infra_jobs: the
     // names of the jobs
     private void ReadBaseInfra(JsonObject r, JsonObject fix)
     {
@@ -426,7 +428,7 @@ public partial class Dispatcher
         }
     }
 
-    // "integration_red" in q["pauses"]
+    // the pause integration_red stands
     private bool RedHolds() => (JsonRead.Or(Q["pauses"], null) as JsonObject)?.ContainsKey("integration_red") ?? false;
 
     // a task that fixes the base branch and is not finished
@@ -434,7 +436,7 @@ public partial class Dispatcher
         Tasks.FirstOrDefault(t => JsonRead.Truthy(t["base_fix"])
             && !TaskStates.Terminal.Contains(JsonRead.AsString(t["state"]) ?? string.Empty));
 
-    // re.fullmatch(r"[0-9a-fA-F]{7,}", sha)
+    // the whole text is a commit hash: seven hex digits or more
     [GeneratedRegex(@"\A[0-9a-fA-F]{7,}\z")]
     private static partial Regex HexSha();
 }

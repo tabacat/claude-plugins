@@ -7,9 +7,9 @@ namespace Aiflow.Queue.Dispatch;
 public partial class Dispatcher
 {
     /// <summary>
-    /// <c>to_session</c>: the planner (or the session of a question, a discussion) decided this is work together
-    /// with the user live: the task becomes an interactive session. The model, effort and context window come from the
-    /// report, else the ones named for the worker, else the planner's. The planner stops: the talk goes on in the worker's session.
+    /// The planner (or the session of a question, a discussion) decided this is work together with the user live: the
+    /// task becomes an interactive session. The model, effort and context window come from the report, else the ones
+    /// named for the worker, else the planner's. The planner stops: the talk goes on in the worker's session.
     /// </summary>
     public void ToSession(JsonObject t, JsonObject rep)
     {
@@ -55,7 +55,7 @@ public partial class Dispatcher
             $"{id}: moved to an interactive session — it starts shortly"), key: $"to_session:{JsonRead.Str(rep["rid"])}");
     }
 
-    /// <summary><c>adv_discussing</c>: the reports of the talk session and the wait for the user in it.</summary>
+    /// <summary>The reports of the talk session and the wait for the user in it.</summary>
     public void AdvDiscussing(JsonObject t)
     {
         var id = JsonRead.Str(t["id"]);
@@ -116,7 +116,6 @@ public partial class Dispatcher
             if (status == "done")
             {
                 SetState(t, "done", summary.Length > 0 ? summary : Lang.L("обсуждение завершено", "discussion finished"));
-                // the fallbacks are not translated in Python either: the event text stays equal in both engines
                 Emit(t, "done", Lang.L($"{id}: обсуждение завершено — {(summary.Length > 0 ? summary : "без задачи")}",
                     $"{id}: discussion finished — {(summary.Length > 0 ? summary : "no task")}"), key: "done");
                 return;
@@ -157,14 +156,14 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>adv_answered</c>: the answer is given. The user can go on in the session (then it reports a plan or a new
-    /// answer) or stay silent: then the question closes without a plan.
+    /// The answer is given. The user can go on in the session (then it reports a plan or a new answer) or stay silent:
+    /// then the question closes without a plan.
     /// </summary>
     public void AdvAnswered(JsonObject t)
     {
         if (NewReport(t, "planner") is not null)
         {
-            t["report_seen"] = null; // adv_discussing reads the same report
+            t["report_seen"] = null; // AdvDiscussing reads the same report
             SetState(t, "discussing", Lang.L("продолжение вопроса", "the question goes on"));
             AdvDiscussing(t);
             return;

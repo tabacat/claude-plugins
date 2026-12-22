@@ -8,7 +8,7 @@ using Aiflow.Testing;
 namespace Aiflow.Tests;
 
 /// <summary>
-/// <c>aiflow serve</c> (<c>test_session.Serve</c>): real processes of <see cref="FakeServer"/> on real ports.
+/// <c>aiflow serve</c>: real processes of <see cref="FakeServer"/> on real ports.
 /// </summary>
 public sealed class ServeCommandTests : CliCase
 {

@@ -5,11 +5,9 @@ using Aiflow.Tools;
 namespace Aiflow.View.Tests;
 
 /// <summary>
-/// Ports of the <c>build_state</c> tests of <c>test_dispatcher.py</c> (<c>ReportChecks</c>, <c>TaskDates</c>,
-/// <c>Cost</c>, <c>ReviewerUsage</c>, <c>BoardSteps</c>, <c>Models</c>, <c>ModelCycles</c>, <c>StepTimeAndCycles</c>,
-/// <c>PauseTheButtonCannotLift</c>, <c>PlanQuestions</c>, <c>AmendmentNotInThePlanYet</c>) and of
-/// <c>test_transcript.py</c>, <c>test_amend_moved.py</c>. What the queue pass does in the Python test (a tick,
-/// <c>set_state</c>, <c>collect_usage</c>) is written into the task as the pass leaves it.
+/// The state of the panel (<see cref="ViewState.BuildState"/>): the dates, the cost, the board steps, the models, the
+/// pauses, the questions and the sessions of a task. No queue pass runs here: what a pass does (a change of the state,
+/// the usage) is written into the task as the pass leaves it.
 /// </summary>
 [Collection(ProcessStateCollection.Name)]
 public sealed class ViewStateTests : ViewCase
@@ -17,7 +15,7 @@ public sealed class ViewStateTests : ViewCase
     private const long M = 1_000_000;
     private static readonly int Final = TaskStates.Station["done"];
 
-    // -- ReportChecks
+    // -- the PR and the last activity
 
     [Fact]
     public void PrStateIsNullWithoutAPr()
@@ -70,7 +68,7 @@ public sealed class ViewStateTests : ViewCase
         Assert.Null(state["cd"]);
     }
 
-    // -- TaskDates
+    // -- the dates of a task
 
     [Fact]
     public void StateGivesTheCreationTimeAndTheLastChange()
@@ -103,7 +101,7 @@ public sealed class ViewStateTests : ViewCase
         Assert.Equal("—", Formats.When(null, Clock));
     }
 
-    // -- Cost
+    // -- the cost
 
     [Fact]
     public void SessionInTwoRolesIsCountedOnce()
@@ -146,7 +144,7 @@ public sealed class ViewStateTests : ViewCase
         Assert.Equal(4.0, (double)st["usage"]!["claude-sonnet-5-5"]!["cost"]!, 6);
     }
 
-    // -- ReviewerUsage
+    // -- the usage and the activity of the reviewer
 
     [Fact]
     public void ReviewerSpendJoinsTheTaskAndProjectTotals()
@@ -194,8 +192,7 @@ public sealed class ViewStateTests : ViewCase
             (string?)Row(sessions: J("""{"w-a": {"state": "done"}}"""))["activity"]);
     }
 
-    // ReviewQueue.test_panel_says_which_review_a_pr_with_shared_files_waits_for: the build_state half; the dispatcher
-    // writes review_wait when a PR with the same files is in review (schedule_reviews, → dotnet-dispatch-flow)
+    // the dispatcher writes review_wait when a PR with the same files is in review
     [Fact]
     public void PanelSaysWhichReviewAPrWithSharedFilesWaitsFor()
     {
@@ -206,7 +203,7 @@ public sealed class ViewStateTests : ViewCase
         Assert.Equal("ждёт ревью a: общие файлы", (string?)Row("b", J("""{"w-b": {"state": "done"}}"""))["activity"]);
     }
 
-    // -- BoardSteps
+    // -- the steps of the board
 
     [Fact]
     public void QuestionGoesFromThePlanStepToDone()
@@ -373,7 +370,7 @@ public sealed class ViewStateTests : ViewCase
         Assert.Equal(P(TaskStates.Station["planning"], []), Board(t, false));
     }
 
-    // -- Models, ModelCycles
+    // -- the models and their cycles
 
     [Fact]
     public void ModelsAreVisibleInTheState()
@@ -412,7 +409,7 @@ public sealed class ViewStateTests : ViewCase
         Assert.Contains("Циклов модели на выполненную задачу (медиана): исполнитель — 200, ревьюер — 50, сабагенты — 10", Stats.Text("x", stats));
     }
 
-    // -- StepTimeAndCycles
+    // -- the time and the cycles of a step
 
     [Fact]
     public void TimeIsCountedByBoardStep()
@@ -440,7 +437,7 @@ public sealed class ViewStateTests : ViewCase
     {
         var t = MergedTask(new JsonObject { ["cleaned"] = false, ["state"] = "in_review" });
         ((JsonArray)t["history"]!).RemoveAt(((JsonArray)t["history"]!).Count - 1); // still in review
-        // what collect_usage leaves for the transcripts p1 p2 (10:06, 10:07), p3 (10:30), the subagent s1 (10:06:30),
+        // what the queue pass leaves for the transcripts p1 p2 (10:06, 10:07), p3 (10:30), the subagent s1 (10:06:30),
         // w1 (11:10), w2 (11:55), w3 (12:20), w4 (09:00, out of the history) and the reviewer runs of 10:15 and 12:11
         t["usage"] = J("""
             {"uuid-p": {"role": "planner", "model": "claude-opus-5-5", "cycles": 3, "sub_cycles": 1, "models": {},
@@ -468,7 +465,7 @@ public sealed class ViewStateTests : ViewCase
         Assert.All(Usage.TaskSteps(t, Clock), s => Assert.Equal("{}", Compact(s["cycles"])));
     }
 
-    // -- PauseTheButtonCannotLift
+    // -- the pauses
 
     [Fact]
     public void PanelKnowsTheButtonIsUselessAndWhatToDo()
@@ -488,7 +485,7 @@ public sealed class ViewStateTests : ViewCase
         Assert.Null(ViewState.PausedState(new JsonObject { ["paused"] = null }));
     }
 
-    // -- PlanQuestions, AmendmentNotInThePlanYet
+    // -- the questions of the plan, an amendment that is not in the plan yet
 
     [Fact]
     public void AnsweredPlannerIsNotWaitingForYou()
@@ -526,7 +523,7 @@ public sealed class ViewStateTests : ViewCase
         Assert.Contains("вносит в план дополнение №1", (string?)working["activity"]);
     }
 
-    // -- test_transcript.py, test_amend_moved.py
+    // -- the sessions of a task, what waits for the queue
 
     [Fact]
     public void ThePanelListsEverySessionOfTheTask()
@@ -633,7 +630,7 @@ public sealed class ViewStateTests : ViewCase
         Assert.DoesNotContain("cancel", Row("c")["pending"]?.ToJsonString() ?? string.Empty, StringComparison.Ordinal);
     }
 
-    // -- test_session_list.py Purpose, ReviewerSessions
+    // -- the purpose of a session, the reviewer sessions
 
     [Fact]
     public void WhyOfTheEntryNamesTheSession() =>
@@ -680,7 +677,7 @@ public sealed class ViewStateTests : ViewCase
         Assert.Equal(("ses_b", "opencode-0000abcd"), ((string?)last["session"], (string?)last["hosted_sid"]));
     }
 
-    // -- test_cache_hit.py Status
+    // -- the cache share in the status
 
     [Fact]
     public void StatusShowsTheCacheShareInRussian()
@@ -722,7 +719,7 @@ public sealed class ViewStateTests : ViewCase
         return P(stage, skipped);
     }
 
-    // Dispatcher.set_state: a transition in the history, the steps passed, the time of the state
+    // a change of the state as the dispatcher makes it: a transition in the history, the steps passed, the state time
     private void SetState(JsonObject t, string state, string? at = null)
     {
         if ((string?)t["state"] == state)
@@ -759,7 +756,7 @@ public sealed class ViewStateTests : ViewCase
         Store.SaveTask(t);
     }
 
-    // ProjectCase.to_ready: a PR in the review queue, the worker ended its turn
+    // a PR in the review queue, the worker ended its turn
     private void Ready(string tid, int pr) => AddNew(tid, new JsonObject
     {
         ["state"] = "ready",
@@ -793,7 +790,7 @@ public sealed class ViewStateTests : ViewCase
     private void WriteRuns(string tid, params JsonObject[] runs) =>
         AiflowJson.Write(Path.Combine(Store.Runs, tid, "reviewer.json"), new JsonObject { ["runs"] = new JsonArray([.. runs]) });
 
-    // Dispatcher.add_reviewer_usage
+    // the usage of the reviewer in the task, as the dispatcher records it
     private void CollectReviewer(string tid)
     {
         var t = Store.Task(tid)!;
@@ -846,8 +843,8 @@ public sealed class ViewStateTests : ViewCase
 }
 
 /// <summary>
-/// <c>test_lang_view.py</c>: the English state of the panel and of <c>aiflow status</c>; Russian stays when ru.
-/// The statistics half is in <see cref="EnglishStatsTests"/>, <c>failed_tests</c> in <c>Aiflow.Tools.Tests</c>.
+/// The English state of the panel and of <c>aiflow status</c>; Russian stays when ru. The statistics are in
+/// <see cref="EnglishStatsTests"/>.
 /// </summary>
 [Collection(ProcessStateCollection.Name)]
 public sealed class EnglishViewStateTests() : ViewCase("en")
@@ -997,7 +994,6 @@ public sealed class EnglishViewStateTests() : ViewCase("en")
         Assert.DoesNotMatch("[а-яё]", text);
     }
 
-    // test_cache_hit.py Status.test_english
     [Fact]
     public void StatusShowsTheCacheShare()
     {

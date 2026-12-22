@@ -8,14 +8,14 @@ namespace Aiflow.Queue.Dispatch;
 /// <summary>A goal (kind goal): its session queues tasks in rounds until it reaches the result.</summary>
 public partial class Dispatcher
 {
-    /// <summary><c>goal_children</c>: the tasks of the goal; of the round <paramref name="roundNo"/> when it is given.</summary>
+    /// <summary>The tasks of the goal; of the round <paramref name="roundNo"/> when it is given.</summary>
     public List<JsonObject> GoalChildren(JsonObject t, long? roundNo = null)
     {
         var id = JsonRead.Str(t["id"]);
         return [.. Tasks.Where(c => JsonRead.AsString(c["goal"]) == id && (roundNo is null || Count(c, "goal_round") == roundNo))];
     }
 
-    /// <summary><c>goal_report</c>: the report of the goal session: a round is queued, the goal is reached, or a human is needed.</summary>
+    /// <summary>The report of the goal session: a round is queued, the goal is reached, or a human is needed.</summary>
     public void GoalReport(JsonObject t, JsonObject rep)
     {
         var id = JsonRead.Str(t["id"]);
@@ -62,7 +62,6 @@ public partial class Dispatcher
         {
             t["answer"] = new JsonObject { ["summary"] = summary, ["details"] = notes, ["at"] = Iso() };
             SetState(t, "done", summary.Length > 0 ? summary : Lang.L("цель достигнута", "goal reached"));
-            // the fallbacks are not translated in Python either: the event text stays equal in both engines
             Emit(t, "goal_done", Lang.L($"{id}: цель достигнута — {(summary.Length > 0 ? summary : "итог в сессии цели")}",
                 $"{id}: goal reached: {(summary.Length > 0 ? summary : "the result is in the goal session")}"), key: "goal_done");
             return;
@@ -75,7 +74,7 @@ public partial class Dispatcher
         }
     }
 
-    /// <summary><c>adv_goal_working</c>: the goal session decides a round: its report is awaited; stopped or silent — as the planner.</summary>
+    /// <summary>The goal session decides a round: its report is awaited; stopped or silent — as the planner.</summary>
     public void AdvGoalWorking(JsonObject t)
     {
         if (NewReport(t, "planner") is { } rep)
@@ -111,8 +110,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>adv_goal_waiting</c>: a round of the goal's tasks runs. When all of them are finished (or wait for a human),
-    /// the goal session is woken with the result of the round.
+    /// A round of the goal's tasks runs. When all of them are finished (or wait for a human), the goal session is woken
+    /// with the result of the round.
     /// </summary>
     public void AdvGoalWaiting(JsonObject t)
     {

@@ -5,8 +5,8 @@ using Aiflow.Core;
 namespace Aiflow.Service.Mcp;
 
 /// <summary>
-/// The two read-only tools of the MCP server: <c>aiflow_tasks</c> (<c>tasks_result</c>) and <c>aiflow_usage</c>
-/// (<c>usage_result</c>). Each gives the text for the model and the data for the board drawn in the chat.
+/// The two read-only tools of the MCP server: <c>aiflow_tasks</c> and <c>aiflow_usage</c>. Each gives the text for the
+/// model and the data for the board drawn in the chat.
 /// </summary>
 public sealed class McpTools(IMcpProjects projects, TimeProvider? clock)
 {
@@ -19,7 +19,7 @@ public sealed class McpTools(IMcpProjects projects, TimeProvider? clock)
     private static readonly string[] Families = ["opus", "sonnet", "haiku", "fable"];
     private static readonly string[] TokenKinds = ["input", "output", "cache_read", "cache_write"];
 
-    /// <summary><c>pick_projects</c>: the exact name (any case) or the key, else a part of the name; empty: all.</summary>
+    /// <summary>The projects by the exact name (any case) or the key, else by a part of the name; empty: all.</summary>
     public static List<JsonObject> Pick(List<JsonObject> all, JsonNode? want)
     {
         var w = (JsonRead.Truthy(want) ? JsonRead.Str(want) : string.Empty).Trim().ToLowerInvariant();
@@ -32,7 +32,10 @@ public sealed class McpTools(IMcpProjects projects, TimeProvider? clock)
         return exact.Count > 0 ? exact : [.. all.Where(p => JsonRead.Str(p["name"] ?? string.Empty).ToLowerInvariant().Contains(w, StringComparison.Ordinal))];
     }
 
-    /// <summary><c>model_family</c>: <c>Opus</c>, <c>Sonnet</c>, <c>Haiku</c>, <c>Fable</c>; a model with a <c>/</c> is the reviewer's.</summary>
+    /// <summary>
+    /// The family of a model: <c>Opus</c>, <c>Sonnet</c>, <c>Haiku</c>, <c>Fable</c>; a model with a <c>/</c> is the
+    /// reviewer's.
+    /// </summary>
     public static string ModelFamily(string model)
     {
         var m = model.ToLowerInvariant();
@@ -47,7 +50,7 @@ public sealed class McpTools(IMcpProjects projects, TimeProvider? clock)
         return model.Contains('/', StringComparison.Ordinal) ? Reviewer() : Other();
     }
 
-    /// <summary><c>tasks_result</c>: the data and the text of <c>aiflow_tasks</c>.</summary>
+    /// <summary>The data and the text of <c>aiflow_tasks</c>.</summary>
     public (JsonObject Data, string Text) Tasks(JsonObject args)
     {
         var scope = JsonRead.AsString(args["scope"]) == "all" ? "all" : "active";
@@ -98,7 +101,7 @@ public sealed class McpTools(IMcpProjects projects, TimeProvider? clock)
         return (data, string.Join("\n", lines));
     }
 
-    /// <summary><c>usage_result</c>: the data and the text of <c>aiflow_usage</c>.</summary>
+    /// <summary>The data and the text of <c>aiflow_usage</c>.</summary>
     public (JsonObject Data, string Text) Usage(JsonObject args)
     {
         var days = (int)Math.Max(1, Math.Min(90, JsonRead.Int(JsonRead.Or(args["days"], 14)) ?? 14));
@@ -263,25 +266,25 @@ public sealed class McpTools(IMcpProjects projects, TimeProvider? clock)
 
     private static List<JsonObject> Objects(JsonNode? node) => node is JsonArray a ? [.. a.OfType<JsonObject>()] : [];
 
-    // _stamp: the time as seconds, 0 when it is not a time
+    // the time as seconds, 0 when it is not a time
     private static double Stamp(JsonNode? node) =>
         Time.ParseIso(JsonRead.AsString(node)) is { } when ? (when - DateTimeOffset.UnixEpoch).TotalSeconds : 0;
 
-    // str(x or "")[:10]
+    // the date of an ISO time: its first 10 characters; empty without a time
     private static string Day(JsonNode? node)
     {
         var s = JsonRead.Truthy(node) ? JsonRead.Str(node) : string.Empty;
         return s.Length > 10 ? s[..10] : s;
     }
 
-    // float(x or 0) and int(x or 0): a value Python refuses is an error of the tool
+    // an absent or empty value is 0; a value that is not a number is an error of the tool
     private static double Float(JsonNode? node) =>
         JsonRead.Float(JsonRead.Or(node, 0)) ?? throw new InvalidOperationException($"not a number: {JsonRead.Str(node)}");
 
     private static long Int(JsonNode? node) =>
         JsonRead.Int(JsonRead.Or(node, 0)) ?? throw new InvalidOperationException($"not a number: {JsonRead.Str(node)}");
 
-    // task_row
+    // a task of the board: only the fields of TaskKeys, null for a missing one
     private static JsonObject Row(JsonObject t)
     {
         var row = new JsonObject();

@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace Aiflow.Core;
 
-/// <summary>Path patterns of <c>protected_paths</c> (<c>glob_to_re</c>, <c>path_matches</c> of <c>aiflow_core.py</c>).</summary>
+/// <summary>Path patterns of <c>protected_paths</c>.</summary>
 public static class Globs
 {
     /// <summary>

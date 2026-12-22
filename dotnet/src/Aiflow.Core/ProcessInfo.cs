@@ -6,10 +6,7 @@ using System.Text.RegularExpressions;
 
 namespace Aiflow.Core;
 
-/// <summary>
-/// Is a process alive, and is it still the one that wrote a lock or pid file (<c>pid_alive</c>, <c>boot_time</c>,
-/// <c>process_start</c>, <c>owner_alive</c> of <c>aiflow_core.py</c>).
-/// </summary>
+/// <summary>Is a process alive, and is it still the one that wrote a lock or pid file.</summary>
 public static partial class ProcessInfo
 {
     private const uint ProcessQueryLimitedInformation = 0x1000;
@@ -19,9 +16,9 @@ public static partial class ProcessInfo
     private static readonly Lazy<double?> Boot = new(ReadBootTime);
 
     /// <summary>
-    /// <c>pid_alive</c>. Windows: the process can be opened and has not exited. Unix: <c>kill(pid, 0)</c> succeeds or
-    /// is refused (another user's process is alive), and the process is not a zombie: an exited child stays a zombie
-    /// until its parent waits for it, and <c>kill</c> still reaches it.
+    /// The process is alive. Windows: it can be opened and has not exited. Unix: <c>kill(pid, 0)</c> succeeds or is
+    /// refused (another user's process is alive), and the process is not a zombie: an exited child stays a zombie until
+    /// its parent waits for it, and <c>kill</c> still reaches it.
     /// </summary>
     public static bool PidAlive(long pid)
     {
@@ -56,10 +53,10 @@ public static partial class ProcessInfo
         return !IsZombie(pid);
     }
 
-    /// <summary><c>boot_time</c>: when the system started (Unix seconds), if it can be found. Read once.</summary>
+    /// <summary>When the system started (Unix seconds), if it can be found. Read once.</summary>
     public static double? BootTime() => Boot.Value;
 
-    /// <summary><c>process_start</c>: when the process started (Unix seconds); Windows only, as in Python.</summary>
+    /// <summary>When the process started (Unix seconds); Windows only, null elsewhere.</summary>
     public static double? ProcessStart(long pid)
     {
         if (!OperatingSystem.IsWindows() || pid <= 0 || pid > int.MaxValue)
@@ -89,9 +86,9 @@ public static partial class ProcessInfo
     }
 
     /// <summary>
-    /// <c>owner_alive</c>: the pid of a lock or pid file if its owner is still alive, else 0. Pids are reused: after a
-    /// reboot or a long pause the file may name someone else's process. Such a file is abandoned: written before the
-    /// system started, or the process with that pid started more than a minute after the file was written.
+    /// The pid of a lock or pid file if its owner is still alive, else 0. Pids are reused: after a reboot or a long
+    /// pause the file may name someone else's process. Such a file is abandoned: written before the system started, or
+    /// the process with that pid started more than a minute after the file was written.
     /// </summary>
     public static long OwnerAlive(JsonNode? info)
     {

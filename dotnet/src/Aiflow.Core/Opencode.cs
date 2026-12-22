@@ -5,20 +5,14 @@ using System.Text.RegularExpressions;
 
 namespace Aiflow.Core;
 
-/// <summary>
-/// Which opencode aiflow runs and how (<c>desktop_opencode</c>, <c>opencode_exe</c>, <c>opencode_major</c>,
-/// <c>opencode_private</c> of <c>aiflow_core.py</c>).
-/// </summary>
+/// <summary>Which opencode aiflow runs and how.</summary>
 public static partial class Opencode
 {
     private static readonly ConcurrentDictionary<string, string> Versions = new();
 
     private static readonly ConcurrentDictionary<string, bool> Variants = new();
 
-    /// <summary>
-    /// <c>desktop_opencode</c>: the CLI that OpenCode Desktop installs next to itself (Windows only); the app keeps it
-    /// up to date.
-    /// </summary>
+    /// <summary>The CLI that OpenCode Desktop installs next to itself (Windows only) and keeps up to date.</summary>
     public static string? Desktop()
     {
         var local = Environment.GetEnvironmentVariable("LOCALAPPDATA");
@@ -32,9 +26,9 @@ public static partial class Opencode
     }
 
     /// <summary>
-    /// <c>opencode_exe</c>: the path of <c>opencode</c> in <c>~/.aiflow/config.json</c>, else the CLI of OpenCode
-    /// Desktop, else <c>opencode</c> on PATH. Desktop goes before PATH: an old opencode on PATH fails on the session
-    /// database that a newer Desktop migrated. <paramref name="which"/> replaces <see cref="ProcessRunner.Which"/>.
+    /// The program of the setting <c>opencode</c> in <c>~/.aiflow/config.json</c>, else the CLI of OpenCode Desktop,
+    /// else <c>opencode</c> on PATH. Desktop goes before PATH: an old opencode on PATH fails on the session database
+    /// that a newer Desktop migrated. <paramref name="which"/> replaces <see cref="ProcessRunner.Which(string)"/>.
     /// </summary>
     public static string? Exe(Func<string, string?>? which = null)
     {
@@ -50,9 +44,9 @@ public static partial class Opencode
     }
 
     /// <summary>
-    /// <c>opencode_major</c>: the major version of opencode (<c>opencode --version</c>: "1.19.5" or "opencode v2.2.0");
-    /// 0 when it cannot be told. Cached per program and its file time, so an update in place (1 → 2) is asked again; a
-    /// version that cannot be told is not cached. <paramref name="run"/> replaces the call.
+    /// The major version of opencode (<c>opencode --version</c>: "1.19.5" or "opencode v2.2.0"); 0 when it cannot be
+    /// told. Cached per program and its file time, so an update in place (1 → 2) is asked again; a version that cannot
+    /// be told is not cached. <paramref name="run"/> replaces the call.
     /// </summary>
     public static int Major(string exe, RunProcess? run = null) =>
         Version(exe, run) is { } version
@@ -94,8 +88,8 @@ public static partial class Opencode
     }
 
     /// <summary>
-    /// <c>opencode_private</c>: the flags with which opencode 2 runs its own server. By default it goes through a
-    /// shared background service that does not see the reviewer's <c>OPENCODE_CONFIG</c>.
+    /// The flags with which opencode 2 runs its own server. By default it goes through a shared background service that
+    /// does not see the reviewer's <c>OPENCODE_CONFIG</c>.
     /// </summary>
     public static IReadOnlyList<string> Private(string exe, RunProcess? run = null) =>
         Major(exe, run) >= 2 ? ["--standalone"] : [];
@@ -139,7 +133,7 @@ public static partial class Opencode
     /// <summary>The help text of <c>opencode run</c> names the <c>--variant</c> flag.</summary>
     public static bool HelpNamesVariant(string help) => VariantRegex().IsMatch(help);
 
-    /// <summary>Forgets the cached versions and flags (<c>_OPENCODE_MAJOR.clear()</c> of the tests).</summary>
+    /// <summary>Forgets the cached versions and flags (for the tests).</summary>
     public static void ForgetMajors()
     {
         Versions.Clear();

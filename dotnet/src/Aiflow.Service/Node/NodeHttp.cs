@@ -14,27 +14,26 @@ using static Aiflow.Core.Lang;
 
 namespace Aiflow.Service.Node;
 
-/// <summary><c>NetError</c>: the server cannot be reached (network, TLS, timeout).</summary>
+/// <summary>The server cannot be reached (network, TLS, timeout).</summary>
 public sealed class NetError(string message, Exception? inner = null) : Exception(message, inner);
 
 /// <summary>
-/// The HTTP part of the node (<c>_loopback</c>, <c>normalize_origin</c>, <c>ssl_context</c>, <c>request</c>,
-/// <c>_error_text</c> of <c>aiflow_node.py</c>). TLS always checks the certificate and the host name; a private root
-/// is given by <c>SSL_CERT_FILE</c> or <c>SSL_CERT_DIR</c>, and the check cannot be turned off.
+/// The HTTP part of the node. TLS always checks the certificate and the host name; a private root is given by
+/// <c>SSL_CERT_FILE</c> or <c>SSL_CERT_DIR</c>, and the check cannot be turned off.
 /// </summary>
 public static class NodeHttp
 {
-    /// <summary><c>PROTOCOL</c>: the version of the node protocol.</summary>
+    /// <summary>The version of the node protocol.</summary>
     public const string Protocol = "1";
 
     private static readonly ConcurrentDictionary<(string?, string?), HttpClient> Clients = new();
 
-    /// <summary><c>_loopback</c>: <c>localhost</c> or a loopback IP address.</summary>
+    /// <summary>The host is <c>localhost</c> or a loopback IP address.</summary>
     public static bool Loopback(string host) =>
         host == "localhost" || (IPAddress.TryParse(host, out var ip) && IPAddress.IsLoopback(ip));
 
     /// <summary>
-    /// <c>normalize_origin</c>: <c>scheme://host[:port]</c> without a path; the host in lower case, an IPv6 host in
+    /// The address of the server as <c>scheme://host[:port]</c> without a path; the host in lower case, an IPv6 host in
     /// brackets, the default port dropped. https is needed; http only for an address of this machine.
     /// </summary>
     public static string NormalizeOrigin(string? text)
@@ -84,7 +83,7 @@ public static class NodeHttp
     }
 
     /// <summary>
-    /// <c>request</c>: → (the HTTP status, the parsed JSON, <c>{"raw": …}</c> for a body that is not JSON, or null for
+    /// Sends a request. → (the HTTP status, the parsed JSON, <c>{"raw": …}</c> for a body that is not JSON, or null for
     /// no body). Any status is an answer; the network, TLS and a timeout throw <see cref="NetError"/>.
     /// </summary>
     public static (int Code, JsonNode? Data) Request(
@@ -98,7 +97,7 @@ public static class NodeHttp
         }
         catch (Exception e) when (e is UriFormatException or InvalidOperationException or ArgumentException)
         {
-            // urllib's ValueError of a bad address is a NetError too
+            // a bad address is a NetError too
             throw new NetError(e.Message, e);
         }
 
@@ -153,7 +152,7 @@ public static class NodeHttp
         }
     }
 
-    /// <summary><c>_error_text</c>: <c>HTTP 400: invalid_challenge message</c>, or <c>HTTP 400</c>.</summary>
+    /// <summary>The text of a refusal: <c>HTTP 400: invalid_challenge message</c>, or <c>HTTP 400</c>.</summary>
     public static string ErrorText(int code, JsonNode? data)
     {
         if (data is not JsonObject o)
@@ -167,8 +166,8 @@ public static class NodeHttp
     }
 
     /// <summary>
-    /// The certificate check of <c>ssl.create_default_context()</c>: the system roots, and the certificates of
-    /// <c>SSL_CERT_FILE</c> and <c>SSL_CERT_DIR</c> as more roots. A wrong host name is never accepted.
+    /// The certificate check: the system roots, and the certificates of <c>SSL_CERT_FILE</c> and <c>SSL_CERT_DIR</c> as
+    /// more roots. A wrong host name is never accepted.
     /// </summary>
     public static bool CertificateOk(X509Certificate2? certificate, SslPolicyErrors errors, X509Certificate2Collection roots)
     {

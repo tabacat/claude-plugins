@@ -2,11 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace Aiflow.Queue.Tests.Dispatch;
 
-/// <summary>
-/// <c>ReviewQueue</c> of <c>test_dispatcher.py</c>: the order and the limit of the reviews, shared files, the hold. The
-/// panel halves (build_state: <c>activity</c>, <c>hold</c>) → dotnet-view-state; the resume through the panel actions
-/// (<c>Actions.hold</c>) → dotnet-service.
-/// </summary>
+/// <summary>The order and the limit of the reviews, shared files, the hold.</summary>
 public sealed class ReviewQueueTests : ProjectCase
 {
     private List<string> InReview() =>
@@ -233,7 +229,7 @@ public sealed class ReviewQueueTests : ProjectCase
     [Fact]
     public void ResumeOfAHeldTaskWithAMergedPrMakesItMerged()
     {
-        // the command half of Python's Actions chain: the panel action "unhold" becomes this command
+        // the panel action "unhold" becomes this command
         ToReady("a", 1, files: ["a.py"]);
         Tick();
         Patch("a", new JsonObject { ["hold"] = new JsonObject { ["at"] = Ago(0) }, ["pr_state"] = "merged" });
@@ -258,10 +254,7 @@ public sealed class ReviewQueueTests : ProjectCase
     }
 }
 
-/// <summary>
-/// <c>InReview</c> of <c>test_dispatcher.py</c>: the review stage. The board step (<c>stage</c> of build_state) is
-/// checked by its source, the field <c>awaiting_merge</c>; the activity texts (build_state) → dotnet-view-state.
-/// </summary>
+/// <summary>The review stage. The board step is checked by its source, the field <c>awaiting_merge</c>.</summary>
 public sealed class InReviewTests : ProjectCase
 {
     private void Start()
@@ -526,10 +519,7 @@ public sealed class InReviewTests : ProjectCase
     }
 }
 
-/// <summary>
-/// <c>AutoReview</c> of <c>test_dispatcher.py</c>: the review without a wake of the model, when the PR branch is not
-/// behind the base. The activity text (build_state) → dotnet-view-state.
-/// </summary>
+/// <summary>The review without a wake of the model, when the PR branch is not behind the base.</summary>
 public sealed class AutoReviewTests : ProjectCase
 {
     private string WorkDir => Env.Dir;
@@ -769,8 +759,7 @@ public sealed class AutoReviewTests : ProjectCase
 }
 
 /// <summary>
-/// <c>ReviewStartedByTheWorker</c> of <c>test_dispatcher.py</c>: the worker repeated <c>aiflow review</c> itself after
-/// a failure; the task must not count as "waits for review".
+/// The worker repeated <c>aiflow review</c> itself after a failure; the task must not count as "waits for review".
 /// </summary>
 public sealed class ReviewStartedByTheWorkerTests : ProjectCase
 {

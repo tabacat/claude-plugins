@@ -2,7 +2,7 @@ using Microsoft.Data.Sqlite;
 
 namespace Aiflow.Tools.Tests;
 
-/// <summary><c>test_session_list.OpencodeMessages</c>: the reviewer's conversation from opencode's database, both schemas.</summary>
+/// <summary>The reviewer's conversation from opencode's database, both schemas.</summary>
 [Collection(ProcessStateCollection.Name)]
 public sealed class OpencodeMessagesTests : IDisposable
 {

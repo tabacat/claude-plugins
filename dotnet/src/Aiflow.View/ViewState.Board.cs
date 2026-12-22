@@ -7,13 +7,12 @@ namespace Aiflow.View;
 /// <summary>The place of a task on the board and the scripts of its steps.</summary>
 public static partial class ViewState
 {
-    /// <summary><c>after_merge_cmds</c>: the commands of the <c>after_merge</c> setting, without empty ones.</summary>
+    /// <summary>The commands of the <c>after_merge</c> setting, without empty ones.</summary>
     public static List<string> AfterMergeCmds(JsonObject cfg) =>
         [.. Items(cfg["after_merge"]).Select(JsonRead.Str).Where(c => c.Trim().Length > 0)];
 
     /// <summary>
-    /// <c>scripts_pending</c>: a merged task whose <c>after_merge</c> commands have not passed yet: on the board it stays
-    /// on the "Merge" step.
+    /// A merged task whose <c>after_merge</c> commands have not passed yet: on the board it stays on the "Merge" step.
     /// </summary>
     public static bool ScriptsPending(JsonObject t, JsonObject cfg)
     {
@@ -23,10 +22,10 @@ public static partial class ViewState
     }
 
     /// <summary>
-    /// <c>step_scripts</c>: the scripts of the task's steps with their state: now only <c>after_merge</c> of a merged
-    /// task. A result whose command differs from the one configured at its place shows as waiting; a record without the
-    /// list <c>scripts</c> (an earlier version) is not tracked. <c>log</c>: the output file of the command exists
-    /// (<c>runs/&lt;id&gt;/after_merge/&lt;i&gt;.log</c>).
+    /// The scripts of the task's steps with their state: now only <c>after_merge</c> of a merged task. A result whose
+    /// command differs from the one configured at its place shows as waiting; a record without the list
+    /// <c>scripts</c> (an earlier version) is not tracked. <c>log</c>: the output file of the command exists
+    /// (<c>.aiflow/&lt;id&gt;/after_merge/&lt;i&gt;.log</c>).
     /// </summary>
     public static List<JsonObject> StepScripts(JsonObject t, JsonObject cfg, string? runsDir = null)
     {
@@ -81,7 +80,7 @@ public static partial class ViewState
     }
 
     /// <summary>
-    /// <c>board_position</c>: the board step of the task and the steps it skipped. A finished task stands on the last
+    /// The board step of the task and the steps it skipped. A finished task stands on the last
     /// step "Done"; the panel draws the steps it did not go through pale. A question or a discussion without a PR goes
     /// "plan → done": the steps between them are pale in advance.
     /// </summary>

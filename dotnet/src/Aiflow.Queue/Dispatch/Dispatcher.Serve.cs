@@ -7,8 +7,8 @@ namespace Aiflow.Queue.Dispatch;
 public partial class Dispatcher
 {
     /// <summary>
-    /// <c>check_serves</c>: the long-running processes of the task (<c>aiflow serve</c>): a dead one is restarted, those
-    /// of a finished task are stopped. Stopped before the worktree is removed: the server holds its files.
+    /// The long-running processes of the task (<c>aiflow serve</c>): a dead one is restarted, those of a finished task
+    /// are stopped. Stopped before the worktree is removed: the server holds its files.
     /// </summary>
     internal void CheckServes(JsonObject t)
     {

@@ -3,10 +3,7 @@ using Aiflow.Tools;
 
 namespace Aiflow.Queue.Tests.Dispatch;
 
-/// <summary>
-/// <c>Coordinator</c> of <c>test_dispatcher.py</c>: the chat of "Give a task" is found by its mark, not by its name.
-/// The name of its terminal tab (<c>test_tab_is_named_after_the_project</c>) is ported by dotnet-service.
-/// </summary>
+/// <summary>The chat of "Give a task" is found by its mark, not by its name.</summary>
 public sealed class CoordinatorTests : ProjectCase
 {
     private JsonObject Session(string sid, string name, string state = "done", string? cwd = null) => new()
@@ -143,8 +140,8 @@ public sealed class CoordinatorTests : ProjectCase
 }
 
 /// <summary>
-/// <c>CoordinatorUsage</c> of <c>test_dispatcher.py</c>: the usage of the coordinator chats counts with the project.
-/// The pass reads the transcripts into <c>coordinator.json</c>, and the panel (build_state) adds them to the project.
+/// The usage of the coordinator chats counts with the project. The pass reads the transcripts into
+/// <c>coordinator.json</c>, and the panel state adds them to the project.
 /// </summary>
 public sealed class CoordinatorUsageTests : ProjectCase
 {

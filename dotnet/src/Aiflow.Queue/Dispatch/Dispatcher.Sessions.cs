@@ -9,7 +9,7 @@ namespace Aiflow.Queue.Dispatch;
 /// <summary>The sessions: launch, wake, remind, resume, adopt and retire.</summary>
 public partial class Dispatcher
 {
-    /// <summary><c>touch</c>: the session was just woken: its snapshot in this pass is old, the counters start over.</summary>
+    /// <summary>The session was just woken: its snapshot in this pass is old, the counters start over.</summary>
     public void Touch(JsonObject t, string role)
     {
         var e = Cur(t, role);
@@ -21,10 +21,10 @@ public partial class Dispatcher
         t["state_at"] = Iso();
     }
 
-    /// <summary><c>fresh</c>: the session was woken less than two minutes ago.</summary>
+    /// <summary>The session was woken less than two minutes ago.</summary>
     public bool Fresh(JsonObject? e) => e is not null && JsonRead.Truthy(e["resumed_at"]) && AgeMinutes(e["resumed_at"]) < 2;
 
-    /// <summary><c>nudge</c>: the session ended its turn without a report: remind it once, only then call a human.</summary>
+    /// <summary>The session ended its turn without a report: remind it once, only then call a human.</summary>
     public void Nudge(JsonObject t, string role, string state, string reason)
     {
         var e = Cur(t, role);
@@ -62,8 +62,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>forget_answered_wait</c>: the recorded question of a session (<c>waits</c>) goes when the session works
-    /// again: it got an answer. Otherwise, after its next turn, the panel would show the old question again.
+    /// The recorded question of a session (<c>waits</c>) goes when the session works again: it got an answer.
+    /// Otherwise, after its next turn, the panel would show the old question again.
     /// </summary>
     public void ForgetAnsweredWait(JsonObject t)
     {
@@ -74,7 +74,7 @@ public partial class Dispatcher
         }
     }
 
-    /// <summary><c>blocked</c>: the session waits for an answer: always tell the human; also check that it is not a limit.</summary>
+    /// <summary>The session waits for an answer: always tell the human; also check that it is not a limit.</summary>
     public void Blocked(JsonObject t, string role, JsonObject e)
     {
         if (StoppedByLimit(t, role, e))
@@ -98,8 +98,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>try_resume</c>: resume the same session of the role. <paramref name="auto"/>: the monitor itself, at most
-    /// <c>auto_resume</c> times in a row.
+    /// Resume the same session of the role. <paramref name="auto"/>: the monitor itself, at most <c>auto_resume</c>
+    /// times in a row.
     /// </summary>
     public bool TryResume(JsonObject t, string role, string state, string why, bool auto)
     {
@@ -133,7 +133,7 @@ public partial class Dispatcher
         return true;
     }
 
-    /// <summary><c>lost</c>: the session stopped or is gone: an automatic resume first, a human otherwise.</summary>
+    /// <summary>The session stopped or is gone: an automatic resume first, a human otherwise.</summary>
     public void Lost(JsonObject t, string role, string state, string why, string reason)
     {
         var e = Cur(t, role);
@@ -156,8 +156,8 @@ public partial class Dispatcher
     // -- launching
 
     /// <summary>
-    /// <c>launch</c>: starts a session of the role. <paramref name="agent"/> is the plugin agent instead of the one
-    /// named as the role: an interactive session is the role worker with the agent session.
+    /// Starts a session of the role. <paramref name="agent"/> is the plugin agent instead of the one named as the role:
+    /// an interactive session is the role worker with the agent session.
     /// </summary>
     public bool Launch(JsonObject t, string role, string prompt, JsonNode? model = null, JsonNode? effort = null,
         string? agent = null)
@@ -277,7 +277,7 @@ public partial class Dispatcher
             : $"aiflow session-events {sid} --chat";
     }
 
-    /// <summary><c>adopt</c>: a new session entry of the role.</summary>
+    /// <summary>Adds a new session entry of the role.</summary>
     public void Adopt(JsonObject t, string role, string sid, string name, JsonNode? model = null, JsonNode? effort = null,
         long window = 0)
     {
@@ -312,8 +312,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>retire_forks</c>: stop the earlier sessions of each role that still live and idle (a retry started a new one).
-    /// Their conversations stay.
+    /// Stop the earlier sessions of each role that still live and idle (a retry started a new one). Their conversations
+    /// stay.
     /// </summary>
     public void RetireForks(JsonObject t)
     {
@@ -397,9 +397,9 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>wake</c>: continue the conversation of the role's session with a new turn, in the same session. A session of an
-    /// older aiflow goes on in a new one with the same conversation. <paramref name="why"/> is why it is woken
-    /// (<c>WAKE_REASONS</c>): it goes into the entry of the new session.
+    /// Continue the conversation of the role's session with a new turn, in the same session. A session of an older
+    /// aiflow goes on in a new one with the same conversation. <paramref name="why"/> is why it is woken (<c>nudge</c>,
+    /// <c>resume</c>, <c>report</c> …): it goes into the entry of the new session.
     /// </summary>
     public bool Wake(JsonObject t, string role, string prompt, string? why = null)
     {
@@ -471,8 +471,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>session_model</c>: the model and effort the session was started with. Entries of old versions have none:
-    /// then by the settings; the session of a planner that did the task itself was started as a planner.
+    /// The model and effort the session was started with. Entries of old versions have none: then by the settings; the
+    /// session of a planner that did the task itself was started as a planner.
     /// </summary>
     public (JsonNode? Model, JsonNode? Effort) SessionModel(JsonObject t, string role, JsonObject entry)
     {
@@ -499,7 +499,7 @@ public partial class Dispatcher
         JsonRead.Or(Cfg[ask ? "ask_model" : "discuss_model"], JsonValue.Create(ask ? "sonnet" : "opus")),
         JsonRead.Or(Cfg[ask ? "ask_effort" : "discuss_effort"], null));
 
-    /// <summary><c>resolve_launching</c>: a launch whose answer was lost is found among the sessions by its name.</summary>
+    /// <summary>A launch whose answer was lost is found among the sessions by its name.</summary>
     public void ResolveLaunching(JsonObject t)
     {
         if (JsonRead.Or(t["launching"], null) is not JsonObject info)
@@ -524,7 +524,7 @@ public partial class Dispatcher
         }
     }
 
-    /// <summary><c>fill_session_ids</c>: the full id and the folder of each session, once.</summary>
+    /// <summary>Fills in the full id and the folder of each session, once.</summary>
     public void FillSessionIds(JsonObject t)
     {
         foreach (var (_, list) in t["sessions"] as JsonObject ?? [])
@@ -546,8 +546,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>settle</c>: close the wait of sessions whose question no longer waits for anyone (the plan is approved,
-    /// the task is finished). The conversation stays.
+    /// Close the wait of sessions whose question no longer waits for anyone (the plan is approved, the task is
+    /// finished). The conversation stays.
     /// </summary>
     public void Settle(JsonObject t, params string[] roles)
     {

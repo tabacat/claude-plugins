@@ -1,9 +1,8 @@
 namespace Aiflow.Server.Modes;
 
 /// <summary>
-/// <c>changed</c> and <c>wait_changed</c> of <c>aiflow_service.py</c>: a counter of queue changes for the long poll
-/// <c>/api/wait</c>. The service moves it after a pass with events, so the panel does not lag behind a desktop
-/// notification by its own poll interval.
+/// A counter of queue changes for the long poll <c>/api/wait</c>. The service moves it after a pass with events, so the
+/// panel does not lag behind a desktop notification by its own poll interval.
 /// </summary>
 public sealed class ChangeFeed
 {
@@ -23,7 +22,7 @@ public sealed class ChangeFeed
         }
     }
 
-    /// <summary><c>changed</c>: the queue changed; wakes every waiter.</summary>
+    /// <summary>The queue changed; wakes every waiter.</summary>
     public void Changed()
     {
         TaskCompletionSource woken;
@@ -38,8 +37,8 @@ public sealed class ChangeFeed
     }
 
     /// <summary>
-    /// <c>wait_changed</c>: waits until the counter differs from <paramref name="gen"/>, but not longer than
-    /// <paramref name="timeout"/>; returns the counter then.
+    /// Waits until the counter differs from <paramref name="gen"/>, but not longer than <paramref name="timeout"/>;
+    /// returns the counter then.
     /// </summary>
     public async Task<int> WaitAsync(int gen, TimeSpan timeout, CancellationToken ct = default)
     {
@@ -71,8 +70,8 @@ public sealed class ChangeFeed
 }
 
 /// <summary>
-/// The sessions and the repository address of one project for the local panel (<c>_Cache</c> of <c>aiflow_ui.py</c>):
-/// the service gives a cache that reads the session files in the background; without one the panel shows no sessions.
+/// The sessions and the repository address of one project for the local panel: the service gives a cache that reads the
+/// session files in the background; without one the panel shows no sessions.
 /// </summary>
 public interface ISessionCache
 {
@@ -81,21 +80,21 @@ public interface ISessionCache
 }
 
 /// <summary>
-/// Where <c>POST /api/notify</c> of the service panel puts external events (<c>submit_event</c>), and the token it
-/// checks (<c>notify_token</c>).
+/// Where <c>POST /api/notify</c> of the service panel puts external events (<see cref="Submit"/>), and the token it
+/// checks (<see cref="NotifyToken"/>).
 /// </summary>
 public interface IEventSink
 {
     /// <summary>The notify token, different from the panel token.</summary>
     string NotifyToken();
 
-    /// <summary><c>submit_event</c>: the result of one event (<c>{"ok": …}</c>).</summary>
+    /// <summary>The result of one event (<c>{"ok": …}</c>).</summary>
     System.Text.Json.Nodes.JsonObject Submit(System.Text.Json.Nodes.JsonObject ev);
 
     /// <summary>
-    /// <c>?source=&lt;adapter&gt;</c> of <c>/api/notify</c>: the events of the webhook body of that source
-    /// (<c>adapters()[source].webhook(body, query, roots)</c>), or null when the source has no adapter; then the body is
-    /// read as aiflow events. <paramref name="query"/> is the whole query, also <c>token</c> and <c>source</c>.
+    /// <c>?source=&lt;adapter&gt;</c> of <c>/api/notify</c>: the events of the webhook body of that source, or null when
+    /// the source has no adapter; then the body is read as aiflow events. <paramref name="query"/> is the whole query,
+    /// also <c>token</c> and <c>source</c>.
     /// </summary>
     List<System.Text.Json.Nodes.JsonObject>? Webhook(string source, System.Text.Json.Nodes.JsonObject body,
         IReadOnlyDictionary<string, string> query);
@@ -107,9 +106,9 @@ public interface IEventSink
 /// </summary>
 public interface IPanelTools
 {
-    /// <summary><c>call_tool</c> of the MCP server: the result of <c>aiflow_tasks</c> or <c>aiflow_usage</c>.</summary>
+    /// <summary>A tool call of the MCP server: the result of <c>aiflow_tasks</c> or <c>aiflow_usage</c>.</summary>
     System.Text.Json.Nodes.JsonObject CallTool(string name, System.Text.Json.Nodes.JsonObject args);
 
-    /// <summary><c>APP_PAGE</c>: the HTML of the chat interface.</summary>
+    /// <summary>The HTML of the chat interface.</summary>
     string AppPage { get; }
 }

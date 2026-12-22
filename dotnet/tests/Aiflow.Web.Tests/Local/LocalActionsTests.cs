@@ -56,20 +56,20 @@ public sealed class LocalActionsTests() : LocalCase("en"), IDisposable
     }
 
     [Fact]
-    public void Action_of_the_registry_without_a_handler_is_501()
+    public void Action_of_the_registry_without_a_handler_is_an_unknown_action()
     {
         var project = AddProject();
         var key = PanelLinks.ProjectKey(project.Root);
+        var body = Body($$"""{"action": "pause", "project": "{{key}}"}""");
 
-        var reply = Actions().Run(Body($$"""{"action": "pause", "project": "{{key}}"}"""));
-
-        AssertError(reply, 501, "action \"pause\" is not ported to .NET yet");
+        AssertError(Actions().Run(body), 400, "unknown action");
+        AssertError(Actions().Run(body, "remote:bob"), 400, "bad_command");
     }
 
     [Fact]
     public void Action_without_a_project_runs_with_no_projects_at_all()
     {
-        AssertError(Actions().Run(Body("""{"action": "tick"}""")), 501, "action \"tick\" is not ported to .NET yet");
+        AssertError(Actions().Run(Body("""{"action": "tick"}""")), 400, "unknown action");
 
         var reply = Actions("tick").Run(Body("""{"action": "tick"}"""));
 
@@ -257,7 +257,7 @@ public sealed class LocalActionsTests() : LocalCase("en"), IDisposable
         Environment.SetEnvironmentVariable("AIFLOW_LANG", "ru");
         Lang.Forget();
 
-        AssertError(Actions().Run(Body("""{"action": "tick"}""")), 501, "действие «tick» ещё не перенесено в .NET");
+        AssertError(Actions().Run(Body("""{"action": "tick"}""")), 400, "неизвестное действие");
         AssertError(Actions().Run(Body("""{"action": "pause"}""")), 400, "не указан проект");
     }
 }

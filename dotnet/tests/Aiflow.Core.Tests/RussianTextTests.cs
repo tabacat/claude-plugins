@@ -3,8 +3,8 @@ using System.Text.Json.Nodes;
 namespace Aiflow.Core.Tests;
 
 /// <summary>
-/// The Russian texts of the ported helpers, as the Python tests check them (<c>AIFLOW_LANG=ru</c>). The language is
-/// process state: the class runs in <see cref="LanguageCollection"/>, alone.
+/// The Russian texts of the helpers (<c>AIFLOW_LANG=ru</c>). The language is process state: the class runs in
+/// <see cref="LanguageCollection"/>, alone.
 /// </summary>
 [Collection(LanguageCollection.Name)]
 public sealed class RussianTextTests : IDisposable

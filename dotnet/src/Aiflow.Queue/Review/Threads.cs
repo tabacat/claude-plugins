@@ -11,12 +11,12 @@ namespace Aiflow.Queue.Review;
 public sealed record ThreadAnswer(long CommentId, string Thread, bool Accepted, string Text);
 
 /// <summary>
-/// The reviews and the code threads of a PR (<c>review.py</c>): the rounds of the bot, the review comments, the state
-/// of the threads, the open threads of earlier rounds and the verdicts the reviewer gives on them.
+/// The reviews and the code threads of a PR: the rounds of the bot, the review comments, the state of the threads, the
+/// open threads of earlier rounds and the verdicts the reviewer gives on them.
 /// </summary>
 public static partial class Threads
 {
-    /// <summary><c>THREADS_QUERY</c>: the review threads of a PR, a page of 100.</summary>
+    /// <summary>The GraphQL query for the review threads of a PR, a page of 100.</summary>
     public const string ThreadsQuery = "\n"
         + "query($owner: String!, $name: String!, $number: Int!, $after: String) {\n"
         + "  repository(owner: $owner, name: $name) {\n"
@@ -29,10 +29,10 @@ public static partial class Threads
         + "  }\n"
         + "}";
 
-    /// <summary><c>RESOLVE_MUTATION</c>.</summary>
+    /// <summary>The GraphQL mutation that resolves a review thread.</summary>
     public const string ResolveMutation = "mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { id } } }";
 
-    /// <summary><c>SEVERITY_TAG.match</c>: a finding of the reviewer starts with its severity in bold.</summary>
+    /// <summary>A finding of the reviewer starts with its severity in bold.</summary>
     [GeneratedRegex(@"^\*\*(blocking|nit|блокирующее|необязательное)\*\*", RegexOptions.CultureInvariant)]
     public static partial Regex SeverityTag();
 
@@ -48,7 +48,7 @@ public static partial class Threads
         return JsonLines(output);
     }
 
-    /// <summary><c>bot_reviews</c>: the review rounds of <paramref name="login"/> (with <see cref="ReviewTexts.ReviewMarker"/>).</summary>
+    /// <summary>The review rounds of <paramref name="login"/> (with <see cref="ReviewTexts.ReviewMarker"/>).</summary>
     public static List<JsonObject> BotReviews(IEnumerable<JsonObject> reviews, string login) =>
         [.. reviews.Where(i => Comments.Login(i) == login && Text(i["body"]).Contains(ReviewTexts.ReviewMarker, StringComparison.Ordinal))];
 
@@ -59,7 +59,7 @@ public static partial class Threads
     public static List<JsonObject> ForeignReviews(IEnumerable<JsonObject> reviews, string login) =>
         [.. reviews.Select(x => Comments.Foreign(x, "review", login)).OfType<JsonObject>()];
 
-    /// <summary><c>review_comments</c>: every review comment of the PR.</summary>
+    /// <summary>Every review comment of the PR.</summary>
     public static List<JsonObject> ReviewComments(IReviewRunner r, long pr)
     {
         var output = r.GhRun(["api", $"repos/{r.Repo}/pulls/{N(pr)}/comments", "--paginate",
@@ -71,7 +71,9 @@ public static partial class Threads
     public static List<JsonObject> Trusted(IEnumerable<JsonObject> threads, string? login) =>
         [.. threads.Where(c => Comments.IsTrustedAuthor(c, login))];
 
-    /// <summary><c>review_threads</c>: {the id of the first comment of a thread: (the thread node id, resolved)}.</summary>
+    /// <summary>
+    /// The state of the review threads: {the id of the first comment of a thread: (the thread node id, resolved)}.
+    /// </summary>
     public static Dictionary<long, (string Thread, bool Resolved)> ReviewThreads(IReviewRunner r, long pr)
     {
         var slash = r.Repo.IndexOf('/', StringComparison.Ordinal);
@@ -112,7 +114,7 @@ public static partial class Threads
         return output;
     }
 
-    /// <summary><c>open_threads</c>: the unresolved threads of the reviewer's findings from earlier rounds, with their replies.</summary>
+    /// <summary>The unresolved threads of the reviewer's findings from earlier rounds, with their replies.</summary>
     public static List<JsonObject> OpenThreads(IReadOnlyList<JsonObject> threads, IReadOnlyDictionary<long, (string Thread, bool Resolved)> states,
         string login)
     {
@@ -147,7 +149,7 @@ public static partial class Threads
         return result;
     }
 
-    /// <summary><c>format_open_threads</c>: the open threads for the reviewer's brief.</summary>
+    /// <summary>The open threads for the reviewer's brief.</summary>
     public static string FormatOpenThreads(IReadOnlyList<JsonObject> items)
     {
         if (items.Count == 0)
@@ -241,7 +243,7 @@ public static partial class Threads
         }
     }
 
-    /// <summary><c>thread_verdicts</c>: the reviewer's verdicts on the open threads: comment_id, accepted, text.</summary>
+    /// <summary>The reviewer's verdicts on the open threads: comment_id, accepted, text.</summary>
     public static List<JsonObject> ThreadVerdicts(JsonObject data)
     {
         var output = new List<JsonObject>();
@@ -265,7 +267,7 @@ public static partial class Threads
 
     internal static string N(long n) => n.ToString(CultureInfo.InvariantCulture);
 
-    /// <summary><c>{**item, key: value}</c>.</summary>
+    /// <summary>A copy of <paramref name="item"/> with the key set to the value.</summary>
     internal static JsonObject With(JsonObject item, string key, JsonNode? value)
     {
         var copy = (JsonObject)item.DeepClone();

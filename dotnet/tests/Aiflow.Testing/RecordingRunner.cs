@@ -7,7 +7,7 @@ public sealed record RecordedCall(IReadOnlyList<string> Cmd, string? Cwd, int Ti
 
 /// <summary>
 /// A fake <see cref="RunProcess"/>: records every call and answers from <see cref="Answer"/> (default exit 0 and no
-/// output), as the <c>mock.patch</c> of <c>run</c> in the Python tests.
+/// output).
 /// </summary>
 public sealed class RecordingRunner
 {

@@ -9,9 +9,9 @@ internal sealed class EventRelay(ServiceSeams seams, ServiceState state)
     private double Now => ToastQueue.Seconds(seams.Clock);
 
     /// <summary>
-    /// <c>relay_events</c>: the session monitor. Starts the service and retells the events of its project to
-    /// <paramref name="stdout"/>; decides nothing. A fallen service is started again; one stopped by the user
-    /// (<c>aiflow down</c>) is reported and the monitor ends.
+    /// The session monitor. Starts the service and retells the events of its project to <paramref name="stdout"/>;
+    /// decides nothing. A fallen service is started again; one stopped by the user (<c>aiflow down</c>) is reported and
+    /// the monitor ends.
     /// </summary>
     public int RelayEvents(Store store, TextWriter stdout)
     {

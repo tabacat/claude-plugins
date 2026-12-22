@@ -8,7 +8,7 @@ namespace Aiflow.Queue.Dispatch;
 public partial class Dispatcher
 {
     /// <summary>
-    /// <c>schedule</c>: launch the sessions of the tasks whose turn it is and start the review of ready PRs.
+    /// Launch the sessions of the tasks whose turn it is and start the review of ready PRs.
     /// <paramref name="reviewable"/>: whose PRs can be reviewed now; null: all.
     /// </summary>
     public void Schedule(List<JsonObject> tasks, List<JsonObject>? reviewable = null)

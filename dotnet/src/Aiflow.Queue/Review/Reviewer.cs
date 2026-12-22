@@ -8,23 +8,22 @@ using Aiflow.Tools.Sessions;
 namespace Aiflow.Queue.Review;
 
 /// <summary>
-/// The opencode reviewer of <c>review.py</c>: its config and instructions, one call with its retries, its events,
-/// usage and records.
+/// The reviewer: its config and instructions, one call with its retries, its events, usage and records.
 /// </summary>
 public static partial class Reviewer
 {
-    /// <summary><c>PARSE_ATTEMPTS</c>: new sessions of one call.</summary>
+    /// <summary>How many new sessions (or one-shot runs) one call may start.</summary>
     public const int ParseAttempts = 3;
 
-    /// <summary><c>LIST_ALIASES</c>: the names models give the list of findings.</summary>
+    /// <summary>The names models give the list of findings.</summary>
     public static readonly IReadOnlyList<string> ListAliases = ["comments", "findings", "issues", "problems"];
 
-    /// <summary><c>TEXT_ALIASES</c>: the names models give the text of a finding.</summary>
+    /// <summary>The names models give the text of a finding.</summary>
     public static readonly IReadOnlyList<string> TextAliases = ["text", "issue", "message", "comment", "description", "body", "problem"];
 
     /// <summary>
-    /// <c>REVIEWER_PERMISSION</c>: the reviewer only reads. <paramref name="folders"/>: the attached folders it may
-    /// read outside the repository (<c>external_directory</c>); edit and bash stay denied there too.
+    /// The permission of the reviewer in opencode: it only reads. <paramref name="folders"/>: the attached folders it
+    /// may read outside the repository (<c>external_directory</c>); edit and bash stay denied there too.
     /// </summary>
     public static JsonObject Permission(IReadOnlyList<string>? folders = null) => OpencodeCli.ReviewerPermission(folders);
 
@@ -36,8 +35,8 @@ public static partial class Reviewer
         AttachedFolders.ForRole(cfg, "reviewer", task is null ? null : AttachedFolders.TimesOf(task));
 
     /// <summary>
-    /// <c>extract_json</c>: the JSON object of the answer: the last <c>```json</c> block that parses, else the text from
-    /// the first <c>{</c> to the last <c>}</c>.
+    /// The JSON object of the answer: the last <c>```json</c> block that parses, else the text from the first <c>{</c>
+    /// to the last <c>}</c>.
     /// </summary>
     public static JsonObject? ExtractJson(string text)
     {
@@ -61,11 +60,10 @@ public static partial class Reviewer
     }
 
     /// <summary>
-    /// <c>reviewer_prompt</c>: the instructions of the reviewer: the project's own copy
-    /// (<c>.opencode/aiflow-&lt;name&gt;.md</c>) of <paramref name="baseBranch"/>, never the one of the reviewed working
-    /// copy; else the template embedded in the app; the frontmatter is dropped. <paramref name="name"/> is
-    /// <c>reviewer</c> (code) or <c>plan-reviewer</c> (plan). <paramref name="templates"/> replaces the embedded
-    /// templates with a folder.
+    /// The instructions of the reviewer: the project's own copy (<c>.opencode/aiflow-&lt;name&gt;.md</c>) of
+    /// <paramref name="baseBranch"/>, never the one of the reviewed working copy; else the template embedded in the
+    /// app; the frontmatter is dropped. <paramref name="name"/> is <c>reviewer</c> (code) or <c>plan-reviewer</c>
+    /// (plan). <paramref name="templates"/> replaces the embedded templates with a folder.
     /// </summary>
     public static string ReviewerPrompt(IReviewRunner r, string? baseBranch, string name = "reviewer", string? templates = null)
     {
@@ -86,7 +84,7 @@ public static partial class Reviewer
                 "no reviewer instructions: the template is not found"));
         }
 
-        // read_text translates line ends to \n
+        // every line end becomes \n
         text = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
         if (text.StartsWith("---", StringComparison.Ordinal) && Count(text, "---") >= 2)
         {
@@ -129,10 +127,11 @@ public static partial class Reviewer
     }
 
     /// <summary>
-    /// <c>reviewer_config</c>: the environment of opencode 1 with the agent <c>aiflow-&lt;name&gt;</c> in a separate
-    /// config in <paramref name="tmp"/> (<see cref="OpencodeCli.ReviewerConfig"/>): nothing is written to the repository.
-    /// The instructions are those of <paramref name="baseBranch"/> (<see cref="ReviewerPrompt"/>). gh of the reviewer acts as the project's <c>gh_account</c>; <paramref name="token"/> replaces
-    /// <see cref="GhAccount.Token"/>. The reviewer itself runs in a holder (<see cref="OpencodeCli.ReviewerLaunch"/>).
+    /// The environment of opencode 1 with the agent <c>aiflow-&lt;name&gt;</c> in a separate config in
+    /// <paramref name="tmp"/> (<see cref="OpencodeCli.ReviewerConfig"/>): nothing is written to the repository. The
+    /// instructions are those of <paramref name="baseBranch"/> (<see cref="ReviewerPrompt"/>). gh of the reviewer acts
+    /// as the project's <c>gh_account</c>; <paramref name="token"/> replaces <see cref="GhAccount.Token"/>. The
+    /// reviewer itself runs in a holder (<see cref="OpencodeCli.ReviewerLaunch"/>).
     /// </summary>
     public static Dictionary<string, string> ReviewerConfig(IReviewRunner r, string? baseBranch, string tmp, string name = "reviewer",
         string? templates = null, Func<string, string>? token = null, IReadOnlyList<string>? folders = null)
@@ -162,7 +161,7 @@ public static partial class Reviewer
         return output;
     }
 
-    /// <summary><c>events_usage</c>: tokens and price of one opencode run, summed over its steps (<c>step_finish</c>).</summary>
+    /// <summary>Tokens and price of one opencode run, summed over its steps (<c>step_finish</c>).</summary>
     public static JsonObject EventsUsage(IEnumerable<JsonObject> events)
     {
         long input = 0, output = 0, cacheRead = 0, cacheWrite = 0, steps = 0;
@@ -196,8 +195,8 @@ public static partial class Reviewer
     }
 
     /// <summary>
-    /// <c>reviewer_failure</c>: the cause of a failed reviewer when it can be named: an unknown model (opencode answers
-    /// a wrong name only with "Unexpected server error") or an error opencode reported.
+    /// The cause of a failed reviewer when it can be named: an unknown model (opencode answers a wrong name only with
+    /// "Unexpected server error") or an error opencode reported.
     /// </summary>
     public static string ReviewerFailure(IReviewRunner r, string model, IReadOnlyList<JsonObject> events)
     {
@@ -264,7 +263,7 @@ public static partial class Reviewer
         return Models.UnknownModelNote(model, known);
     }
 
-    /// <summary><c>events_text</c>: the answer of the model: the text parts after the last tool call.</summary>
+    /// <summary>The answer of the model: the text parts after the last tool call.</summary>
     public static string EventsText(IEnumerable<JsonObject> events)
     {
         var texts = new List<string>();
@@ -284,7 +283,7 @@ public static partial class Reviewer
         return string.Join("\n", texts);
     }
 
-    /// <summary><c>tool_note</c>: a short label of what the reviewer does, for the panel.</summary>
+    /// <summary>A short label of what the reviewer does, for the panel.</summary>
     public static string ToolNote(JsonObject? part)
     {
         var tool = JsonRead.Truthy(part?["tool"]) ? JsonRead.Str(part!["tool"]) : string.Empty;
@@ -312,8 +311,8 @@ public static partial class Reviewer
     }
 
     /// <summary>
-    /// <c>record_reviewer</c>: appends a reviewer run to <c>.aiflow/&lt;id&gt;/reviewer.json</c> (the last 200): the queue
-    /// counts the usage by it, the panel opens the opencode session.
+    /// Appends a reviewer run to <c>.aiflow/&lt;id&gt;/reviewer.json</c> (the last 200): the queue counts the usage by
+    /// it, the panel opens the opencode session.
     /// </summary>
     public static void RecordReviewer(string? root, JsonObject? task, JsonObject entry)
     {
@@ -337,10 +336,10 @@ public static partial class Reviewer
     }
 
     /// <summary>
-    /// <c>coerce_reply</c>: the answer in the schema when it differs only in the names of keys: the list under another
-    /// name, the text of a finding in <c>issue</c> or <c>message</c>. An answer without a list is not accepted. In a code
-    /// review (<c>comments</c>) the findings under every known list name count, and an answer that has text or an object
-    /// where a list belongs is not accepted: a finding must not be lost.
+    /// The answer in the schema when it differs only in the names of keys: the list under another name, the text of a
+    /// finding in <c>issue</c> or <c>message</c>. An answer without a list is not accepted. In a code review
+    /// (<c>comments</c>) the findings under every known list name count, and an answer that has text or an object where
+    /// a list belongs is not accepted: a finding must not be lost.
     /// </summary>
     public static JsonObject? CoerceReply(JsonNode? data, string key)
     {
@@ -408,7 +407,7 @@ public static partial class Reviewer
         return result;
     }
 
-    /// <summary><c>repair_message</c>: asks the same session to send its answer in the schema.</summary>
+    /// <summary>Asks the same session to send its answer in the schema.</summary>
     public static string RepairMessage(string key, bool hadText)
     {
         var what = hadText
@@ -421,9 +420,9 @@ public static partial class Reviewer
     }
 
     /// <summary>
-    /// <c>call_reviewer</c>: one answer of the reviewer. A CLI whose sessions run in a holder and that has a reviewer
-    /// there (<see cref="HolderCli.ReviewerLaunch"/>: OpenCode, Claude Code, Qwen Code) runs it as a holder session of its own, see
-    /// <see cref="CallHosted"/>; any other CLI (<see cref="ReviewContext.Tool"/>) one non-interactive run, see
+    /// One answer of the reviewer. A CLI whose sessions run in a holder and that has a reviewer there
+    /// (<see cref="HolderCli.ReviewerLaunch"/>: OpenCode, Claude Code, Qwen Code) runs it as a holder session of its
+    /// own, see <see cref="CallHosted"/>; any other CLI (<see cref="ReviewContext.Tool"/>) one non-interactive run, see
     /// <see cref="CallOneShot"/>. <paramref name="plan"/>: the plan reviewer (its agent, the key <c>findings</c>).
     /// <paramref name="cancel"/> answered true: <see cref="ReviewCancelled"/>. <paramref name="resume"/>: the holder
     /// session of the last round and its brief: it is continued first; when that fails, the usual attempts in new
@@ -477,8 +476,8 @@ public static partial class Reviewer
     }
 
     /// <summary>
-    /// <c>norm_dir</c>: a path for comparison: <c>realpath</c> (it opens the short Windows names, C:\Users\RUNNER~1),
-    /// and <c>normcase</c> on Windows.
+    /// A path for comparison: absolute, with every link followed; on Windows the short names (C:\Users\RUNNER~1) are
+    /// opened and the case is lower.
     /// </summary>
     public static string NormDir(string p)
     {
@@ -500,10 +499,10 @@ public static partial class Reviewer
         return OperatingSystem.IsWindows() ? full.ToLowerInvariant() : full;
     }
 
-    /// <summary><c>same_dir</c>.</summary>
+    /// <summary>Both paths are the same folder (<see cref="NormDir"/>).</summary>
     public static bool SameDir(string a, string b) => NormDir(a) == NormDir(b);
 
-    /// <summary><c>inside</c>: <paramref name="path"/> is <paramref name="root"/> or a folder in it.</summary>
+    /// <summary><paramref name="path"/> is <paramref name="root"/> or a folder in it.</summary>
     public static bool Inside(string path, string root)
     {
         var p = NormDir(path);
@@ -512,8 +511,8 @@ public static partial class Reviewer
     }
 
     /// <summary>
-    /// <c>work_top</c>: the top of the working copy the review runs from; outside git, the folder itself. opencode keeps
-    /// a session under the folder it started in, so the reviewer always starts from here.
+    /// The top of the working copy the review runs from; outside git, the folder itself. opencode keeps a session under
+    /// the folder it started in, so the reviewer always starts from here.
     /// </summary>
     public static string WorkTop(string? cwd = null)
     {
@@ -533,7 +532,7 @@ public static partial class Reviewer
         return p.ExitCode == 0 && top.Length > 0 ? RealPath.Pure(top) : here;
     }
 
-    /// <summary><c>find_task</c>: the task of the PR.</summary>
+    /// <summary>The task of the PR.</summary>
     public static JsonObject? FindTask(string root, long pr) =>
         new Store(root).Tasks().FirstOrDefault(t => JsonRead.Int(t["pr"]) == pr && t["pr"] is JsonValue v
             && v.GetValueKind() == JsonValueKind.Number);
@@ -576,7 +575,7 @@ public static partial class Reviewer
 
     private static string LongPath(string path)
     {
-        // realpath opens the 8.3 names: walk the parts and take each name as the folder lists it
+        // opens the 8.3 names: walk the parts and take each name as the folder lists it
         var root = Path.GetPathRoot(path) ?? string.Empty;
         var current = root;
         foreach (var part in path[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))

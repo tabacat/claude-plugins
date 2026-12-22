@@ -355,10 +355,10 @@ public static class TaskKeys
         Notified, BatchAnnounced, Cleaned, WorktreeDrop, WorktreeDropped,
     ];
 
-    /// <summary>The keys of a history entry (<c>HistoryEntry</c>): a transition; the first entry is the creation.</summary>
+    /// <summary>The keys of a history entry: a transition; the first entry is the creation.</summary>
     public static readonly IReadOnlyList<string> HistoryKeys = ["at", "from", "to", "note", "code", "event", "by"];
 
-    /// <summary>The keys of a background session of one role (<c>SessionEntry</c>).</summary>
+    /// <summary>The keys of a background session of one role.</summary>
     public static readonly IReadOnlyList<string> SessionKeys =
         ["id", "name", "started_at", "session_id", "cwd", "model", "effort", "resumed_at", "why"];
 }

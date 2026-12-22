@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace Aiflow.Tools.Tests;
 
-/// <summary><c>test_dispatcher.Cost</c>: the price of a usage record by model and cache.</summary>
+/// <summary>The price of a usage record by model and cache.</summary>
 [Collection(ProcessStateCollection.Name)]
 public sealed class PricesTests : IDisposable
 {

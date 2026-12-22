@@ -5,7 +5,7 @@ using Aiflow.Tools.Sessions;
 
 namespace Aiflow.Queue.Tests.Dispatch;
 
-/// <summary><c>InteractiveSession</c> of <c>test_session.py</c>: a task the user works on together with a session.</summary>
+/// <summary>A task the user works on together with a session.</summary>
 public sealed class InteractiveSessionTests : ProjectCase
 {
     [Fact]
@@ -258,7 +258,7 @@ public sealed class InteractiveSessionTests : ProjectCase
         });
 }
 
-/// <summary><c>BlockedSessionSaysWhy</c> of <c>test_dispatcher.py</c>: the last words of a session that waits.</summary>
+/// <summary>The last words of a session that waits.</summary>
 public sealed class BlockedSessionSaysWhyTests : ProjectCase
 {
     private string Start()
@@ -344,7 +344,7 @@ public sealed class BlockedSessionSaysWhyTests : ProjectCase
         Assert.True(JsonRead.Truthy(t["path_asked"]));
         Assert.Equal([".github/**"], Paths(t));
         Assert.Equal("True [.github/**]", Text(Asks(LiveRow())));
-        // aiflow allow-path (→ dotnet-cli) queues this command while a pass runs
+        // aiflow allow-path queues this command while a pass runs
         Store.Command(new JsonObject { ["cmd"] = "allow_paths", ["id"] = "a", ["paths"] = new JsonArray(".github/**") });
         Tick();
         Assert.Equal("False []", Text(Asks(LiveRow())));
@@ -353,8 +353,7 @@ public sealed class BlockedSessionSaysWhyTests : ProjectCase
     [Fact]
     public void PathRequestStaysUntilThePathIsAllowed()
     {
-        // the answered wait goes, the request stays until the allow_paths command (the aiflow allow-path command →
-        // dotnet-cli)
+        // the answered wait goes, the request stays until the allow_paths command
         var sid = Start();
         Claude.Sessions[sid]["state"] = "blocked";
         Claude.Sessions[sid]["waitingFor"] = "ответ";
@@ -396,7 +395,7 @@ public sealed class BlockedSessionSaysWhyTests : ProjectCase
     }
 }
 
-/// <summary><c>Stats</c> of <c>test_dispatcher.py</c>: the reason code of the move to a human.</summary>
+/// <summary>The reason code of the move to a human.</summary>
 public sealed class StatsTests : ProjectCase
 {
     [Fact]
@@ -415,10 +414,7 @@ public sealed class StatsTests : ProjectCase
     }
 }
 
-/// <summary>
-/// <c>TaskCrash</c> of <c>test_dispatcher.py</c>: an error in the aiflow code on one task does not stop the other
-/// tasks of the project.
-/// </summary>
+/// <summary>An error in the aiflow code on one task does not stop the other tasks of the project.</summary>
 public sealed class TaskCrashTests : ProjectCase
 {
     private sealed class Crashing(Store store, SessionClis clis, IGh gh, DispatchSpawners spawners, string tid)
@@ -460,8 +456,7 @@ public sealed class TaskCrashTests : ProjectCase
 }
 
 /// <summary>
-/// <c>HungBackground</c> of <c>test_dispatcher.py</c>: the worker ended its turn and waits for a background command,
-/// and the command hung: the session is still "working".
+/// The worker ended its turn and waits for a background command, and the command hung: the session is still "working".
 /// </summary>
 public sealed class HungBackgroundTests : ProjectCase
 {

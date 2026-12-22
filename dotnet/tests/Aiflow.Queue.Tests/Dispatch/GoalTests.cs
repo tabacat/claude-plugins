@@ -4,7 +4,7 @@ using P = Aiflow.Queue.Prompts.Prompts;
 namespace Aiflow.Queue.Tests.Dispatch;
 
 /// <summary>
-/// <c>Goal</c> of <c>test_goal.py</c>: the goal session queues tasks in rounds, and the result of a round wakes it.
+/// The goal session queues tasks in rounds, and the result of a round wakes it.
 /// The approval of the plans of goal tasks is in <see cref="GoalApprovalTests"/>.
 /// </summary>
 public sealed class GoalTests : ProjectCase
@@ -25,8 +25,8 @@ public sealed class GoalTests : ProjectCase
         return Sid("g", "planner");
     }
 
-    // aiflow enqueue --goal g (the command is ported by dotnet-cli): the tasks get the goal and the round as
-    // cmd_enqueue gives them, then the goal session reports the round
+    // the tasks get the goal and the round, as aiflow enqueue --goal g gives them, then the goal session reports the
+    // round
     private void QueueRound(params string[] ids)
     {
         if (ids.Length == 0)
@@ -140,7 +140,6 @@ public sealed class GoalTests : ProjectCase
     [Fact]
     public void GoalReached()
     {
-        // the toast of the event (toast_items of the service) is ported by dotnet-service
         StartGoal();
         QueueRound("a");
         Tick();

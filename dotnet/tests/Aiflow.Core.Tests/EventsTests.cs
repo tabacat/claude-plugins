@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace Aiflow.Core.Tests;
 
-/// <summary>External events → the session of a task (<c>test_events.py</c>, class <c>Events</c>).</summary>
+/// <summary>External events → the session of a task.</summary>
 public sealed class EventsTests : IDisposable
 {
     private readonly TempProject _p = new();

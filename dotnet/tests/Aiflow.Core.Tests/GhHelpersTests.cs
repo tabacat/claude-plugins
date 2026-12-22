@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace Aiflow.Core.Tests;
 
-/// <summary><c>test_gh_account.Account</c>: gh of aiflow and of task sessions runs as the project's account.</summary>
+/// <summary>The gh of aiflow and of task sessions runs as the project's account.</summary>
 [Collection(LanguageCollection.Name)]
 public sealed class AccountTests : IDisposable
 {
@@ -88,7 +88,7 @@ public sealed class AccountTests : IDisposable
         Assert.Contains("gh auth login", p.Stderr, StringComparison.Ordinal);
     }
 
-    // the environment without GH_TOKEN: env=None of Python with os.environ.pop("GH_TOKEN"), not changing this process
+    // the environment of this process without GH_TOKEN; the process itself is not changed
     private static Dictionary<string, string> NoToken()
     {
         var env = GhAccount.CurrentEnvironment();
@@ -99,7 +99,7 @@ public sealed class AccountTests : IDisposable
     private static string Tok(string login) => $"tok-{login}";
 }
 
-/// <summary>Unit tests of <c>gh_token</c>, <c>is_gh</c> and <c>gh_with_retry</c>.</summary>
+/// <summary>The token of an account and its cache, what counts as a gh call, and the retry of a failed one.</summary>
 public sealed class GhHelpersTests
 {
     [Fact]
@@ -212,7 +212,7 @@ public sealed class GhHelpersTests
     private static ProcessResult Ok() => new(["gh"], 0, "{}", string.Empty);
 }
 
-/// <summary><c>test_opencode2.Pick</c>: which opencode aiflow runs, and its own server for opencode 2.</summary>
+/// <summary>Which opencode aiflow runs, and its own server for opencode 2.</summary>
 [Collection(LanguageCollection.Name)]
 public sealed class PickTests : IDisposable
 {
@@ -287,7 +287,7 @@ public sealed class PickTests : IDisposable
     }
 }
 
-/// <summary><c>test_dispatcher.ContextWindow</c> 1-2: the context window of each role.</summary>
+/// <summary>The context window of each role.</summary>
 public sealed class ContextWindowTests
 {
     [Fact]

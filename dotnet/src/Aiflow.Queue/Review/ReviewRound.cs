@@ -7,8 +7,8 @@ using Aiflow.Core;
 namespace Aiflow.Queue.Review;
 
 /// <summary>
-/// One AI review round of a pull request (<c>aiflow review --pr N</c>, <c>main</c> of <c>review.py</c>): PR open → queue
-/// pause → round limit → human input → CI → protected paths → the reviewer → the review → human input again → the merge.
+/// One AI review round of a pull request (<c>aiflow review --pr N</c>): PR open → queue pause → round limit → human
+/// input → CI → protected paths → the reviewer → the review → human input again → the merge.
 /// The merge takes only the commit and the input of people that the approval covers. A diff the reviewer has approved is
 /// not reviewed again after a merge of the base branch (git patch-id). Prints the JSON for the worker; the final
 /// statuses go to <c>.aiflow/&lt;task&gt;/report.json</c> by themselves. Unknown and unchecked is blocking (fail-closed).
@@ -17,20 +17,20 @@ namespace Aiflow.Queue.Review;
 /// </summary>
 public static class ReviewRound
 {
-    /// <summary><c>TERMINAL</c>. <c>blocked</c>: approved, but a person's "changes requested" is in force.</summary>
+    /// <summary>The final statuses. <c>blocked</c>: approved, but a person's "changes requested" is in force.</summary>
     public static readonly IReadOnlySet<string> Terminal =
         new HashSet<string> { "approved", "limit_reached", "already_closed", "error", "blocked" };
 
-    /// <summary><c>REPORTED</c>: the statuses the queue learns about: the final ones and those where the worker does not decide.</summary>
+    /// <summary>The statuses the queue learns about: the final ones and those the worker does not decide.</summary>
     public static readonly IReadOnlySet<string> Reported = new HashSet<string>(Terminal) { "paused", "no_ci", "ci_rerun" };
 
-    /// <summary><c>IDENTITIES</c>: who publishes the review: the own gh account or a bot with its own token.</summary>
+    /// <summary>Who publishes the review: the own gh account or a bot with its own token.</summary>
     public static readonly IReadOnlyList<string> Identities = ["self", "bot"];
 
-    /// <summary><c>HUMAN_INPUT_REPEATS</c>: the same human comment goes back to the worker this many times in a row.</summary>
+    /// <summary>The same human comment goes back to the worker this many times in a row.</summary>
     public const int HumanInputRepeats = 3;
 
-    /// <summary><c>load_token</c> without the error: the token of the bot or empty.</summary>
+    /// <summary>The token of the bot, or empty when there is none.</summary>
     public static string ReadBotToken()
     {
         var token = (Environment.GetEnvironmentVariable("REVIEW_BOT_TOKEN") ?? string.Empty).Trim(Reviewer.Whitespace);
@@ -47,8 +47,8 @@ public static class ReviewRound
     }
 
     /// <summary>
-    /// <c>main</c>: <c>aiflow review --pr N</c>. Writes the result as JSON to <paramref name="stdout"/>; the exit code is
-    /// that of the end of the round (1 for an error and no CI, else 0), 2 for wrong arguments.
+    /// The command <c>aiflow review --pr N</c>. Writes the result as JSON to <paramref name="stdout"/>; the exit code
+    /// is that of the end of the round (1 for an error and no CI, else 0), 2 for wrong arguments.
     /// </summary>
     public static int Main(IReadOnlyList<string> argv, TextWriter stdout, TextWriter stderr, ReviewRoundSeams? seams = null)
     {
@@ -109,6 +109,6 @@ public static class ReviewRound
         }
     }
 
-    /// <summary>Python's <c>format(x, "g")</c>: 6 significant digits, no trailing zeros, exponent form outside 1e-4 … 1e6.</summary>
+    /// <summary>The number as text: 6 significant digits, no trailing zeros, an exponent outside 1e-4 … 1e6.</summary>
     internal static string FormatG(double x) => x.ToString("G6", CultureInfo.InvariantCulture).Replace('E', 'e');
 }

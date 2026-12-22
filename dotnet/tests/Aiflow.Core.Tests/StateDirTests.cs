@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace Aiflow.Core.Tests;
 
-/// <summary><c>StateDir</c> of <c>test_dispatcher.py</c>: the old <c>runs/</c> folder works and moves to <c>.aiflow/</c>.</summary>
+/// <summary>The state folder of a project: the old <c>runs/</c> folder works and moves to <c>.aiflow/</c>.</summary>
 public sealed class StateDirTests : IDisposable
 {
     private readonly string _tmp = Path.Combine(Path.GetTempPath(), "aiflow-statedir-" + Guid.NewGuid().ToString("N"));
