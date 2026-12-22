@@ -83,8 +83,8 @@ public sealed class SessionActionsTests : PanelCase
         Assert.Equal(404, Call("session_send", new JsonObject { ["sid"] = "opencode-ffffffff", ["text"] = "hi" }).Status);
         Assert.Equal(400, Call("session_send", new JsonObject { ["sid"] = Sid, ["text"] = "  " }).Status);
         Assert.Equal(400, Call("session_answer", new JsonObject { ["sid"] = Sid }).Status);
-        HostedSessions.Write(new JsonObject { ["sid"] = "qwen-0000abcd", ["tool"] = "qwen", ["status"] = HostedSessions.Idle });
-        Assert.Equal(400, Call("session_send", new JsonObject { ["sid"] = "qwen-0000abcd", ["text"] = "hi" }).Status); // no holder
+        HostedSessions.Write(new JsonObject { ["sid"] = "custom-mycli-0000abcd", ["tool"] = "custom-mycli", ["status"] = HostedSessions.Idle });
+        Assert.Equal(400, Call("session_send", new JsonObject { ["sid"] = "custom-mycli-0000abcd", ["text"] = "hi" }).Status); // no holder
         Assert.Empty(_channel);
     }
 
@@ -117,8 +117,8 @@ public sealed class SessionActionsTests : PanelCase
 
         HostedSessions.Update(Sid, r => r["compact"] = false);
         Assert.Equal(409, Call("session_window", new JsonObject { ["sid"] = Sid, ["tokens"] = 200_000 }).Status);
-        HostedSessions.Write(new JsonObject { ["sid"] = "qwen-0000abcd", ["tool"] = "qwen", ["status"] = HostedSessions.Idle });
-        Assert.Equal(400, Call("session_window", new JsonObject { ["sid"] = "qwen-0000abcd", ["tokens"] = 200_000 }).Status); // no holder
+        HostedSessions.Write(new JsonObject { ["sid"] = "custom-mycli-0000abcd", ["tool"] = "custom-mycli", ["status"] = HostedSessions.Idle });
+        Assert.Equal(400, Call("session_window", new JsonObject { ["sid"] = "custom-mycli-0000abcd", ["tokens"] = 200_000 }).Status); // no holder
         Assert.Empty(_channel);
     }
 

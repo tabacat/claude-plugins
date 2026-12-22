@@ -69,24 +69,28 @@ public sealed class ChatAndIntakeTests : CliCase
     }
 
     [Fact]
-    public void SessionViewOpensTheConversationOfQwenWithItsSettingsAfterTheTurn()
+    public void SessionViewOfAnOlderQwenSessionShowsItsLogAndOpensNoConversationOfTheCli()
     {
-        var qwen = new FakeAgentCli(Aiflow.Core.CliTools.CliCatalog.Qwen, Root);
-        Hosted = qwen.Seams;
-        var (sid, _) = qwen.Cli.Launch(new Aiflow.Tools.Sessions.LaunchSpec { Name = "x", Prompt = "go" });
+        Hosted = new FakeAgentCli(Aiflow.Core.CliTools.CliCatalog.Qwen, Root).Seams;
+        const string Sid = "qwen-0a1b2c3d";
+        Aiflow.Tools.Sessions.HostedSessions.Write(new System.Text.Json.Nodes.JsonObject
+        {
+            ["sid"] = Sid,
+            ["tool"] = "qwen",
+            ["root"] = Root,
+            ["cwd"] = Root,
+            ["status"] = "idle",
+            ["thread_id"] = "chat-1",
+        });
+        File.WriteAllText(Aiflow.Tools.Sessions.HostedSessions.EventLog(Sid),
+            """{"type":"assistant","message":{"content":[{"type":"text","text":"old answer"}]}}""" + "\n");
 
-        var (code, stdout, stderr) = Run("session-view", sid!);
+        var (code, stdout, _) = Run("session-view", Sid);
 
-        Assert.Equal((0, string.Empty), (code, stderr));
-        Assert.Contains("done", stdout);
-        var (argv, cwd, env) = Assert.Single(Attached);
-        var args = argv.ToList();
-        Assert.EndsWith("qwen", args[0]);
-        Assert.DoesNotContain("-p", args); // the interactive conversation, not a turn
-        Assert.Equal($"thread-{sid}", args[args.IndexOf("--resume") + 1]);
-        Assert.Equal((Root, sid), (cwd, env["AIFLOW_SESSION"]));
-        Assert.Equal(Path.Combine(Aiflow.Tools.Sessions.HostedSessions.JobDir(sid!), "settings.json"),
-            env[Aiflow.Tools.Sessions.QwenCli.SettingsVariable]);
+        Assert.Equal(1, code);
+        Assert.Contains("old answer", stdout);
+        Assert.Contains("Разговор CLI открыть нельзя", stdout);
+        Assert.Empty(Attached);
     }
 
     [Fact]

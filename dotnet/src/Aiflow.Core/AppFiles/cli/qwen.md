@@ -13,7 +13,9 @@ map:
 - `WebSearch`, `WebFetch`: use the web tools of Qwen Code when they are enabled; otherwise say what you could not check.
 - `$CLAUDE_JOB_DIR` is set: it is your folder for temporary files, as in the rules.
 - `aiflow` commands (`aiflow report`, `aiflow review`, `aiflow reply`, …) work the same. Run them in the shell.
-- Nothing asks for approval and there is no write sandbox: the write fence of aiflow refuses files outside the task,
-  and the search guard is off. Follow the rules even when nothing stops you.
+- A command or a write that the mode of this session does not allow alone waits for the user in the aiflow panel: ask
+  for as few as you can. There is no write sandbox: the write fence of aiflow refuses files outside the task. Follow the
+  rules even when nothing stops you.
+- A message that the user sends while you work comes after this turn, as the next one.
 - A turn ends when you stop answering. Before that, send the report that the rules require: without it the queue does
   not know the result.

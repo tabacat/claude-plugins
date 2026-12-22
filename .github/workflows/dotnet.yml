@@ -101,7 +101,7 @@ jobs:
           dotnet publish src/Aiflow --configuration Release --runtime win-x64 --output "$RUNNER_TEMP/conpty-check"
           for f in conpty.dll x64/OpenConsole.exe arm64/OpenConsole.exe; do test -f "$RUNNER_TEMP/conpty-check/$f"; done
 
-  # The session holder in holder/ (TypeScript on Bun): its tests with a fake opencode server, then the single-file
+  # The session holder in holder/ (TypeScript on Bun): its tests with fake agents, then the single-file
   # program. The publish job below builds it again for each platform into publish/<rid>/holder/.
   holder:
     strategy:
@@ -119,7 +119,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
 
-      # No dependencies: the holder calls opencode's HTTP API with fetch, so there is nothing to install.
+      - run: bun install --frozen-lockfile
       - run: bun test
       - name: Compile
         run: |
@@ -217,6 +217,7 @@ jobs:
         working-directory: holder
         run: |
           set -euo pipefail
+          bun install --frozen-lockfile
           bun build src/main.ts --compile --target=${{ matrix.bun }} \
             --outfile "../dotnet/publish/${{ matrix.rid }}/holder/${{ matrix.holder }}"
           test -f "../dotnet/publish/${{ matrix.rid }}/holder/${{ matrix.holder }}"

@@ -62,6 +62,12 @@ The service writes `launch` into the record, the holder reads it: `serve_argv`, 
   tokens per process; the holder keeps the last totals in `adapter_state.usage_base` of the record and writes the
   difference as the `usage` of the turn. agy asks no questions (no `ask` events), and a tool call that its policy
   refuses comes as a `system` event with `code: "soft_deny"`.
+- `acp`: `launch.serve_argv` is an agent that speaks the Agent Client Protocol v1 on stdio (`cursor-agent … acp`,
+  `qwen --acp …`) and `launch.dialect` (`cursor` or `qwen`) picks its extensions and its login. `launch.preface` (when
+  present) goes before the first prompt of a new conversation: the line that names the rules file. `launch.prompt_dir`
+  is the folder for the long prompts of Cursor, which go through a file. The log has the user's own words without both.
+  `thread_id` is the ACP `sessionId`; a restarted holder continues it with `session/load`, and the updates that this
+  call replays are not logged.
 
 How the codex adapter writes its events:
 
@@ -80,6 +86,25 @@ How the codex adapter writes its events:
   `item/tool/requestUserInput` is `ask` `question`. A text reply to a permission declines it and goes into the turn.
   `serverRequest/resolved` is `answer` from elsewhere. An MCP elicitation is declined at once with a `system` line.
 
+How the ACP adapter writes its events:
+
+- One `session/prompt` is one turn. Its stop reason ends it: `end_turn` is `stop`, `cancelled` is `interrupted`;
+  `refusal`, `max_tokens` and `max_turn_requests` are `stop` after a `system` line (`stop_<reason>`); an error of the
+  request is `error` with its message. A message during a turn waits and is the next prompt.
+- The message and thought chunks are `text` and `reasoning`, written whole when something else follows them.
+- `tool_call` and `tool_call_update` are one `tool` (`<turn>:<toolCallId>`): `name` is the ACP kind (`read`, `edit`,
+  `execute`, …), `title` the ACP title, `diff` comes from the diff content. The output of a running tool is written
+  with its end.
+- `plan` and Cursor's `cursor/update_todos` are `plan`: the whole list of steps, with the fixed id `plan`.
+- `usage_update` is one `usage` line per turn (`<turn>:usage`, replaced as the turn goes): `context` is `used`, `cost`
+  the cost of this turn (the agent reports the cost of the session; the last value is in `adapter_state.cost`). ACP
+  has no token counts there: they are 0. An agent that sends no `usage_update` has no `usage` lines.
+- `session/request_permission` and `cursor/create_plan` are `ask` `permission`, `cursor/ask_question` is `ask`
+  `question`. Several at once are asked one after another. ACP has no words for a refusal: a text reply to a permission
+  rejects it and becomes the next prompt. An interrupt answers what waits with `cancelled`.
+- `resume_unsupported` (`system`): the agent cannot load the earlier conversation; a new one started.
+  `message_not_delivered` (`system`): the session ended while a message still waited for the end of the turn.
+
 `aiflow-holder once --launch <launch.json> --log <events.jsonl>` runs one turn of any harness with the prompt from
 stdin and no record or channel: it writes the events to `--log`, declines every ask, prints the last `text` of the
 turn and exits non-zero when the turn fails. The codex reviewer runs this way.
@@ -92,7 +117,7 @@ A named pipe (Windows) or a Unix socket `aiflow-holder-<sid>`, for the current u
 
 1. `{"cmd": "hello", "protocol": 1, "token": "<holder.token>"}` first.
 2. `{"cmd": "send", "text": "…", "source": "queue" | "panel"}`: a message; during a turn the agent gets it in the turn
-   (agy: after the turn; the `user` event is written when the message goes in).
+   (agy and the ACP agents: after the turn; the `user` event is written when the message goes in).
 3. `{"cmd": "answer", "ask_id": "…", "reply": "once" | "always" | "reject" | ["<label>", …], "text": "…"}`.
 4. `{"cmd": "interrupt"}`: stops the turn; the session waits for the next message.
 5. `{"cmd": "status"}`: the state of the holder.

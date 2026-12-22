@@ -7,5 +7,8 @@
   "scripts": {
     "test": "bun test",
     "build": "bun build src/main.ts --compile --outfile dist/aiflow-holder"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "1.9.0"
   }
 }
