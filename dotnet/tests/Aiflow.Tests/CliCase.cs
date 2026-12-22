@@ -282,7 +282,7 @@ public abstract class CliCase : IDisposable
         () => throw new InvalidOperationException("no release check in the CLI tests");
 
     /// <summary>The update of <c>aiflow update</c>: by default nothing is installed in the tests.</summary>
-    protected Func<string> ApplyUpdate { get; set; } = () => throw new InvalidOperationException("no update in the CLI tests");
+    protected Func<Action<UpdateProgress>, string> ApplyUpdate { get; set; } = _ => throw new InvalidOperationException("no update in the CLI tests");
 
     /// <summary>The places of the start at sign-in of the runs: Linux folders in the temporary folder.</summary>
     protected DesktopPlaces Desktop { get; set; }

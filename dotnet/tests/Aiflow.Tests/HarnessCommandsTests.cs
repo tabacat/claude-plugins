@@ -23,7 +23,7 @@ public sealed class HarnessCommandsTests : CliCase
         Runner.Answer = call => call.Cmd.Skip(1).SequenceEqual(["plugin", "list", "--json"])
             ? RecordingRunner.Result(call, stdout: _plugins)
             : RecordingRunner.Result(call);
-        ApplyUpdate = () =>
+        ApplyUpdate = _ =>
         {
             _applied++;
             _callsAtApply = Runner.Calls.Count;

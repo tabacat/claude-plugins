@@ -1,8 +1,10 @@
+using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Aiflow.Core;
 using Velopack;
+using Velopack.Exceptions;
 using Velopack.Locators;
 using Velopack.Sources;
 
@@ -11,9 +13,9 @@ namespace Aiflow.Service;
 /// <summary>
 /// The updates of the app from the GitHub releases <c>&lt;version&gt;</c> (<c>app-v&lt;version&gt;</c> before 2.0) and, on the
 /// <c>prerelease</c> update channel (<c>update_channel</c>), the one pre-release (its tag is its version). A check reads the release list; an
-/// update on Windows downloads the Velopack package and restarts the app with it (Velopack starts the new
-/// <c>aiflow up --open</c> at the very end of the apply; the update hook cannot start the service, Update.exe kills it after
-/// the hook); on Linux it gives the <c>install.sh</c> command. Never silent: only the user starts it.
+/// update on Windows downloads the Velopack package, or only its differences from the installed one, and restarts the app
+/// with it (a hidden helper starts the new <c>aiflow up --open</c> when Update.exe has ended; the update hook cannot start
+/// the service, Update.exe kills it after the hook); on Linux it gives the <c>install.sh</c> command. Never silent: only the user starts it.
 /// </summary>
 public static class AppUpdate
 {
@@ -21,7 +23,7 @@ public static class AppUpdate
     public const string Repo = "tabacat/claude-plugins";
 
     /// <summary>
-    /// The arguments Velopack starts the new version with after the update: the service starts, the window opens again
+    /// The arguments the new version is started with after the update: the service starts, the window opens again
     /// (Update.exe killed the old one with the rest of the install folder) and the command exits.
     /// </summary>
     public static readonly string[] RestartArgs = ["up", "--open"];
@@ -206,11 +208,12 @@ public static class AppUpdate
     /// Updates the app: Windows downloads the newest release and has Velopack apply it when this process exits (then
     /// the process exits in a second, so the panel still gets the answer); → what happens. Linux: → the
     /// <c>install.sh</c> command, nothing is changed. Throws <see cref="AiflowError"/> when it cannot update.
+    /// <paramref name="report"/> gets the progress, from the moment an update is found.
     /// </summary>
-    public static string Apply() => Apply(exitAfter: TimeSpan.FromSeconds(1));
+    public static string Apply(Action<UpdateProgress> report) => Apply(report, exitAfter: TimeSpan.FromSeconds(1));
 
-    /// <summary><see cref="Apply()"/>; <paramref name="exitAfter"/> null: the caller exits itself.</summary>
-    public static string Apply(TimeSpan? exitAfter)
+    /// <summary><see cref="Apply(Action{UpdateProgress})"/>; <paramref name="exitAfter"/> null: the caller exits itself.</summary>
+    public static string Apply(Action<UpdateProgress> report, TimeSpan? exitAfter)
     {
         if (!OperatingSystem.IsWindows() && !BuildInfo.IsDev)
         {
@@ -222,7 +225,8 @@ public static class AppUpdate
             throw new AiflowError(reason);
         }
 
-        var manager = Manager(Channel());
+        var locator = VelopackLocator.CreateDefaultForPlatform();
+        var manager = Manager(locator, Channel());
         UpdateInfo? update;
         try
         {
@@ -232,11 +236,20 @@ public static class AppUpdate
                 return Lang.L($"Установлена последняя версия: {BuildInfo.Current}", $"You have the latest version: {BuildInfo.Current}");
             }
 
-            manager.DownloadUpdates(update);
-            // Update.exe kills every process of the install folder after the update hook, so a service started by the
-            // hook dies at once; the restart is the last step of the apply and runs `aiflow up --open` (starts the
-            // service, opens the window again, exits)
-            manager.WaitExitThenApplyUpdates(update.TargetFullRelease, silent: true, restart: true, restartArgs: RestartArgs);
+            var target = update.TargetFullRelease;
+            var name = target.Version.ToString();
+            var partial = Path.Combine(locator.PackagesDir!, target.FileName + ".partial");
+            new UpdateDownload(name, target.Size, update.DeltasToTarget.Sum(d => d.Size), () => new FileInfo(partial) is { Exists: true } f ? f.Length : 0)
+                .Run((told, stop) => manager.DownloadUpdatesAsync(update, told, stop), report, TimeSpan.FromMilliseconds(500), UpdateDownload.Stall);
+            report(new UpdateProgress(name, target.Size, 100, Installing: true));
+            // not silent: while the window of aiflow is closed, Update.exe shows its own with the progress. It does not start
+            // the new version itself: it would give this console program a console window.
+            manager.WaitExitThenApplyUpdates(target, silent: false, restart: false);
+            using var helper = Process.Start(Restart(Environment.ProcessPath!, UpdaterId(locator.UpdateExePath!)));
+        }
+        catch (AcquireLockFailedException)
+        {
+            throw new AiflowError(Lang.L("обновление уже идёт: дождитесь его конца", "an update is already running: wait for its end"));
         }
         catch (Exception e) when (e is not AiflowError and not OutOfMemoryException)
         {
@@ -258,12 +271,58 @@ public static class AppUpdate
             $"Installing aiflow {version}: the app restarts by itself.");
     }
 
+    /// <summary>
+    /// The hidden helper that waits for the end of <paramref name="updater"/> and starts the new version. It is a program of
+    /// Windows: Update.exe kills everything that runs from the install folder. Its console has no window, and
+    /// <paramref name="exe"/> gets the same one.
+    /// </summary>
+    internal static ProcessStartInfo Restart(string exe, int updater)
+    {
+        var system = Environment.GetFolderPath(Environment.SpecialFolder.System);
+        return new ProcessStartInfo(Path.Combine(system, "WindowsPowerShell", "v1.0", "powershell.exe"))
+        {
+            ArgumentList =
+            {
+                "-NoProfile", "-NonInteractive", "-Command",
+                $"Wait-Process -Id {updater} -ErrorAction SilentlyContinue; & '{exe.Replace("'", "''", StringComparison.Ordinal)}' {string.Join(' ', RestartArgs)}",
+            },
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WorkingDirectory = system,
+        };
+    }
+
+    // The Update.exe that waits for the end of this process; without it this process
+    private static int UpdaterId(string path)
+    {
+        var id = Environment.ProcessId;
+        foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(path)))
+        {
+            using (process)
+            {
+                try
+                {
+                    if (string.Equals(process.MainModule?.FileName, path, StringComparison.OrdinalIgnoreCase))
+                    {
+                        id = process.Id;
+                    }
+                }
+                catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+                {
+                    // a process of another user, or one that has ended
+                }
+            }
+        }
+
+        return id;
+    }
+
     // The locator is explicit: VelopackApp.Build().Run() runs only for the installer hooks (Program.Main), and without
     // it or a locator the constructor throws "No VelopackLocator has been set". The prerelease channel also reads the
     // pre-release; Velopack takes the highest version and never goes down to a lower one.
-    private static UpdateManager Manager(string channel = GlobalSettings.StableChannel) =>
+    private static UpdateManager Manager(IVelopackLocator? locator = null, string channel = GlobalSettings.StableChannel) =>
         new(new GithubSource(RepoUrl, null, prerelease: channel == GlobalSettings.PrereleaseChannel), null,
-            VelopackLocator.CreateDefaultForPlatform());
+            locator ?? VelopackLocator.CreateDefaultForPlatform());
 
     private static JsonNode? Releases()
     {

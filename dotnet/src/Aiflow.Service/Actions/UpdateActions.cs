@@ -10,6 +10,9 @@ namespace Aiflow.Service.Actions;
 internal sealed class UpdateActions(PanelContext context)
 {
     private readonly PanelContext _c = context;
+    private readonly Lock _gate = new();
+    private Task<string>? _update;
+    private UpdateProgress? _progress;
 
     /// <summary>The app of this machine; only the local panel may update it.</summary>
     internal JsonObject Version(string origin)
@@ -37,6 +40,7 @@ internal sealed class UpdateActions(PanelContext context)
             ["can_update"] = can,
             ["reason"] = can ? string.Empty : reason,
             ["harnesses"] = harnesses,
+            ["updating"] = panel ? Updating() : null,
         };
     }
 
@@ -87,7 +91,10 @@ internal sealed class UpdateActions(PanelContext context)
         }
     }
 
-    /// <summary><c>update_app</c>: installs the newest release (Windows; the app restarts) or gives the Linux command.</summary>
+    /// <summary>
+    /// <c>update_app</c>: installs the newest release (Windows; the app restarts) or gives the Linux command. The download
+    /// goes on after the answer: <c>get_version</c> tells its progress. A second call joins the update that runs.
+    /// </summary>
     internal (int, JsonObject) UpdateApp(string origin)
     {
         if (origin != LocalActions.Panel)
@@ -95,13 +102,47 @@ internal sealed class UpdateActions(PanelContext context)
             return Error(403, L("обновление — только в локальной панели", "updating is only in the local panel"));
         }
 
+        Task<string> update;
+        lock (_gate)
+        {
+            if (_update is not { IsCompleted: false })
+            {
+                _progress = null;
+                var found = new TaskCompletionSource();
+                _update = Task.Run(() => _c.Seams.ApplyUpdate(p =>
+                {
+                    _progress = p;
+                    found.TrySetResult();
+                }));
+                Task.WaitAny(_update, found.Task);
+            }
+
+            update = _update;
+        }
+
+        if (!update.IsCompleted)
+        {
+            return Ok(new JsonObject { ["updating"] = Updating() });
+        }
+
         try
         {
-            return Ok(new JsonObject { ["output"] = _c.Seams.ApplyUpdate() });
+            return Ok(new JsonObject { ["output"] = update.GetAwaiter().GetResult() });
         }
         catch (AiflowError e)
         {
+            _progress = null; // this answer tells the error
             return Error(400, e.Message);
         }
     }
+
+    /// <summary>The update that runs or has failed: <c>{version, percent, size, installing, error}</c>; null without one.</summary>
+    private JsonObject? Updating() => _progress is not { } p ? null : new JsonObject
+    {
+        ["version"] = p.Version,
+        ["percent"] = p.Percent,
+        ["size"] = p.Size,
+        ["installing"] = p.Installing,
+        ["error"] = _update is { IsFaulted: true } failed ? failed.Exception!.GetBaseException().Message : null,
+    };
 }

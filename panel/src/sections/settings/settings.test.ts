@@ -1,6 +1,6 @@
 import { fireEvent, screen, within } from "@testing-library/svelte";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { fixture, json, type Routes } from "../../fixtures/index.ts";
+import { answer, fixture, json, type Routes } from "../../fixtures/index.ts";
 import { settingsRoutes } from "../../fixtures/settings.ts";
 import { button, field, nextState, openSection, press, settle, testPage, type } from "../../fixtures/testing.ts";
 import { toasts } from "../../kit/toast.svelte.ts";
@@ -352,6 +352,38 @@ describe("version", () => {
     await press("Update to 2.0.0");
     expect(within(card("Version")).getByRole("status").textContent).toMatch(/^\s*Updated to 2\.0\.0\.[^]*done/);
     expect(screen.queryByRole("button", { name: /Update to/ })).toBeNull();
+  });
+
+  test("the progress of an update shows until the new version answers", async () => {
+    const info = answer("version") as { build: string };
+    let version: object | null = info;
+    const updating = { version: "2.0.0", percent: 0, size: 200_000_000 };
+    await open({ check_update: () => release, update_app: () => ({ updating }) }, { routes: { "GET /api/version": () => (version ? { version } : json({}, 502)), "GET /api/settings": () => json({}, 502) } });
+    await press("Update to 2.0.0");
+    version = { ...info, updating: { ...updating, percent: 40 } };
+    await settle(1100);
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("40");
+    expect(card("Version").textContent).toContain("Downloading 2.0.0: 80 of 200 MB");
+    version = null; // the service has stopped
+    await settle(1100);
+    expect(card("Version").textContent).toContain("Installing");
+    version = { ...info, build: "2.0.0" };
+    await settle(1100);
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(card("Version").textContent).toContain("Updated to 2.0.0");
+  });
+
+  test("a page that opens during an update follows it and tells its error", async () => {
+    const info = answer("version") as object;
+    const updating = { version: "2.0.0", percent: 10, size: 1000 };
+    let version: object = { ...info, updating };
+    await open({}, { routes: { "GET /api/version": () => ({ version }) } });
+    expect(screen.getByRole("progressbar")).toBeTruthy();
+    expect(actions("check_update")).toEqual([]);
+    version = { ...info, updating: { ...updating, error: "no space" } };
+    await settle(1100);
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.getByText("no space")).toBeTruthy();
   });
 
   test("without its own route a project gives the version; the reason against an update is said", async () => {

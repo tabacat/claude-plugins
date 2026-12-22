@@ -349,7 +349,7 @@ public sealed class ServiceStateTests : ServiceCase
         var host = new ServiceHost(Seams with
         {
             CheckUpdate = () => Aiflow.Service.AppUpdate.Compare("1.0.4", latest),
-            ApplyUpdate = () =>
+            ApplyUpdate = _ =>
             {
                 applied++;
                 return string.Empty;

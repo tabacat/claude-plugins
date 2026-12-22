@@ -10,7 +10,7 @@ public sealed class UpdateCommandTests : CliCase
 
     public UpdateCommandTests()
     {
-        ApplyUpdate = () =>
+        ApplyUpdate = _ =>
         {
             _applied++;
             return "installing";

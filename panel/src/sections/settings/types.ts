@@ -27,6 +27,18 @@ export interface VersionInfo {
   /** Why it cannot update itself. */
   reason?: string;
   harnesses?: Harness[];
+  /** The update that runs or has failed. */
+  updating?: Updating | null;
+}
+
+export interface Updating {
+  version: string;
+  /** How much of `size` bytes is downloaded. */
+  percent: number;
+  size: number;
+  /** The download is complete: the app closes and starts again. */
+  installing?: boolean;
+  error?: string | null;
 }
 
 /** A tool that has, or could have, the plugin of aiflow. */

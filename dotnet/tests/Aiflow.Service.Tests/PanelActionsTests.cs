@@ -970,7 +970,7 @@ public sealed class PanelActionsTests : PanelCase
         {
             VersionInfo = () => (JsonObject)info.DeepClone(),
             CheckUpdate = () => (JsonObject)check.DeepClone(),
-            ApplyUpdate = () =>
+            ApplyUpdate = _ =>
             {
                 applied++;
                 return "done";
@@ -1069,12 +1069,46 @@ public sealed class PanelActionsTests : PanelCase
     }
 
     [Fact]
+    public async Task A_download_goes_on_after_the_answer_and_the_version_tells_its_progress()
+    {
+        var steps = new TaskCompletionSource<string>();
+        var started = 0;
+        Action<UpdateProgress>? report = null;
+        var actions = Actions(Seams with
+        {
+            ApplyUpdate = r =>
+            {
+                started++;
+                (report = r)(new UpdateProgress("1.0.60", 1000, 0));
+                return steps.Task.GetAwaiter().GetResult();
+            },
+        });
+        JsonNode? Updating() => Run("get_version", actions: actions).Body["version"]!["updating"];
+
+        Assert.Null(Updating());
+        Assert.Equal("1.0.60", JsonRead.Str(Run("update_app", actions: actions).Body["updating"]!["version"]));
+        report!(new UpdateProgress("1.0.60", 1000, 40));
+        Assert.Equal(40, (int)Updating()!["percent"]!);
+        Assert.Null(Run("get_settings", origin: "remote:bob", actions: actions).Body["version"]!["updating"]);
+        Assert.Equal(40, (int)Run("update_app", actions: actions).Body["updating"]!["percent"]!); // joins the one that runs
+        Assert.Equal(1, started);
+
+        steps.SetException(new AiflowError("no space"));
+        for (var i = 0; i < 100 && Updating()!["error"] is null; i++)
+        {
+            await Task.Delay(20);
+        }
+
+        Assert.Equal("no space", JsonRead.Str(Updating()!["error"]));
+    }
+
+    [Fact]
     public void Check_update_failure_is_502_and_a_failed_update_is_400()
     {
         var actions = Actions(Seams with
         {
             CheckUpdate = () => throw new AiflowError("no network"),
-            ApplyUpdate = () => throw new AiflowError("not installed"),
+            ApplyUpdate = _ => throw new AiflowError("not installed"),
         });
 
         var (status, body) = Run("check_update", actions: actions);

@@ -91,8 +91,8 @@ public sealed record CliSeams
     /// <summary><c>aiflow update</c>: the check of the newest release (<see cref="AppUpdate.Check"/>).</summary>
     public Func<System.Text.Json.Nodes.JsonObject> CheckUpdate { get; init; } = AppUpdate.Check;
 
-    /// <summary><c>aiflow update</c>: the update itself (<see cref="AppUpdate.Apply()"/>); the caller exits after it.</summary>
-    public Func<string> ApplyUpdate { get; init; } = () => AppUpdate.Apply(exitAfter: null);
+    /// <summary><c>aiflow update</c>: the update itself (<see cref="AppUpdate.Apply(Action{UpdateProgress})"/>); the caller exits after it.</summary>
+    public Func<Action<UpdateProgress>, string> ApplyUpdate { get; init; } = report => AppUpdate.Apply(report, exitAfter: null);
 
     /// <summary>
     /// What the harnesses of <c>plugin update</c>, <c>mcp install</c> and <c>update --harness</c> take from outside

@@ -65,6 +65,9 @@ jobs:
       - name: publish-prerelease.sh
         run: bash .github/scripts/tests/publish-prerelease.sh
 
+      - name: package-deltas.sh
+        run: bash .github/scripts/tests/package-deltas.sh
+
   build-test:
     strategy:
       fail-fast: false
@@ -331,14 +334,21 @@ jobs:
 
       # Pack id `aiflow`: the installer puts the app into %LocalAppData%\aiflow\current. No Velopack shortcuts: the
       # install hook of the app writes its own Start menu item (Programs\aiflow\aiflow.lnk).
+      # The differences from the previous releases are an extra: without them an update downloads the whole package.
       - name: Velopack package
         if: matrix.rid == 'win-x64'
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CHANNEL: ${{ needs.version.outputs.channel }}
         run: |
           set -euo pipefail
           dotnet tool install -g vpk --version 1.2.161
+          bash ../.github/scripts/package-deltas.sh fetch "$VERSION" "$CHANNEL" out || rm -rf out
           vpk pack --packId aiflow --packVersion "$VERSION" --packDir publish/win-x64 --mainExe aiflow.exe \
             --packTitle aiflow --shortcuts "" --noPortable --outputDir out
+          bash ../.github/scripts/package-deltas.sh trim "$VERSION" out
           # The installer carries the version and the platform in its name; the other Velopack files keep theirs
           # (the nupkg name is written in releases.win.json, which the updater reads).
           mv out/aiflow-win-Setup.exe "out/aiflow-$VERSION-win-x64-Setup.exe"

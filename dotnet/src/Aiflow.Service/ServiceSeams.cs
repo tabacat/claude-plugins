@@ -220,8 +220,8 @@ public sealed record ServiceSeams
     /// <summary>The newest app release: <c>{current, latest, update, latest_url}</c> (<see cref="AppUpdate.Check"/>).</summary>
     public Func<JsonObject> CheckUpdate { get; init; } = AppUpdate.Check;
 
-    /// <summary>Downloads the newest release and restarts the app with it; → what was done (<see cref="AppUpdate.Apply"/>).</summary>
-    public Func<string> ApplyUpdate { get; init; } = AppUpdate.Apply;
+    /// <summary>Downloads the newest release and restarts the app with it; → what was done (<see cref="AppUpdate.Apply(Action{UpdateProgress})"/>).</summary>
+    public Func<Action<UpdateProgress>, string> ApplyUpdate { get; init; } = AppUpdate.Apply;
 
     /// <summary>What the harnesses of the panel take from outside: the plugin buttons and <c>update_plugin</c>.</summary>
     public Harness.HarnessEnv HarnessEnv { get; init; } = new();

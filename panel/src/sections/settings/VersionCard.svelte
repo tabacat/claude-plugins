@@ -15,6 +15,14 @@
   const release = version(panel);
   const { info, found, outcome, busy } = $derived(release);
   const updating = $derived(busy === "update");
+  const progress = $derived(release.updating);
+  const mb = (bytes: number) => (bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0);
+  /** The time to the end of the download, by the part that came while the page was open. */
+  const left = $derived.by(() => {
+    if (!progress || progress.percent - progress.from < 2) return "";
+    const seconds = ((Date.now() - progress.since) / 1000 / (progress.percent - progress.from)) * (100 - progress.percent);
+    return seconds < 60 ? T(" · меньше минуты", " · less than a minute") : T(` · ещё ~${Math.round(seconds / 60)} мин`, ` · ~${Math.round(seconds / 60)} min left`);
+  });
   const channel = $derived<Channel>(settings.values?.update_channel === "prerelease" ? "prerelease" : "stable");
 
   const word = $derived(
@@ -24,6 +32,11 @@
   );
 
   const hint = $derived.by(() => {
+    if (progress?.installing)
+      return T("Устанавливаю: aiflow закроется и откроется сам, это секунд десять.", "Installing: aiflow closes and opens again by itself, in about ten seconds.");
+    if (progress)
+      return T(`Скачиваю ${progress.version}: ${mb((progress.size * progress.percent) / 100)} из ${mb(progress.size)} МБ`,
+        `Downloading ${progress.version}: ${mb((progress.size * progress.percent) / 100)} of ${mb(progress.size)} MB`) + left;
     if (updating) return T("Служба перезапустится сама; панель переподключится.", "The service restarts by itself; the panel reconnects.");
     if (busy) return T("Проверяю…", "Checking…");
     if (outcome?.kind === "error") return outcome.message;
@@ -56,6 +69,10 @@
   {/if}
   {#if found?.url}<a class="link" href={found.url} target="_blank" rel="noopener">{T("Что нового в ", "What's new in ")}{found.version}</a>{/if}
 </div>
+{#if progress}
+  <div class={["bar", { installing: progress.installing }]} role="progressbar" aria-label={T("Обновление aiflow", "Update of aiflow")} aria-valuemin="0" aria-valuemax="100"
+    aria-valuenow={progress.installing ? undefined : progress.percent}><i style:width="{progress.installing ? 100 : progress.percent}%"></i></div>
+{/if}
 <span class={["hint", outcome?.kind === "error" && !busy && "error"]} role="status">
   {#if busy === "first check"}<Spinner />{T("Проверяю обновления…", "Checking for updates…")}{:else}{hint}{/if}
 </span>
@@ -79,6 +96,11 @@
   .link { font-size: 13px; color: var(--run); text-decoration: none; }
   .link:hover { text-decoration: underline; }
   .hint { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); white-space: pre-line; }
+  .bar { height: 6px; max-width: 420px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 3px; background: var(--run); transition: width .4s; }
+  .installing i { animation: pulse 1.2s ease-in-out infinite alternate; }
+  @keyframes pulse { to { opacity: .35; } }
+  @media (prefers-reduced-motion: reduce) { .installing i { animation: none; } }
   .error { color: var(--w-fail); }
   .channel { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
   .label { font-size: 13.5px; font-weight: 600; }

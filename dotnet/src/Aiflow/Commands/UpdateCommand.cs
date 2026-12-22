@@ -51,7 +51,17 @@ public static class UpdateCommand
                 return 0;
             }
 
-            c.Print(c.Seams.ApplyUpdate());
+            var told = -1;
+            c.Print(c.Seams.ApplyUpdate(p =>
+            {
+                if (p.Percent / 10 == told || p.Installing)
+                {
+                    return;
+                }
+
+                told = p.Percent / 10;
+                c.Print(L($"скачиваю {p.Size / 1_000_000} МБ: {told * 10}%", $"downloading {p.Size / 1_000_000} MB: {told * 10}%"));
+            }));
         }
 
         return c.Args.Flag("check") ? 0 : HarnessCommands.Steps(c, harnesses, h => h.UpdatePlugin());

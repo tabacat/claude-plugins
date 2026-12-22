@@ -1,7 +1,10 @@
 // The version of aiflow and its update.
 import { isSilent } from "../../lib/api.ts";
+import { T } from "../../lib/lang.svelte.ts";
 import { perPanel, type Panel } from "../../lib/panel.svelte.ts";
-import type { UpdateCheck, VersionInfo } from "./types.ts";
+import type { UpdateCheck, Updating, VersionInfo } from "./types.ts";
+
+const POLL_MS = 1000;
 
 type Outcome = { kind: "checked" } | { kind: "updated"; version: string; output: string } | { kind: "error"; message: string };
 
@@ -13,6 +16,8 @@ export class Version {
   /** A newer version. */
   found = $state.raw<{ version: string; url: string } | null>(null);
   outcome = $state.raw<Outcome | null>(null);
+  /** The update that runs, and how much of it was there when this page began to follow it. */
+  updating = $state.raw<(Updating & { from: number; since: number }) | null>(null);
   checkedAt = $state(0);
   readonly canUpdate = $derived(this.info?.can_update === true);
 
@@ -37,7 +42,11 @@ export class Version {
     } finally {
       this.#loading = false;
     }
-    if (this.canUpdate && !this.#autoChecked && !this.busy) {
+    const running = this.info?.updating;
+    if (running && !running.error && !this.busy) {
+      this.#autoChecked = true;
+      void this.#follow(running); // it was started before this page was opened
+    } else if (this.canUpdate && !this.#autoChecked && !this.busy) {
       this.#autoChecked = true;
       void this.check("first check");
     }
@@ -92,7 +101,8 @@ export class Version {
     const version = this.found!.version;
     this.busy = "update";
     try {
-      const { output } = await this.#panel.api.action<{ output?: string }>({ action: "update_app" });
+      const { output, updating } = await this.#panel.api.action<{ output?: string; updating?: Updating }>({ action: "update_app" });
+      if (updating) return await this.#follow(updating);
       this.outcome = { kind: "updated", version, output: output ?? "" };
       this.found = null;
     } catch (error) {
@@ -100,6 +110,32 @@ export class Version {
     } finally {
       this.busy = null;
     }
+  }
+
+  /** Follows the update to its end: another version answers, or the service tells an error. */
+  async #follow(first: Updating): Promise<void> {
+    const old = this.info?.build;
+    this.busy = "update";
+    this.updating = { ...first, from: first.percent, since: Date.now() };
+    for (;;) {
+      await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+      const info = await this.#ask();
+      const now: Updating | null | undefined = info?.updating;
+      if (info && info.build !== old) {
+        this.info = info;
+        this.found = null;
+        this.outcome = { kind: "updated", version: info.build, output: "" };
+        break;
+      }
+      if (info && (!now || now.error)) {
+        this.outcome = { kind: "error", message: now?.error || T("Обновление не установилось: работает прежняя версия", "The update was not installed: the old version runs") };
+        break;
+      }
+      // no answer: the service has stopped for the installation
+      this.updating = now ? { ...this.updating, ...now } : { ...this.updating, installing: true };
+    }
+    this.updating = null;
+    this.busy = null;
   }
 }
 
