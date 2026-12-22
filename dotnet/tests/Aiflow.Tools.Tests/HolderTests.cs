@@ -240,6 +240,7 @@ public sealed class HolderTests : IDisposable
             "git diff --name-only origin/main...HEAD", "git diff origin/main...HEAD -- src/App/a.cs", "git diff ai/x...HEAD -- \"a b.txt\"",
             "git diff 0abc123 4def567 --stat", "git show origin/main:CLAUDE.md", "git show origin/main:docs/ARCHITECTURE.md",
             "git log --oneline -5", "git log --format=\"%h %s\"", "git log -S'name'",
+            "git log -1 && git show HEAD", "git log --grep=\"a|b\"",
         ];
         string[] refused =
         [
@@ -247,14 +248,22 @@ public sealed class HolderTests : IDisposable
             "git diff --output=f", "git diff --output f", "git log -p --output=f", "git show HEAD --output=f", "git diff > f", "git diff HEAD >> f",
             "git diff $(cmd)", "git log `cmd`", "git diff {--stat,-p}", "git diff \"--out\"put=f", "git diff --out\"put=f\"", "git diff --'output=f'",
             "git diff -\"-output=f\"", "git diff --o\\utput=f", "git diff --outpu't=f'",
+            "git log -1; cmd", "git log -1 && cmd", "git log -1 || cmd", "git log -1 | cmd", "git log -1 & cmd", "git log -1\ncmd",
         ];
         Assert.All(allowed, command => Assert.Equal((command, "allow"), (command, Effect(rules, command))));
         Assert.All(refused, command => Assert.Equal((command, "deny"), (command, Effect(rules, command))));
     }
 
+    // opencode (checked with 1.19.5 and 2.2.0) checks each command of a chain by itself: one that is not allowed refuses all
+    private static string? Effect(List<(string Pattern, string Effect)> rules, string line)
+    {
+        var parts = Regex.Matches(line, "(?:\"[^\"]*\"|'[^']*'|[^;&|\n])+").Select(m => PartEffect(rules, m.Value.Trim())).ToList();
+        return parts.Find(effect => effect != "allow") ?? "allow";
+    }
+
     // as opencode matches: the last match wins, `*` is any text, a pattern that ends in " *" also takes the bare command, and
     // a backslash is read as a slash
-    private static string? Effect(List<(string Pattern, string Effect)> rules, string command) => rules.LastOrDefault(rule =>
+    private static string? PartEffect(List<(string Pattern, string Effect)> rules, string command) => rules.LastOrDefault(rule =>
     {
         var pattern = Regex.Escape(rule.Pattern.Replace('\\', '/')).Replace("\\*", ".*", StringComparison.Ordinal).Replace("\\ ", " ", StringComparison.Ordinal);
         pattern = pattern.EndsWith(" .*", StringComparison.Ordinal) ? pattern[..^3] + "( .*)?" : pattern;

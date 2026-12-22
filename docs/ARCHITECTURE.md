@@ -78,7 +78,8 @@
   неинтерактивный запуск только для чтения на раунд (`Queue/Review/OneShotCommand.cs`, `Reviewer.OneShot.cs`; Codex — через
   `aiflow-holder once` с `codex app-server`, песочница `read-only`). Antigravity CLI и Cursor CLI ревьюером быть не
   могут (флаг `Reviews` каталога): они только для ролей с сессией. Тесты настоящие CLI не запускают.
-- Настройки ревьюера даёт aiflow и сам пользователь, но не проверяемая ветка. Claude Code не загружает файлы настроек
+- Настройки ревьюера на Claude Code и opencode даёт aiflow и сам пользователь, но не проверяемая ветка (запуск на Qwen
+  Code, Codex и своём CLI настройки проекта не отключает). Claude Code не загружает файлы настроек
   пользователя и проекта, серверы MCP и память (`launch.claude`: `settingSources: []`, `strictMcpConfig`); из
   `settings.json` пользователя держатель берёт при старте CLI только настройки входа, провайдера и модели
   (`withConnection` в `holder/src/claude.ts`), в запись сессии и логи они не попадают. opencode (и `opencode models`

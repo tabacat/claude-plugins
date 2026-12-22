@@ -275,8 +275,9 @@ public sealed class OpencodeCli(string root, HostedSeams? seams = null) : Holder
             rules.AddRange([(command, "allow"), (command + " *", "allow")]);
         }
 
-        // these keep the allowed commands to printing; opencode compares the text of the command as it is written. No rule
-        // for a backslash alone: opencode reads it as a slash, and every path would match
+        // these keep the allowed commands to printing. opencode (1 and 2) splits a chain of commands itself and compares the
+        // text of each command as it is written: every part needs its own allow, so the separators need no rule. No rule for
+        // a backslash alone either: opencode reads it as a slash, and every path would match
         rules.AddRange(new[] { "--output", ">", "$", "`", "{" }.Select(part => ($"*{part}*", "deny")));
         rules.AddRange(from start in new[] { "-", "--", "--o", "--ou", "--out", "--outp", "--outpu" }
                        from quote in new[] { "\"", "'", "\\" }

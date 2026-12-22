@@ -108,9 +108,10 @@ The plugin needs a minimum app version: when the app is older, every new session
    (for opencode: `opencode models deepseek`). The reviewer on opencode, Claude Code and Qwen Code is a
    read-only session that the panel shows as a chat; on Codex and an added CLI it is one non-interactive, read-only
    process per round, and a malformed answer is repaired by a new run. Claude Code must be 2.1.354 or newer for this
-   (`npm install -g @anthropic-ai/claude-code`). The reviewer runs with aiflow's settings and your own login,
-   provider and default model; the project's settings do not apply to it. A provider that only the project's
-   `opencode.json` defines must be in your own opencode config. Optionally put your own
+   (`npm install -g @anthropic-ai/claude-code`). The reviewer on opencode and Claude Code runs with
+   aiflow's settings and your own login, provider and default model; the project's settings of that CLI do not apply
+   to it. On Qwen Code, Codex and an added CLI the reviewer still loads what that CLI reads in the repository. A
+   provider that only the project's `opencode.json` defines must be in your own opencode config. Optionally put your own
    reviewer instructions in `.opencode/aiflow-reviewer.md` on the base branch (the default is the plugin's
    `templates/reviewer.md`; aiflow runs it as the `aiflow-reviewer` agent through a separate opencode
    config, so it does not mix with the project's agents). Fill in `ci.yml` and add allow rules for the

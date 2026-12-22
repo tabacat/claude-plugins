@@ -131,15 +131,15 @@ public static partial class Reviewer
     /// <summary>
     /// <c>reviewer_config</c>: the environment of opencode 1 with the agent <c>aiflow-&lt;name&gt;</c> in a separate
     /// config in <paramref name="tmp"/> (<see cref="OpencodeCli.ReviewerConfig"/>): nothing is written to the repository.
-    /// gh of the reviewer acts as the project's <c>gh_account</c>; <paramref name="token"/> replaces
+    /// The instructions are those of <paramref name="baseBranch"/> (<see cref="ReviewerPrompt"/>). gh of the reviewer acts as the project's <c>gh_account</c>; <paramref name="token"/> replaces
     /// <see cref="GhAccount.Token"/>. The reviewer itself runs in a holder (<see cref="OpencodeCli.ReviewerLaunch"/>).
     /// </summary>
-    public static Dictionary<string, string> ReviewerConfig(IReviewRunner r, string tmp, string name = "reviewer",
+    public static Dictionary<string, string> ReviewerConfig(IReviewRunner r, string? baseBranch, string tmp, string name = "reviewer",
         string? templates = null, Func<string, string>? token = null, IReadOnlyList<string>? folders = null)
     {
         var agent = $"aiflow-{name}";
         var prompt = Path.Combine(tmp, $"{agent}.md");
-        var instructions = ReviewerPrompt(r, null, name, templates);
+        var instructions = ReviewerPrompt(r, baseBranch, name, templates);
         File.WriteAllText(prompt, PyJson.TextMode(instructions), new System.Text.UTF8Encoding(false));
         r.PlainEnv.TryGetValue(OpencodeCli.ConfigVariable, out var userCfg);
         JsonObject cfg;

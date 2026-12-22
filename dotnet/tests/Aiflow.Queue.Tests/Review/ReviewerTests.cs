@@ -700,7 +700,7 @@ public sealed class ReviewerTests : RussianTests
         try
         {
             var r = new ReviewRunner("gh", "opencode", null, _p.Root);
-            return Reviewer.ReviewerConfig(r, Tmp(), templates: FakeOpencode.Templates, token: login => $"tok-{login}");
+            return Reviewer.ReviewerConfig(r, null, Tmp(), templates: FakeOpencode.Templates, token: login => $"tok-{login}");
         }
         finally
         {
