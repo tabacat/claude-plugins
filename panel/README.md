@@ -73,13 +73,15 @@ The dev server asks the backend for the page on each load and puts its token, mo
 | `settings` | `SettingsPage`; `SettingsWindows` for the wizard of the first run |
 | `limits` | `LimitsCard`, at the bottom of the left column |
 | `project-settings` | `ProjectSettingsWindow`, `openProjectSettings` |
-| `console` | `ConsoleTabs`, `ConsoleBody`, `ConsoleRail`, `ConsoleWindows`, `ConsoleWindow` for `/terminal/<id>`, `openSession`, `openCoordinator` |
+| `console` | `ConsoleTabs`, `ConsoleBody`, `ConsoleRail`, `ConsoleWindows`, `ConsoleWindow` for `/terminal/<id>`, `openSession`, `openCoordinator`, `openProjectChat`, `openedSession` |
 
 Good to know:
 
 - A page is mounted when its tab opens for the first time and then stays, hidden. To load something only while the page is visible, look at
   `ui.tab`.
 - `stepCounts` gives the numbers in the header, over the right column and on the strip. It must count what `CurrentSteps` shows.
+- `openSession(panel, project, task, session?)`: `session` is one session of the task (a step, a review round); without it the console
+  chooses. `openedSession(panel, project, task)` is the key of the session that the console shows, or an empty string: the board marks it.
 - `openSession` and `openCoordinator` also open the drawer (`ui.drawer = true`) when the window is narrow.
 - `actions.act({ action: "open_session", … })` opens the external terminal, not the console of the panel.
 - `Escape` closes the drawer, but not inside `data-console`: there it is a key of the session. Menus and windows of the kit keep their
@@ -89,4 +91,11 @@ Good to know:
 ## Stories
 
 `*.stories.svelte` with `defineMeta` from `@storybook/svelte-vite`. The toolbar has the theme, the language and the mode. A story of a section makes its
-panel with `fakePanel` and `fixture` from `src/fixtures`: see `src/frame/FrameStage.svelte`.
+panel with `fakePanel` and `fixture` from `src/fixtures`: see `src/frame/FrameStage.svelte`. The name of a story is plain text in the
+file: Storybook does not find stories made in an `{#each}`.
+
+`fixture` has `board`, `noprojects`, `rows` (every kind of row) and `goal`, `goalhuman`, `goalout`, `goaldeciding`, `goalreached` (a goal in
+each state). For the server it leaves out the local parts and gives the projects to two nodes. When one task or project is enough, make it
+with `src/sections/board/testing.ts`.
+
+`src/sections/board/stories/BoardStage.svelte` is the stage of the board: the whole page, or only the part that the story gives as `children`.

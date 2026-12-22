@@ -46,6 +46,7 @@
   });
 
   function outside({ target: pressed }: MouseEvent): void {
+    if (!board.ci) return; // the chip has just closed it, and `anchor` is gone
     if (!box?.contains(pressed as Node) && !anchor.contains(pressed as Node)) board.closeCi();
   }
 </script>

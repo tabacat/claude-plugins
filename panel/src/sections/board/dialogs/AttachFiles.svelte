@@ -18,13 +18,14 @@
     });
 
   async function submit(): Promise<string | void> {
+    const target = { project, id }; // the window can close while the files are read, and its props go with it
     let data;
     try {
       data = await Promise.all(files.map(async (file) => ({ name: file.name, data: await read(file) })));
     } catch (error) {
       return T("Не удалось прочитать файл: ", "Could not read a file: ") + error;
     }
-    void actions.act({ action: "add_files", project, id, value: { files: data, note } });
+    void actions.act({ action: "add_files", ...target, value: { files: data, note } });
   }
 </script>
 

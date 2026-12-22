@@ -25,8 +25,9 @@
   function submit(): string | void {
     const changes = afterChanges(before, [...chosen, ...commaList(others)]);
     if (!changes.length) return T("Ничего не изменилось.", "Nothing changed.");
+    const target = { project, id }; // the window closes before the last request, and its props go with it
     void (async () => {
-      for (const value of changes) await actions.act({ action: "after", project, id, value });
+      for (const value of changes) await actions.act({ action: "after", ...target, value });
     })();
   }
 </script>

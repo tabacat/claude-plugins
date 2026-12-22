@@ -45,7 +45,7 @@
       <span class={["word", word.tone]} title={T("Сессия цели: ", "The goal session: ") + word.word}>{word.word}</span>
     </span>
     <span class="dates"><TaskDates task={goal} /></span>
-    <TaskMenu {project} task={goal} />
+    <span class="menu"><TaskMenu {project} task={goal} /></span>
   </div>
   <div class="work">
     <div class="bricks">
@@ -90,7 +90,7 @@
   .word.waiting { color: var(--w-wait); }
   .word.fail { color: var(--w-fail); }
   .word.ok { color: var(--ok-text); }
-  .dates { margin-left: auto; }
+  .dates { display: flex; margin-left: auto; }
   .work { position: relative; padding-left: 26px; --popup-left: 26px; --popup-width: min(460px, 100vw - 32px); }
   .bricks { display: flex; align-items: stretch; gap: 4px; flex-wrap: wrap; min-width: 0; }
   .brick {
@@ -113,4 +113,6 @@
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4;
   }
   .buttons { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+  .menu { display: flex; }
+  @media (max-width: 860px) { .menu { width: 100%; } }
 </style>

@@ -25,7 +25,7 @@
 </script>
 
 <Dialog title={T(`Разрешить пути для ${id}`, `Allow paths for ${id}`)} submit={T("Разрешить", "Allow")} {onclose} onsubmit={submit}>
-  <p>{T("Задаче нужны защищённые пути. Разрешение действует только для неё, и задача продолжит работу.", "The task needs protected paths. The permission applies to this task only, and the task then continues.")}</p>
+  <p class="why">{T("Задаче нужны защищённые пути. Разрешение действует только для неё, и задача продолжит работу.", "The task needs protected paths. The permission applies to this task only, and the task then continues.")}</p>
   {#if suggested.length}
     <div class="paths">
       {#each suggested as path (path)}
@@ -44,6 +44,6 @@
 <style>
   .paths { display: flex; flex-direction: column; gap: 6px; max-height: 280px; overflow-y: auto; }
   .paths code { font-size: 12.5px; line-height: normal; }
-  p { font-size: 13px; }
+  .why, .hint { font-size: 13px; }
   .hint { color: var(--muted); }
 </style>
