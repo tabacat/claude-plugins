@@ -63,6 +63,8 @@ public sealed class ReviewMainTests : RussianTests
 
     private Action<TimeSpan> Sleep { get; set; } = _ => { };
 
+    private Func<IReviewRunner, string, string?> PatchIdOf { get; set; } = PatchId;
+
     public override void Dispose()
     {
         _p.Dispose();
@@ -104,7 +106,8 @@ public sealed class ReviewMainTests : RussianTests
             _reviewerFolders.Add(ctx.Folders);
             return Reviewer(new ReviewerCallInfo(brief, cancel, resume));
         },
-        PatchId = PatchId,
+        PatchId = PatchIdOf,
+        BotToken = () => "bot-token",
         CommitExists = CommitExists,
         ChecksAppear = ChecksAppear,
         KickCi = KickCi,
@@ -552,6 +555,10 @@ public sealed class ReviewMainTests : RussianTests
                "user": {"login": "boss"}, "author_association": "OWNER", "html_url": "https://example.test/r/22"}
               """),
             J("""
+              {"id": 24, "in_reply_to_id": 22, "path": "src/a.py", "line": 3, "body": "<!-- ai-review-reply -->\nfixed",
+               "created_at": "2099-01-01T00:01:00Z", "user": {"login": "me"}}
+              """),
+            J("""
               {"id": 23, "path": "src/a.py", "line": 3, "body": "bot lint text", "created_at": "2099-01-01T00:00:00Z",
                "user": {"login": "lint-bot[bot]"}, "author_association": "NONE", "html_url": "https://example.test/r/23"}
               """),
@@ -563,7 +570,7 @@ public sealed class ReviewMainTests : RussianTests
                "author_association": "NONE", "html_url": "https://example.test/rv/31"}
               """),
             J("""
-              {"id": 32, "state": "COMMENTED", "body": "member review", "user": {"login": "mate"},
+              {"id": 32, "state": "APPROVED", "body": "member review", "user": {"login": "mate"},
                "author_association": "MEMBER", "html_url": "https://example.test/rv/32"}
               """),
         ];
@@ -594,12 +601,337 @@ public sealed class ReviewMainTests : RussianTests
             J("""{"comment_id": 5, "accepted": true, "text": "Accepted: fixed in X"}"""),
             J("""{"comment_id": 6, "accepted": false, "text": "не принято: still there"}"""),
         };
-        var open = Threads.AnswerThreads(_r, 1, items, verdicts, tmp);
-        Assert.Equal(2, _r.Calls.Count(c => c.Any(x => x.EndsWith("/replies", StringComparison.Ordinal))));
-        Assert.Equal(["Accepted: fixed in X", "Not accepted: still there"],
-            new[] { 5, 6 }.Select(id => File.ReadAllText(Path.Combine(tmp, $"reply-{id}.md")).TrimEnd('\r', '\n')));
+        var (answers, open) = Threads.JudgeThreads(items, verdicts);
+        Threads.PostAnswers(_r, 1, answers, tmp);
+        Assert.Equal([("5", "<!-- ai-review -->\nAccepted: fixed in X"), ("6", "<!-- ai-review -->\nNot accepted: still there")], _r.Replies);
         Assert.Equal("still there", Py.Str(Assert.Single(open)["reason"]));
         Directory.Delete(tmp, recursive: true);
+    }
+
+    // ---- the approval covers the commit, the diff and the input of people
+
+    private const string Later = "2099-01-01T00:00:00Z";
+
+    private JsonObject? Record() => PyJson.Read(Store.ApprovedPath("a")) as JsonObject;
+
+    private static List<string> Texts(JsonObject res) => (res["comments"] as JsonArray ?? []).Select(c => Py.Str(c!["text"])).ToList();
+
+    /// <summary>A person writes in the PR now: a comment, a comment on a line, a review, or an amendment of the task.</summary>
+    private void SayNow(string kind)
+    {
+        switch (kind)
+        {
+            case "comment":
+                ((JsonArray)_r.Pr["comments"]!).Add(new JsonObject
+                {
+                    ["author"] = new JsonObject { ["login"] = "boss" }, ["authorAssociation"] = "OWNER", ["body"] = "say",
+                    ["createdAt"] = Later,
+                });
+                break;
+            case "thread":
+                _r.ReviewComments = [.. _r.ReviewComments, ThreadComment(77, null, "boss", "say")];
+                break;
+            case "review":
+                _r.Reviews = [.. _r.Reviews, PersonReview("COMMENTED", "say")];
+                break;
+            default:
+                Patch("a", new JsonObject { ["amendments"] = new JsonArray(J("""{"n": 1, "text": "say", "at": "2099-01-01T00:00:00Z"}""")) });
+                break;
+        }
+    }
+
+    private static JsonObject ThreadComment(long id, long? root, string login, string body) => new()
+    {
+        ["id"] = id,
+        ["in_reply_to_id"] = root,
+        ["path"] = "src/a.py",
+        ["line"] = 2,
+        ["body"] = body,
+        ["created_at"] = Later,
+        ["user"] = new JsonObject { ["login"] = login },
+        ["author_association"] = login == "me" ? null : "OWNER",
+    };
+
+    private static JsonObject PersonReview(string state, string body, string at = Later) => new()
+    {
+        ["id"] = 500,
+        ["state"] = state,
+        ["body"] = body,
+        ["submitted_at"] = at,
+        ["user"] = new JsonObject { ["login"] = "boss" },
+        ["author_association"] = "OWNER",
+    };
+
+    /// <summary>Runs <paramref name="act"/> once, directly before the last read under the merge lock.</summary>
+    private void BeforeTheMerge(Action act)
+    {
+        var once = act;
+        _r.Before = a =>
+        {
+            if (a.Any(x => x.Contains("/compare/", StringComparison.Ordinal)))
+            {
+                once();
+                once = () => { };
+            }
+
+            return null;
+        };
+    }
+
+    private void ApproveForLater()
+    {
+        _r.Behind = 1;
+        Assert.Equal("merge_conflict", Status());
+        _r.Behind = 0;
+        _r.Reviews = [MarkerReview(1)];
+        Assert.NotNull(Record());
+    }
+
+    [Fact]
+    public void ApprovalRecordNamesTheCommitTheDiffAndTheAmendments()
+    {
+        Patch("a", new JsonObject { ["amendments"] = new JsonArray(J("""{"n": 1, "text": "x"}"""), J("""{"n": 2, "text": "y", "moved_to": "b"}""")) });
+        Assert.Equal("approved", Status());
+        var record = Record()!;
+        Assert.Equal((PatchId(_r, _r.DiffText), 1L, "sha1", 2L),
+            (Py.Str(record["patch_id"]), Py.Int(record["round"]), Py.Str(record["head"]), Py.Int(record["amendments"])));
+        _r.Pr["headRefOid"] = "sha2";
+        _r.Reviews = [MarkerReview(1)];
+        Assert.True(Py.Truthy(RunReview()["reused_approval"]));
+        Assert.Equal(("sha2", 2L), (Py.Str(Record()!["head"]), Py.Int(Record()!["amendments"])));
+    }
+
+    [Fact]
+    public void ApprovalWithoutAPatchIdIsMergedAndNotReused()
+    {
+        PatchIdOf = (_, _) => null;
+        Assert.Equal("approved", Status());
+        Assert.Single(_r.Merges);
+        Assert.Equal(string.Empty, Py.Str(Record()!["patch_id"]));
+        Assert.Equal("approved", Status());
+        Assert.Equal(2, _reviewerCalls.Count);
+    }
+
+    [Fact]
+    public void ApprovalThatDoesNotCoverAnAmendmentIsNotReused()
+    {
+        ApproveForLater();
+        SayNow("amendment");
+        Assert.Equal("approved", Status());
+        Assert.Equal(2, _reviewerCalls.Count);
+        Assert.Contains("say", _reviewerCalls[1], StringComparison.Ordinal);
+        // a record of an older version does not say what it covers
+        var record = Record()!;
+        record.Remove("amendments");
+        PyJson.Write(Store.ApprovedPath("a"), record);
+        Assert.Equal("approved", Status());
+        Assert.Equal(3, _reviewerCalls.Count);
+    }
+
+    [Fact]
+    public void RoundTurnsAutoMergeOffBeforeItStarts()
+    {
+        _r.Pr["autoMergeRequest"] = new JsonObject { ["mergeMethod"] = "SQUASH" };
+        Reviewer = _ =>
+        {
+            Assert.Equal(["1", "--disable-auto"], Assert.Single(_r.Merges));
+            return _answer;
+        };
+        Assert.Equal("approved", Status());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RoundEndsWhenAutoMergeStaysOn(bool stays)
+    {
+        _r.Pr["autoMergeRequest"] = new JsonObject { ["mergeMethod"] = "SQUASH" };
+        _r.Before = a =>
+        {
+            if (!a.Contains("--disable-auto"))
+            {
+                return null;
+            }
+
+            _r.Pr["autoMergeRequest"] = stays ? _r.Pr["autoMergeRequest"]!.DeepClone() : null;
+            return FakeReviewRunner.Out(string.Empty, 1, "HTTP 502");
+        };
+        Assert.Equal(stays ? "error" : "approved", Status());
+        Assert.Equal(stays ? 0 : 1, _reviewerCalls.Count);
+    }
+
+    [Theory]
+    [InlineData("comment")]
+    [InlineData("thread")]
+    [InlineData("review")]
+    [InlineData("amendment")]
+    public void InputDuringTheReviewStopsTheApprovalBeforeAnythingIsPosted(string kind)
+    {
+        Reviewer = _ =>
+        {
+            SayNow(kind);
+            return _answer;
+        };
+        var res = RunReview();
+        Assert.Equal(("human_input", "say"), (Py.Str(res["status"]), Assert.Single(Texts(res))));
+        Assert.Empty(_r.Published);
+        Assert.Empty(_r.Merges);
+        Assert.Null(Record());
+        Assert.Equal(0L, Py.Int(Store.Review("a")!["round"]));
+    }
+
+    [Fact]
+    public void InputDuringTheWaitForCiStopsTheApproval()
+    {
+        using var ciDone = new ManualResetEventSlim();
+        var said = 0;
+        CiRunsUntil(ciDone, "pass", () =>
+        {
+            if (Interlocked.Exchange(ref said, 1) == 0)
+            {
+                SayNow("comment");
+            }
+        });
+        Reviewer = _ =>
+        {
+            ciDone.Set();
+            return _answer;
+        };
+        Assert.Equal("human_input", Status());
+        Assert.Empty(_r.Published);
+    }
+
+    [Theory]
+    [InlineData("comment", false)]
+    [InlineData("thread", false)]
+    [InlineData("review", false)]
+    [InlineData("amendment", false)]
+    [InlineData("comment", true)]
+    [InlineData("thread", true)]
+    [InlineData("review", true)]
+    [InlineData("amendment", true)]
+    public void InputDirectlyBeforeTheMergeStopsIt(string kind, bool reused)
+    {
+        if (reused)
+        {
+            ApproveForLater();
+        }
+
+        BeforeTheMerge(() => SayNow(kind));
+        var res = RunReview();
+        Assert.Equal(("human_input", "say"), (Py.Str(res["status"]), Assert.Single(Texts(res))));
+        Assert.Empty(_r.Merges);
+        Assert.Null(Record());
+        Assert.Single(_reviewerCalls);
+    }
+
+    [Theory]
+    [InlineData("comment")]
+    [InlineData("amendment")]
+    public void InputRightAfterAutoMergeWasEnabledTurnsItOff(string kind)
+    {
+        TryMerge = (r, pr, head) =>
+        {
+            var res = MergeHelpers.TryMerge(r, pr, head);
+            SayNow(kind);
+            return res;
+        };
+        Assert.Equal("human_input", Status());
+        Assert.Contains("--auto", _r.Merges[0]);
+        Assert.Equal(["1", "--disable-auto"], _r.Merges[1]);
+        Assert.Null(Record());
+    }
+
+    [Fact]
+    public void InputThatCannotBeReadAfterAutoMergeTurnsItOff()
+    {
+        TryMerge = (r, pr, head) =>
+        {
+            var res = MergeHelpers.TryMerge(r, pr, head);
+            _r.Before = a => a.Any(x => x.EndsWith("/reviews", StringComparison.Ordinal)) ? throw new ReviewError("HTTP 502") : null;
+            return res;
+        };
+        Assert.Equal("error", Status());
+        Assert.Equal(["1", "--disable-auto"], _r.Merges[1]);
+    }
+
+    [Fact]
+    public void RoundAfterInputThatCameAfterTheApprovalIsNotCounted()
+    {
+        Config("""{"max_rounds": 1}""");
+        BeforeTheMerge(() => SayNow("amendment"));
+        Assert.Equal("human_input", Status());
+        _r.Reviews = [MarkerReview(1)];
+        Assert.Equal("approved", Status()); // the brief of the new round has the amendment
+        Assert.Equal(2, _reviewerCalls.Count);
+    }
+
+    /// <summary>The second round: the reviewer's finding of the first one is an open thread, and the worker answered it.</summary>
+    private void OpenFinding(bool accepted, string comments = "[]")
+    {
+        _r.Reviews = [MarkerReview(1)];
+        _r.ReviewComments = [ThreadComment(5, null, "me", "**blocking**: bug"), ThreadComment(6, 5, "me", "<!-- ai-review-reply -->\nfixed")];
+        _r.ThreadStates[5] = false;
+        _answer = J($$"""
+            {"summary": "s", "comments": {{comments}}, "threads": [{"comment_id": 5, "accepted": {{(accepted ? "true" : "false")}}, "text": "v"}]}
+            """);
+    }
+
+    [Fact]
+    public void ThreadWithANewCommentOfAPersonGetsNoVerdict()
+    {
+        OpenFinding(accepted: true, """[{"severity": "blocking", "file": "src/a.py", "line": 2, "text": "another"}]""");
+        Reviewer = _ =>
+        {
+            _r.ReviewComments = [.. _r.ReviewComments, ThreadComment(7, 5, "boss", "wait, not like this")];
+            return _answer;
+        };
+        var res = RunReview();
+        Assert.Equal("changes_requested", Py.Str(res["status"]));
+        Assert.Equal(["another"], Texts(res));
+        Assert.Equal(5L, Py.Int(Assert.Single((JsonArray)res["open_threads"]!)!["comment_id"]));
+        Assert.Empty(_r.Replies);
+        Assert.False(_r.ThreadStates[5]);
+        // the next round gives it to the worker with the first comment of the thread
+        var item = Assert.Single((JsonArray)RunReview()["comments"]!)!;
+        Assert.Equal((5L, "src/a.py", 2L), (Py.Int(item["comment_id"]), Py.Str(item["file"]), Py.Int(item["line"])));
+    }
+
+    [Fact]
+    public void ThreadTheRoundResolvedIsOpenForANewComment()
+    {
+        OpenFinding(accepted: true);
+        BeforeTheMerge(() => _r.ReviewComments = [.. _r.ReviewComments, ThreadComment(7, 5, "boss", "not fixed")]);
+        var res = RunReview();
+        Assert.True(_r.ThreadStates[5]);
+        Assert.Equal(("human_input", "not fixed"), (Py.Str(res["status"]), Assert.Single(Texts(res))));
+        Assert.Empty(_r.Merges);
+    }
+
+    [Theory]
+    [InlineData("self", false)]
+    [InlineData("self", true)]
+    [InlineData("bot", false)]
+    public void ChangesRequestedByAPersonHoldTheMerge(string identity, bool reused)
+    {
+        _r.Pr["author"] = new JsonObject { ["login"] = "someone" };
+        Config($$"""{"review_identity": "{{identity}}"}""");
+        if (reused)
+        {
+            ApproveForLater();
+        }
+
+        _r.Reviews = [.. _r.Reviews, PersonReview("CHANGES_REQUESTED", string.Empty)];
+        var res = RunReview();
+        Assert.Equal("blocked", Py.Str(res["status"]));
+        Assert.Contains("boss", Py.Str(res["message"]), StringComparison.Ordinal);
+        Assert.Equal("blocked", Py.Str(LastReport()["status"]));
+        Assert.Empty(_r.Merges);
+        Assert.NotNull(Record());
+        // the person approves: the retry merges without a second review
+        _r.Reviews = [MarkerReview(1), PersonReview("CHANGES_REQUESTED", string.Empty), PersonReview("APPROVED", "ok", "2099-01-02T00:00:00Z")];
+        Assert.Equal("approved", Status());
+        Assert.Single(_reviewerCalls);
     }
 
     [Fact]

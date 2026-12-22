@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Aiflow.Core;
 using Aiflow.Queue.Prompts;
+using Aiflow.Queue.Review;
 using Aiflow.Tools;
 using Aiflow.View;
 using static Aiflow.Core.Lang;
@@ -143,10 +144,18 @@ public static class AgentCommands
         return 0;
     }
 
-    /// <summary><c>cmd_reply</c>: a reply in a review thread of a PR, from the current folder.</summary>
+    /// <summary>
+    /// <c>cmd_reply</c>: a reply in a review thread of a PR, from the current folder. The marker on its first line shows
+    /// that the worker answered the thread.
+    /// </summary>
     public static int Reply(CliContext c)
     {
         var body = c.ReadText(c.Args.Str("body_file")!);
+        if (!body.TrimStart().StartsWith(ReviewTexts.ReplyMarker, StringComparison.Ordinal))
+        {
+            body = ReviewTexts.ReplyMarker + "\n" + body;
+        }
+
         var commentId = c.Args.Str("comment_id")!;
         var cwd = c.Seams.CurrentDirectory();
         var s = c.Seams;
