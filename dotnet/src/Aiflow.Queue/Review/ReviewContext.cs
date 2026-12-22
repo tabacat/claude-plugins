@@ -30,6 +30,9 @@ public sealed class ReviewContext(TimeProvider? clock = null)
     /// <summary>The opencode session of the last reviewer run that had one (<c>reviewer_session</c>).</summary>
     public string? ReviewerSession { get; set; }
 
+    /// <summary>The holder session of that run (<c>hosted_sid</c>): the next round continues it.</summary>
+    public string? ReviewerHostedSid { get; set; }
+
     /// <summary>The CLI of the reviewer (<c>reviewer_tool</c>); null: OpenCode, as aiflow always ran it.</summary>
     public ReviewerTool? Tool { get; set; }
 

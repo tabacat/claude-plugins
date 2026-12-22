@@ -724,10 +724,21 @@ public sealed partial class PanelActions
                 return Error(400, L("такой сессии ревьюера у задачи нет", "the task has no such reviewer session"));
             }
 
-            var dirs = Usage.ReviewerRuns(store, tid)
-                .Where(r => Py.AsString(r["session"]) == want && Py.Truthy(r["dir"]))
-                .Select(r => Py.Str(r["dir"])).ToList();
-            run = new JsonObject { ["session"] = want, ["dir"] = dirs.Count > 0 ? dirs[^1] : run?["dir"]?.DeepClone() };
+            var mine = Usage.ReviewerRuns(store, tid)
+                .Where(r => Py.AsString(r["session"]) == want || Py.AsString(r["hosted_sid"]) == want).ToList();
+            var dirs = mine.Where(r => Py.Truthy(r["dir"])).Select(r => Py.Str(r["dir"])).ToList();
+            var hostedSid = mine.Select(r => Py.AsString(r["hosted_sid"])).LastOrDefault(s => s is { Length: > 0 });
+            if (hostedSid is null && Aiflow.Tools.Sessions.HostedSessions.ToolOf(want) is not null)
+            {
+                hostedSid = want; // the running session: in phase.json, not in reviewer.json yet
+            }
+
+            run = new JsonObject
+            {
+                ["session"] = want,
+                ["dir"] = dirs.Count > 0 ? dirs[^1] : run?["dir"]?.DeepClone(),
+                ["hosted_sid"] = hostedSid,
+            };
         }
 
         if (run is null)
@@ -735,10 +746,12 @@ public sealed partial class PanelActions
             return Error(400, L("у задачи ещё нет сессии ревьюера", "the task has no reviewer session yet"));
         }
 
+        var hosted = Py.AsString(run["hosted_sid"]) is { Length: > 0 } h ? h : null;
         // opencode finds the session by the project where it went
         var dir = Py.Truthy(run["dir"]) ? Py.Str(run["dir"]) : string.Empty;
         var where = dir.Length > 0 && Directory.Exists(dir) ? dir : store.Root;
-        var session = Py.Str(run["session"]);
+        // a reviewer in a holder: its events, read only; a run of the old `opencode run`: `opencode -s`
+        var session = hosted ?? Py.Str(run["session"]);
         // session_open covers the Claude sessions only: the opencode reviewer keeps its own default
         if (InPanel(body, followSetting: false))
         {
@@ -753,6 +766,12 @@ public sealed partial class PanelActions
 
         var title = L("ревьюер ", "reviewer ") + SessionTabs.SessionTitle(t, session);
         var tab = $"{(title.Length > 50 ? title[..50] : title)} · {(session.Length > 6 ? session[^6..] : session)}";
+        if (hosted is not null)
+        {
+            var at = _c.Tabs.OpenCommand(where, _c.Tabs.ReviewerCommand(hosted), tab);
+            return Ok(new JsonObject { ["where"] = at, ["command"] = SessionTabs.HostedManual(hosted) });
+        }
+
         var place = _c.Tabs.OpenTerminal(where, session, tab, tool: "opencode");
         return Ok(new JsonObject { ["where"] = place, ["command"] = $"opencode -s {session}" });
     }
