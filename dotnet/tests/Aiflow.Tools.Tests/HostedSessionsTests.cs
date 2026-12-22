@@ -41,7 +41,15 @@ public sealed class HostedSessionsTests : IDisposable
         Assert.Throws<AiflowError>(() => clis.For("cursor"));
 
         Assert.Equal("codex", clis.Of("codex-1a2b3c4d").Tool);
-        Assert.Equal("claude", clis.Of("a1b2c3d4").Tool);
+        Assert.Same(clis.ClaudeCli, clis.Of("a1b2c3d4"));
+        // Claude Code: its background sessions by tool, the holder only for the id of a session that runs there
+        Assert.Same(clis.ClaudeCli, clis.For("claude"));
+        Assert.IsType<ClaudeHolderCli>(clis.Of("claude-1a2b3c4d"));
+        Assert.Null(SessionClis.HostedFor("claude", _root));
+        Assert.IsType<ClaudeHolderCli>(SessionClis.OwnerOf("claude-1a2b3c4d", _root));
+        Assert.IsType<CodexCli>(SessionClis.OwnerOf("codex-1a2b3c4d", _root));
+        Assert.Null(SessionClis.OwnerOf("a1b2c3d4", _root));
+        Assert.DoesNotContain(clis.Hosted, c => c is ClaudeHolderCli);
         Assert.Equal("claude", clis.Of("cursor-1a2b3c4d").Tool); // no such hosted CLI: Claude Code, as before
         Assert.Equal(["codex", "qwen", "antigravity", "opencode", "cursor"],
             SessionClis.HostedOf(_root, new HostedSeams { Customs = () => [] }).Select(c => c.Tool));

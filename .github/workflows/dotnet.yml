@@ -119,7 +119,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
 
-      - run: bun install --frozen-lockfile
+      - run: bun install --frozen-lockfile --omit=optional
       - run: bun test
       - name: Compile
         run: |
@@ -217,7 +217,7 @@ jobs:
         working-directory: holder
         run: |
           set -euo pipefail
-          bun install --frozen-lockfile
+          bun install --frozen-lockfile --omit=optional
           bun build src/main.ts --compile --target=${{ matrix.bun }} \
             --outfile "../dotnet/publish/${{ matrix.rid }}/holder/${{ matrix.holder }}"
           test -f "../dotnet/publish/${{ matrix.rid }}/holder/${{ matrix.holder }}"

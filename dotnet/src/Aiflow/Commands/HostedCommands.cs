@@ -73,7 +73,7 @@ public static class HostedCommands
                 c.Stdout.Write("! " + error + "\n");
             }
 
-            var cli = SessionClis.HostedFor(Py.AsString(record["tool"]), Py.Str(record["root"]), c.Seams.Hosted);
+            var cli = SessionClis.OwnerOf(sid, Py.Str(record["root"]), c.Seams.Hosted);
             if (cli is CustomSessionCli)
             {
                 c.Stdout.Write(L("Интерактивное продолжение для своего CLI недоступно.\n",

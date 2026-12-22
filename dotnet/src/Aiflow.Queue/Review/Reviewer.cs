@@ -262,7 +262,7 @@ public static partial class Reviewer
     {
         var tool = Py.Truthy(part?["tool"]) ? Py.Str(part!["tool"]) : string.Empty;
         var args = Py.Or((Py.Or(part?["state"], null) as JsonObject)?["input"], null) as JsonObject;
-        var path = Py.Or(args?["filePath"], args?["path"]); // opencode 2 names the argument path
+        var path = Py.Or(Py.Or(args?["filePath"], args?["file_path"]), args?["path"]); // Claude Code: file_path, opencode 2: path
         if (tool == "read" && Py.Truthy(path))
         {
             // the file name with either separator: a Windows path on Linux is not split on the backslash otherwise
@@ -368,7 +368,7 @@ public static partial class Reviewer
 
     /// <summary>
     /// <c>call_reviewer</c>: one answer of the reviewer. A CLI whose sessions run in a holder and that has a reviewer
-    /// there (<see cref="HolderCli.ReviewerLaunch"/>; OpenCode) runs it as a holder session of its own, see
+    /// there (<see cref="HolderCli.ReviewerLaunch"/>: OpenCode, Claude Code, Qwen Code, Cursor CLI) runs it as a holder session of its own, see
     /// <see cref="CallHosted"/>; any other CLI (<see cref="ReviewContext.Tool"/>) one non-interactive run, see
     /// <see cref="CallOneShot"/>. <paramref name="plan"/>: the plan reviewer (its agent, the key <c>findings</c>).
     /// <paramref name="cancel"/> answered true: <see cref="ReviewCancelled"/>. <paramref name="resume"/>: the holder

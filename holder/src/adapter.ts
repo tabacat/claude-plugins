@@ -1,3 +1,4 @@
+import type { SpawnedProcess, SpawnOptions } from "@anthropic-ai/claude-agent-sdk";
 import type { ContextEvent, Event, Question } from "./events";
 import type { Launch } from "./record";
 import type { JsonRpc, Wire } from "./stdio";
@@ -75,6 +76,8 @@ export interface Server {
   rpc?: JsonRpc;
   /** The lines of an agent on stdio, for an adapter that puts its own protocol on them (ACP). */
   wire?: Wire;
+  /** Starts the process for the Claude Agent SDK, which speaks with it itself; `pid` is 0 until then. */
+  spawn?: (options: SpawnOptions) => SpawnedProcess;
 }
 
 /** Makes the adapter of a launch for its started server; `state` is `adapter_state` of the record. */

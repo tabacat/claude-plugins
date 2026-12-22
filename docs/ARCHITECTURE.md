@@ -71,7 +71,9 @@
   получает ответ очереди, после вердикта держатель закрывается; следующий раунд продолжает ту же сессию по
   `hosted_sid` из `reviewer.json`. Консоль ревьюера — `aiflow session-events <sid> --follow`. Ревьюер и проверка плана могут идти и на
   другом агентском CLI. `qwen` и `cursor` — такая же сессия держателя (`QwenCli.ReviewerLaunch` с
-  `--approval-mode plan`, `CursorCli.ReviewerLaunch` без `--force` и правил); `claude`, `codex` и свой CLI — один
+  `--approval-mode plan`, `CursorCli.ReviewerLaunch` без `--force` и правил). `claude` — тоже сессия держателя, через
+  Claude Agent SDK (`ClaudeHolderCli.ReviewerLaunch`: режим `dontAsk` и список инструментов только для чтения; нужен
+  Claude Code версии `MinVersion` или новее); сессии задач на Claude Code пока фоновые (`claude --bg`). `codex` и свой CLI — один
   неинтерактивный запуск только для чтения на раунд (`Queue/Review/OneShotCommand.cs`, `Reviewer.OneShot.cs`; Codex — через
   `aiflow-holder once` с `codex app-server`, песочница `read-only`). Antigravity CLI ревьюером быть не
   может (флаг `Reviews` каталога). Тесты настоящие CLI не запускают.

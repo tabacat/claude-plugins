@@ -7,11 +7,14 @@ namespace Aiflow.Tools.Sessions;
 /// <summary>
 /// The router of the session CLIs: the CLI a new session starts on (<see cref="For"/>), the CLI that owns a session
 /// (<see cref="Of"/>: the <c>&lt;tool&gt;-</c> prefix of a hosted short id, else Claude Code) and the one session map of
-/// the project (<see cref="Sessions"/>) that every reader of <c>claude agents</c> gets.
+/// the project (<see cref="Sessions"/>) that every reader of <c>claude agents</c> gets. Claude Code has two clients: a
+/// choice by tool gives its background sessions (<see cref="Sessions.ClaudeCli"/>), the id of a holder session
+/// (<c>claude-…</c>, a reviewer) gives <see cref="ClaudeHolderCli"/>.
 /// </summary>
 public sealed class SessionClis
 {
     private readonly Dictionary<string, IAgentCli> _clis = new(StringComparer.Ordinal);
+    private readonly ClaudeHolderCli? _claudeHolder;
 
     public SessionClis(IClaude claude, IEnumerable<IAgentCli>? hosted = null)
     {
@@ -21,6 +24,7 @@ public sealed class SessionClis
         foreach (var cli in hosted ?? [])
         {
             _clis[cli.Tool] = cli;
+            _claudeHolder ??= cli is HostedCli { Root: var root, Seams: var seams } ? new ClaudeHolderCli(root, seams) : null;
         }
     }
 
@@ -101,6 +105,15 @@ public sealed class SessionClis
     public static HostedCli? HostedFor(string? tool, string root, HostedSeams? seams = null) =>
         HostedOf(root, seams).OfType<HostedCli>().FirstOrDefault(c => c.Tool == tool);
 
+    /// <summary>
+    /// The CLI that runs the hosted session <paramref name="sid"/>, for the project <paramref name="root"/>: the one of its
+    /// prefix, and <see cref="ClaudeHolderCli"/> for <c>claude-…</c>; null when there is no such CLI.
+    /// </summary>
+    public static HostedCli? OwnerOf(string? sid, string root, HostedSeams? seams = null) =>
+        HostedSessions.ToolOf(sid) is not { } tool ? null
+        : tool == CliCatalog.Claude ? new ClaudeHolderCli(root, seams)
+        : HostedFor(tool, root, seams);
+
     /// <summary>Claude Code itself, for what only it has.</summary>
     public IClaude Claude { get; }
 
@@ -128,7 +141,9 @@ public sealed class SessionClis
 
     /// <summary>The CLI that owns the session <paramref name="sid"/>.</summary>
     public IAgentCli Of(string? sid) =>
-        HostedSessions.ToolOf(sid) is { } tool && _clis.TryGetValue(tool, out var cli) ? cli : ClaudeCli;
+        HostedSessions.ToolOf(sid) is not { } tool ? ClaudeCli
+        : tool == CliCatalog.Claude ? _claudeHolder ?? ClaudeCli
+        : _clis.GetValueOrDefault(tool, ClaudeCli);
 
     /// <summary>
     /// The sessions of the project: the answer of <c>claude agents</c> merged with every hosted session, keyed by the
