@@ -1,0 +1,85 @@
+<script lang="ts">
+  import Button from "../../kit/Button.svelte";
+  import OptionCards from "../../kit/OptionCards.svelte";
+  import Spinner from "../../kit/Spinner.svelte";
+  import { clock } from "../../lib/format.ts";
+  import { T } from "../../lib/lang.svelte.ts";
+  import { getPanel } from "../../lib/panel.svelte.ts";
+  import { machine } from "./machine.svelte.ts";
+  import type { Channel } from "./types.ts";
+  import { version } from "./version.svelte.ts";
+
+  const panel = getPanel();
+  const { server } = panel;
+  const settings = machine(panel);
+  const release = version(panel);
+  const { info, found, outcome, busy } = $derived(release);
+  const updating = $derived(busy === "update");
+  const channel = $derived<Channel>(settings.values?.update_channel === "prerelease" ? "prerelease" : "stable");
+
+  const word = $derived(
+    updating ? T("обновляю…", "updating…")
+    : found ? T(`есть ${found.version}`, `${found.version} available`)
+    : outcome?.kind === "checked" || outcome?.kind === "updated" ? T("актуальная", "up to date") : "",
+  );
+
+  const hint = $derived.by(() => {
+    if (updating) return T("Служба перезапустится сама; панель переподключится.", "The service restarts by itself; the panel reconnects.");
+    if (busy) return T("Проверяю…", "Checking…");
+    if (outcome?.kind === "error") return outcome.message;
+    if (outcome?.kind === "updated")
+      return T(`Обновлено до ${outcome.version}. Плагины для инструментов обновляются отдельно — в разделе «Инструменты».`,
+        `Updated to ${outcome.version}. The plugins of the tools are updated separately — in the “Tools” section.`) + (outcome.output && "\n" + outcome.output);
+    if (outcome) {
+      const at = clock(release.checkedAt);
+      return T(`Проверено в ${at}. Задачи в работе не прервутся: служба дождётся конца хода сессий.`,
+        `Checked at ${at}. Running tasks are not interrupted: the service waits for the sessions' turns to end.`);
+    }
+    return !server && info && !info.can_update && info.reason ? T("Проверка обновления недоступна: ", "Update check unavailable: ") + info.reason : "";
+  });
+
+  async function setChannel(value: Channel): Promise<void> {
+    if (await settings.save("update_channel", value)) release.channelChanged();
+  }
+</script>
+
+<div class="line">
+  <span class="version"><b>aiflow
+    {#if info?.release_url}<a href={info.release_url} target="_blank" rel="noopener">{info.build}</a>
+    {:else if info}{info.build}
+    {:else if release.failed}<span class="muted">{T("не удалось узнать", "unknown")}</span>
+    {:else}<Spinner /> <span class="muted">{T("Загрузка…", "Loading…")}</span>{/if}</b>
+    {#if word}<span class="muted">· {word}</span>{/if}</span>
+  {#if found}<Button variant="primary" disabled={busy !== null} onclick={() => release.update()}>{updating ? T("Обновляю…", "Updating…") : T("Обновить до ", "Update to ") + found.version}</Button>{/if}
+  {#if !server && (info ? release.canUpdate : !release.failed)}
+    <Button disabled={!info || busy !== null} onclick={() => release.check()}>{T("Проверить обновления", "Check for updates")}</Button>
+  {/if}
+  {#if found?.url}<a class="link" href={found.url} target="_blank" rel="noopener">{T("Что нового в ", "What's new in ")}{found.version}</a>{/if}
+</div>
+<span class={["hint", outcome?.kind === "error" && !busy && "error"]} role="status">
+  {#if busy === "first check"}<Spinner />{T("Проверяю обновления…", "Checking for updates…")}{:else}{hint}{/if}
+</span>
+{#if !server}
+  <div class="channel">
+    <span class="label">{T("Канал обновлений", "Update channel")}</span>
+    <OptionCards label={T("Канал обновлений", "Update channel")} row value={channel} disabled={!settings.values} onchange={setChannel} options={[
+      { value: "stable", label: "Stable", text: T("Проверенные выпуски. Рекомендуется для работы.", "Tested releases. Recommended for work.") },
+      { value: "prerelease", label: "Latest", text: T("Каждый выпуск сразу, включая предварительные. Новое раньше, но бывают ошибки.",
+        "Every release at once, pre-releases included. Newer sooner, but bugs happen.") },
+    ]} />
+  </div>
+{/if}
+
+<style>
+  .line { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .version { font-size: 14px; }
+  .version :global(svg) { display: inline; vertical-align: -3px; }
+  b { font-weight: 600; }
+  .muted { color: var(--muted); font-weight: 400; }
+  .link { font-size: 13px; color: var(--run); text-decoration: none; }
+  .link:hover { text-decoration: underline; }
+  .hint { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); white-space: pre-line; }
+  .error { color: var(--w-fail); }
+  .channel { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+  .label { font-size: 13.5px; font-weight: 600; }
+</style>
