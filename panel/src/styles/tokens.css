@@ -24,6 +24,8 @@
   --ctl-hover: light-dark(#AAB2AC, #6B786F);
   --run: light-dark(#1F4FA8, #2F5FB8);
   --on-run: #FFFFFF;
+  /* The ring that spreads from a live dot; the place of use sets how strong it is */
+  --pulse: #1F4FA8;
   --wait-fill: light-dark(#F6E3C4, #3B2D12);
   --wait-ring: light-dark(#A86A12, #D29A3A);
   --wait-text: light-dark(#5C3A06, #F3D9A8);
@@ -81,6 +83,7 @@
   --menu-focus: light-dark(#EEF2F9, var(--focus-bg));
   --sh-ci: 0 12px 36px light-dark(rgba(20, 30, 22, .22), transparent), 0 0 0 1px light-dark(#DDE1DD, #333D36), 0 12px 32px light-dark(transparent, rgba(0, 0, 0, .55));
   --ring: 0 0 0 3px light-dark(rgba(31, 79, 168, .35), rgba(143, 179, 245, .45));
+  --ring-item: inset 0 0 0 2px rgba(31, 79, 168, .35);
   --ring-field: 0 0 0 3px light-dark(rgba(31, 79, 168, .2), rgba(143, 179, 245, .3));
   /* Subscription limits: the fill of the scale by state, the track, the word "fine" */
   --lim-ok: light-dark(#4F7FD6, #7FA6EE);
@@ -92,6 +95,7 @@
   /* A project's row in the usage table */
   --u-proj: light-dark(#F4F6F3, #232B25);
   --pr-open: light-dark(#1F7A3A, #238636);
+  --on-pr: #FFFFFF;
   --pr-draft: light-dark(#E4E8E4, #2C352F);
   --pr-draft-ink: light-dark(#3F4741, #C9D1CB);
   --pr-merged: light-dark(#6F42C1, #8957E5);
@@ -115,6 +119,8 @@
   --toast-bg: light-dark(#1C211D, #232B25);
   --toast-err: #8C1D18;
   --toast-link: #9FC0FF;
+  --on-toast: #FFFFFF;
+  --toast-hover: rgba(255, 255, 255, .1);
   /* Settings: "received at…", a warning, the circle of an option that is not selected */
   --st-ok: light-dark(#2E7D4F, #62B686);
   --st-warn: light-dark(#8A520A, #E3A23A);

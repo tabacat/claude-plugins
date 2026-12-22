@@ -38,7 +38,7 @@
   button.chip:hover { filter: brightness(.96); }
   .on { outline: 2px solid var(--ink); outline-offset: 1px; }
   .pill { border-radius: 9px; padding: 1px 8px; font-size: 11.5px; font-weight: 400; }
-  .pr { padding: 5px 12px; min-height: 30px; font-size: 13.5px; font-weight: 600; background: var(--pr-open); color: #fff; }
+  .pr { padding: 5px 12px; min-height: 30px; font-size: 13.5px; font-weight: 600; background: var(--pr-open); color: var(--on-pr); }
   .pr-draft { background: var(--pr-draft); color: var(--pr-draft-ink); }
   .pr-merged { background: var(--pr-merged); }
   .pr-closed { background: var(--pr-closed); }

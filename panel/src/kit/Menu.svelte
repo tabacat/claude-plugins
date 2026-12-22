@@ -93,7 +93,7 @@
   }
   .item .meta { font-size: 12px; color: var(--faint); }
   .item:hover:not(:disabled) { background: var(--surface-2); }
-  .item:focus-visible { outline: none; background: var(--menu-focus); box-shadow: inset 0 0 0 2px rgba(31, 79, 168, .35); }
+  .item:focus-visible { outline: none; background: var(--menu-focus); box-shadow: var(--ring-item); }
   .item.danger { color: var(--w-fail); }
   button:disabled { opacity: .45; cursor: not-allowed; }
   .separator { height: 1px; background: var(--line); margin: 4px 0; }

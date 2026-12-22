@@ -19,12 +19,12 @@
   .small .dot { width: 8px; height: 8px; }
   .small .title { margin: 0; font-size: 13px; font-weight: 500; color: var(--muted); }
   @keyframes pulse {
-    0% { box-shadow: 0 0 0 0 rgba(31, 79, 168, .45); }
-    70% { box-shadow: 0 0 0 7px rgba(31, 79, 168, 0); }
-    100% { box-shadow: 0 0 0 0 rgba(31, 79, 168, 0); }
+    0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--pulse) 45%, transparent); }
+    70% { box-shadow: 0 0 0 7px transparent; }
+    100% { box-shadow: 0 0 0 0 transparent; }
   }
   @media (prefers-reduced-motion: reduce) {
     .dot { animation: none; }
-    .waiting:not(.failed) .dot { box-shadow: 0 0 0 5px rgba(31, 79, 168, .18); }
+    .waiting:not(.failed) .dot { box-shadow: 0 0 0 5px color-mix(in srgb, var(--pulse) 18%, transparent); }
   }
 </style>
