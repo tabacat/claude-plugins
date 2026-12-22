@@ -135,7 +135,8 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
 
     /// <summary>
     /// The program of the npm package's CLI found at <paramref name="exe"/>: node and the script of the package for a
-    /// Windows shim (<c>.cmd</c>, <c>.bat</c>, <c>.ps1</c>), else <paramref name="exe"/> itself.
+    /// Windows shim (<c>.cmd</c>, <c>.bat</c>, <c>.ps1</c>), or the native program of the package; else
+    /// <paramref name="exe"/> itself.
     /// </summary>
     public static IReadOnlyList<string> NpmScript(string exe, string exeName, string package, string script, Func<string, string?> which)
     {
@@ -144,6 +145,11 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
             var dir = Path.GetDirectoryName(exe)!;
             var packageDir = Path.Combine([dir, "node_modules", .. package.Split('/')]);
             var path = Path.Combine(packageDir, BinOf(packageDir, exeName) ?? script);
+            if (File.Exists(path) && Path.GetExtension(path).Equals(".exe", StringComparison.OrdinalIgnoreCase))
+            {
+                return [Path.GetFullPath(path)]; // the package brings a native program (Claude Code)
+            }
+
             var node = File.Exists(Path.Combine(dir, "node.exe")) ? Path.Combine(dir, "node.exe") : which("node");
             if (File.Exists(path) && node is not null)
             {

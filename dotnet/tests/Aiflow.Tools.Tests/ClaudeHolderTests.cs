@@ -1,0 +1,121 @@
+using System.Text.Json.Nodes;
+using Aiflow.Core.CliTools;
+using Aiflow.Tools.Sessions;
+
+namespace Aiflow.Tools.Tests;
+
+/// <summary>Claude Code in a holder: the launch of the reviewer and the version it needs, with a fake claude.</summary>
+[Collection(ProcessStateCollection.Name)]
+public sealed class ClaudeHolderTests : IDisposable
+{
+    private readonly TempEnv _env = new();
+
+    public void Dispose() => _env.Dispose();
+
+    private FakeAgentCli Fake() => new(CliCatalog.Claude, _env.Dir, home: Path.Combine(_env.Dir, "home"));
+
+    private ReviewerSpec Spec(string model = "sonnet", string effort = "high") => new("claude-0000abcd", "reviewer", "Only read.\n",
+        [Path.Combine(_env.Dir, "design")], model, effort, new Dictionary<string, string> { ["GH_TOKEN"] = "" }, _env.Dir);
+
+    private static List<string> Texts(JsonNode? list) => [.. ((JsonArray)list!).Select(x => Py.Str(x))];
+
+    [Fact]
+    public void A_reviewer_launch_of_claude_only_reads_and_never_asks()
+    {
+        var fake = Fake();
+
+        var launch = ((HolderCli)fake.Cli).ReviewerLaunch(Spec())!;
+
+        Assert.Equal(("claude", _env.Dir), (Py.Str(launch["harness"]), Py.Str(launch["cwd"])));
+        Assert.Equal(["/fake/bin/claude"], Texts(launch["serve_argv"]));
+        var options = (JsonObject)launch["claude"]!;
+        Assert.Equal(("dontAsk", "sonnet", "high"),
+            (Py.Str(options["permissionMode"]), Py.Str(options["model"]), Py.Str(options["effort"])));
+        Assert.Equal(("claude_code", "Only read.\n"),
+            (Py.Str(options["systemPrompt"]!["preset"]), Py.Str(options["systemPrompt"]!["append"])));
+        Assert.Equal([Path.Combine(_env.Dir, "design")], Texts(options["additionalDirectories"]));
+        Assert.False(options.ContainsKey("agent"));
+
+        var allowed = Texts(options["allowedTools"]);
+        Assert.Contains("Read", allowed);
+        Assert.Contains("Bash(git diff:*)", allowed);
+        Assert.DoesNotContain("Bash", allowed);
+        var denied = Texts(options["settings"]!["permissions"]!["deny"]);
+        Assert.Contains("Write", denied);
+        Assert.Contains("PowerShell", denied);
+        // a project that allows these to its working sessions does not allow them to the reviewer
+        Assert.All(["Bash(git push:*)", "Bash(git commit:*)", "Bash(gh pr edit:*)", "Bash(aiflow:*)"], rule => Assert.Contains(rule, denied));
+        Assert.Empty(allowed.Intersect(denied));
+    }
+
+    [Fact]
+    public void A_reviewer_does_not_take_the_session_of_the_worker_that_started_it()
+    {
+        var fake = Fake();
+
+        var env = ((HolderCli)fake.Cli).ReviewerLaunch(Spec())!["env"]!;
+
+        // "" removes the variable that the holder inherits
+        Assert.All(["GH_TOKEN", "AIFLOW_SESSION", "CLAUDE_CODE_SESSION_ID"], name => Assert.Equal(string.Empty, Py.AsString(env[name])));
+        Assert.Equal(HostedSessions.JobDir("claude-0000abcd", fake.Seams.Home), Py.Str(env["CLAUDE_JOB_DIR"]));
+    }
+
+    [Fact]
+    public void Without_a_model_and_an_effort_claude_keeps_its_own()
+    {
+        var options = (JsonObject)((HolderCli)Fake().Cli).ReviewerLaunch(Spec(string.Empty, string.Empty))!["claude"]!;
+
+        Assert.False(options.ContainsKey("model"));
+        Assert.False(options.ContainsKey("effort"));
+    }
+
+    [Theory]
+    [InlineData("2.1.354 (Claude Code)", true)]
+    [InlineData("2.2.0 (Claude Code)", true)]
+    [InlineData("2.1.99 (Claude Code)", false)]
+    [InlineData("what?", false)]
+    public void The_version_is_compared_by_its_numbers(string version, bool fits)
+    {
+        var fake = Fake();
+        fake.ClaudeVersion = version;
+
+        if (fits)
+        {
+            Assert.NotNull(((HolderCli)fake.Cli).ReviewerLaunch(Spec()));
+            return;
+        }
+
+        var e = Assert.Throws<AiflowError>(() => ((HolderCli)fake.Cli).ReviewerLaunch(Spec()));
+        Assert.Contains(ClaudeHolderCli.MinVersion, e.Message, StringComparison.Ordinal);
+        Assert.Contains(version, e.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("cli.js")]
+    [InlineData("bin/claude.exe")]
+    public void An_npm_shim_starts_the_program_of_the_package(string bin)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return; // a shim that runs through cmd is only there
+        }
+
+        var package = Path.Combine(_env.Dir, "npm", "node_modules", "@anthropic-ai", "claude-code");
+        var program = Path.GetFullPath(Path.Combine(package, bin));
+        Directory.CreateDirectory(Path.GetDirectoryName(program)!);
+        File.WriteAllText(program, string.Empty);
+        PyJson.Write(Path.Combine(package, "package.json"), new JsonObject { ["bin"] = new JsonObject { ["claude"] = bin } });
+        var shim = Path.Combine(_env.Dir, "npm", "claude.cmd");
+        File.WriteAllText(shim, string.Empty);
+        var seams = Fake().Seams with
+        {
+            Which = name => name switch { "claude" => shim, "node" => "/fake/node", _ => null },
+            Run = (argv, _, _, _) => new ProcessResult([.. argv], 0, ClaudeHolderCli.MinVersion, string.Empty),
+        };
+
+        var launch = new ClaudeHolderCli(_env.Dir, seams).ReviewerLaunch(Spec())!;
+
+        // a native program runs itself, a script runs with node
+        Assert.Equal(bin.EndsWith(".exe", StringComparison.Ordinal) ? [program] : ["/fake/node", program], Texts(launch["serve_argv"]));
+    }
+}

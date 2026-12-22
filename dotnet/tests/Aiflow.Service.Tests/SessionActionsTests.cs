@@ -75,6 +75,22 @@ public sealed class SessionActionsTests : PanelCase
     }
 
     [Fact]
+    public void A_claude_session_in_a_holder_opens_by_its_id()
+    {
+        const string claude = "claude-0000abcd";
+        Session(HostedSessions.Idle);
+        var record = HostedSessions.Read(Sid)!;
+        record["sid"] = claude;
+        record["tool"] = "claude";
+        HostedSessions.Write(record);
+
+        Assert.Equal(200, Call("session_send", new JsonObject { ["sid"] = claude, ["text"] = "why is it blocking?" }).Status);
+
+        Assert.Equal("why is it blocking?", Py.Str(Assert.Single(_channel)["text"]));
+        Assert.Equal(HostedSessions.Idle, Py.Str(new SessionFeed().Status(claude)!["status"]));
+    }
+
+    [Fact]
     public void A_bad_or_unknown_session_is_refused_without_a_command()
     {
         Session(HostedSessions.Idle);

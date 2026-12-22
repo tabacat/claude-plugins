@@ -7,7 +7,7 @@ namespace Aiflow.Tools.Sessions;
 
 /// <summary>
 /// An agent CLI whose sessions run in <c>aiflow-holder</c>: one detached holder per session owns the CLI's own server
-/// (opencode, codex) or its stdio process (agy, Cursor CLI, Qwen Code; <c>launch.harness</c> names which),
+/// (opencode, codex) or its stdio process (agy, Cursor CLI, Qwen Code, Claude Code; <c>launch.harness</c> names which),
 /// writes the unified event log (<see cref="HolderEvents"/>) and the status into the record, and takes commands over its
 /// channel (<see cref="HolderChannel"/>). The service writes <c>launch</c> (what the holder starts) and
 /// <c>pending_prompt</c> (the first message, which the holder sends and clears); the holder writes <c>holder</c>,
@@ -30,7 +30,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
     /// <summary>
     /// What the holder starts for the session of <paramref name="record"/>: <c>serve_argv</c>, <c>cwd</c>, <c>env</c>,
     /// <c>model</c>, <c>agent</c>, <c>variant</c>, <c>major</c>, <c>harness</c> (none: <c>opencode</c>) and what the
-    /// harness needs (<c>codex</c>); an <see cref="AiflowError"/> says why it cannot. <see cref="Start"/> adds
+    /// harness needs (<c>codex</c>, <c>claude</c>); an <see cref="AiflowError"/> says why it cannot. <see cref="Start"/> adds
     /// <c>idle_minutes</c>.
     /// </summary>
     protected abstract JsonObject LaunchOf(JsonObject record);

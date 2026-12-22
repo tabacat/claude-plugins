@@ -6,7 +6,7 @@ using Aiflow.Tools.Sessions;
 namespace Aiflow.Testing;
 
 /// <summary>
-/// Qwen Code, Antigravity CLI, opencode, Cursor CLI or a CLI the user added (<c>mycli</c>) for tests: a real hosted CLI
+/// Qwen Code, Antigravity CLI, opencode, Cursor CLI, Claude Code in a holder or a CLI the user added (<c>mycli</c>) for tests: a real hosted CLI
 /// whose seams never start a program. The CLI "is installed" at a fake path; the start of <c>aiflow agent-host</c> runs
 /// the turn at once in this process (<see cref="HostedTurn.Run"/>): the CLI the user added prints plain lines, one of
 /// them with the session id when <see cref="PrintSession"/>. The sessions of the other CLIs run in a fake holder
@@ -66,7 +66,8 @@ public sealed class FakeAgentCli
 
                 if (argv.Count == 2 && argv[1] == "--version")
                 {
-                    return new ProcessResult([.. argv], 0, argv[0].EndsWith("agy", StringComparison.Ordinal) ? AgyVersion : OpencodeVersion, string.Empty);
+                    var version = Tool switch { CliCatalog.Claude => ClaudeVersion, CliCatalog.Antigravity => AgyVersion, _ => OpencodeVersion };
+                    return new ProcessResult([.. argv], 0, version, string.Empty);
                 }
 
                 if (argv.Count == 2 && argv[1] == "--help" && argv[0].EndsWith("agy", StringComparison.Ordinal))
@@ -91,6 +92,7 @@ public sealed class FakeAgentCli
             CliCatalog.Antigravity => new AntigravityCli(root, Seams),
             CliCatalog.Opencode => new OpencodeCli(root, Seams),
             CliCatalog.Cursor => new CursorCli(root, Seams),
+            CliCatalog.Claude => new ClaudeHolderCli(root, Seams),
             _ when tool.StartsWith(CliCatalog.CustomPrefix, StringComparison.Ordinal) => new CustomSessionCli(root, tool, custom, Seams),
             _ => throw new ArgumentException("not a CLI of this fake: " + tool, nameof(tool)),
         };
@@ -98,6 +100,9 @@ public sealed class FakeAgentCli
 
     /// <summary>The answer of <c>opencode --version</c>.</summary>
     public string OpencodeVersion { get; set; } = "1.19.5";
+
+    /// <summary>The answer of <c>claude --version</c>.</summary>
+    public string ClaudeVersion { get; set; } = ClaudeHolderCli.MinVersion + " (Claude Code)";
 
     /// <summary>The answer of <c>agy --version</c>.</summary>
     public string AgyVersion { get; set; } = "agy 1.6.1";

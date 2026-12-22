@@ -6,7 +6,7 @@ using Aiflow.Tools;
 namespace Aiflow.Queue.Tests.Review;
 
 /// <summary>
-/// The reviewer on a CLI other than OpenCode: the command line of each CLI, one non-interactive run with the whole
+/// The reviewer on a CLI without a reviewer session in a holder: the command line of each CLI, one non-interactive run with the whole
 /// prompt, the repair in a new run, and which CLI the reviewer resolves to. Scripted runs: no CLI is started.
 /// </summary>
 [Collection(ProcessStateCollection.Name)]
@@ -31,15 +31,9 @@ public sealed class OneShotReviewerTests : RussianTests
         new(id, id, "/bin/" + id, effort, custom);
 
     [Fact]
-    public void Each_cli_gets_a_read_only_non_interactive_command()
+    public void Codex_runs_one_read_only_turn_in_the_holder()
     {
-        var claude = OneShotCommand.Build(Tool("claude", "high"), Prompt, "sonnet", "/tmp/p.md");
-        Assert.Equal(["/bin/claude", "-p", OneShotCommand.Instruction, "--output-format", "text", "--permission-mode", "dontAsk",
-            "--allowedTools", OneShotCommand.ClaudeTools, "--model", "sonnet", "--effort", "high"], claude.Argv);
-        Assert.Equal((Prompt, false), (claude.Stdin, claude.UsesFile));
-        Assert.DoesNotContain("Edit", OneShotCommand.ClaudeTools, StringComparison.Ordinal);
-
-        // codex: one turn in aiflow-holder once, its launch and event log beside the prompt file
+        // one turn in aiflow-holder once, its launch and event log beside the prompt file
         var homes = new List<string>();
         var codex = OneShotCommand.Build(Tool("codex", "xhigh"), Prompt, "gpt-5.5", Path.Combine(_p.Tmp, "p.md"), "/home/aiflow", "/work/repo",
             home =>
@@ -86,7 +80,15 @@ public sealed class OneShotReviewerTests : RussianTests
             calls.Add((cmd, input, idle));
             return new StreamResult(0, [], answers.Dequeue(), string.Empty);
         };
-        var ctx = new ReviewContext { Root = _p.Root, Task = _task, Pr = 7, Round = 1, Tool = Tool("claude") };
+        var ctx = new ReviewContext
+        {
+            Root = _p.Root,
+            Task = _task,
+            Pr = 7,
+            Round = 1,
+            Tool = Tool("codex"),
+            Holder = _ => ("/fake/aiflow-holder", null),
+        };
         var tmp = Directory.CreateDirectory(Path.Combine(_p.Tmp, "call")).FullName;
 
         var data = Reviewer.CallReviewer(new FakeRunner(_p.Tmp), ctx, 7, 1, 5, "sonnet", "THE BRIEF", tmp, stream: stream,
@@ -94,7 +96,7 @@ public sealed class OneShotReviewerTests : RussianTests
 
         Assert.Equal("ок", Py.Str(data["summary"]));
         Assert.Equal(2, calls.Count);
-        Assert.All(calls, c => Assert.Equal("/bin/claude", c.Cmd[0]));
+        Assert.All(calls, c => Assert.Equal("/fake/aiflow-holder", c.Cmd[0]));
         Assert.All(calls, c => Assert.Equal(0, c.Idle)); // a one-shot CLI prints nothing until its answer
         Assert.Contains(Reviewer.OneShotRules, calls[0].Input, StringComparison.Ordinal);
         Assert.Contains("THE BRIEF", calls[0].Input, StringComparison.Ordinal);
@@ -103,7 +105,7 @@ public sealed class OneShotReviewerTests : RussianTests
         Assert.Contains(Reviewer.RepairMessage("comments", true), calls[1].Input, StringComparison.Ordinal);
         Assert.Null(ctx.ReviewerSession); // no session to continue next round
         var runs = Usage.ReviewerRuns(_p.Store, "a");
-        Assert.Equal(["claude", "claude"], runs.Select(r => Py.Str(r["tool"])));
+        Assert.Equal(["codex", "codex"], runs.Select(r => Py.Str(r["tool"])));
         Assert.True((bool)runs[1]["repair"]!);
     }
 
