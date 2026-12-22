@@ -66,9 +66,8 @@
   .hint { flex: 1; min-width: 0; font-size: 11.5px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   button { font: inherit; padding: 0; cursor: pointer; }
   .square { flex: none; width: 30px; height: 30px; border-radius: 8px; border: 0; display: inline-flex; align-items: center; justify-content: center; }
-  .square:disabled { cursor: not-allowed; }
+  .square:disabled { opacity: .45; cursor: not-allowed; }
   .attach { background: transparent; color: var(--muted); }
-  .attach:disabled { opacity: .45; }
   .attach:hover:enabled { background: var(--soft-hover); color: var(--ink); }
   .send { background: var(--ink); color: var(--surface); }
   .send:disabled { background: var(--line-strong); }

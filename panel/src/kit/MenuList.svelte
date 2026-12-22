@@ -40,7 +40,7 @@
       <div class="separator" role="separator"></div>
     {:else}
       <button type="button" role="menuitem" class={["item", item.danger && "danger"]} disabled={item.disabled} title={item.title}
-        onclick={() => { onclose(true); item.run(); }}>
+        onclick={() => { const { run } = item; onclose(true); run(); }}>
         <span>{item.label}</span>{#if item.meta}<span class="meta">{item.meta}</span>{/if}
       </button>
     {/if}

@@ -64,7 +64,7 @@
 <div class="window" role="dialog" aria-label={T("Контекст сессии", "Context of the session")} tabindex="-1" bind:this={box}>
   <div class="head">
     <span>{T("Контекст", "Context")}</span>
-    <button type="button" class="close" aria-label={T("Закрыть", "Close")} title={T("Закрыть", "Close")} onclick={close} bind:this={cross}><Icon name="close" size={12} /></button>
+    <button type="button" class="cross" aria-label={T("Закрыть", "Close")} title={T("Закрыть", "Close")} onclick={close} bind:this={cross}><Icon name="close" size={12} /></button>
   </div>
   <div class="used">
     {#if info.used === null}
@@ -129,8 +129,8 @@
   }
   button { font: inherit; color: var(--ink); background: transparent; cursor: pointer; }
   .head { display: flex; align-items: center; justify-content: space-between; font-size: 15px; font-weight: 650; }
-  .close { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; color: var(--muted); display: flex; align-items: center; justify-content: center; }
-  .close:hover { background: var(--soft-hover); color: var(--ink); }
+  .cross { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; color: var(--muted); display: flex; align-items: center; justify-content: center; }
+  .cross:hover { background: var(--soft-hover); color: var(--ink); }
   .used { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: 8px; }
   .used b { font-size: 16px; font-weight: 600; }
   .used span { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }

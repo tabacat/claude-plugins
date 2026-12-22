@@ -1,5 +1,6 @@
 <script lang="ts">
   import ContextMenu, { menuPoint } from "../../kit/ContextMenu.svelte";
+  import type { MenuItem } from "../../kit/MenuList.svelte";
   import { T } from "../../lib/lang.svelte.ts";
   import { getPanel } from "../../lib/panel.svelte.ts";
   import { getConsoles } from "./consoles.svelte.ts";
@@ -33,6 +34,12 @@
     event.preventDefault();
     menu = { tab, ...menuPoint(event, event.currentTarget) };
   }
+  /** The menu closes before its item runs: the items keep the tab themselves. */
+  const menuItems = (tab: Tab): MenuItem[] => [
+    { label: T("Закрыть остальные", "Close other tabs"), disabled: !consoles.othersOf(tab).length, run: () => consoles.closeOthers(tab) },
+    "separator",
+    { label: tab.pinned ? T("Открепить", "Unpin") : T("Закрепить", "Pin"), run: () => consoles.togglePin(tab) },
+  ];
   function closeMenu(back: boolean) {
     const key = menu?.tab.key;
     menu = null;
@@ -57,7 +64,7 @@
           {#if tab.pinned}<span class="pin" title={T("Закреплена", "Pinned")}><Glyph name="pin" /></span>{/if}
           <span class="label">{name}{#if after}{" "}<span class="after">{after}</span>{/if}</span>
         </button>
-        <button type="button" class="close" onclick={() => consoles.close(tab)} aria-label={T(`Закрыть консоль ${name}`, `Close console ${name}`)}
+        <button type="button" class="cross" onclick={() => consoles.close(tab)} aria-label={T(`Закрыть консоль ${name}`, `Close console ${name}`)}
           title={T("Закрыть консоль (сессия продолжит работать)", "Close the console (the session keeps running)")}><Glyph name="close" /></button>
       </span>
     {/each}
@@ -65,14 +72,9 @@
 {/if}
 
 {#if menu}
-  {const { tab, x, y } = $derived(menu)}
   <!-- A key: the menu of another tab opens in its own place. -->
   {#key menu}
-    <ContextMenu label={T("Вкладка консоли", "Console tab")} {x} {y} onclose={closeMenu} items={[
-      { label: T("Закрыть остальные", "Close other tabs"), disabled: !consoles.othersOf(tab).length, run: () => consoles.closeOthers(tab) },
-      "separator",
-      { label: tab.pinned ? T("Открепить", "Unpin") : T("Закрепить", "Pin"), run: () => consoles.togglePin(tab) },
-    ]} />
+    <ContextMenu label={T("Вкладка консоли", "Console tab")} x={menu.x} y={menu.y} onclose={closeMenu} items={menuItems(menu.tab)} />
   {/key}
 {/if}
 
@@ -86,6 +88,6 @@
   .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.45; }
   .after { color: var(--faint); font-weight: 400; }
   .pin { flex: none; display: inline-flex; margin-left: 6px; color: var(--faint); }
-  .close { flex: none; justify-content: center; width: 22px; height: 22px; margin-right: 4px; padding: 0; border-radius: 4px; color: var(--faint); }
-  .close:hover { background: var(--surface-2); color: var(--ink); }
+  .cross { flex: none; justify-content: center; width: 22px; height: 22px; margin-right: 4px; padding: 0; border-radius: 4px; color: var(--faint); }
+  .cross:hover { background: var(--surface-2); color: var(--ink); }
 </style>

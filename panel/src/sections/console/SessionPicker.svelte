@@ -55,7 +55,7 @@
           <div class="group" role="presentation">{group.name}</div>
           {#each group.rows as { item, label, role } (item.key)}
             <button type="button" class={["row", { on: item === tab.item }]} role="option" aria-selected={item === tab.item} onclick={() => choose(item.key)}>
-              <Dot tone={itemTone(item)} /><span class="text">{label} <span class="faint">· {role}</span></span>
+              <Dot tone={itemTone(item)} large /><span class="text">{label} <span class="faint">· {role}</span></span>
               {#if stateOf(item)}<span class="state">{stateOf(item)}</span>{/if}
             </button>
           {/each}
@@ -83,6 +83,7 @@
   .row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px; text-align: left; }
   .row:hover { background: var(--surface-2); }
   .on, .on:hover { background: var(--live-bg); box-shadow: inset 0 0 0 1px var(--run); }
+  .row :global(.dot:not(.run, .wait, .fail)) { background: #8F978F; }
   .text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .faint { color: var(--faint); }
   .state { font-size: 11.5px; color: var(--faint); white-space: nowrap; }

@@ -13,7 +13,6 @@
   const rows = $derived(feedRows(chat.events));
   const who = $derived(ROLES[role] ? role : "worker");
   const name = $derived(ROLES[who]!());
-  let feed: HTMLElement;
   let atEnd = true;
 
   function toggle(set: Set<string>, key: string) {
@@ -21,18 +20,19 @@
   }
 
   /** New rows, an opened card and another size of the window all move the end. */
-  function followEnd(list: HTMLElement) {
+  function followEnd(feed: HTMLElement) {
     const observer = new ResizeObserver(() => { if (atEnd) feed.scrollTop = feed.scrollHeight; });
-    observer.observe(list);
     observer.observe(feed);
+    observer.observe(feed.firstElementChild!);
     return () => observer.disconnect();
   }
 </script>
 
 {#snippet pill(text: string, tone: string)}<div class={["pill", tone]}><span>{text}</span></div>{/snippet}
 
-<div class="feed" role="log" aria-live="polite" bind:this={feed} onscroll={() => (atEnd = feed.scrollHeight - feed.scrollTop - feed.clientHeight < NEAR)}>
-  <div class="rows" {@attach followEnd}>
+<div class="feed" role="log" aria-live="polite" {@attach followEnd}
+  onscroll={({ currentTarget: feed }) => (atEnd = feed.scrollHeight - feed.scrollTop - feed.clientHeight < NEAR)}>
+  <div class="rows">
     {#if chat.phase === "none"}
       {#if note}{@render pill(note, "system")}{/if}
     {:else if chat.phase === "loading" && !rows.length}

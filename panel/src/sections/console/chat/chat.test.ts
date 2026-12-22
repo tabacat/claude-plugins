@@ -1,0 +1,254 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { toasts } from "../../../kit/toast.svelte.ts";
+import { json } from "../../../fixtures/index.ts";
+import { setLang } from "../../../lib/lang.svelte.ts";
+import { event, history, resetPage, Service, settle } from "../testing/service.ts";
+import { Chat } from "./chat.svelte.ts";
+import { feedRows } from "./feed.ts";
+import type { AskEvent, SessionEvent } from "./types.ts";
+
+let service: Service;
+let chat: Chat;
+beforeEach(() => {
+  resetPage();
+  setLang("en");
+  service = new Service();
+  chat = new Chat(service.panel, "shop-api", "search-suggest");
+});
+afterEach(() => {
+  chat.stop();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+const open = () => service.connections.openStreams;
+const texts = () => chat.events.map((one) => ("text" in one ? one.text : one.kind));
+const text = (value: string, id?: string, seq?: number) => event({ kind: "text", text: value, ...(id && { id }), ...(seq && { seq }) });
+
+async function start(events: SessionEvent[] = [], status = {}) {
+  service.histories.s1 = history(events, status);
+  chat.setShown(true);
+  chat.bind("s1");
+  await settle();
+}
+
+describe("events", () => {
+  test("new ones come after the history, a later one with the same id takes the place of the earlier", async () => {
+    await start([text("one", "a"), text("two", "b")]);
+    expect(open()[0]!.path).toContain("/api/session/s1/events?after=2&token=token");
+    open()[0]!.event("event", text("one, longer", "a"));
+    open()[0]!.event("event", text("three", "c"));
+    expect(texts()).toEqual(["one, longer", "two", "three"]);
+    expect(feedRows(chat.events).map((row) => row.key)).toEqual(["hitext:a", "itext:a", "itext:b", "itext:c"]);
+  });
+
+  test("after a lost connection the history comes again without doubles", async () => {
+    await start([text("one")]);
+    const second = text("two");
+    open()[0]!.event("event", second);
+    service.histories.s1 = history([text("one", undefined, 1), second, text("three", undefined, 3)]);
+    open()[0]!.fail();
+    expect(open()).toHaveLength(0);
+    await settle(2000);
+    expect(texts()).toEqual(["one", "two", "three"]);
+    expect(open()[0]!.path).toContain("after=3");
+    open()[0]!.event("event", second);
+    expect(texts()).toEqual(["one", "two", "three"]);
+  });
+});
+
+describe("the stream", () => {
+  test("only the chat on screen has one; it goes on where it stopped", async () => {
+    await start([text("one")]);
+    expect(open()).toHaveLength(1);
+    chat.setShown(false);
+    expect(open()).toHaveLength(0);
+    chat.setShown(true);
+    expect(open()).toHaveLength(1);
+    expect(open()[0]!.path).toContain("after=1");
+    chat.stop();
+    expect(open()).toHaveLength(0);
+  });
+
+  test("a history that comes too late opens nothing", async () => {
+    await start();
+    chat.stop();
+    let answer = (_: Response) => undefined as void;
+    service.histories.s2 = history([text("late")]);
+    vi.spyOn(service.panel.api, "get").mockReturnValueOnce(new Promise((resolve) => (answer = resolve as typeof answer)));
+    chat.bind("s2");
+    chat.stop();
+    answer(service.histories.s2 as unknown as Response);
+    await settle();
+    expect(open()).toHaveLength(0);
+    expect(chat.events).toEqual([]);
+  });
+
+  test("a hidden chat takes what it has missed and the status, then the stream closes", async () => {
+    await start([text("one")], { status: "running" });
+    chat.setShown(false);
+    chat.peek();
+    chat.peek();
+    expect(open()).toHaveLength(1);
+    open()[0]!.event("event", text("two"));
+    open()[0]!.event("session", { status: "waiting" });
+    expect(texts()).toEqual(["one", "two"]);
+    expect(chat.status?.status).toBe("waiting");
+    expect(open()).toHaveLength(0);
+    chat.peek();
+    open()[0]!.fail();
+    await settle(10_000);
+    expect(open()).toHaveLength(0); // the next state asks again
+  });
+
+  test("a session without a record is gone; other failures try again, an old token does not", async () => {
+    chat.setShown(true);
+    chat.bind("s1");
+    await settle();
+    expect(chat.phase).toBe("gone");
+    service.histories.s2 = json({ error: "broken" }, 500);
+    chat.bind("s2");
+    await settle();
+    expect(chat.phase).toBe("error");
+    service.histories.s2 = history([text("back")]);
+    await settle(3000);
+    expect(chat.phase).toBe("ready");
+    service.histories.s3 = json({}, 403);
+    chat.bind("s3");
+    await settle();
+    const asked = service.calls.length;
+    await settle(10_000);
+    expect(chat.phase).toBe("error");
+    expect(service.calls).toHaveLength(asked);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test("a stopped chat has no attempt waiting", async () => {
+    await start();
+    open()[0]!.fail();
+    chat.stop();
+    await settle(10_000);
+    expect(service.connections.streams.length).toBe(1);
+  });
+});
+
+describe("questions", () => {
+  const ask = (more: Partial<AskEvent> = {}) => event({ kind: "ask", id: "q1", ask_kind: "question", text: "Which?", options: ["A", "B"], ...more }) as SessionEvent & AskEvent;
+  const parts = [
+    { key: "a", text: "Sort?", options: ["A", "B"], custom: true },
+    { key: "b", text: "Show?", options: ["X", "Y", "Z"], multiple: true },
+  ];
+  const sent = () => service.actions.at(-1)!.value;
+
+  test("one choice moves to the next part, many stay; all parts go in one request", async () => {
+    const q = ask({ questions: parts });
+    await start([q], { status: "waiting" });
+    expect(chat.pending?.id).toBe("q1");
+    chat.pick(q, "B", true);
+    expect(chat.draftOf(q).step).toBe(1);
+    chat.pick(q, "Z", true);
+    chat.pick(q, "X", true);
+    chat.pick(q, "Y", true);
+    chat.pick(q, "Y", false);
+    expect(chat.draftOf(q).step).toBe(1);
+    await chat.answer(q);
+    expect(service.actions).toEqual([{ action: "session_answer", project: "shop-api", value: { sid: "s1", ask_id: "q1", reply: ["B", "Z, X"] } }]);
+  });
+
+  test("the user's own words and a choice exclude each other", async () => {
+    const q = ask();
+    await start([q], { status: "waiting" });
+    chat.pick(q, "A", true);
+    chat.writeOwn(q, " mine ");
+    await chat.answer(q);
+    expect(sent()).toEqual({ sid: "s1", ask_id: "q1", reply: [], text: "mine" });
+    chat.pick(q, "A", true);
+    await chat.answer(q);
+    expect(sent()).toEqual({ sid: "s1", ask_id: "q1", reply: ["A"] });
+  });
+
+  test("with parts open the input field answers the current part, when it takes own words", async () => {
+    const q = ask({ questions: parts });
+    await start([q], { status: "waiting" });
+    chat.text = "by price";
+    await chat.send();
+    expect([chat.text, chat.draftOf(q).step, service.actions.length]).toEqual(["", 1, 0]);
+    chat.text = "all";
+    await chat.send();
+    expect([chat.text, service.actions.length]).toEqual(["all", 0]);
+    expect(toasts.text).toBe("This question takes no own answer: pick an option");
+    chat.pick(q, "X", true);
+    await chat.answer(q);
+    expect(sent()).toMatchObject({ reply: ["by price", "X"] });
+  });
+
+  test("a permission sends its short answer", async () => {
+    const q = ask({ ask_kind: "permission", text: "Run it?" });
+    await start([q], { status: "waiting" });
+    chat.pick(q, "once", true);
+    await chat.answer(q);
+    expect(sent()).toEqual({ sid: "s1", ask_id: "q1", reply: "once" });
+  });
+
+  test("an answered question waits no more", async () => {
+    await start([ask()], { status: "waiting" });
+    open()[0]!.event("event", event({ kind: "answer", ask_id: "q1", reply: ["A"] }));
+    expect(chat.pending).toBeNull();
+  });
+});
+
+describe("what the user sends", () => {
+  test("a text with files", async () => {
+    await start();
+    chat.text = "look";
+    chat.files = [new File(["abc"], "a.txt")];
+    const sending = chat.send();
+    await settle(100); // the file reader of jsdom has timers
+    await sending;
+    expect(service.actions).toEqual([{ action: "session_send", project: "shop-api", value: { sid: "s1", text: "look", task: "search-suggest", files: [{ name: "a.txt", data: "YWJj" }] } }]);
+    expect([chat.text, chat.files, chat.sending]).toEqual(["", [], false]);
+  });
+
+  test("a refused message stays in the field", async () => {
+    await start();
+    service.action = () => json({ error: "the session is busy" }, 409);
+    chat.text = "look";
+    await chat.send();
+    expect([chat.text, chat.sending]).toEqual(["look", false]);
+    expect(toasts.text).toBe("The message was not sent: the session is busy");
+  });
+
+  test("what the user has written meanwhile stays", async () => {
+    await start();
+    service.action = () => { chat.text = "and this"; return {}; };
+    chat.text = "look";
+    await chat.send();
+    expect(chat.text).toBe("and this");
+  });
+
+  test("stop and continue", async () => {
+    await start([], { status: "running" });
+    expect(chat.running).toBe(true);
+    await chat.interrupt();
+    open()[0]!.event("session", { status: "stopped" });
+    expect(chat.ended).toBe(true);
+    await chat.resume();
+    expect(service.actions.map(({ action, value }) => [action, value])).toEqual([["session_interrupt", { sid: "s1" }], ["session_continue", { sid: "s1" }]]);
+  });
+
+  test("a new threshold shows at once; when the service refuses it, the old one comes back", async () => {
+    await start([event({ kind: "usage", context: 50_000, window: 1_000_000 })], { compact: true, window: 200_000 });
+    let refuse = (_: Response) => undefined as void;
+    service.action = () => new Promise((resolve) => (refuse = resolve));
+    const choice = chat.setWindow(500_000);
+    expect(chat.context?.percent).toBe(10);
+    await settle();
+    refuse(json({ error: "no" }, 409));
+    await choice;
+    expect(chat.context?.percent).toBe(25);
+    service.action = () => ({});
+    await chat.setWindow(500_000);
+    expect(service.actions.at(-1)).toMatchObject({ action: "session_window", value: { sid: "s1", tokens: 500_000 } });
+    expect(chat.context?.percent).toBe(10);
+  });
+});

@@ -22,7 +22,7 @@ Node 24. All commands run in `panel/`, after `npm ci`.
 | `npm test` | Vitest |
 | `npm run build` | the page in `dist/`, then its check: placeholders, nonces, no inline script, no `eval` |
 | `npm run build-storybook` | Storybook in `storybook-static/` |
-| `npm run fixtures` | captures `src/fixtures/*.ts` from the demo panel again |
+| `npm run fixtures` | captures `src/fixtures/*.ts` from the demo panel again: the states and the history of a chat |
 
 Start the demo panel first, from the root of the repository:
 
@@ -73,20 +73,28 @@ The dev server asks the backend for the page on each load and puts its token, mo
 | `settings` | `SettingsPage`; `SettingsWindows` for the wizard of the first run |
 | `limits` | `LimitsCard`, at the bottom of the left column |
 | `project-settings` | `ProjectSettingsWindow`, `openProjectSettings` |
-| `console` | `ConsoleTabs`, `ConsoleBody`, `ConsoleRail`, `ConsoleWindows`, `ConsoleWindow` for `/terminal/<id>`, `openSession`, `openCoordinator` |
+| `console` | `ConsoleTabs`, `ConsoleBody`, `ConsoleRail`, `ConsoleWindows`, `ConsoleWindow` for `/terminal/<id>`, `openSession`, `openProjectChat`, `openCoordinator`, `openedSession` |
 
 Good to know:
 
 - A page is mounted when its tab opens for the first time and then stays, hidden. To load something only while the page is visible, look at
   `ui.tab`.
 - `stepCounts` gives the numbers in the header, over the right column and on the strip. It must count what `CurrentSteps` shows.
-- `openSession` and `openCoordinator` also open the drawer (`ui.drawer = true`) when the window is narrow.
+- `openSession`, `openProjectChat` and `openCoordinator` make the console visible from everywhere: `ui.console = true`, the strip expands, and in
+  a narrow window the drawer opens. A tab that opens by itself (after a reload, after a restart of the service) changes none of these.
+- `openedSession(panel, project, task)` is reactive: the `key` of the session that the tab of the task shows, or "".
+- `ui.console` has two writers: the buttons of the frame and the console section. The section follows a change of the frame: it saves it, takes
+  the console off the place of the board and gives it the focus.
 - `actions.act({ action: "open_session", … })` opens the external terminal, not the console of the panel.
 - `Escape` closes the drawer, but not inside `data-console`: there it is a key of the session. Menus and windows of the kit keep their
   own `Escape`.
+- Event streams, sockets and the channel between windows go through `panel.connections`, not through `EventSource` and `WebSocket` directly. In a
+  test or a story `FakeConnections` from `src/fixtures/connections.ts` takes their place.
+- xterm.js is a chunk of its own and loads with the first terminal. Its licences are in `src/sections/console/terminal/licenses`.
 - `src/sections/NotPorted.svelte` and `not-ported.ts` mark what is missing. The last section task deletes them.
 
 ## Stories
 
 `*.stories.svelte` with `defineMeta` from `@storybook/svelte-vite`. The toolbar has the theme, the language and the mode. A story of a section makes its
-panel with `fakePanel` and `fixture` from `src/fixtures`: see `src/frame/FrameStage.svelte`.
+panel with `fakePanel` and `fixture` from `src/fixtures`: see `src/frame/FrameStage.svelte`,
+and `src/sections/console/stories` for terminals and chats with ready output.

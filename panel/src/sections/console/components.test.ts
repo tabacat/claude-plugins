@@ -1,0 +1,225 @@
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
+import { tick } from "svelte";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { chatFixture } from "../../fixtures/index.ts";
+import { setLang } from "../../lib/lang.svelte.ts";
+import Frame from "../../frame/Frame.svelte";
+import { Chat } from "./chat/chat.svelte.ts";
+import ChatView from "./chat/ChatView.svelte";
+import { openSession } from "./index.ts";
+import { event, history, resetPage, Service, settle, terminal } from "./testing/service.ts";
+import { terminals } from "./testing/xterm.ts";
+import Lightbox from "./terminal/Lightbox.svelte";
+
+vi.mock("./terminal/xterm.ts", () => import("./testing/xterm.ts"));
+
+beforeEach(() => {
+  resetPage();
+  setLang("en");
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe("the console on the page", () => {
+  let service: Service;
+  const strip = () => screen.getByRole("tablist", { name: "Consoles" });
+  const tabs = () => within(strip()).getAllByRole("tab");
+  const names = () => tabs().map((tab) => tab.dataset.key!.split("|").at(-1));
+  const menuItem = (name: string) => fireEvent.click(screen.getByRole("menuitem", { name }));
+
+  async function open() {
+    service = new Service();
+    service.terminals = ["cache-cart-totals", "csv-export", "dark-mode"].map((task) => terminal(`t-${task}`, task));
+    localStorage.setItem("aiflow.consoles", JSON.stringify({ tabs: [], mode: "tabs" }));
+    render(Frame, { panel: service.panel });
+    await settle(500);
+    for (const socket of service.connections.openSockets) socket.accept();
+    await tick();
+  }
+
+  test("a click shows a tab with its terminal, and the terminal takes the focus", async () => {
+    await open();
+    await fireEvent.click(tabs()[1]!);
+    await settle(20);
+    expect(tabs()[1]!.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(terminals[1]!.textarea);
+    expect(terminals.map((term) => term.host.offsetParent !== null)).toEqual([false, true, false]);
+  });
+
+  test("the menu of a tab, by mouse and by keyboard", async () => {
+    await open();
+    await fireEvent.contextMenu(tabs()[2]!);
+    await menuItem("Pin");
+    expect(names()).toEqual(["dark-mode", "cache-cart-totals", "csv-export"]);
+    const last = tabs()[2]!;
+    last.focus();
+    await fireEvent.contextMenu(last); // the menu key does the same
+    await fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(last);
+    await fireEvent.contextMenu(last);
+    await menuItem("Close other tabs");
+    await settle();
+    expect(names()).toEqual(["dark-mode", "csv-export"]);
+    expect(service.closed).toEqual(["t-cache-cart-totals"]);
+    await fireEvent.click(screen.getByRole("button", { name: "Close console csv-export" }));
+    await fireEvent.contextMenu(tabs()[0]!);
+    expect(screen.getByRole("menuitem", { name: "Close other tabs" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("menuitem", { name: "Unpin" })).toBeTruthy();
+  });
+
+  test("the sessions of a task: a choice opens one, Escape goes back to the button", async () => {
+    await open();
+    const button = screen.getByRole("button", { name: /sessions: 2/ });
+    await fireEvent.click(button);
+    await fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(document.activeElement).toBe(button);
+    await fireEvent.click(button);
+    await fireEvent.click(within(screen.getByRole("listbox")).getAllByRole("option")[0]!);
+    await settle();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeTruthy(); // the ended planner
+    expect(service.connections.openSockets).toHaveLength(2);
+  });
+
+  test("“Interrupt” sends Escape to the program", async () => {
+    await open();
+    await fireEvent.click(screen.getByRole("button", { name: "Interrupt" }));
+    expect(service.connections.openSockets[0]!.sent.at(-1)).toBe("\x1b");
+  });
+
+  test("the last closed console leaves the column with a word about it", async () => {
+    await open();
+    for (const button of screen.getAllByRole("button", { name: /^Close console / })) await fireEvent.click(button);
+    expect(screen.getByText("No open sessions")).toBeTruthy();
+  });
+
+  test("a new state leaves the rows of the strip and the terminals in place", async () => {
+    await open();
+    const before = tabs();
+    const hosts = terminals.map((term) => term.host.parentElement);
+    await service.tick();
+    expect(tabs()).toEqual(before);
+    tabs().forEach((tab, i) => expect(tab).toBe(before[i]));
+    expect(terminals.map((term) => term.host.parentElement)).toEqual(hosts);
+  });
+
+  test("the server has no console and opens no connection", async () => {
+    service = new Service({ mode: "server" });
+    render(Frame, { panel: service.panel });
+    await settle(500);
+    expect(document.querySelector("[data-console]")?.textContent ?? "").toBe("");
+    expect(screen.queryByRole("tablist", { name: "Consoles" })).toBeNull();
+    openSession(service.panel, "shop-api", "cache-cart-totals");
+    expect(service.connections.channels).toBe(0);
+    expect(service.connections.sockets).toHaveLength(0);
+    expect(service.calls.some((call) => call.route === "GET /api/terminals")).toBe(false);
+  });
+});
+
+describe("the chat", () => {
+  let service: Service;
+  let chat: Chat;
+  async function open(record = chatFixture()) {
+    service = new Service();
+    service.histories.s1 = record;
+    chat = new Chat(service.panel, "shop-api", "search-suggest");
+    chat.setShown(true);
+    chat.bind("s1");
+    render(ChatView, { chat, role: "worker" });
+    await settle();
+  }
+  afterEach(() => chat.stop());
+  const come = async (one: ReturnType<typeof event>) => {
+    service.connections.openStreams[0]!.event("event", one);
+    await tick();
+  };
+
+  test("a new event leaves the DOM of the other rows", async () => {
+    await open();
+    const rows = () => [...screen.getByRole("log").firstElementChild!.children];
+    const before = rows();
+    await fireEvent.click(screen.getByRole("button", { name: /^read/ }));
+    await come(event({ kind: "text", id: "new", text: "one more", seq: 1000 }));
+    expect(rows()).toHaveLength(before.length + 1);
+    before.forEach((row, i) => expect(rows()[i]).toBe(row));
+    expect(screen.getByRole("button", { name: /^read/ }).getAttribute("aria-expanded")).toBe("true");
+  });
+
+  test("a question of two parts is answered in the card", async () => {
+    await open();
+    await fireEvent.click(screen.getAllByRole("radio")[1]!);
+    expect(screen.queryAllByRole("radio")).toEqual([]);
+    const boxes = screen.getAllByRole("checkbox");
+    await fireEvent.click(boxes[0]!);
+    await fireEvent.click(boxes[2]!);
+    await fireEvent.click(screen.getByRole("button", { name: "Answer" }));
+    await settle();
+    expect(service.actions[0]).toMatchObject({ action: "session_answer", value: { reply: ["По алфавиту", "Товары, Бренды"] } });
+    await come(event({ kind: "answer", ask_id: "que_1", reply: ["По алфавиту", "Товары, Бренды"], seq: 1000 }));
+    expect(screen.queryByRole("button", { name: "Answer" })).toBeNull();
+    expect(screen.getByText("Answer: По алфавиту, Товары, Бренды")).toBeTruthy();
+  });
+
+  test("Enter sends, Shift+Enter does not", async () => {
+    await open(history([], { status: "running" }));
+    const field = screen.getByRole("textbox", { name: "Message to the session" });
+    await fireEvent.input(field, { target: { value: "hello" } });
+    await fireEvent.keyDown(field, { key: "Enter", shiftKey: true });
+    expect(service.actions).toEqual([]);
+    await fireEvent.keyDown(field, { key: "Enter" });
+    await settle();
+    expect(service.actions).toMatchObject([{ action: "session_send", value: { text: "hello" } }]);
+    expect((field as HTMLTextAreaElement).value).toBe("");
+    await fireEvent.click(screen.getByRole("button", { name: "Stop the turn" }));
+    await settle();
+    expect(service.actions).toMatchObject([{}, { action: "session_interrupt" }]);
+  });
+
+  test("the text of a model and of a tool never becomes markup", async () => {
+    const evil = "<img src=x onerror=alert(1)><b>b</b>";
+    await open(history([
+      event({ kind: "user", text: evil }), event({ kind: "text", text: `**${evil}**\n\n\`\`\`\n${evil}\n\`\`\`` }),
+      event({ kind: "tool", id: "t", name: evil, status: "done", output: evil }),
+      event({ kind: "turn_end", reason: "error", error: evil }),
+    ]));
+    await fireEvent.click(document.querySelector("button[aria-expanded]")!);
+    const log = screen.getByRole("log");
+    expect(log.querySelector("img, b b, script")).toBeNull();
+    expect(log.textContent!.split(evil).length - 1).toBeGreaterThanOrEqual(6);
+  });
+
+  test("the window of the context: a threshold, and the focus goes back", async () => {
+    await open();
+    const button = screen.getByRole("button", { name: /context \d+%/ });
+    await fireEvent.click(button);
+    const dialog = screen.getByRole("dialog", { name: "Context of the session" });
+    await fireEvent.click(within(dialog).getByRole("radio", { name: "300K" }));
+    await settle();
+    expect(service.actions).toMatchObject([{ action: "session_window", value: { sid: "s1", tokens: 300_000 } }]);
+    expect(within(dialog).getByRole("radio", { name: "300K" }).getAttribute("aria-checked")).toBe("true");
+    await fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+});
+
+test.each(["Escape", "backdrop", "button"])("a pasted picture closes by the %s and gives the focus back", async (way) => {
+  const before = document.createElement("textarea");
+  document.body.append(before);
+  before.focus();
+  const onclose = vi.fn();
+  const { unmount } = render(Lightbox, { src: "data:image/png;base64,", name: "[Image #1]", onclose });
+  const dialog = screen.getByRole("dialog", { name: "[Image #1]" });
+  await fireEvent.mouseDown(screen.getByRole("img"));
+  expect(onclose).not.toHaveBeenCalled();
+  if (way === "Escape") await fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  else if (way === "backdrop") await fireEvent.mouseDown(dialog);
+  else await fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(onclose).toHaveBeenCalledOnce();
+  unmount();
+  expect(document.activeElement).toBe(before);
+});
