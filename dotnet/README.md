@@ -58,10 +58,14 @@ and the update feed. Linux: `aiflow-<rid>.tar.gz` with the binary alone at its r
 --silent`), check what the install leaves (PATH, the `Run` value, `aiflow://`, the Start menu item) and, on Windows,
 uninstall and check that it is gone and `~/.aiflow` stays.
 
-The job `release` publishes all of it with [`install.sh`](install.sh) and `SHA256SUMS` (`sha256sum` format):
+The job `release` runs after every check of the workflow is green and publishes all of it with
+[`install.sh`](install.sh) and `SHA256SUMS` (`sha256sum` format). Every file gets a build attestation of GitHub (keyless,
+the identity of the workflow run); check a downloaded file with
+`gh attestation verify <file> --repo tabacat/claude-plugins`. The files have no Authenticode signature.
 - a push to `master`: the one GitHub pre-release with the version as its tag and title (`<next stable>-<n>.g<sha7>`, so
-  it is listed with the versions on the releases page); it replaces every previous pre-release (deleted with its tag),
-  is never marked latest, and an older build never replaces the pre-release of a newer commit. `install.sh` finds its
+  it is listed with the versions on the releases page); it replaces every previous pre-release (deleted with its tag
+  after the new one is published), is never marked latest, and an older build never replaces the pre-release of a newer
+  commit. `install.sh` finds its
   tag through the GitHub API; take the script itself from `master`:
   `curl -fsSL https://raw.githubusercontent.com/tabacat/claude-plugins/master/dotnet/install.sh | AIFLOW_CHANNEL=prerelease sh`;
 - a manual run of the workflow `dotnet` on `master` with `stable`: the release `<version>` (tag and title; `app-v<version>`

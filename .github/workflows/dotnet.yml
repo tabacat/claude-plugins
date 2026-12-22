@@ -17,10 +17,11 @@ on:
 permissions:
   contents: read
 
+# Actions are pinned to a commit (the tag in the comment); the Bun version is in holder/.bun-version.
 jobs:
-  # A pull request runs only the checks: build-test, scripts, docker-build and e2e. The release chain (version, publish,
-  # install-linux, install-windows, release, hub-image) runs only on master (a push or a manual run): each job of it has
-  # the same `if`.
+  # A pull request runs only the checks: build-test, scripts, holder, desktop, docker-build and e2e. The release chain
+  # (version, publish, install-linux, install-windows, release, hub-image) runs only on master (a push or a manual run):
+  # each job of it has the same `if`.
 
   # The app version (.github/scripts/app-version.sh): a push to master builds the pre-release
   # <next stable>-<commits>.g<sha7>; a manual run with `stable` builds the stable MAJOR.MINOR.PATCH (the previous stable
@@ -32,7 +33,7 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       channel: ${{ steps.v.outputs.channel }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
           fetch-tags: true
@@ -47,18 +48,21 @@ jobs:
           echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
           echo "aiflow $version ($CHANNEL)" >> "$GITHUB_STEP_SUMMARY"
 
-  # The shell scripts of the release: the version and install.sh, each in a temporary folder.
+  # The shell scripts of the release: the version, install.sh and the pre-release, each in a temporary folder.
   scripts:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - name: app-version.sh
         run: bash .github/scripts/tests/app-version.sh
 
       - name: install.sh
         run: bash .github/scripts/tests/install-sh.sh
+
+      - name: publish-prerelease.sh
+        run: bash .github/scripts/tests/publish-prerelease.sh
 
   build-test:
     strategy:
@@ -73,9 +77,9 @@ jobs:
       run:
         working-directory: dotnet
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           global-json-file: dotnet/global.json
 
@@ -115,9 +119,11 @@ jobs:
         working-directory: holder
         shell: bash
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: holder/.bun-version
 
       - run: bun install --frozen-lockfile --omit=optional
       - run: bun test
@@ -139,9 +145,9 @@ jobs:
       run:
         working-directory: desktop
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
@@ -192,9 +198,9 @@ jobs:
       run:
         working-directory: dotnet
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           global-json-file: dotnet/global.json
 
@@ -210,7 +216,9 @@ jobs:
 
       # The session holder beside the app: holder/aiflow-holder(.exe). HolderInstall copies it into ~/.aiflow/holder/
       # before a session starts it.
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: holder/.bun-version
 
       - name: Session holder
         shell: bash
@@ -261,7 +269,7 @@ jobs:
 
       # The window shell (desktop/) goes into the package as current\desktop\aiflow-desktop.exe next to aiflow.exe:
       # ServiceState.OpenWindow and the tray open the window through it when it is there.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         if: matrix.rid == 'win-x64'
         with:
           node-version: 24
@@ -310,7 +318,7 @@ jobs:
           tar -czf "out/aiflow-${{ matrix.rid }}.tar.gz" -C "publish/${{ matrix.rid }}" "${{ matrix.exe }}" \
             "holder/${{ matrix.holder }}"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: aiflow-${{ matrix.rid }}
           path: dotnet/out/*
@@ -325,12 +333,12 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           sparse-checkout: dotnet/install.sh
           sparse-checkout-cone-mode: false
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: aiflow-linux-x64
           path: rel
@@ -362,7 +370,7 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: aiflow-win-x64
           path: rel
@@ -436,15 +444,16 @@ jobs:
 
   # The GitHub release with the Velopack files of Windows, the Linux archives, install.sh and SHA256SUMS.
   # - A push to master: the one pre-release with the tag and the title <version>; it replaces the previous ones
-  #   (deleted with their tags) and is never marked latest. install.sh of the channel is taken from master (raw) and
-  #   finds the tag of the pre-release through the GitHub API.
+  #   (deleted with their tags after it is published) and is never marked latest. install.sh of the channel is taken
+  #   from master (raw) and finds the tag of the pre-release through the GitHub API.
   # - A manual run with `stable`: the release <version> (tag and title), marked latest (install.sh is taken from
   #   releases/latest), then the hub image of that version.
   # The build-* releases of the earlier delivery are deleted with their tags. One release job at a time: a later push
   # waits instead of cancelling, and an older build never replaces the pre-release of a newer commit.
   release:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
-    needs: [version, build-test, scripts, publish, install-linux, install-windows]
+    # Every check of this workflow: a red one publishes nothing.
+    needs: [version, build-test, scripts, holder, desktop, docker-build, e2e, publish, install-linux, install-windows]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
@@ -453,6 +462,9 @@ jobs:
     permissions:
       contents: write
       pull-requests: read
+      # The attestations of the release files.
+      id-token: write
+      attestations: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -460,12 +472,12 @@ jobs:
       CHANNEL: ${{ needs.version.outputs.channel }}
     steps:
       # The full history and the tags: the notes cover the commits since the previous release tag.
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
           fetch-tags: true
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: aiflow-*
           path: release
@@ -503,37 +515,17 @@ jobs:
           } > notes.md
           cat notes.md
 
-      # The pre-release: the tag and the title are the version (a version-shaped tag lists with the versions on the
-      # releases page; never `v*`: that publishes the hub image). Skipped when an existing pre-release has a newer commit
-      # of master (this build is older), else every existing pre-release (any tag, also the legacy `prerelease`) is
-      # deleted with its tag and the new one is created. They are found by isPrerelease, never by the list order.
-      # Never --latest.
+      # Build provenance of every release file, signed with the identity of this workflow run (no key or secret):
+      # gh attestation verify <file> --repo <owner>/<repo>.
+      - name: Attest the release files
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release/*
+
+      # The new pre-release first, then the previous ones are deleted (the rules are in the script).
       - name: Publish the pre-release
         if: env.CHANNEL == 'prerelease'
-        run: |
-          set -euo pipefail
-          git fetch --force --tags origin 2>/dev/null || true
-          old_tags=$(gh release list --limit 1000 --json tagName,isPrerelease --jq '.[] | select(.isPrerelease) | .tagName')
-          for t in $old_tags; do
-            old=$(git rev-list -n 1 "refs/tags/$t" 2>/dev/null || true)
-            if [ -n "$old" ] && [ "$old" != "$GITHUB_SHA" ] && git merge-base --is-ancestor "$GITHUB_SHA" "$old"; then
-              echo "the pre-release $t already has the newer commit $old: $VERSION is not published" | tee -a "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
-          done
-          for t in $old_tags $VERSION; do
-            if gh release view "$t" >/dev/null 2>&1; then
-              gh release delete "$t" --cleanup-tag --yes
-            fi
-          done
-          # A stray tag of the legacy fixed name or of a re-run, without a release.
-          for t in prerelease "$VERSION"; do
-            if git ls-remote --exit-code --tags origin "refs/tags/$t" >/dev/null 2>&1; then
-              git push origin ":refs/tags/$t"
-            fi
-          done
-          gh release create "$VERSION" release/* --prerelease --latest=false --target "$GITHUB_SHA" \
-            --title "$VERSION" --notes-file notes.md
+        run: bash .github/scripts/publish-prerelease.sh "$VERSION" release notes.md
 
       # The stable release: the tag and the title are the bare version (2.3.0), the same as the hub image tag.
       - name: Publish the stable release
@@ -574,7 +566,7 @@ jobs:
   docker-build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       # Build only: no push, no registry login. The context is the repository root (the texts of plugins/aiflow/).
       - name: Docker build
@@ -590,7 +582,7 @@ jobs:
     env:
       E2E_SERVER_IMAGE: aiflow-e2e-hub:${{ github.run_id }}-${{ github.run_attempt }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
 
