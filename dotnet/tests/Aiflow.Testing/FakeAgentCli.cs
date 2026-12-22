@@ -100,10 +100,10 @@ public sealed class FakeAgentCli
     public string OpencodeVersion { get; set; } = "1.19.5";
 
     /// <summary>The answer of <c>agy --version</c>.</summary>
-    public string AgyVersion { get; set; } = "agy 1.2.0";
+    public string AgyVersion { get; set; } = "agy 1.6.1";
 
     /// <summary>The answer of <c>agy --help</c>.</summary>
-    public string AgyHelp { get; set; } = "  --input-format string   text or stream-json\n  --output-format string  text, json or stream-json";
+    public string AgyHelp { get; set; } = "Commands:\n  acp     Run as an Agent Client Protocol agent\n  models  List the models";
 
     /// <summary>The CLI the user added prints its session id (<c>session: &lt;id&gt;</c>).</summary>
     public bool PrintSession { get; set; } = true;

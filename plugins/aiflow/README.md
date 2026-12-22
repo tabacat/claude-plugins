@@ -845,10 +845,10 @@ CLI: a wake, stop, attach or removal uses that CLI even after the setting change
 example the planner on Codex, the worker on Claude Code); a new setting applies from the next new session.
 
 On opencode (2 or 1), Codex, Antigravity CLI, Qwen Code and Cursor CLI a small program, `aiflow-holder`, holds the
-session: it runs its own `opencode serve`, `codex app-server`, `agy` process in stream-json mode, `qwen --acp` or
-`cursor-agent acp`, writes every message, tool call and
+session: it runs its own `opencode serve`, `codex app-server`, `qwen --acp`, `cursor-agent acp`
+or `agy acp`, writes every message, tool call and
 question into one event log and keeps working when the aiflow service restarts. An amendment to a working session
-goes into it at once (on Codex into the running turn; Antigravity CLI, Qwen Code and Cursor CLI: see below). A question of the agent (a permission or a choice) puts the session in the state "waiting" until
+goes into it at once (on Codex and Antigravity CLI into the running turn; Qwen Code and Cursor CLI: see below). A question of the agent (a permission or a choice) puts the session in the state "waiting" until
 it gets an answer, and the answer goes back into the same turn. A session without messages for
 `session_idle_minutes` (30 by default) closes; the next message opens it again on the same conversation. Outside
 the panel `aiflow session-events <sid> --follow` shows the session read-only.
@@ -870,8 +870,8 @@ Limitations on Codex:
   with its version and the error of the server.
 
 Qwen Code, Antigravity CLI and Cursor CLI share the worktree, the wake at the end of a turn and the panel with Codex.
-Nothing is written into your home folder. Qwen Code and Cursor CLI speak the Agent Client Protocol (ACP); both are not
-yet tried on a real install. A message sent during a turn goes to the agent after that turn. They keep the login of the
+Nothing is written into your home folder. All three speak the Agent Client Protocol (ACP) and are not yet
+tried on a real install. On Qwen Code and Cursor CLI a message sent during a turn goes to the agent after that turn. They keep the login of the
 CLI itself: when it is missing, the session fails with the command that logs you in.
 - Qwen Code: the holder runs `qwen --acp --approval-mode <mode>`. The mode of the session gives the approval mode:
   `bypassPermissions` → `yolo`, `acceptEdits` → `auto-edit`, `plan` → `plan`, else `default`; what the mode does not
@@ -884,14 +884,15 @@ CLI itself: when it is missing, the session fails with the command that logs you
   session folder. The allow rules of the session are written into `.cursor/cli.json` of the worktree, which goes into
   `.git/info/exclude`. aiflow refuses to start when git tracks that file; the removal of a session takes only its own
   rules out. No aiflow hooks: no search guard and no write boundary.
-- Antigravity CLI (`agy` 1.1.1 or newer, with `--input-format stream-json`): the holder runs one
-  `agy --input-format stream-json --output-format stream-json` per session and sends each message on its input; a
-  new holder continues with `--conversation <id>`. Outside the panel `aiflow session-events <sid> --follow` shows
-  the session. `plan` runs as `--mode plan`, every other mode with `--dangerously-skip-permissions`: agy asks no
-  questions, and a call that its policy refuses shows as a notice in the conversation. agy takes a message only
-  between turns, so an amendment to a working session comes through the inbox hook (or the next message). A turn
-  that sends nothing for 20 minutes ends as failed. The rules open the first message (long rules: the message names
-  their file). The aiflow hooks and MCP server are the group `aiflow` of `.agents/hooks.json` and
+- Antigravity CLI (`agy` 1.5.31 or newer, with the command `acp`): the holder runs `agy acp`. The mode of the session
+  selects what agy asks: `acceptEdits` → `accept-edits`, `plan` → `plan`, else `default`; `bypassPermissions` runs
+  with `--dangerously-skip-permissions` and asks nothing. The `permissions` rules of your own agy settings also count.
+  A request waits for your answer in the panel with no time limit; words sent instead of an answer refuse the action
+  and go into the same turn. A message to a working session goes into its turn. The model and the effort must be ones
+  that agy offers, else the session fails and names what it offers. A session of an older aiflow goes on by its id;
+  when agy does not know it, a new conversation starts and the chat says so. Without a login the session fails: run
+  `agy acp --login` once. When agy does not trust the folder, open the folder once in `agy` and confirm it. The rules
+  open the first message (long rules: the message names their file). The aiflow hooks and MCP server are the group `aiflow` of `.agents/hooks.json` and
   `.agents/mcp_config.json` in the working folder: aiflow merges the group (your groups stay), adds both files to
   `.git/info/exclude` unless the project tracks them, and the hooks have no opinion outside an aiflow session.
   Antigravity CLI cannot be the reviewer (it has no read-only one-shot run); the panel and the settings refuse it.

@@ -23,7 +23,8 @@ export type Turn = (agent: FakeAcp, prompt: string) => Promise<string> | string;
 
 /**
  * A fake ACP agent on the other end of the holder's lines. It answers `initialize`, `authenticate`, `session/new`,
- * `session/load` and `session/prompt`; `turn` plays a prompt, `session/cancel` ends a turn that waits in `cancelled`.
+ * `session/load`, `session/resume`, the settings of a session and `session/prompt`; `turn` plays a prompt (also one that
+ * comes during another), `session/cancel` ends the turns that wait in `cancelled`.
  */
 export class FakeAcp {
   readonly seen: { id?: number | string; method: string; params: Obj }[] = [];
@@ -32,6 +33,9 @@ export class FakeAcp {
   capabilities: Obj = { loadSession: true };
   authMethods: Obj[] = [];
   session = "acp_1";
+  /** What `session/new`, `session/load` and `session/resume` tell besides the id: `modes`, `configOptions`. */
+  opened: Obj = {};
+  private playing = 0;
   private toHolder: (line: string) => void = () => {};
   private next = 100;
   private readonly calls = new Map<number, (message: Obj) => void>();
@@ -52,17 +56,28 @@ export class FakeAcp {
       authMethods: this.authMethods,
     }));
     this.routes.set("authenticate", () => ({}));
-    this.routes.set("session/new", () => ({ sessionId: this.session }));
-    this.routes.set("session/load", (p) => {
-      this.session = String(p.sessionId);
-      return {};
-    });
-    this.routes.set("session/prompt", async (p) => {
-      this.cancelled = new Promise((resolve) => {
-        this.cancel = resolve;
+    this.routes.set("session/new", () => ({ sessionId: this.session, ...this.opened }));
+    for (const method of ["session/load", "session/resume"]) {
+      this.routes.set(method, (p) => {
+        this.session = String(p.sessionId);
+        return this.opened;
       });
+    }
+    this.routes.set("session/set_mode", () => ({}));
+    this.routes.set("session/set_config_option", () => ({ configOptions: this.opened.configOptions ?? [] }));
+    this.routes.set("session/prompt", async (p) => {
+      if (this.playing === 0) {
+        this.cancelled = new Promise((resolve) => {
+          this.cancel = resolve;
+        });
+      }
       const block = (p.prompt as { text: string }[])[0];
-      return { stopReason: await this.turn(this, block.text) };
+      this.playing += 1;
+      try {
+        return { stopReason: await this.turn(this, block.text) };
+      } finally {
+        this.playing -= 1;
+      }
     });
   }
 
@@ -106,6 +121,11 @@ export class FakeAcp {
       toolCall,
       options: options.map(([optionId, kind]) => ({ optionId, name: optionId, kind })),
     });
+  }
+
+  /** Withdraws the last request of the agent. */
+  withdraw(): void {
+    this.notify("$/cancel_request", { requestId: this.next - 1 });
   }
 
   private fromHolder(line: string): void {

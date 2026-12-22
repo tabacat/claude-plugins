@@ -14,11 +14,13 @@ this map:
   check.
 - `$CLAUDE_JOB_DIR` is set: it is your folder for temporary files, as in the rules.
 - `aiflow` commands (`aiflow report`, `aiflow review`, `aiflow reply`, …) work the same. Run them in the shell.
-- Nothing asks for approval and there is no write sandbox: the write fence of aiflow refuses files outside the task,
-  and the search guard is off. Follow the rules even when nothing stops you.
+- A command or a write can need the approval of the user (it depends on the mode of the session): the tool call waits
+  until the user answers, also for a long time. A refusal is an answer: do not try the same action another way. Words of
+  the user after a refusal come as a new message. The write fence of aiflow refuses files outside the task; the search
+  guard is off. Follow the rules even when nothing stops you.
 - aiflow keeps its hooks and its MCP server in `.agents/hooks.json` and `.agents/mcp_config.json` of the working copy
   (the group `aiflow`). Never stage or commit these two files, and never change the `aiflow` group in them.
 - The session is one long conversation: each message of aiflow or of the user comes as a new message in it, also
-  after a pause. A message that arrives while you work comes through the hook, in the result of a tool call.
+  after a pause. A message can arrive while you work: take it into account and go on with the task.
 - A turn ends when you stop answering. Before that, send the report that the rules require: without it the queue does
   not know the result.
