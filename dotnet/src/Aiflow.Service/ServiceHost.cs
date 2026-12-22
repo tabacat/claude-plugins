@@ -423,6 +423,7 @@ public sealed class ServiceHost : IEventSink
         Console.CancelKeyPress += OnCancel;
         AppDomain.CurrentDomain.ProcessExit += OnExit;
         var (meterStore, meterWarmer) = StartMeter(home);
+        ServiceClient.RestrictTokens();
         Panel = new PanelHost(this);
         ServiceChannel? channel = null;
         try
@@ -578,7 +579,9 @@ public sealed class ServiceHost : IEventSink
 
     /// <summary>
     /// The answer of the pipe (<see cref="ServiceChannel"/>): <c>ping</c> → this service; <c>show</c> → the window of the
-    /// address (the panel without one) through <see cref="ServiceSeams.OpenWindow"/>; <c>stop</c> → the normal end.
+    /// address (the panel without one) through <see cref="ServiceSeams.OpenWindow"/>; <c>panel_link</c> → the one-time
+    /// sign-in link of the panel address (<see cref="ServiceState.SignInLink"/>), for the desktop shell; <c>stop</c> → the
+    /// normal end.
     /// </summary>
     public JsonObject Answer(JsonObject request)
     {
@@ -609,6 +612,11 @@ public sealed class ServiceHost : IEventSink
                 }
 
                 return Show(url);
+            case "panel_link":
+                var page = Py.AsString(request["url"]) is { Length: > 0 } asked ? asked : ServiceState.PanelUrl(ServiceState.Info());
+                return page.Length == 0
+                    ? ServiceChannel.Error("the panel is turned off")
+                    : new JsonObject { ["ok"] = true, ["url"] = ServiceState.SignInLink(page) };
             case "hurry":
                 // a local event (a session turn, a review, a queue command): pass that project at once. An unknown
                 // root is not hurried; the reply says so.

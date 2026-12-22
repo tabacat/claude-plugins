@@ -68,6 +68,7 @@ public sealed class McpProjects(ServiceClient service, IPanelLinks? links = null
         {
             using var http = handler is null ? new HttpClient() : new HttpClient(handler, disposeHandler: false);
             http.Timeout = PanelTimeout;
+            http.DefaultRequestHeaders.Add("X-Aiflow-Token", ServiceClient.PanelToken());
             var bytes = http.GetByteArrayAsync(url.TrimEnd('/') + "/api/state").GetAwaiter().GetResult();
             var text = new UTF8Encoding(false, true).GetString(bytes);
             var list = (PyJson.Parse(text) as JsonObject ?? throw new InvalidOperationException("not an object"))["projects"] as JsonArray;

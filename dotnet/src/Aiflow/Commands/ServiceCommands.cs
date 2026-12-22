@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using Aiflow.Args;
 using Aiflow.Core;
+using Aiflow.Server.Modes;
 using Aiflow.Server.Panel.Demo;
 using Aiflow.Service;
 using Aiflow.Service.Desktop;
@@ -53,7 +54,8 @@ public static class ServiceCommands
             // the shell outside the tree of the service: aiflow down leaves the window open
             OpenWindow = url => ServiceState.OpenWindow(url, installedApp, Launcher.ShellOpen, desktop: desktop, aiflowExe: executable,
                 startShell: command => OperatingSystem.IsWindows()
-                    && Autostart.StartWmi(places, ServiceState.CommandLine(command), places.Home())),
+                    && Autostart.StartWmi(places, ServiceState.CommandLine(command), places.Home()),
+                signIn: ServiceState.SignInLink),
             RecordPass = startedAt => NodeFiles.RecordPass(startedAt, c.Clock),
             StartNode = NodeClient.ForHost,
             NodeView = NodeCli.SettingsView,
@@ -235,13 +237,23 @@ public static class ServiceCommands
             + "Оно появится в меню «Пуск» со своим значком и окном.",
             "Install the app: in the panel that opens, press \"Install the app\" (Edge or Chrome). "
             + "It appears in the Start menu with its own icon and window."));
-        if (!noOpen)
+        // the tab signs its browser in: the app installed from it opens signed in too
+        var link = new PanelSignIn(ServiceClient.PanelToken()).Link(url);
+        if (noOpen)
         {
-            seams.ShellOpen(url); // a normal tab: a window without the address bar does not offer the install
+            PrintSignIn(c, link);
+        }
+        else
+        {
+            seams.ShellOpen(link); // a normal tab: a window without the address bar does not offer the install
         }
 
         return 0;
     }
+
+    // the sign-in link for a browser that aiflow does not open itself
+    private static void PrintSignIn(CliContext c, string link) =>
+        c.Print(Lang.L("Вход в браузере (одноразовая ссылка, действует 5 минут): ", "Sign in to a browser (one-time link, works for 5 minutes): ") + link);
 
     /// <summary>
     /// <c>cmd_url</c>: an <c>aiflow://…</c> address, the click or a button of a system notification (the system starts it,
@@ -334,7 +346,8 @@ public static class ServiceCommands
     /// <summary>
     /// <c>cmd_ui</c>: the panel of the service (it is started when needed), or with <c>--port</c> and no service a panel
     /// of this project only in the foreground; <c>--stop</c> stops that one. Outside a repository only the panel of the
-    /// service: there is no project for a panel of its own.
+    /// service: there is no project for a panel of its own. Without <c>--open</c> it also prints the one-time sign-in link
+    /// for a browser.
     /// </summary>
     public static int Ui(RootlessContext r)
     {
@@ -373,9 +386,15 @@ public static class ServiceCommands
                         : Lang.L("выключена (ui_port: 0 в ~/.aiflow/config.json)", "turned off (ui_port: 0 in ~/.aiflow/config.json)")));
             }
 
-            var where = c.Args.Flag("open") ? state.Show(url) : string.Empty;
+            var open = c.Args.Flag("open");
+            var where = open ? state.Show(url) : string.Empty;
             c.Print(Lang.L("Панель aiflow: ", "aiflow panel: ") + url
                 + (where.Length > 0 ? Lang.L($" (открыта: {where})", $" (opened: {where})") : string.Empty));
+            if (!open)
+            {
+                PrintSignIn(c, new PanelSignIn(ServiceClient.PanelToken()).Link(url));
+            }
+
             return 0;
         }
 
@@ -395,7 +414,9 @@ public static class ServiceCommands
         }
 
         using var stop = new ManualResetEventSlim(false);
-        var app = PanelHost.Build(ServiceClient.PanelToken(), own, service: false, () => [root!], c.Clock, host: null,
+        ServiceClient.RestrictTokens();
+        var token = ServiceClient.PanelToken();
+        var app = PanelHost.Build(token, own, service: false, () => [root!], c.Clock, host: null,
             sessions: new SessionCache(seams), seams: seams);
         app.StartAsync().GetAwaiter().GetResult();
         var pidFile = Path.Combine(store.Runs, "ui.pid");
@@ -405,10 +426,16 @@ public static class ServiceCommands
             var address = $"http://127.0.0.1:{own}/";
             c.Print(Lang.L($"Панель aiflow: {address}  (остановить: Ctrl+C или aiflow ui --stop)",
                 $"aiflow panel: {address}  (to stop: Ctrl+C or aiflow ui --stop)"));
+            var link = new PanelSignIn(token).Link(address);
+            if (!c.Args.Flag("open"))
+            {
+                PrintSignIn(c, link);
+            }
+
             c.Stdout.Flush();
             if (c.Args.Flag("open"))
             {
-                seams.OpenWindow(address);
+                seams.OpenWindow(link); // no service knows this panel: the link is ready
             }
 
             void OnCancel(object? sender, ConsoleCancelEventArgs e)
