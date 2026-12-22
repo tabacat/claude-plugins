@@ -11,7 +11,7 @@ internal sealed class UpdateActions(PanelContext context)
 {
     private readonly PanelContext _c = context;
 
-    /// <summary><c>_version</c>: the app of this machine; only the local panel may update it.</summary>
+    /// <summary>The app of this machine; only the local panel may update it.</summary>
     internal JsonObject Version(string origin)
     {
         var info = _c.Seams.VersionInfo();

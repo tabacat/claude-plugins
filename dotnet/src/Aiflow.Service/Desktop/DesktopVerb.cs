@@ -19,10 +19,10 @@ public sealed record DesktopVerbSeams
     /// <summary>Starts the child and waits for it; → its exit code.</summary>
     public Func<DesktopChild, int> Spawn { get; init; } = DesktopVerb.SpawnAndWait;
 
-    /// <summary><c>os.environ.get</c>.</summary>
+    /// <summary>Reads an environment variable of this process.</summary>
     public Func<string, string?> Variable { get; init; } = Environment.GetEnvironmentVariable;
 
-    /// <summary>The environment of the child before the variables of the launcher (<c>claude_env()</c>).</summary>
+    /// <summary>The environment of the child (<see cref="ClaudeEnv.Env"/>); the verb adds its own PATH.</summary>
     public Func<Dictionary<string, string>> Environ { get; init; } = () => ClaudeEnv.Env();
 
     /// <summary>The aiflow home.</summary>
@@ -109,7 +109,7 @@ public static class DesktopVerb
             return seams.Spawn(new DesktopChild([exe, .. verbArgs], home, env, log));
         }
 
-        // stdout is the MCP channel: the engine line goes to stderr, the Claude app writes it to the server log
+        // stdout is the MCP channel: the binary line goes to stderr, the Claude app writes it to the server log
         stderr.Write($"aiflow mcp: {exe} {BuildInfo.Current}\n");
         stderr.Flush();
         return seams.Spawn(new DesktopChild([exe, .. verbArgs], Directory.GetCurrentDirectory(), env, null));

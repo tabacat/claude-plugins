@@ -7,13 +7,12 @@ using Aiflow.Core;
 namespace Aiflow.Service.Actions;
 
 /// <summary>
-/// The cleaned snapshot of the projects for the server (<c>DROP_KEYS</c>, <c>SECRET_CONFIG_RE</c>, <c>sanitize</c>,
-/// <c>remote_projects</c>, <c>remote_state</c>, <c>zulu</c> of <c>aiflow_actions.py</c>): what leaves the machine has no
-/// paths, no tokens and no commands of the project.
+/// The cleaned snapshot of the projects for the server: what leaves the machine has no paths, no tokens and no commands
+/// of the project.
 /// </summary>
 public static partial class RemoteState
 {
-    /// <summary><c>DROP_KEYS</c>: keys removed at any depth.</summary>
+    /// <summary>Keys removed at any depth.</summary>
     public static readonly IReadOnlySet<string> DropKeys = new HashSet<string>(StringComparer.Ordinal)
     {
         "root", "env", "test_command", "worktree_setup", "after_merge", "step_scripts", "scripts_pending", "panel_token",
@@ -21,14 +20,13 @@ public static partial class RemoteState
     };
 
     /// <summary>
-    /// <c>SECRET_CONFIG_RE</c>: a <c>config</c> event whose text carries the test command or the worktree setup; only its
-    /// name stays.
+    /// A <c>config</c> event whose text carries the test command or the worktree setup; only its name stays.
     /// </summary>
     [GeneratedRegex(@"^(команда тестов|test command|подготовка рабочей копии|worktree setup)\s*:", RegexOptions.IgnoreCase)]
     public static partial Regex SecretConfigRegex();
 
     /// <summary>
-    /// <c>sanitize</c>: <paramref name="value"/> without what does not leave the machine: the paths (the project root →
+    /// <paramref name="value"/> without what does not leave the machine: the paths (the project root →
     /// <c>&lt;project&gt;</c>, the home folder → <c>~</c>), the keys of <see cref="DropKeys"/> at any depth and the values in
     /// the <c>config</c> events of the test command and the worktree setup. <paramref name="home"/>: the home folder
     /// (null: this user's).
@@ -44,8 +42,8 @@ public static partial class RemoteState
         Clean(value, PathRules(roots, home ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
 
     /// <summary>
-    /// <c>remote_projects</c>: the projects the server sees, cleaned: all but the initialized ones with
-    /// <c>"remote": false</c> in <c>.aiflow/config.json</c>.
+    /// The projects the server sees, cleaned: all but the initialized ones with <c>"remote": false</c> in
+    /// <c>.aiflow/config.json</c>.
     /// </summary>
     public static JsonArray RemoteProjects(IEnumerable<KeyValuePair<string, Store>> stores, Func<string, Store, JsonObject> projectState,
         string? home = null)
@@ -67,7 +65,7 @@ public static partial class RemoteState
     /// <summary>The project is closed to the server: <c>"remote": false</c> in its config.</summary>
     public static bool Hidden(Store store) => store.Config()["remote"] is JsonValue v && v.GetValueKind() == JsonValueKind.False;
 
-    /// <summary><c>remote_state</c>: the snapshot of the node for <c>PUT /node/v1/state</c>.</summary>
+    /// <summary>The snapshot of the node for <c>PUT /node/v1/state</c>.</summary>
     public static JsonObject State(IEnumerable<KeyValuePair<string, Store>> stores, Func<string, Store, JsonObject> projectState,
         long seq, TimeProvider? clock = null, string? home = null) => new()
         {
@@ -78,10 +76,10 @@ public static partial class RemoteState
             ["projects"] = RemoteProjects(stores, projectState, home),
         };
 
-    /// <summary><c>zulu</c>: <c>%Y-%m-%dT%H:%M:%SZ</c> in UTC.</summary>
+    /// <summary>The time as <c>YYYY-MM-DDTHH:MM:SSZ</c> in UTC.</summary>
     public static string Zulu(DateTimeOffset t) => t.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
 
-    /// <summary><c>_path_re</c>: the replacements of the paths, the longest first; case-insensitive on Windows.</summary>
+    /// <summary>The replacements of the paths, the longest first; case-insensitive on Windows.</summary>
     private static List<(Regex Rx, string Replacement)> PathRules(IEnumerable<string> roots, string home)
     {
         var pairs = new List<(string Text, string Replacement)>();

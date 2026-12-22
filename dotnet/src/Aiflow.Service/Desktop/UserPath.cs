@@ -65,7 +65,7 @@ public static class UserPath
     /// <summary>Two Windows paths name the same folder: case and separators ignored, no separator at the end.</summary>
     public static bool Same(string a, string b) => NormCase(a.TrimEnd('\\', '/')) == NormCase(b.TrimEnd('\\', '/'));
 
-    // os.path.normcase of Windows: lower case with backslashes
+    // a Windows path for a comparison: lower case with backslashes
     private static string NormCase(string path) => path.Replace('/', '\\').ToLowerInvariant();
 
     [SupportedOSPlatform("windows")]

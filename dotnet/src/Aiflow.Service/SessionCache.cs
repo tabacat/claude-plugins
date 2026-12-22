@@ -13,10 +13,10 @@ namespace Aiflow.Service;
 /// </summary>
 public sealed class SessionCache(ServiceSeams seams) : ISessionCache
 {
-    /// <summary><c>SESSIONS_TTL</c>: sessions older than this are read again.</summary>
+    /// <summary>Sessions older than this are read again.</summary>
     public static readonly TimeSpan SessionsTtl = TimeSpan.FromSeconds(3);
 
-    /// <summary><c>STALE_WAIT</c>: how long a request waits for stale sessions.</summary>
+    /// <summary>How long a request waits for stale sessions.</summary>
     public static readonly TimeSpan StaleWait = TimeSpan.FromSeconds(3);
 
     private static readonly object RepoUrlsGate = new();
@@ -76,7 +76,7 @@ public sealed class SessionCache(ServiceSeams seams) : ISessionCache
         /// <summary>A refresh in the background has ended (also when there is none).</summary>
         public ManualResetEventSlim Done => _done;
 
-        /// <summary><c>refresh</c>: a refresh in the background when the sessions are stale; one at a time.</summary>
+        /// <summary>Starts a refresh in the background when the sessions are stale; one at a time.</summary>
         public void Refresh()
         {
             lock (_gate)
@@ -92,7 +92,7 @@ public sealed class SessionCache(ServiceSeams seams) : ISessionCache
             new Thread(Load) { IsBackground = true, Name = "aiflow-sessions" }.Start();
         }
 
-        /// <summary><c>state</c>: the sessions for one panel request.</summary>
+        /// <summary>The sessions for one panel request.</summary>
         public (JsonObject? Sessions, string RepoUrl, bool Loaded) State()
         {
             Refresh();

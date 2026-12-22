@@ -13,27 +13,27 @@ namespace Aiflow.Service.Node;
 /// <summary>The node client as the service sees it: a poke after a queue pass, and a stop.</summary>
 public interface INodeClient
 {
-    /// <summary><c>poke</c>: a queue pass ended, the snapshot may have changed.</summary>
+    /// <summary>A queue pass ended, the snapshot may have changed.</summary>
     void Poke();
 
-    /// <summary><c>close</c>: stops the threads; a positive <paramref name="wait"/> waits for them.</summary>
+    /// <summary>Stops the threads; a positive <paramref name="wait"/> waits for them.</summary>
     void Close(TimeSpan wait);
 }
 
 /// <summary>
-/// <c>Client</c> of <c>aiflow_node.py</c>: the threads of the server node in the service. <c>node-state</c> sends the
-/// snapshot of the projects (<see cref="RemoteState.State"/>) when it changed or the heartbeat is due;
-/// <c>node-commands</c> long-polls the commands of the server, runs them as actions of the service and posts the
-/// results (<c>seen.json</c> keeps them, so that a redelivered command is not run twice). Without <c>node.json</c>
-/// the threads only wait for a join; a revoked or unknown node makes no requests until the node joins again.
+/// The threads of the server node in the service. <c>node-state</c> sends the snapshot of the projects
+/// (<see cref="RemoteState.State"/>) when it changed or the heartbeat is due; <c>node-commands</c>
+/// long-polls the commands of the server, runs them as actions of the service and posts the results
+/// (<c>seen.json</c> keeps them, so that a redelivered command is not run twice). Without <c>node.json</c> the threads
+/// only wait for a join; a revoked or unknown node makes no requests until the node joins again.
 /// The threads wait on events, never sleep, and never die: a failure is one log line and a retry with backoff.
 /// </summary>
 public sealed class NodeClient : INodeClient
 {
-    /// <summary><c>TOKEN_MARGIN</c>: the token is renewed when less than 10 minutes are left.</summary>
+    /// <summary>The token is renewed when less than 10 minutes are left.</summary>
     public const double TokenMargin = 600;
 
-    /// <summary><c>SEEN_MAX</c>: the results of commands kept in <c>seen.json</c>.</summary>
+    /// <summary>The most results of commands kept in <c>seen.json</c>.</summary>
     public const int SeenMax = 1000;
 
     private readonly Func<IEnumerable<KeyValuePair<string, Store>>> _stores;
@@ -70,8 +70,8 @@ public sealed class NodeClient : INodeClient
     }
 
     /// <summary>
-    /// <c>start(wake)</c>: the client of a running service over its projects, its actions (they hurry the service) and
-    /// its session cache, with its threads started.
+    /// The client of a running service over its projects, its actions (they hurry the service) and its session cache,
+    /// with its threads started.
     /// </summary>
     public static NodeClient ForHost(ServiceHost host)
     {
@@ -81,7 +81,7 @@ public sealed class NodeClient : INodeClient
         return new NodeClient(projects.Stores, actions.Run, projects.ProjectState, host.Seams.Clock, host.LogLine).Start();
     }
 
-    /// <summary><c>snapshot_hash</c>: SHA-256 of the snapshot without <c>now</c> (at any depth) and <c>seq</c>, keys sorted.</summary>
+    /// <summary>SHA-256 of the snapshot without <c>now</c> (at any depth) and <c>seq</c>, keys sorted.</summary>
     public static string SnapshotHash(JsonNode? snapshot)
     {
         var text = Canonical(snapshot)?.ToJsonString() ?? "null";
@@ -118,7 +118,7 @@ public sealed class NodeClient : INodeClient
         }
     }
 
-    /// <summary><c>ready</c>: the ident of the node when the server may be called now, else null.</summary>
+    /// <summary>The ident of the node when the server may be called now, else null.</summary>
     public Ident? Ready()
     {
         var ident = CurrentIdent();
@@ -128,7 +128,7 @@ public sealed class NodeClient : INodeClient
         }
     }
 
-    /// <summary><c>execute</c>: one command of the server as an action of the service → <c>{ok, data, error}</c>.</summary>
+    /// <summary>Runs one command of the server as an action of the service → <c>{ok, data, error}</c>.</summary>
     public JsonObject Execute(JsonObject cmd)
     {
         if (NodeFiles.ParseZulu(cmd["expires_at"]) is { } exp && exp < Now())
@@ -252,8 +252,8 @@ public sealed class NodeClient : INodeClient
     }
 
     /// <summary>
-    /// <c>get_token</c>: the cached token, a new one when less than <see cref="TokenMargin"/> is left or
-    /// <paramref name="force"/>. A server that gives none (pending, revoked, unknown node) records the status and throws.
+    /// The cached token, a new one when less than <see cref="TokenMargin"/> is left or <paramref name="force"/>. A
+    /// server that gives none (pending, revoked, unknown node) records the status and throws.
     /// </summary>
     public string GetToken(Ident ident, bool force = false)
     {
@@ -318,7 +318,7 @@ public sealed class NodeClient : INodeClient
         }
     }
 
-    /// <summary><c>authed</c>: a request with the token; a 401 gets one new token and one retry.</summary>
+    /// <summary>A request with the token; a 401 gets one new token and one retry.</summary>
     public (int Code, JsonNode? Data) Authed(Ident ident, string method, string path, JsonNode? body = null,
         bool compress = false, double timeout = 30)
     {
@@ -334,7 +334,7 @@ public sealed class NodeClient : INodeClient
         return (code, data);
     }
 
-    /// <summary><c>snapshot</c>: the state of the projects for the server.</summary>
+    /// <summary>The state of the projects for the server.</summary>
     public JsonObject Snapshot(long seq = 0) => RemoteState.State(_stores(), _projectState, seq, _clock);
 
     private void StateLoop()
@@ -540,7 +540,7 @@ public sealed class NodeClient : INodeClient
     /// <summary>The node as <c>node.json</c> names it: the server, the node id and the time of the join.</summary>
     public sealed record Ident(string Origin, string NodeId, string? JoinedAt);
 
-    /// <summary><c>Blocked</c>: the server gives no token (pending, revoked, unknown node).</summary>
+    /// <summary>The server gives no token (pending, revoked, unknown node).</summary>
     public sealed class BlockedException(string status) : Exception(status)
     {
         public string Status { get; } = status;

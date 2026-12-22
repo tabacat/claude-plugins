@@ -8,11 +8,11 @@ namespace Aiflow.Service;
 public sealed partial class ServiceHost
 {
     /// <summary>
-    /// <c>serve</c>: the loop of the service. Takes the guard of the home (<see cref="ServiceInstance"/>; a running
-    /// service of an older version gets <c>stop</c> and is replaced, the same or a newer one: "already running", 0),
-    /// then <c>service.lock</c> (a service of 2.0.x has no guard: an older one is stopped by its pid without its children,
-    /// the same or a newer one: 0), starts the panel and the pipe and passes the projects until <see cref="RequestStop"/>
-    /// or <c>stop</c> of the pipe.
+    /// The loop of the service. Takes the guard of the home (<see cref="ServiceInstance"/>; a running service of an
+    /// older version gets <c>stop</c> and is replaced, the same or a newer one: "already running", 0), then
+    /// <c>service.lock</c> (a service of 2.0.x has no guard: an older one is stopped by its pid without its children,
+    /// the same or a newer one: 0), starts the panel and the pipe and passes the projects until
+    /// <see cref="RequestStop"/> or <c>stop</c> of the pipe.
     /// </summary>
     public int Serve()
     {
@@ -217,7 +217,7 @@ public sealed partial class ServiceHost
         return null;
     }
 
-    /// <summary><c>_write_info</c>: <c>service.json</c> with the pid, the version, the panel port and its error.</summary>
+    /// <summary>Writes <c>service.json</c> with the pid, the version, the panel port and its error.</summary>
     public void WriteInfo()
     {
         AiflowJson.Write(Path.Combine(ServiceClient.Home(), "service.json"), new JsonObject
@@ -233,16 +233,16 @@ public sealed partial class ServiceHost
     }
 
     /// <summary>
-    /// The steps of <c>serve</c> after <c>service.json</c> is written: on Windows the old Start menu shortcut goes and
-    /// <c>aiflow://</c> is registered (the buttons of the notifications: an http address would open the browser, not the
-    /// app) and a missing or stale AppUserModelId of the notifications is written again (in every build, dev too);
-    /// everywhere the traces of the old delivery go (launchers, the old terminal command) and a removed or stale
-    /// autostart comes back pointing at this executable. Each failure is one line of the log, and the service starts
-    /// anyway.
+    /// The steps of <see cref="Serve"/> after <c>service.json</c> is written: on Windows the old Start menu shortcut
+    /// goes and <c>aiflow://</c> is registered (the buttons of the notifications: an http address would open the
+    /// browser, not the app) and a missing or stale AppUserModelId of the notifications is written again (in every
+    /// build, dev too); everywhere the traces of the old delivery go (launchers, the old terminal command) and a
+    /// removed or stale autostart comes back pointing at this executable. Each failure is one line of the log, and the
+    /// service starts anyway.
     /// </summary>
     public void StartUpSteps()
     {
-#pragma warning disable CA1031 // as in Python: no start-up step may stop the service
+#pragma warning disable CA1031 // no start-up step may stop the service
         if (Seams.Platform == "windows")
         {
             try

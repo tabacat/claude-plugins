@@ -14,18 +14,13 @@ public sealed class PanelNode : IPanelNode
     public JsonNode? Info() => NodeCli.PanelInfo();
 }
 
-/// <summary>The result of <see cref="NodeCli.Enroll"/>: <c>{code, status, node_id, fingerprint, origin, message}</c>.</summary>
+/// <summary>The result of <see cref="NodeCli.Enroll"/>; the code is the exit code of <c>aiflow node join</c>.</summary>
 public sealed record EnrollResult(int Code, string Status, string NodeId, string Fingerprint, string Origin, string Message);
 
-/// <summary>
-/// <c>aiflow node join|status|leave</c> and the link of this machine to the server for the panel (<c>enroll</c>,
-/// <c>join</c>, <c>leave</c>, <c>status</c>, <c>STATUS_TEXT</c>, <c>_failing</c>, <c>status_line</c>,
-/// <c>state_text</c>, <c>panel_info</c>, <c>cli</c> of <c>aiflow_node.py</c>; <c>_node_view</c> of
-/// <c>aiflow_actions.py</c>).
-/// </summary>
+/// <summary><c>aiflow node join|status|leave</c> and the link of this machine to the server for the panel.</summary>
 public static class NodeCli
 {
-    /// <summary><c>STATUS_TEXT</c>: (ru, en) of each state.</summary>
+    /// <summary>The text of each state: (Russian, English).</summary>
     public static readonly IReadOnlyDictionary<string, (string Ru, string En)> StatusText =
         new Dictionary<string, (string, string)>(StringComparer.Ordinal)
         {
@@ -36,8 +31,8 @@ public static class NodeCli
         };
 
     /// <summary>
-    /// <c>enroll</c>: joins the server without output. Code 0: the node waits for approval or is approved; 3: revoked;
-    /// 2: another refusal of the server. A bad address or an unreachable server throws <see cref="AiflowError"/>.
+    /// Joins the server without output. Code 0: the node waits for approval or is approved; 3: revoked; 2: another
+    /// refusal of the server. A bad address or an unreachable server throws <see cref="AiflowError"/>.
     /// <paramref name="announce"/> gets the node id and the fingerprint as soon as the key is ready, before any request.
     /// </summary>
     public static EnrollResult Enroll(
@@ -133,7 +128,7 @@ public static class NodeCli
         return new EnrollResult(2, "failed", nid, fp, origin, L("вход не выполнен: ", "join failed: ") + NodeHttp.ErrorText(code, data));
     }
 
-    /// <summary><c>join</c>: <see cref="Enroll"/> that prints the node id, the fingerprint and the result.</summary>
+    /// <summary><c>aiflow node join</c>: <see cref="Enroll"/> that prints the id, fingerprint and result.</summary>
     public static int Join(string? origin, string? name, bool fresh, TextWriter stdout, TextWriter stderr, TimeProvider clock)
     {
         var r = Enroll(origin, name, fresh, clock, (nid, fp) =>
@@ -145,12 +140,12 @@ public static class NodeCli
         return r.Code;
     }
 
-    /// <summary><c>leave</c>: deletes the key, <c>node.json</c> and <c>status.json</c>.</summary>
+    /// <summary><c>aiflow node leave</c>: deletes the key, <c>node.json</c> and <c>status.json</c>.</summary>
     public static int Leave(bool quiet, TextWriter? stdout = null)
     {
         foreach (var file in new[] { NodeFiles.KeyPath(), NodeFiles.FileOf("node.json"), NodeFiles.FileOf("status.json") })
         {
-            // unlink(missing_ok=True): no node folder is no error either
+            // a missing file is no error, and no node folder is none either
             if (File.Exists(file))
             {
                 File.Delete(file);
@@ -166,8 +161,8 @@ public static class NodeCli
     }
 
     /// <summary>
-    /// <c>status</c>: <c>{node_id, origin, name, status, last_ok_at, last_error, last_state_at, seq, last_pass_at,
-    /// passes, service_running}</c>.
+    /// The state of the node, as <c>aiflow node status --json</c> prints it: <c>{node_id, origin, name, status,
+    /// last_ok_at, last_error, last_state_at, seq, last_pass_at, passes, service_running}</c>.
     /// </summary>
     public static JsonObject Status()
     {
@@ -210,12 +205,12 @@ public static class NodeCli
         };
     }
 
-    /// <summary><c>_failing</c>: the last error is newer than the last success.</summary>
+    /// <summary>The last error is newer than the last success.</summary>
     public static bool Failing(JsonObject s) =>
         s["last_error"] is JsonObject err && err.Count > 0
         && (NodeFiles.ParseZulu(err["at"]) ?? 0) > (NodeFiles.ParseZulu(s["last_ok_at"]) ?? 0);
 
-    /// <summary><c>state_text</c>: the state in words without the address: «ждёт одобрения», «подключена: ошибка — …».</summary>
+    /// <summary>The state in words without the address: «ждёт одобрения», «подключена: ошибка — …».</summary>
     public static string StateText(JsonObject s)
     {
         var status = JsonRead.Str(s["status"]);
@@ -229,7 +224,7 @@ public static class NodeCli
         return text;
     }
 
-    /// <summary><c>status_line</c>: one line about the server link (<c>aiflow status</c>, the panel); null when not joined.</summary>
+    /// <summary>One line about the server link (<c>aiflow status</c>, the panel); null when not joined.</summary>
     public static string? StatusLine(JsonObject? s = null)
     {
         s ??= Status();
@@ -243,7 +238,7 @@ public static class NodeCli
         return L($"сервер {origin}: {text}", $"server {origin}: {text}");
     }
 
-    /// <summary><c>panel_info</c>: the <c>node</c> field of <c>/api/state</c> of the local panel, or null.</summary>
+    /// <summary>The <c>node</c> field of <c>/api/state</c> of the local panel, or null.</summary>
     public static JsonObject? PanelInfo()
     {
         JsonObject s;
@@ -276,7 +271,7 @@ public static class NodeCli
         };
     }
 
-    /// <summary><c>_node_view</c>: the link of this machine to the server for the settings form, without paths and keys.</summary>
+    /// <summary>The link of this machine to the server for the settings form, without paths and keys.</summary>
     public static JsonObject SettingsView()
     {
         var s = Status();
@@ -292,7 +287,8 @@ public static class NodeCli
     }
 
     /// <summary>
-    /// <c>cli</c>: <c>join</c>, <c>leave</c>, or the status as text or (<c>--json</c>) as <c>json.dumps(indent=2)</c>.
+    /// Runs <c>aiflow node</c>: <c>join</c>, <c>leave</c>, or the status as text or (<c>--json</c>) as JSON indented by
+    /// two spaces.
     /// </summary>
     public static int Run(
         string? command, string? origin, string? name, bool newKey, bool json, TextWriter stdout, TextWriter stderr,
