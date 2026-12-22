@@ -75,7 +75,7 @@ public sealed class ReviewMainTests : RussianTests
     internal static string? PatchId(IReviewRunner r, string diff) =>
         "pid-" + Convert.ToHexStringLower(SHA1.HashData(Encoding.UTF8.GetBytes(diff)));
 
-    private static JsonObject J(string json) => (JsonObject)PyJson.Parse(json)!;
+    private static JsonObject J(string json) => (JsonObject)AiflowJson.Parse(json)!;
 
     private static JsonObject MarkerReview(long id, string? commit = null)
     {
@@ -104,7 +104,7 @@ public sealed class ReviewMainTests : RussianTests
         CallReviewer = (r, ctx, pr, rnd, maxRounds, model, brief, tmp, idle, timeout, cancel, resume) =>
         {
             _reviewerFolders.Add(ctx.Folders);
-            Assert.Equal(Py.Str(Store.Config()["base_branch"]), ctx.BaseBranch); // its own instructions come from there
+            Assert.Equal(JsonRead.Str(Store.Config()["base_branch"]), ctx.BaseBranch); // its own instructions come from there
             return Reviewer(new ReviewerCallInfo(brief, cancel, resume));
         },
         PatchId = PatchIdOf,
@@ -123,15 +123,15 @@ public sealed class ReviewMainTests : RussianTests
         var stdout = new StringWriter();
         var code = ReviewRound.Main(["--pr", "1"], stdout, new StringWriter(), Seams());
         var res = J(stdout.ToString());
-        Assert.Equal(Py.Str(res["status"]) is "error" or "no_ci" ? 1 : 0, code);
+        Assert.Equal(JsonRead.Str(res["status"]) is "error" or "no_ci" ? 1 : 0, code);
         return res;
     }
 
-    private string Status() => Py.Str(RunReview()["status"]);
+    private string Status() => JsonRead.Str(RunReview()["status"]);
 
     private JsonObject LastReport() => Store.Report("a") as JsonObject ?? [];
 
-    private void Config(string json) => PyJson.Write(Path.Combine(Root, ".aiflow", "config.json"), J(json));
+    private void Config(string json) => AiflowJson.Write(Path.Combine(Root, ".aiflow", "config.json"), J(json));
 
     private void Patch(string tid, JsonObject fields)
     {
@@ -164,17 +164,17 @@ public sealed class ReviewMainTests : RussianTests
         File.WriteAllText(Path.Combine(dir, "ci.yml"), "name: CI\n");
     }
 
-    private static List<string> Strings(JsonNode? array) => (array as JsonArray ?? []).Select(Py.Str).ToList();
+    private static List<string> Strings(JsonNode? array) => (array as JsonArray ?? []).Select(JsonRead.Str).ToList();
 
     [Fact]
     public void CleanReviewMergesExactlyTheReviewedCommit()
     {
         var res = RunReview();
-        Assert.Equal("approved", Py.Str(res["status"]));
+        Assert.Equal("approved", JsonRead.Str(res["status"]));
         Assert.Single(_r.Merges);
         Assert.Contains("--match-head-commit", _r.Merges[0]);
         Assert.Contains("sha1", _r.Merges[0]);
-        Assert.Equal("approved", Py.Str(LastReport()["status"]));
+        Assert.Equal("approved", JsonRead.Str(LastReport()["status"]));
         Assert.True(File.Exists(Store.ApprovedPath("a")));
     }
 
@@ -185,7 +185,7 @@ public sealed class ReviewMainTests : RussianTests
         Assert.Equal("paused", Status());
         Assert.Empty(_reviewerCalls);
         Assert.Empty(_r.Merges);
-        Assert.Equal("paused", Py.Str(LastReport()["status"]));
+        Assert.Equal("paused", JsonRead.Str(LastReport()["status"]));
     }
 
     [Fact]
@@ -193,10 +193,10 @@ public sealed class ReviewMainTests : RussianTests
     {
         HoldTask();
         var res = RunReview();
-        Assert.Equal("paused", Py.Str(res["status"]));
+        Assert.Equal("paused", JsonRead.Str(res["status"]));
         Assert.Empty(_r.Merges); // neither --auto nor a direct merge
-        Assert.Contains("task is on hold", Py.Str(res["message"]), StringComparison.Ordinal);
-        Assert.DoesNotContain("queue is paused", Py.Str(res["message"]), StringComparison.Ordinal);
+        Assert.Contains("task is on hold", JsonRead.Str(res["message"]), StringComparison.Ordinal);
+        Assert.DoesNotContain("queue is paused", JsonRead.Str(res["message"]), StringComparison.Ordinal);
         Assert.True(File.Exists(Store.ApprovedPath("a"))); // the approval is kept
     }
 
@@ -225,21 +225,21 @@ public sealed class ReviewMainTests : RussianTests
     public void FindingOutsideTheDiffGetsAThreadOnItsFile()
     {
         var posted = Publish();
-        Assert.Equal([2L], ((JsonArray)_r.Published[0]["comments"]!).Select(c => Py.Int(c!["line"]))); // a line one, as before
+        Assert.Equal([2L], ((JsonArray)_r.Published[0]["comments"]!).Select(c => JsonRead.Int(c!["line"]))); // a line one, as before
         Assert.Equal(2, _r.FileComments.Count);
         var (first, second) = (_r.FileComments[0], _r.FileComments[1]);
-        Assert.Equal(("file", "src/a.py", "sha1"), (Py.Str(first["subject_type"]), Py.Str(first["path"]), Py.Str(first["commit_id"])));
+        Assert.Equal(("file", "src/a.py", "sha1"), (JsonRead.Str(first["subject_type"]), JsonRead.Str(first["path"]), JsonRead.Str(first["commit_id"])));
         Assert.False(first.ContainsKey("line"));
-        Assert.Equal("**blocking**: (line 640, outside the diff) в файле из PR, но строка не в диффе", Py.Str(first["body"]));
-        Assert.Equal("**nit**: (outside the diff) к файлу без строки", Py.Str(second["body"]));
-        Assert.Matches(Threads.SeverityTag(), Py.Str(first["body"])); // the reviewer finds the thread by this tag later
-        var body = Py.Str(_r.Published[0]["body"]);
+        Assert.Equal("**blocking**: (line 640, outside the diff) в файле из PR, но строка не в диффе", JsonRead.Str(first["body"]));
+        Assert.Equal("**nit**: (outside the diff) к файлу без строки", JsonRead.Str(second["body"]));
+        Assert.Matches(Threads.SeverityTag(), JsonRead.Str(first["body"])); // the reviewer finds the thread by this tag later
+        var body = JsonRead.Str(_r.Published[0]["body"]);
         Assert.Contains("Findings in code threads: 3.", body, StringComparison.Ordinal);
         Assert.Contains("`src/other.py:7` файла в PR нет", body, StringComparison.Ordinal); // nothing to attach to: stays in the list
         Assert.DoesNotContain("строка не в диффе", body, StringComparison.Ordinal);
         // the worker replies in the thread by comment_id; a list item has none
-        Assert.Equal([901L, 902L], posted.Where(c => Py.Int(c["line"]) is 640 or null).Select(c => Py.Int(c["comment_id"])));
-        Assert.Null(posted.First(c => Py.Str(c["file"]) == "src/other.py")["comment_id"]);
+        Assert.Equal([901L, 902L], posted.Where(c => JsonRead.Int(c["line"]) is 640 or null).Select(c => JsonRead.Int(c["comment_id"])));
+        Assert.Null(posted.First(c => JsonRead.Str(c["file"]) == "src/other.py")["comment_id"]);
     }
 
     [Fact]
@@ -247,7 +247,7 @@ public sealed class ReviewMainTests : RussianTests
     {
         _r.FileCommentOk = false;
         var posted = Publish();
-        var body = Py.Str(_r.Published[0]["body"]);
+        var body = JsonRead.Str(_r.Published[0]["body"]);
         Assert.Contains("Findings in code threads: 1.", body, StringComparison.Ordinal);
         Assert.Contains("`src/a.py:640` в файле из PR, но строка не в диффе", body, StringComparison.Ordinal);
         Assert.Contains("`src/a.py` к файлу без строки", body, StringComparison.Ordinal);
@@ -310,7 +310,7 @@ public sealed class ReviewMainTests : RussianTests
         };
         var res = RunReview();
         Assert.Equal(["sha1"], kicks);
-        Assert.NotEqual("no_ci", Py.Str(res["status"]));
+        Assert.NotEqual("no_ci", JsonRead.Str(res["status"]));
         Assert.Contains(_r.Merges, m => m.Any(x => x.Contains("sha2", StringComparison.Ordinal)));
     }
 
@@ -350,8 +350,8 @@ public sealed class ReviewMainTests : RussianTests
             return "sha2";
         };
         var res = RunReview();
-        Assert.Equal("merge_conflict", Py.Str(res["status"]));
-        Assert.Contains("merge the base branch", Py.Str(res["message"]), StringComparison.Ordinal);
+        Assert.Equal("merge_conflict", JsonRead.Str(res["status"]));
+        Assert.Contains("merge the base branch", JsonRead.Str(res["message"]), StringComparison.Ordinal);
         Assert.Empty(kicks);
         Assert.Empty(_reviewerCalls);
         Assert.Empty(_r.Merges);
@@ -381,8 +381,8 @@ public sealed class ReviewMainTests : RussianTests
             return "sha2";
         };
         var res = RunReview();
-        Assert.Equal("merge_conflict", Py.Str(res["status"]));
-        Assert.Contains("merge the base branch", Py.Str(res["message"]), StringComparison.Ordinal);
+        Assert.Equal("merge_conflict", JsonRead.Str(res["status"]));
+        Assert.Contains("merge the base branch", JsonRead.Str(res["message"]), StringComparison.Ordinal);
         Assert.Equal(3, reads);
         Assert.Empty(kicks);
         Assert.Empty(_reviewerCalls);
@@ -396,9 +396,9 @@ public sealed class ReviewMainTests : RussianTests
         Config("""{"ci_appear_minutes": 0.005}""");
         _r.Checks = [[]];
         var res = RunReview();
-        Assert.Equal("no_ci", Py.Str(res["status"]));
-        Assert.Contains("ни одной проверки CI", Py.Str(res["message"]), StringComparison.Ordinal);
-        Assert.Equal("no_ci", Py.Str(LastReport()["status"]));
+        Assert.Equal("no_ci", JsonRead.Str(res["status"]));
+        Assert.Contains("ни одной проверки CI", JsonRead.Str(res["message"]), StringComparison.Ordinal);
+        Assert.Equal("no_ci", JsonRead.Str(LastReport()["status"]));
         Assert.Empty(_reviewerCalls);
         Assert.Empty(_r.Merges);
     }
@@ -416,7 +416,7 @@ public sealed class ReviewMainTests : RussianTests
     {
         // GitHub made the CI run 3.5 minutes after the push: the default wait must be clearly longer
         var defaults = Settings.DefaultConfig();
-        Assert.True(Py.Int(defaults["ci_appear_minutes"]) >= 8);
+        Assert.True(JsonRead.Int(defaults["ci_appear_minutes"]) >= 8);
         Assert.False(defaults.ContainsKey("ci_appear_seconds"));
     }
 
@@ -435,7 +435,7 @@ public sealed class ReviewMainTests : RussianTests
         Assert.Equal("ci_failed", Status());
         Assert.Equal("ci_failed", Status());
         Assert.Equal("limit_reached", Status());
-        Assert.Equal("limit_reached", Py.Str(LastReport()["status"]));
+        Assert.Equal("limit_reached", JsonRead.Str(LastReport()["status"]));
         Assert.Empty(_reviewerCalls);
     }
 
@@ -469,12 +469,12 @@ public sealed class ReviewMainTests : RussianTests
 
         Assert.Equal(Enumerable.Repeat("5", CiChecks.CiInfraReruns), _r.Reruns);
         var res = RunReview();
-        Assert.Equal("limit_reached", Py.Str(res["status"]));
+        Assert.Equal("limit_reached", JsonRead.Str(res["status"]));
         Assert.Equal(Enumerable.Repeat("5", CiChecks.CiInfraReruns), _r.Reruns); // no more reruns
-        Assert.Contains("CI", Py.Str(res["message"]), StringComparison.Ordinal); // the queue picks the explanation "CI" by it
-        Assert.Contains("analysis", Py.Str(res["message"]), StringComparison.Ordinal);
+        Assert.Contains("CI", JsonRead.Str(res["message"]), StringComparison.Ordinal); // the queue picks the explanation "CI" by it
+        Assert.Contains("analysis", JsonRead.Str(res["message"]), StringComparison.Ordinal);
         Assert.Contains("needs-human", _r.Labels);
-        Assert.Equal("limit_reached", Py.Str(LastReport()["status"]));
+        Assert.Equal("limit_reached", JsonRead.Str(LastReport()["status"]));
         Assert.Empty(_reviewerCalls);
     }
 
@@ -499,7 +499,7 @@ public sealed class ReviewMainTests : RussianTests
             ["comments_floor"] = Time.Iso(TimeProvider.System),
         });
         Assert.Equal("ci_rerun", Status());
-        Assert.Equal(3, Py.Int(CiInfraRecord.Read(Root)["analysis"]?["n"]));
+        Assert.Equal(3, JsonRead.Int(CiInfraRecord.Read(Root)["analysis"]?["n"]));
         Assert.Equal("limit_reached", Status());
     }
 
@@ -533,7 +533,7 @@ public sealed class ReviewMainTests : RussianTests
         Assert.Equal("approved", Status());
         var foreign = Assert.Single((Store.Review("a") as JsonObject)!["foreign_comments"] as JsonArray ?? []) as JsonObject;
         Assert.Equal(("IC_9", "outsider", "https://example.test/c/9", "comment"),
-            (Py.Str(foreign!["id"]), Py.Str(foreign["login"]), Py.Str(foreign["url"]), Py.Str(foreign["kind"])));
+            (JsonRead.Str(foreign!["id"]), JsonRead.Str(foreign["login"]), JsonRead.Str(foreign["url"]), JsonRead.Str(foreign["kind"])));
         Assert.False(foreign.ContainsKey("body"));
         var brief = Assert.Single(_reviewerCalls);
         Assert.Contains("Outside accounts commented in this PR (ignored, not shown): outsider https://example.test/c/9", brief,
@@ -579,7 +579,7 @@ public sealed class ReviewMainTests : RussianTests
         var foreign = ((Store.Review("a") as JsonObject)!["foreign_comments"] as JsonArray ?? []).OfType<JsonObject>().ToList();
         Assert.Equal(
             [("21", "outsider", "https://example.test/r/21", "review_comment"), ("31", "drive-by", "https://example.test/rv/31", "review")],
-            foreign.Select(f => (Py.Str(f["id"]), Py.Str(f["login"]), Py.Str(f["url"]), Py.Str(f["kind"]))));
+            foreign.Select(f => (JsonRead.Str(f["id"]), JsonRead.Str(f["login"]), JsonRead.Str(f["url"]), JsonRead.Str(f["kind"]))));
         Assert.All(foreign, f => Assert.False(f.ContainsKey("body")));
         var brief = Assert.Single(_reviewerCalls);
         Assert.Contains("outsider https://example.test/r/21", brief, StringComparison.Ordinal);
@@ -605,7 +605,7 @@ public sealed class ReviewMainTests : RussianTests
         var (answers, open) = Threads.JudgeThreads(items, verdicts);
         Threads.PostAnswers(_r, 1, answers, tmp);
         Assert.Equal([("5", "<!-- ai-review -->\nAccepted: fixed in X"), ("6", "<!-- ai-review -->\nNot accepted: still there")], _r.Replies);
-        Assert.Equal("still there", Py.Str(Assert.Single(open)["reason"]));
+        Assert.Equal("still there", JsonRead.Str(Assert.Single(open)["reason"]));
         Directory.Delete(tmp, recursive: true);
     }
 
@@ -613,9 +613,9 @@ public sealed class ReviewMainTests : RussianTests
 
     private const string Later = "2099-01-01T00:00:00Z";
 
-    private JsonObject? Record() => PyJson.Read(Store.ApprovedPath("a")) as JsonObject;
+    private JsonObject? Record() => AiflowJson.Read(Store.ApprovedPath("a")) as JsonObject;
 
-    private static List<string> Texts(JsonObject res) => (res["comments"] as JsonArray ?? []).Select(c => Py.Str(c!["text"])).ToList();
+    private static List<string> Texts(JsonObject res) => (res["comments"] as JsonArray ?? []).Select(c => JsonRead.Str(c!["text"])).ToList();
 
     /// <summary>A person writes in the PR now: a comment, a comment on a line, a review, or an amendment of the task.</summary>
     private void SayNow(string kind)
@@ -697,11 +697,11 @@ public sealed class ReviewMainTests : RussianTests
         Assert.Equal("approved", Status());
         var record = Record()!;
         Assert.Equal((PatchId(_r, _r.DiffText), 1L, "sha1", 2L),
-            (Py.Str(record["patch_id"]), Py.Int(record["round"]), Py.Str(record["head"]), Py.Int(record["amendments"])));
+            (JsonRead.Str(record["patch_id"]), JsonRead.Int(record["round"]), JsonRead.Str(record["head"]), JsonRead.Int(record["amendments"])));
         _r.Pr["headRefOid"] = "sha2";
         _r.Reviews = [MarkerReview(1)];
-        Assert.True(Py.Truthy(RunReview()["reused_approval"]));
-        Assert.Equal(("sha2", 2L), (Py.Str(Record()!["head"]), Py.Int(Record()!["amendments"])));
+        Assert.True(JsonRead.Truthy(RunReview()["reused_approval"]));
+        Assert.Equal(("sha2", 2L), (JsonRead.Str(Record()!["head"]), JsonRead.Int(Record()!["amendments"])));
     }
 
     [Fact]
@@ -710,7 +710,7 @@ public sealed class ReviewMainTests : RussianTests
         PatchIdOf = (_, _) => null;
         Assert.Equal("approved", Status());
         Assert.Single(_r.Merges);
-        Assert.Equal(string.Empty, Py.Str(Record()!["patch_id"]));
+        Assert.Equal(string.Empty, JsonRead.Str(Record()!["patch_id"]));
         Assert.Equal("approved", Status());
         Assert.Equal(2, _reviewerCalls.Count);
     }
@@ -726,7 +726,7 @@ public sealed class ReviewMainTests : RussianTests
         // a record of an older version does not say what it covers
         var record = Record()!;
         record.Remove("amendments");
-        PyJson.Write(Store.ApprovedPath("a"), record);
+        AiflowJson.Write(Store.ApprovedPath("a"), record);
         Assert.Equal("approved", Status());
         Assert.Equal(3, _reviewerCalls.Count);
     }
@@ -776,11 +776,11 @@ public sealed class ReviewMainTests : RussianTests
             return _answer;
         };
         var res = RunReview();
-        Assert.Equal(("human_input", "say"), (Py.Str(res["status"]), Assert.Single(Texts(res))));
+        Assert.Equal(("human_input", "say"), (JsonRead.Str(res["status"]), Assert.Single(Texts(res))));
         Assert.Empty(_r.Published);
         Assert.Empty(_r.Merges);
         Assert.Null(Record());
-        Assert.Equal(0L, Py.Int(Store.Review("a")!["round"]));
+        Assert.Equal(0L, JsonRead.Int(Store.Review("a")!["round"]));
     }
 
     [Fact]
@@ -822,7 +822,7 @@ public sealed class ReviewMainTests : RussianTests
 
         BeforeTheMerge(() => SayNow(kind));
         var res = RunReview();
-        Assert.Equal(("human_input", "say"), (Py.Str(res["status"]), Assert.Single(Texts(res))));
+        Assert.Equal(("human_input", "say"), (JsonRead.Str(res["status"]), Assert.Single(Texts(res))));
         Assert.Empty(_r.Merges);
         Assert.Null(Record());
         Assert.Single(_reviewerCalls);
@@ -890,14 +890,14 @@ public sealed class ReviewMainTests : RussianTests
             return _answer;
         };
         var res = RunReview();
-        Assert.Equal("changes_requested", Py.Str(res["status"]));
+        Assert.Equal("changes_requested", JsonRead.Str(res["status"]));
         Assert.Equal(["another"], Texts(res));
-        Assert.Equal(5L, Py.Int(Assert.Single((JsonArray)res["open_threads"]!)!["comment_id"]));
+        Assert.Equal(5L, JsonRead.Int(Assert.Single((JsonArray)res["open_threads"]!)!["comment_id"]));
         Assert.Empty(_r.Replies);
         Assert.False(_r.ThreadStates[5]);
         // the next round gives it to the worker with the first comment of the thread
         var item = Assert.Single((JsonArray)RunReview()["comments"]!)!;
-        Assert.Equal((5L, "src/a.py", 2L), (Py.Int(item["comment_id"]), Py.Str(item["file"]), Py.Int(item["line"])));
+        Assert.Equal((5L, "src/a.py", 2L), (JsonRead.Int(item["comment_id"]), JsonRead.Str(item["file"]), JsonRead.Int(item["line"])));
     }
 
     [Fact]
@@ -907,7 +907,7 @@ public sealed class ReviewMainTests : RussianTests
         BeforeTheMerge(() => _r.ReviewComments = [.. _r.ReviewComments, ThreadComment(7, 5, "boss", "not fixed")]);
         var res = RunReview();
         Assert.True(_r.ThreadStates[5]);
-        Assert.Equal(("human_input", "not fixed"), (Py.Str(res["status"]), Assert.Single(Texts(res))));
+        Assert.Equal(("human_input", "not fixed"), (JsonRead.Str(res["status"]), Assert.Single(Texts(res))));
         Assert.Empty(_r.Merges);
     }
 
@@ -926,9 +926,9 @@ public sealed class ReviewMainTests : RussianTests
 
         _r.Reviews = [.. _r.Reviews, PersonReview("CHANGES_REQUESTED", string.Empty)];
         var res = RunReview();
-        Assert.Equal("blocked", Py.Str(res["status"]));
-        Assert.Contains("boss", Py.Str(res["message"]), StringComparison.Ordinal);
-        Assert.Equal("blocked", Py.Str(LastReport()["status"]));
+        Assert.Equal("blocked", JsonRead.Str(res["status"]));
+        Assert.Contains("boss", JsonRead.Str(res["message"]), StringComparison.Ordinal);
+        Assert.Equal("blocked", JsonRead.Str(LastReport()["status"]));
         Assert.Empty(_r.Merges);
         Assert.NotNull(Record());
         // the person approves: the retry merges without a second review
@@ -955,8 +955,8 @@ public sealed class ReviewMainTests : RussianTests
         _r.Pr["headRefOid"] = "sha2"; // rebase: a new commit, the same changes
         _r.Reviews = [MarkerReview(1)];
         var res = RunReview();
-        Assert.Equal("approved", Py.Str(res["status"]));
-        Assert.True(Py.Truthy(res["reused_approval"]));
+        Assert.Equal("approved", JsonRead.Str(res["status"]));
+        Assert.True(JsonRead.Truthy(res["reused_approval"]));
         Assert.Single(_reviewerCalls);
         Assert.Single(_r.Published);
         Assert.Contains("sha2", _r.Merges[0]);
@@ -1033,7 +1033,7 @@ public sealed class ReviewMainTests : RussianTests
         const string file = ".github/workflows/ci.yml";
         _r.Files = ["src/a.py", file];
         var comments = (JsonArray)RunReview()["comments"]!;
-        var text = Py.Str(Assert.Single(comments)!["text"]);
+        var text = JsonRead.Str(Assert.Single(comments)!["text"]);
         Assert.Contains($"aiflow allow-path a '{file}'", text, StringComparison.Ordinal);
         // a session that repeats the finding in its blocked report gets the "Allow paths…" button with this file
         Assert.Equal([file], ProtectedPaths.RequestedPaths(text));
@@ -1063,7 +1063,7 @@ public sealed class ReviewMainTests : RussianTests
         Assert.Equal("changes_requested", Status());
         _r.Reviews = [MarkerReview(1)];
         Assert.Equal("approved", Status());
-        Assert.Contains("findings are optional", Py.Str(_r.Published[^1]["body"]), StringComparison.Ordinal);
+        Assert.Contains("findings are optional", JsonRead.Str(_r.Published[^1]["body"]), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1072,14 +1072,14 @@ public sealed class ReviewMainTests : RussianTests
         var seen = new List<JsonObject>();
         Reviewer = _ =>
         {
-            seen.Add((JsonObject)PyJson.Read(PhaseFile)!);
+            seen.Add((JsonObject)AiflowJson.Read(PhaseFile)!);
             return _answer;
         };
         _r.Before = a =>
         {
             if ((a.Take(2).SequenceEqual(["pr", "checks"]) || a.Take(2).SequenceEqual(["pr", "merge"])) && File.Exists(PhaseFile))
             {
-                seen.Add((JsonObject)PyJson.Read(PhaseFile)!);
+                seen.Add((JsonObject)AiflowJson.Read(PhaseFile)!);
             }
 
             return null;
@@ -1088,9 +1088,9 @@ public sealed class ReviewMainTests : RussianTests
         Config("""{"review_during_ci": false}""");
         _r.Checks = [FakeReviewRunner.Bucket("pending"), FakeReviewRunner.Bucket("pass")];
         Assert.Equal("approved", Status());
-        Assert.Equal(["ci", "reviewer", "merge"], seen.Take(3).Select(p => Py.Str(p["phase"])));
-        Assert.Equal(1L, Py.Int(seen[1]["round"]));
-        Assert.Equal(Environment.ProcessId, Py.Int(seen[0]["pid"]));
+        Assert.Equal(["ci", "reviewer", "merge"], seen.Take(3).Select(p => JsonRead.Str(p["phase"])));
+        Assert.Equal(1L, JsonRead.Int(seen[1]["round"]));
+        Assert.Equal(Environment.ProcessId, JsonRead.Int(seen[0]["pid"]));
         Assert.False(File.Exists(PhaseFile));
     }
 
@@ -1100,7 +1100,7 @@ public sealed class ReviewMainTests : RussianTests
         Workflow();
         var seen = new List<string>();
         _r.Checks = [[], [], FakeReviewRunner.Bucket("pass")];
-        Sleep = _ => seen.Add(Py.Str(PyJson.Read(PhaseFile)!["phase"]));
+        Sleep = _ => seen.Add(JsonRead.Str(AiflowJson.Read(PhaseFile)!["phase"]));
         Assert.Equal("approved", Status());
         Assert.Equal(["ci_appear", "ci_appear"], seen);
     }
@@ -1120,7 +1120,7 @@ public sealed class ReviewMainTests : RussianTests
         Assert.Empty(_reviewerCalls);
         Patch("a", new JsonObject { ["extra_rounds"] = 2 }); // the human pressed "Retry"
         var res = RunReview();
-        Assert.Equal(("approved", 6L, 7L), (Py.Str(res["status"]), Py.Int(res["round"]), Py.Int(res["max_rounds"])));
+        Assert.Equal(("approved", 6L, 7L), (JsonRead.Str(res["status"]), JsonRead.Int(res["round"]), JsonRead.Int(res["max_rounds"])));
         Assert.Single(_reviewerCalls);
     }
 
@@ -1139,7 +1139,7 @@ public sealed class ReviewMainTests : RussianTests
                 run["hosted_sid"] = session;
             }
 
-            PyJson.Write(Path.Combine(Root, ".aiflow", "a", "reviewer.json"), new JsonObject
+            AiflowJson.Write(Path.Combine(Root, ".aiflow", "a", "reviewer.json"), new JsonObject
             {
                 ["runs"] = new JsonArray(
                     J("""{"session": "ses_plan", "hosted_sid": "ses_plan", "round": 1, "pr": 1, "kind": "plan"}"""),
@@ -1190,11 +1190,11 @@ public sealed class ReviewMainTests : RussianTests
     {
         var design = Directory.CreateDirectory(Path.Combine(_p.Tmp, "design")).FullName;
         var path = Path.Combine(Root, ".aiflow", "config.json");
-        var cfg = PyJson.Read(path) as JsonObject ?? [];
+        var cfg = AiflowJson.Read(path) as JsonObject ?? [];
         cfg["folders"] = new JsonArray(
             new JsonObject { ["path"] = design, ["label"] = "UI", ["description"] = "mockups", ["roles"] = new JsonArray("reviewer") },
             new JsonObject { ["path"] = Path.Combine(_p.Tmp, "data"), ["label"] = "Data", ["roles"] = new JsonArray("worker") });
-        PyJson.Write(path, cfg);
+        AiflowJson.Write(path, cfg);
         Patch("a", new JsonObject
         {
             [TaskKeys.FolderTimes] = new JsonObject { [AttachedFolders.Norm(design)] = "2000-01-01T00:00:00+00:00" },
@@ -1271,7 +1271,7 @@ public sealed class ReviewMainTests : RussianTests
                 beforeFinal?.Invoke();
             }
 
-            return FakeReviewRunner.Out(PyJson.Line(FakeReviewRunner.Bucket(gate.IsSet ? final : "pending")));
+            return FakeReviewRunner.Out(AiflowJson.Line(FakeReviewRunner.Bucket(gate.IsSet ? final : "pending")));
         };
 
     [Fact]
@@ -1315,12 +1315,12 @@ public sealed class ReviewMainTests : RussianTests
             return _answer;
         };
         var res = RunReview();
-        Assert.Equal("ci_failed", Py.Str(res["status"]));
+        Assert.Equal("ci_failed", JsonRead.Str(res["status"]));
         Assert.Equal(["build"], Strings(res["failed"]));
         Assert.Equal([true], stopped);
         Assert.Empty(_r.Published);
-        Assert.Equal(0L, Py.Int(Store.Review("a")!["round"])); // the round is not spent
-        Assert.Equal("ci_failed", Py.Str(Store.Review("a")!["status"]));
+        Assert.Equal(0L, JsonRead.Int(Store.Review("a")!["round"])); // the round is not spent
+        Assert.Equal("ci_failed", JsonRead.Str(Store.Review("a")!["status"]));
     }
 
     [Fact]
@@ -1365,8 +1365,8 @@ public sealed class ReviewMainTests : RussianTests
         CiRunsUntil(never, "pass");
         Reviewer = _ => throw new ReviewError("ревьюер не вернул валидный JSON");
         var res = RunReview();
-        Assert.Equal("error", Py.Str(res["status"]));
-        Assert.Contains("валидный JSON", Py.Str(res["message"]), StringComparison.Ordinal);
+        Assert.Equal("error", JsonRead.Str(res["status"]));
+        Assert.Contains("валидный JSON", JsonRead.Str(res["message"]), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1379,8 +1379,8 @@ public sealed class ReviewMainTests : RussianTests
             JsonObject ph = [];
             for (var i = 0; i < 500; i++)
             {
-                ph = PyJson.Read(PhaseFile) as JsonObject ?? [];
-                if (Py.AsString(ph["phase"]) == "ci")
+                ph = AiflowJson.Read(PhaseFile) as JsonObject ?? [];
+                if (JsonRead.AsString(ph["phase"]) == "ci")
                 {
                     break;
                 }
@@ -1399,15 +1399,15 @@ public sealed class ReviewMainTests : RussianTests
         {
             lock (seen)
             {
-                seen.Add((JsonObject)PyJson.Read(PhaseFile)!);
+                seen.Add((JsonObject)AiflowJson.Read(PhaseFile)!);
             }
 
             answered.Set();
             return _answer;
         };
         Assert.Equal("approved", Status());
-        Assert.Equal("reviewer", Py.Str(seen[0]["phase"]));
-        Assert.Equal(("ci", true), (Py.Str(seen[1]["phase"]), Py.Truthy(seen[1]["reviewed"])));
+        Assert.Equal("reviewer", JsonRead.Str(seen[0]["phase"]));
+        Assert.Equal(("ci", true), (JsonRead.Str(seen[1]["phase"]), JsonRead.Truthy(seen[1]["reviewed"])));
         // the panel text (review_activity) of each phase, while CI still runs
         Patch("a", new JsonObject { ["ci"] = J("""{"total": 3, "passed": 2, "failed": 0, "pending": 1}""") });
         void Phase(JsonObject ph)
@@ -1415,7 +1415,7 @@ public sealed class ReviewMainTests : RussianTests
             var now = JsonObject.Parse(ph.ToJsonString())!.AsObject();
             now["at"] = Time.Iso();
             now["since"] = Time.Iso();
-            PyJson.Write(PhaseFile, now);
+            AiflowJson.Write(PhaseFile, now);
         }
 
         Phase(seen[1]);

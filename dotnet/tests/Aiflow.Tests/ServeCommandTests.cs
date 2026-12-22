@@ -45,7 +45,7 @@ public sealed class ServeCommandTests : CliCase
 
         Assert.Equal(0, code);
         Assert.StartsWith($"dev: http://localhost:{port}/ (pid ", output, StringComparison.Ordinal);
-        Assert.Equal((long)port, Py.Int(Entry()["port"]));
+        Assert.Equal((long)port, JsonRead.Int(Entry()["port"]));
         Assert.True(ServeProcesses.PortOpen(port));
         Assert.Equal($"dev: http://localhost:{port}/ работает\n", Run("serve", "live", "--list").Out);
         Assert.Equal("Остановлены: dev\n", Run("serve", "live", "--stop").Out);
@@ -88,7 +88,7 @@ public sealed class ServeCommandTests : CliCase
         SetConfig(new JsonObject { ["dev_server"] = Server() });
 
         Assert.Equal(0, Run("serve", "live", "--wait", "20").Code);
-        Assert.Contains("--listen", Py.Str(Entry()["cmd"]), StringComparison.Ordinal);
+        Assert.Contains("--listen", JsonRead.Str(Entry()["cmd"]), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -113,9 +113,9 @@ public sealed class ServeCommandTests : CliCase
         Assert.Equal(0, Run("serve", "live", "--wait", "20", "--", server).Code);
         var second = Entry();
 
-        Assert.Equal(Py.Int(first["port"]), Py.Int(second["port"]));
-        Assert.Equal(Py.Str(first["url"]), Py.Str(second["url"]));
-        Assert.NotEqual(Py.Int(first["pid"]), Py.Int(second["pid"]));
+        Assert.Equal(JsonRead.Int(first["port"]), JsonRead.Int(second["port"]));
+        Assert.Equal(JsonRead.Str(first["url"]), JsonRead.Str(second["url"]));
+        Assert.NotEqual(JsonRead.Int(first["pid"]), JsonRead.Int(second["pid"]));
     }
 
     [Fact]

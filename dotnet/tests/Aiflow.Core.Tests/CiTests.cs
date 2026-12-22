@@ -45,7 +45,7 @@ public sealed class CiTests
 
     [Fact]
     public void NoRollupIsNoJobs() =>
-        Assert.Equal("{\"sha\": \"sha\", \"started_at\": null, \"url\": \"\", \"jobs\": []}", PyJson.Line(Ci.Checks(null, "sha")));
+        Assert.Equal("{\"sha\": \"sha\", \"started_at\": null, \"url\": \"\", \"jobs\": []}", AiflowJson.Line(Ci.Checks(null, "sha")));
 
     [Fact]
     public void SummaryCountsWithoutSkipped()
@@ -56,7 +56,7 @@ public sealed class CiTests
             new JsonObject { ["name"] = "c", ["conclusion"] = "CANCELLED" },
             new JsonObject { ["name"] = "d", ["status"] = "IN_PROGRESS", ["conclusion"] = null },
             new JsonObject { ["context"] = "e", ["state"] = "SUCCESS" });
-        Assert.Equal("{\"sha\": \"s\", \"total\": 4, \"passed\": 2, \"failed\": 1, \"pending\": 1}", PyJson.Line(Ci.Summary(rollup, "s")));
+        Assert.Equal("{\"sha\": \"s\", \"total\": 4, \"passed\": 2, \"failed\": 1, \"pending\": 1}", AiflowJson.Line(Ci.Summary(rollup, "s")));
         Assert.Equal(5, Ci.Checks(rollup, "s")["jobs"]!.AsArray().Count);
     }
 

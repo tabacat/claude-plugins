@@ -278,7 +278,7 @@ public sealed class TrayTests : ServiceCase
 
         Assert.False(starter(0));
 
-        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["tray"] = false });
+        AiflowJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["tray"] = false });
 
         Assert.False(starter(8765));
         Assert.False(started);

@@ -146,20 +146,20 @@ public static class AppUpdate
         string? best = null;
         foreach (var r in (releases as JsonArray ?? []).OfType<JsonObject>())
         {
-            if (Py.Truthy(r["draft"]) || Py.AsString(r["tag_name"]) is not { } tag)
+            if (JsonRead.Truthy(r["draft"]) || JsonRead.AsString(r["tag_name"]) is not { } tag)
             {
                 continue;
             }
 
             string? version;
-            if (Py.Truthy(r["prerelease"]))
+            if (JsonRead.Truthy(r["prerelease"]))
             {
                 if (channel != GlobalSettings.PrereleaseChannel)
                 {
                     continue;
                 }
 
-                version = tag == PrereleaseTag ? Py.AsString(r["name"])?.Trim() : tag;
+                version = tag == PrereleaseTag ? JsonRead.AsString(r["name"])?.Trim() : tag;
                 if (version is null || !IsReleaseVersion(version, allowPrerelease: true))
                 {
                     continue;

@@ -18,13 +18,13 @@ public sealed class DefaultsLayerTests : IDisposable
 
     private string ProjectPath => Path.Combine(_p.Root, ".aiflow", "config.json");
 
-    private void Service(JsonObject values) => PyJson.Write(ServicePath, values);
+    private void Service(JsonObject values) => AiflowJson.Write(ServicePath, values);
 
     [Fact]
     public void The_service_file_is_between_the_built_in_values_and_the_project()
     {
         Service(new JsonObject { ["max_rounds"] = 9, ["concurrency"] = 3 });
-        PyJson.Write(ProjectPath, new JsonObject { ["concurrency"] = 1 });
+        AiflowJson.Write(ProjectPath, new JsonObject { ["concurrency"] = 1 });
 
         var cfg = _p.Store.Config();
 
@@ -37,7 +37,7 @@ public sealed class DefaultsLayerTests : IDisposable
     public void A_dictionary_is_merged_one_level_on_both_steps()
     {
         Service(new JsonObject { ["worker_model"] = new JsonObject { ["trivial"] = "sonnet" } });
-        PyJson.Write(ProjectPath, new JsonObject { ["worker_model"] = new JsonObject { ["complex"] = "sonnet" } });
+        AiflowJson.Write(ProjectPath, new JsonObject { ["worker_model"] = new JsonObject { ["complex"] = "sonnet" } });
 
         var model = _p.Store.Config()["worker_model"]!.AsObject();
 
@@ -50,7 +50,7 @@ public sealed class DefaultsLayerTests : IDisposable
     public void A_sub_key_of_the_project_over_the_string_form_of_the_service_file_keeps_the_string_for_the_rest()
     {
         Service(new JsonObject { ["worker_effort"] = "low" });
-        PyJson.Write(ProjectPath, new JsonObject { ["worker_effort"] = new JsonObject { ["complex"] = "high" } });
+        AiflowJson.Write(ProjectPath, new JsonObject { ["worker_effort"] = new JsonObject { ["complex"] = "high" } });
 
         var effort = _p.Store.Config()["worker_effort"]!.AsObject();
 
@@ -107,10 +107,10 @@ public sealed class DefaultsLayerTests : IDisposable
     public void Migration_adds_a_missing_key_with_the_value_of_the_service_file()
     {
         Service(new JsonObject { ["max_rounds"] = 9, ["worker_model"] = new JsonObject { ["trivial"] = "sonnet" } });
-        PyJson.Write(ProjectPath, new JsonObject { ["concurrency"] = 1, ["worker_model"] = new JsonObject { ["complex"] = "opus" } });
+        AiflowJson.Write(ProjectPath, new JsonObject { ["concurrency"] = 1, ["worker_model"] = new JsonObject { ["complex"] = "opus" } });
 
         var added = _p.Store.MigrateConfig();
-        var file = (JsonObject)PyJson.Read(ProjectPath)!;
+        var file = (JsonObject)AiflowJson.Read(ProjectPath)!;
 
         Assert.Contains("max_rounds", added);
         Assert.Equal(9, (int)file["max_rounds"]!);
@@ -125,7 +125,7 @@ public sealed class DefaultsLayerTests : IDisposable
     [Fact]
     public void Migration_never_changes_a_value_the_project_has()
     {
-        PyJson.Write(ProjectPath, new JsonObject
+        AiflowJson.Write(ProjectPath, new JsonObject
         {
             ["max_rounds"] = 2,
             ["worker_effort"] = "high",
@@ -141,7 +141,7 @@ public sealed class DefaultsLayerTests : IDisposable
         });
 
         var added = _p.Store.MigrateConfig();
-        var file = (JsonObject)PyJson.Read(ProjectPath)!;
+        var file = (JsonObject)AiflowJson.Read(ProjectPath)!;
 
         Assert.Empty(added);
         Assert.Equal(2, (int)file["max_rounds"]!);

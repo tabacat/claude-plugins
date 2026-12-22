@@ -21,7 +21,7 @@ public sealed class PendingBackgroundTests : IDisposable
             Call("t3", "Bash", new JsonObject { ["command"] = "sleep 100" }),
             Result("t3", "Command running in background with ID: b3. Output is being written to: /tmp/b3.output"),
             // b1 ended and the session was told; b3 was stopped
-            PyJson.Line(new JsonObject
+            AiflowJson.Line(new JsonObject
             {
                 ["type"] = "queue-operation",
                 ["content"] = "<task-notification><task-id>b1</task-id><status>completed</status></task-notification>",
@@ -29,11 +29,11 @@ public sealed class PendingBackgroundTests : IDisposable
             Call("t4", "TaskStop", new JsonObject { ["task_id"] = "b3" })) + "\n");
 
         Assert.Equal(["""{"id": "b2", "output": "/tmp/b2.output", "command": "npm run build"}"""],
-            Transcripts.PendingBackground("s1").Select(p => PyJson.Line(p)));
+            Transcripts.PendingBackground("s1").Select(p => AiflowJson.Line(p)));
         Assert.Empty(Transcripts.PendingBackground("none"));
     }
 
-    private static string Call(string id, string name, JsonObject input) => PyJson.Line(new JsonObject
+    private static string Call(string id, string name, JsonObject input) => AiflowJson.Line(new JsonObject
     {
         ["type"] = "assistant",
         ["message"] = new JsonObject
@@ -43,7 +43,7 @@ public sealed class PendingBackgroundTests : IDisposable
         },
     });
 
-    private static string Result(string id, string text) => PyJson.Line(new JsonObject
+    private static string Result(string id, string text) => AiflowJson.Line(new JsonObject
     {
         ["type"] = "user",
         ["message"] = new JsonObject

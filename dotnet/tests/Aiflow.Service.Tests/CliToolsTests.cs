@@ -43,7 +43,7 @@ public sealed class CliToolsTests : PanelCase
     }
 
     private static JsonObject Row(JsonObject tools, string id) =>
-        tools["tools"]!.AsArray().OfType<JsonObject>().Single(t => Py.AsString(t["id"]) == id);
+        tools["tools"]!.AsArray().OfType<JsonObject>().Single(t => JsonRead.AsString(t["id"]) == id);
 
     private static void Enable(string id, bool on) =>
         GlobalSettings.EditTools(tools =>
@@ -218,7 +218,7 @@ public sealed class CliToolsTests : PanelCase
         var tools = new CliDetector(Seams).Tools();
 
         string Plugin(string id) => Row(tools, id)["plugin"] is JsonObject p
-            ? $"{(bool)p["installed"]!}:{Py.AsString(p["version"])}:{Py.AsString(p["latest"])}" : "none";
+            ? $"{(bool)p["installed"]!}:{JsonRead.AsString(p["version"])}:{JsonRead.AsString(p["latest"])}" : "none";
         Assert.Equal("True:1.2.0:1.2.3", Plugin("codex"));
         Assert.Equal("True:1.2.3:1.2.3", Plugin("qwen"));
         Assert.Equal("False::1.2.3", Plugin("opencode"));
@@ -279,7 +279,7 @@ public sealed class CliToolsTests : PanelCase
 
         var (_, body) = Run("get_tools", actions: actions);
         var used = Row(body, "opencode")["used_by"]!.AsArray().OfType<JsonObject>()
-            .Select(u => (Py.AsString(u["project"]), (string)u["role"]!)).ToList();
+            .Select(u => (JsonRead.AsString(u["project"]), (string)u["role"]!)).ToList();
         Assert.Equal([(project, "reviewer"), (null, "reviewer")], used);
 
         var (status, refused) = Run("set_tool", new JsonObject { ["id"] = "opencode", ["enabled"] = false }, actions: actions);

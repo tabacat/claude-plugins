@@ -74,7 +74,7 @@ public sealed class PricesTests : IDisposable
     [Fact]
     public void OwnPricesFromTheGlobalConfig()
     {
-        PyJson.Write(Path.Combine(_env.AiflowHome, "config.json"), PyJson.Parse(
+        AiflowJson.Write(Path.Combine(_env.AiflowHome, "config.json"), AiflowJson.Parse(
             """{"prices": {"deepseek": {"input": 1, "output": 2}, "claude-opus-5-5": {"input": 40, "output": 0, "cache_read": 0}, "bad": 5}}"""));
         var table = Prices.Table();
         Assert.Equal(new Price(1.0, 2.0, 0.1), table["deepseek"]);
@@ -95,7 +95,7 @@ public sealed class PricesTests : IDisposable
         Assert.Equal(2.5, total, 7);
         Assert.Equal(["mystery"], unknown);
         Assert.Equal("""{"input": 1000000, "output": 0, "cache_read": 0, "cache_write": 0, "cache_write_1h": 0, "cost": null}""",
-            PyJson.Line(priced["mystery"]));
+            AiflowJson.Line(priced["mystery"]));
         Assert.Equal(0.5, (double)priced["opencode/x"]!["cost"]!);
         Assert.False(usage["mystery"]!.AsObject().ContainsKey("cost"));
     }

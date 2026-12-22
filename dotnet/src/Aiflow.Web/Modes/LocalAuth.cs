@@ -227,7 +227,7 @@ public sealed class LocalAuth(string token, int port, bool service = true, DemoP
         foreach (var ev in events)
         {
             var result = sink.Submit(ev);
-            ok &= Py.Truthy(result["ok"]);
+            ok &= JsonRead.Truthy(result["ok"]);
             results.Add(result);
         }
 

@@ -22,7 +22,7 @@ internal static class RoundValues
 
     public static JsonArray Strings(IEnumerable<string> items) => new([.. items.Select(x => (JsonNode)x)]);
 
-    public static List<string> StringList(JsonNode? node) => (node as JsonArray ?? []).Select(Py.Str).ToList();
+    public static List<string> StringList(JsonNode? node) => (node as JsonArray ?? []).Select(JsonRead.Str).ToList();
 
     /// <summary><c>float(x or 0)</c> of a config value: a number, a bool or a string of a number.</summary>
     public static double Float(JsonNode? node)
@@ -34,7 +34,7 @@ internal static class RoundValues
 
         return v.GetValueKind() switch
         {
-            JsonValueKind.Number => double.Parse(PyJson.NumberText(v), CultureInfo.InvariantCulture),
+            JsonValueKind.Number => double.Parse(AiflowJson.NumberText(v), CultureInfo.InvariantCulture),
             JsonValueKind.True => 1,
             JsonValueKind.String => double.Parse(v.GetValue<string>().Trim(), NumberStyles.Float, CultureInfo.InvariantCulture),
             _ => 0,

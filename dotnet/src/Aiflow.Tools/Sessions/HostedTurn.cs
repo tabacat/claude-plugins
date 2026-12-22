@@ -32,15 +32,15 @@ public static class HostedTurn
         }
 
         HostedSessions.TryUpdate(sid, r => r["pid"] = Environment.ProcessId, home, waitSeconds);
-        var argv = argvNode.Select(a => Py.Str(a)).ToList();
-        var env = (turn["env"] as JsonObject ?? []).ToDictionary(p => p.Key, p => Py.Str(p.Value));
-        var prompt = Py.Str(Py.Or(turn["prompt"], JsonValue.Create(string.Empty)));
+        var argv = argvNode.Select(a => JsonRead.Str(a)).ToList();
+        var env = (turn["env"] as JsonObject ?? []).ToDictionary(p => p.Key, p => JsonRead.Str(p.Value));
+        var prompt = JsonRead.Str(JsonRead.Or(turn["prompt"], JsonValue.Create(string.Empty)));
         // a CLI that takes the prompt in its arguments gets an empty stdin; a turn of an older version has no stdin
-        var stdin = Py.AsString(turn["stdin"]) ?? prompt;
+        var stdin = JsonRead.AsString(turn["stdin"]) ?? prompt;
         var reader = HostedEvents.For(record);
-        var thread = Py.AsString(record["thread_id"]);
+        var thread = JsonRead.AsString(record["thread_id"]);
         var output = new Queue<string>(); // the last lines of a plain output, for the error of a failed turn
-        HostedSessions.Append(sid, PyJson.Line(new JsonObject
+        HostedSessions.Append(sid, AiflowJson.Line(new JsonObject
         {
             ["aiflow"] = "turn",
             ["model"] = record["model"]?.DeepClone(),
@@ -54,7 +54,7 @@ public static class HostedTurn
         int code;
         try
         {
-            code = (exec ?? Default)(argv, Py.Str(record["cwd"]), env, stdin, text =>
+            code = (exec ?? Default)(argv, JsonRead.Str(record["cwd"]), env, stdin, text =>
             {
                 if (reader.Plain)
                 {
@@ -67,7 +67,7 @@ public static class HostedTurn
                         }
                     }
 
-                    text = PyJson.Line(new JsonObject { ["aiflow"] = "line", ["text"] = text });
+                    text = AiflowJson.Line(new JsonObject { ["aiflow"] = "line", ["text"] = text });
                 }
 
                 HostedSessions.Append(sid, text, home);
@@ -125,7 +125,7 @@ public static class HostedTurn
                 r["thread_id"] = thread;
             }
 
-            if (Py.AsString(r["status"]) == HostedSessions.Stopped)
+            if (JsonRead.AsString(r["status"]) == HostedSessions.Stopped)
             {
                 return;
             }
@@ -138,7 +138,7 @@ public static class HostedTurn
                 {
                     r["status"] = HostedSessions.Idle;
                     r["error"] = null;
-                    r["history"] = !Py.Truthy(r["thread_id"]);
+                    r["history"] = !JsonRead.Truthy(r["thread_id"]);
                     return;
                 }
 
@@ -152,7 +152,7 @@ public static class HostedTurn
                 return;
             }
 
-            if (completed && code == 0 && Py.Truthy(r["thread_id"]))
+            if (completed && code == 0 && JsonRead.Truthy(r["thread_id"]))
             {
                 r["status"] = HostedSessions.Idle;
                 r["error"] = null;
@@ -160,7 +160,7 @@ public static class HostedTurn
             }
 
             r["status"] = HostedSessions.Failed;
-            r["error"] = !Py.Truthy(r["thread_id"])
+            r["error"] = !JsonRead.Truthy(r["thread_id"])
                 ? Lang.L("CLI не начал разговор", "the CLI started no conversation") + (tail.Length > 0 ? ": " + tail : string.Empty)
                 : failure ?? (tail.Length > 0 ? tail : Lang.L($"ход завершился с кодом {code}", $"the turn ended with code {code}"));
         }

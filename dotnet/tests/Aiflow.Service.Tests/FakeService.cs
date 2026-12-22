@@ -42,7 +42,7 @@ public sealed class FakeService : IDisposable
 
     private JsonObject Answer(JsonObject request)
     {
-        var cmd = Py.AsString(request["cmd"]) ?? string.Empty;
+        var cmd = JsonRead.AsString(request["cmd"]) ?? string.Empty;
         lock (Commands)
         {
             Commands.Add(cmd);
@@ -61,7 +61,7 @@ public sealed class FakeService : IDisposable
                     ["url"] = $"http://127.0.0.1:{_port}/",
                 };
             case "show":
-                _onShow?.Invoke(Py.AsString(request["url"]) ?? string.Empty);
+                _onShow?.Invoke(JsonRead.AsString(request["url"]) ?? string.Empty);
                 return new JsonObject { ["ok"] = true, ["how"] = "окно aiflow" };
             case "stop":
                 // as a service that ends (ServiceHost.Serve): the pipe closed after this reply, then the guard given

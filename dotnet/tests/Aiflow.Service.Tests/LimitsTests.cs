@@ -63,14 +63,14 @@ public sealed class LimitStatesTests
     private static JsonObject Half(double used, bool limited = false, int warn = 90) =>
         LimitStates.Window("five_hour", new LimitWindowData("five_hour", used, Now.AddHours(2.5), limited), Now, warn);
 
-    private static DateTimeOffset? At(JsonNode? node) => Time.ParseIso(Py.AsString(node));
+    private static DateTimeOffset? At(JsonNode? node) => Time.ParseIso(JsonRead.AsString(node));
 
     [Fact]
     public void Use_behind_the_window_is_ok_with_the_target_and_no_run_out_time()
     {
         var w = Half(20);
 
-        Assert.Equal(("ok", 50, 0.5), (Py.AsString(w["state"]), (int)w["target_percent"]!, (double)w["elapsed"]!));
+        Assert.Equal(("ok", 50, 0.5), (JsonRead.AsString(w["state"]), (int)w["target_percent"]!, (double)w["elapsed"]!));
         Assert.Equal(Now.AddHours(-2.5), At(w["started_at"]));
         Assert.Equal(Now.AddHours(2.5), At(w["resets_at"]));
         Assert.Equal(18000, (long)w["window_seconds"]!);
@@ -83,7 +83,7 @@ public sealed class LimitStatesTests
         var w = Half(60);
 
         // 40 % left at 120 % of the window per window: 5 h × 40 / 120 = 100 min
-        Assert.Equal("pace", Py.AsString(w["state"]));
+        Assert.Equal("pace", JsonRead.AsString(w["state"]));
         Assert.Equal(Now.AddMinutes(100), At(w["runs_out_at"]));
     }
 
@@ -92,25 +92,25 @@ public sealed class LimitStatesTests
     {
         var w = Half(52); // rate 104 %, but within target + 3
 
-        Assert.Equal("ok", Py.AsString(w["state"]));
+        Assert.Equal("ok", JsonRead.AsString(w["state"]));
         Assert.NotNull(At(w["runs_out_at"]));
     }
 
     [Fact]
     public void Threshold_and_the_end_of_the_limit()
     {
-        Assert.Equal("high", Py.AsString(Half(92)["state"]));
-        Assert.Equal("pace", Py.AsString(Half(92, warn: 95)["state"]));
+        Assert.Equal("high", JsonRead.AsString(Half(92)["state"]));
+        Assert.Equal("pace", JsonRead.AsString(Half(92, warn: 95)["state"]));
         Assert.Null(Half(92)["runs_out_at"]);
-        Assert.Equal("out", Py.AsString(Half(100)["state"]));
-        Assert.Equal("out", Py.AsString(Half(40, limited: true)["state"]));
+        Assert.Equal("out", JsonRead.AsString(Half(100)["state"]));
+        Assert.Equal("out", JsonRead.AsString(Half(40, limited: true)["state"]));
     }
 
     [Fact]
     public void Lowest_threshold_of_80_marks_high_earlier()
     {
-        Assert.Equal("high", Py.AsString(Half(82, warn: 80)["state"]));
-        Assert.Equal("pace", Py.AsString(Half(82)["state"]));
+        Assert.Equal("high", JsonRead.AsString(Half(82, warn: 80)["state"]));
+        Assert.Equal("pace", JsonRead.AsString(Half(82)["state"]));
     }
 
     [Fact]
@@ -120,10 +120,10 @@ public sealed class LimitStatesTests
         var fresh = LimitStates.Window("week", new LimitWindowData("week", 0, Now.AddDays(7), NotStarted: true), Now, 90);
         var none = LimitStates.Window("week", null, Now, 90);
 
-        Assert.Equal(("idle", "0"), (Py.AsString(passed["state"]), passed["used_percent"]!.ToJsonString()));
+        Assert.Equal(("idle", "0"), (JsonRead.AsString(passed["state"]), passed["used_percent"]!.ToJsonString()));
         Assert.Null(passed["resets_at"]);
-        Assert.Equal("idle", Py.AsString(fresh["state"]));
-        Assert.Equal("no_data", Py.AsString(none["state"]));
+        Assert.Equal("idle", JsonRead.AsString(fresh["state"]));
+        Assert.Equal("no_data", JsonRead.AsString(none["state"]));
         Assert.Null(none["used_percent"]);
     }
 
@@ -145,10 +145,10 @@ public sealed class LimitStatesTests
         var providers = (JsonArray)limits["providers"]!;
 
         Assert.Equal(90, (int)limits["warn_percent"]!);
-        Assert.Equal("high", Py.AsString(providers[0]!["state"]));
-        Assert.Equal(["five_hour", "week"], ((JsonArray)providers[0]!["windows"]!).Select(w => Py.AsString(w!["id"])));
+        Assert.Equal("high", JsonRead.AsString(providers[0]!["state"]));
+        Assert.Equal(["five_hour", "week"], ((JsonArray)providers[0]!["windows"]!).Select(w => JsonRead.AsString(w!["id"])));
         Assert.Null(providers[1]!["state"]);
-        Assert.NotNull(Py.AsString(providers[1]!["note"]));
+        Assert.NotNull(JsonRead.AsString(providers[1]!["note"]));
         Assert.Equal(3, ((JsonArray)LimitStates.Provider(OpencodeUsage.NoKey(), Now, 90)["windows"]!).Count);
     }
 }
@@ -157,7 +157,7 @@ public sealed class LimitStatesTests
 public sealed class ClaudeSnapshotTests : ServiceCase
 {
     private void Write(JsonNode? rateLimits) =>
-        PyJson.Write(ClaudeSnapshot.PathOf(Home), new JsonObject { ["captured_at"] = Time.Iso(Clock.Now), ["rate_limits"] = rateLimits });
+        AiflowJson.Write(ClaudeSnapshot.PathOf(Home), new JsonObject { ["captured_at"] = Time.Iso(Clock.Now), ["rate_limits"] = rateLimits });
 
     [Fact]
     public void No_file_and_the_marker_have_no_data_with_their_reason()
@@ -223,7 +223,7 @@ public sealed class ClaudeSnapshotTests : ServiceCase
         var windows = (JsonArray)LimitStates.Provider(p, Clock.Now, 90)["windows"]!;
 
         Assert.Equal("five_hour", Assert.Single(p.Windows).Id);
-        Assert.Equal(["ok", "no_data"], windows.Select(w => Py.AsString(w!["state"])));
+        Assert.Equal(["ok", "no_data"], windows.Select(w => JsonRead.AsString(w!["state"])));
     }
 
     // a record as the holder of Claude writes it; without a time: the adapter of an older version
@@ -298,7 +298,7 @@ public sealed class ClaudeSnapshotTests : ServiceCase
         File.WriteAllText(ClaudeSnapshot.PathOf(Home), "{not json");
         ClaudeSnapshot.Take(Home, [record]);
         Assert.Equal(12, Assert.Single(InFile()).Used);
-        PyJson.Write(ClaudeSnapshot.PathOf(Home), new JsonObject { ["captured_at"] = Time.Iso(Clock.Now.AddDays(1)), ["rate_limits"] = null });
+        AiflowJson.Write(ClaudeSnapshot.PathOf(Home), new JsonObject { ["captured_at"] = Time.Iso(Clock.Now.AddDays(1)), ["rate_limits"] = null });
         ClaudeSnapshot.Take(Home, [record]);
         Assert.Equal(12, Assert.Single(InFile()).Used);
     }
@@ -309,7 +309,7 @@ public sealed class OpencodeUsageTests
 {
     private static readonly DateTimeOffset Now = new(2026, 3, 1, 10, 0, 0, TimeSpan.Zero);
 
-    private static string Usage(int rolling, DateTimeOffset rollingReset, string status = "ok") => PyJson.Line(new JsonObject
+    private static string Usage(int rolling, DateTimeOffset rollingReset, string status = "ok") => AiflowJson.Line(new JsonObject
     {
         ["usage"] = new JsonObject
         {
@@ -390,7 +390,7 @@ public sealed class ClaudeUsageTests : ServiceCase
 {
     private static readonly DateTimeOffset Now = new(2026, 3, 1, 10, 0, 0, TimeSpan.Zero);
 
-    private static string Usage(double fiveHour, DateTimeOffset reset) => PyJson.Line(new JsonObject
+    private static string Usage(double fiveHour, DateTimeOffset reset) => AiflowJson.Line(new JsonObject
     {
         ["five_hour"] = new JsonObject { ["utilization"] = fiveHour, ["resets_at"] = Time.Iso(reset) },
         ["seven_day"] = null,
@@ -455,7 +455,7 @@ public sealed class ClaudeUsageTests : ServiceCase
         File.WriteAllText(ClaudeUsage.CredentialsPath(dir), "{broken");
         Assert.Null(ClaudeUsage.ReadLogin(dir));
 
-        PyJson.Write(ClaudeUsage.CredentialsPath(dir), new JsonObject
+        AiflowJson.Write(ClaudeUsage.CredentialsPath(dir), new JsonObject
         {
             ["claudeAiOauth"] = new JsonObject { ["accessToken"] = "tok-secret", ["expiresAt"] = Now.ToUnixTimeMilliseconds() },
         });
@@ -512,7 +512,7 @@ public sealed class GlobalSettingsTests : ServiceCase
     {
         Assert.Equal(new GlobalSettings.Values("panel", true, 90, true, "pause", true), GlobalSettings.Read());
 
-        PyJson.Write(GlobalSettings.ConfigPath(), new JsonObject
+        AiflowJson.Write(GlobalSettings.ConfigPath(), new JsonObject
         {
             ["session_open"] = "window",
             ["limits_warn_percent"] = 85,
@@ -526,7 +526,7 @@ public sealed class GlobalSettingsTests : ServiceCase
     [Fact]
     public void Set_checks_the_value_and_keeps_the_other_keys()
     {
-        PyJson.Write(GlobalSettings.ConfigPath(), new JsonObject { ["projects"] = new JsonArray("x") });
+        AiflowJson.Write(GlobalSettings.ConfigPath(), new JsonObject { ["projects"] = new JsonArray("x") });
 
         Assert.NotNull(GlobalSettings.Set(GlobalSettings.LimitsWarnPercent, 85));
         Assert.NotNull(GlobalSettings.Set(GlobalSettings.LimitsWarnPercent, "90"));
@@ -548,7 +548,7 @@ public sealed class GlobalSettingsTests : ServiceCase
         Assert.Null(GlobalSettings.Set(GlobalSettings.ClaudeUsagePoll, true));
         Assert.Equal(
             """{"projects": ["x"], "limits_warn_percent": 95, "session_open": "terminal", "console_keep_tabs": false, "limits_pace_notify": false, "limits_on_exhausted": "ask", "claude_usage_poll": true}""",
-            PyJson.Line(PyJson.Read(GlobalSettings.ConfigPath())));
+            AiflowJson.Line(AiflowJson.Read(GlobalSettings.ConfigPath())));
     }
 
     [Fact]
@@ -606,7 +606,7 @@ public sealed class LimitsMonitorTests : ServiceCase
             }
         }, LogText.WriteLine);
 
-    private void Snapshot(double fiveHour, DateTimeOffset reset) => PyJson.Write(ClaudeSnapshot.PathOf(Home), new JsonObject
+    private void Snapshot(double fiveHour, DateTimeOffset reset) => AiflowJson.Write(ClaudeSnapshot.PathOf(Home), new JsonObject
     {
         ["captured_at"] = Time.Iso(Clock.Now),
         ["rate_limits"] = new JsonObject
@@ -615,7 +615,7 @@ public sealed class LimitsMonitorTests : ServiceCase
         },
     });
 
-    private string Usage(int percent) => PyJson.Line(new JsonObject
+    private string Usage(int percent) => AiflowJson.Line(new JsonObject
     {
         ["usage"] = new JsonObject
         {
@@ -645,14 +645,14 @@ public sealed class LimitsMonitorTests : ServiceCase
         monitor.Tick();
 
         var claude = Provider(monitor.Limits(), "claude");
-        Assert.Equal(("claude_code", "ok"), (Py.AsString(claude["source"]), Py.AsString(claude["status"])));
+        Assert.Equal(("claude_code", "ok"), (JsonRead.AsString(claude["source"]), JsonRead.AsString(claude["status"])));
         Assert.Equal(33.5, (double)claude["windows"]![0]!["used_percent"]!);
     }
 
     private List<JsonObject> Commands() => Taken(Store);
 
     private static JsonObject Provider(JsonNode? limits, string id) =>
-        (JsonObject)((JsonArray)limits!["providers"]!).Single(p => Py.AsString(p!["id"]) == id)!;
+        (JsonObject)((JsonArray)limits!["providers"]!).Single(p => JsonRead.AsString(p!["id"]) == id)!;
 
     private List<string> Texts() => [.. Shown.SelectMany(b => b).Select(t => t.Text)];
 
@@ -673,7 +673,7 @@ public sealed class LimitsMonitorTests : ServiceCase
         foreach (var store in new[] { Store, other.Store })
         {
             var command = Assert.Single(Taken(store));
-            Assert.Equal(("limit_pause", reset), (Py.AsString(command["cmd"]), Time.ParseIso(Py.AsString(command["until"]))!.Value));
+            Assert.Equal(("limit_pause", reset), (JsonRead.AsString(command["cmd"]), Time.ParseIso(JsonRead.AsString(command["until"]))!.Value));
         }
 
         Assert.Equal([Root, other.Root], _hurried);
@@ -692,9 +692,9 @@ public sealed class LimitsMonitorTests : ServiceCase
 
         Shown.Clear();
         Assert.Null(GlobalSettings.Set(GlobalSettings.LimitsOnExhausted, "pause"));
-        var cfg = (JsonObject)PyJson.Read(GlobalSettings.ConfigPath())!;
+        var cfg = (JsonObject)AiflowJson.Read(GlobalSettings.ConfigPath())!;
         cfg["desktop_notify"] = false;
-        PyJson.Write(GlobalSettings.ConfigPath(), cfg);
+        AiflowJson.Write(GlobalSettings.ConfigPath(), cfg);
 
         Monitor().Tick();
 
@@ -729,7 +729,7 @@ public sealed class LimitsMonitorTests : ServiceCase
     {
         _http.Body = Usage(25);
         var monitor = Monitor();
-        Assert.Equal(LimitReasons.NoKey, Py.AsString(Provider(monitor.Limits(), "opencode")["reason"]));
+        Assert.Equal(LimitReasons.NoKey, JsonRead.AsString(Provider(monitor.Limits(), "opencode")["reason"]));
 
         GlobalSettings.WriteKey("sk-test");
         monitor.Tick();
@@ -739,20 +739,20 @@ public sealed class LimitsMonitorTests : ServiceCase
 
         Assert.Single(_http.Requests);
         var opencode = Provider(monitor.Limits(), "opencode");
-        Assert.Equal(("ok", "ok"), (Py.AsString(opencode["status"]), Py.AsString(opencode["state"])));
+        Assert.Equal(("ok", "ok"), (JsonRead.AsString(opencode["status"]), JsonRead.AsString(opencode["state"])));
 
         Clock.Now += TimeSpan.FromMinutes(1);
         monitor.Tick();
         monitor.KeyChanged();
         Assert.Equal(3, _http.Requests.Count);
 
-        Assert.Equal("ok", Py.AsString(Provider(monitor.Refresh(), "opencode")["status"]));
+        Assert.Equal("ok", JsonRead.AsString(Provider(monitor.Refresh(), "opencode")["status"]));
         Assert.Equal(4, _http.Requests.Count);
 
         GlobalSettings.WriteKey(string.Empty);
         monitor.KeyChanged();
-        Assert.Equal(LimitReasons.NoKey, Py.AsString(Provider(monitor.Limits(), "opencode")["reason"]));
-        Assert.DoesNotContain("sk-test", PyJson.Line(monitor.Limits()), StringComparison.Ordinal);
+        Assert.Equal(LimitReasons.NoKey, JsonRead.AsString(Provider(monitor.Limits(), "opencode")["reason"]));
+        Assert.DoesNotContain("sk-test", AiflowJson.Line(monitor.Limits()), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -771,13 +771,13 @@ public sealed class LimitsMonitorTests : ServiceCase
         var started = Assert.Single(_deferred);
         Assert.Empty(_http.Requests);
         var waiting = Provider(monitor.Limits(), "opencode");
-        Assert.Equal("no_data", Py.AsString(waiting["status"]));
+        Assert.Equal("no_data", JsonRead.AsString(waiting["status"]));
         Assert.Null(waiting["reason"]);
 
         started();
 
         Assert.Single(_http.Requests);
-        Assert.Equal("ok", Py.AsString(Provider(monitor.Limits(), "opencode")["status"]));
+        Assert.Equal("ok", JsonRead.AsString(Provider(monitor.Limits(), "opencode")["status"]));
     }
 
     [Fact]
@@ -795,13 +795,13 @@ public sealed class LimitsMonitorTests : ServiceCase
 
         _deferred[0]();
 
-        Assert.Equal("no_data", Py.AsString(Provider(monitor.Limits(), "opencode")["status"]));
+        Assert.Equal("no_data", JsonRead.AsString(Provider(monitor.Limits(), "opencode")["status"]));
         Assert.Equal(2, _deferred.Count);
 
         _deferred[1]();
 
         Assert.Equal(["Bearer sk-old", "Bearer sk-new"], _http.Requests.Select(r => r.Authorization));
-        Assert.Equal("ok", Py.AsString(Provider(monitor.Limits(), "opencode")["status"]));
+        Assert.Equal("ok", JsonRead.AsString(Provider(monitor.Limits(), "opencode")["status"]));
     }
 
     [Fact]
@@ -814,19 +814,19 @@ public sealed class LimitsMonitorTests : ServiceCase
         Clock.Now += TimeSpan.FromHours(2);
         var late = (JsonObject)Provider(monitor.Limits(), "claude")["windows"]![0]!;
 
-        Assert.Equal(("pace", 50, 0.5), (Py.AsString(early["state"]), (int)early["target_percent"]!, (double)early["elapsed"]!));
+        Assert.Equal(("pace", 50, 0.5), (JsonRead.AsString(early["state"]), (int)early["target_percent"]!, (double)early["elapsed"]!));
         Assert.NotNull(early["runs_out_at"]);
-        Assert.Equal(("ok", 90, 0.9), (Py.AsString(late["state"]), (int)late["target_percent"]!, (double)late["elapsed"]!));
+        Assert.Equal(("ok", 90, 0.9), (JsonRead.AsString(late["state"]), (int)late["target_percent"]!, (double)late["elapsed"]!));
         Assert.Null(late["runs_out_at"]);
 
         Clock.Now += TimeSpan.FromHours(1); // past the reset
-        Assert.Equal("idle", Py.AsString(Provider(monitor.Limits(), "claude")["windows"]![0]!["state"]));
+        Assert.Equal("idle", JsonRead.AsString(Provider(monitor.Limits(), "claude")["windows"]![0]!["state"]));
     }
 
     [Fact]
     public void Garbage_snapshot_neither_stops_the_monitor_nor_throws()
     {
-        PyJson.Write(ClaudeSnapshot.PathOf(Home), new JsonObject
+        AiflowJson.Write(ClaudeSnapshot.PathOf(Home), new JsonObject
         {
             ["captured_at"] = Time.Iso(Clock.Now),
             ["rate_limits"] = new JsonObject { ["five_hour"] = new JsonObject { ["used_percentage"] = 50, ["resets_at"] = 1e300 } },
@@ -835,7 +835,7 @@ public sealed class LimitsMonitorTests : ServiceCase
         var monitor = Monitor();
         monitor.Tick();
 
-        Assert.Equal("error", Py.AsString(Provider(monitor.Limits(), "claude")["status"]));
+        Assert.Equal("error", JsonRead.AsString(Provider(monitor.Limits(), "claude")["status"]));
     }
 
     [Fact]
@@ -850,7 +850,7 @@ public sealed class LimitsMonitorTests : ServiceCase
         monitor.Refresh();
 
         var opencode = Provider(monitor.Limits(), "opencode");
-        Assert.Equal(("error", LimitReasons.Unauthorized), (Py.AsString(opencode["status"]), Py.AsString(opencode["reason"])));
+        Assert.Equal(("error", LimitReasons.Unauthorized), (JsonRead.AsString(opencode["status"]), JsonRead.AsString(opencode["reason"])));
         Assert.Equal(25.0, (double)opencode["windows"]![0]!["used_percent"]!);
         Assert.DoesNotContain("sk-test", LogText.ToString(), StringComparison.Ordinal);
     }
@@ -861,7 +861,7 @@ public sealed class LimitsMonitorTests : ServiceCase
     {
         Directory.CreateDirectory(ClaudeConfig);
         var path = ClaudeUsage.CredentialsPath(ClaudeConfig);
-        PyJson.Write(path, new JsonObject
+        AiflowJson.Write(path, new JsonObject
         {
             ["claudeAiOauth"] = new JsonObject
             {
@@ -874,7 +874,7 @@ public sealed class LimitsMonitorTests : ServiceCase
 
     private int _logins;
 
-    private static string ClaudeBody(double fiveHour, DateTimeOffset reset) => PyJson.Line(new JsonObject
+    private static string ClaudeBody(double fiveHour, DateTimeOffset reset) => AiflowJson.Line(new JsonObject
     {
         ["five_hour"] = new JsonObject { ["utilization"] = fiveHour, ["resets_at"] = Time.Iso(reset) },
         ["seven_day"] = null,
@@ -898,13 +898,13 @@ public sealed class LimitsMonitorTests : ServiceCase
         Assert.Equal((ClaudeUsage.Url, "Bearer tok-secret"), Assert.Single(_http.Requests));
         var claude = Provider(monitor.Limits(), "claude");
         Assert.Equal((ClaudeSnapshot.ApiSource, "ok", 30.0),
-            (Py.AsString(claude["source"]), Py.AsString(claude["status"]), (double)FiveHour(claude)["used_percent"]!));
+            (JsonRead.AsString(claude["source"]), JsonRead.AsString(claude["status"]), (double)FiveHour(claude)["used_percent"]!));
 
         Clock.Now += TimeSpan.FromMinutes(1);
         monitor.Tick();
         monitor.Refresh();
         Assert.Equal(3, _http.Requests.Count);
-        Assert.DoesNotContain("tok-secret", PyJson.Line(monitor.Limits()), StringComparison.Ordinal);
+        Assert.DoesNotContain("tok-secret", AiflowJson.Line(monitor.Limits()), StringComparison.Ordinal);
         Assert.DoesNotContain("tok-secret", LogText.ToString(), StringComparison.Ordinal);
     }
 
@@ -948,7 +948,7 @@ public sealed class LimitsMonitorTests : ServiceCase
 
         Assert.Single(_http.Requests);
         var claude = Provider(monitor.Limits(), "claude");
-        Assert.Equal((ClaudeSnapshot.Source, 10.0), (Py.AsString(claude["source"]), (double)FiveHour(claude)["used_percent"]!));
+        Assert.Equal((ClaudeSnapshot.Source, 10.0), (JsonRead.AsString(claude["source"]), (double)FiveHour(claude)["used_percent"]!));
 
         _http.Status = HttpStatusCode.OK;
         _http.Body = ClaudeBody(20, reset);
@@ -964,7 +964,7 @@ public sealed class LimitsMonitorTests : ServiceCase
     {
         var monitor = Monitor();
         monitor.Tick();
-        Assert.Equal(LimitReasons.NoLogin, Py.AsString(Provider(monitor.Limits(), "claude")["reason"]));
+        Assert.Equal(LimitReasons.NoLogin, JsonRead.AsString(Provider(monitor.Limits(), "claude")["reason"]));
 
         Login(expiresInHours: -1);
         monitor.Refresh();
@@ -996,7 +996,7 @@ public sealed class LimitsMonitorTests : ServiceCase
         }
 
         Assert.Equal([10, 20, 30, 30], [Wait(), Wait(), Wait(), Wait()]);
-        Assert.Equal(LimitReasons.RateLimited, Py.AsString(Provider(monitor.Limits(), "claude")["reason"]));
+        Assert.Equal(LimitReasons.RateLimited, JsonRead.AsString(Provider(monitor.Limits(), "claude")["reason"]));
 
         _http.RetryAfter = TimeSpan.FromMinutes(12);
         Wait(); // this answer asks for 12 minutes
@@ -1019,7 +1019,7 @@ public sealed class LimitsMonitorTests : ServiceCase
         monitor.Refresh();
 
         Assert.Empty(_http.Requests);
-        Assert.Equal(ClaudeSnapshot.Source, Py.AsString(Provider(monitor.Limits(), "claude")["source"]));
+        Assert.Equal(ClaudeSnapshot.Source, JsonRead.AsString(Provider(monitor.Limits(), "claude")["source"]));
     }
 
     [Fact]

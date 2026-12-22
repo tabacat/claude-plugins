@@ -27,7 +27,7 @@ public sealed class AttachedFolderLaunchTests : ProjectCase
     private List<JsonObject> LogLines(string tid) =>
         [.. File.ReadAllLines(Path.Combine(Store.Runs, tid, "log.jsonl"))
             .Where(line => line.Length > 0)
-            .Select(line => (JsonObject)PyJson.Parse(line)!)];
+            .Select(line => (JsonObject)AiflowJson.Parse(line)!)];
 
     [Fact]
     public void PlannerGetsItsFoldersOnDiskAndTheMissingOneIsLogged()
@@ -37,15 +37,15 @@ public sealed class AttachedFolderLaunchTests : ProjectCase
         Tick();
 
         var launch = LastLaunched;
-        Assert.Equal("aiflow:planner", Py.Str(launch["agent"]));
-        var prompt = Py.Str(launch["prompt"]);
+        Assert.Equal("aiflow:planner", JsonRead.Str(launch["agent"]));
+        var prompt = JsonRead.Str(launch["prompt"]);
         Assert.Contains("Folders attached to the project, outside the working copy", prompt, StringComparison.Ordinal);
         Assert.Contains($"- UI — {present} (read-only): mockups", prompt, StringComparison.Ordinal);
         Assert.DoesNotContain(missing, prompt, StringComparison.Ordinal);
-        Assert.Equal([present], ((JsonArray)launch["dirs"]!).Select(d => Py.Str(d)));
+        Assert.Equal([present], ((JsonArray)launch["dirs"]!).Select(d => JsonRead.Str(d)));
 
-        var logged = Assert.Single(LogLines("a"), l => Py.Str(l["kind"]) == "folder_missing");
-        Assert.Equal(("Old", missing, "planner"), (Py.Str(logged["label"]), Py.Str(logged["path"]), Py.Str(logged["role"])));
+        var logged = Assert.Single(LogLines("a"), l => JsonRead.Str(l["kind"]) == "folder_missing");
+        Assert.Equal(("Old", missing, "planner"), (JsonRead.Str(logged["label"]), JsonRead.Str(logged["path"]), JsonRead.Str(logged["role"])));
 
         // the times of the plan: the reviewer later marks a folder that changed after them
         var times = Task("a")[TaskKeys.FolderTimes]!.AsObject();
@@ -64,7 +64,7 @@ public sealed class AttachedFolderLaunchTests : ProjectCase
         Tick();
 
         var resumed = Assert.Single(Claude.Resumed);
-        Assert.Equal([present], ((JsonArray)resumed["dirs"]!).Select(d => Py.Str(d)));
+        Assert.Equal([present], ((JsonArray)resumed["dirs"]!).Select(d => JsonRead.Str(d)));
     }
 
     [Fact]
@@ -73,7 +73,7 @@ public sealed class AttachedFolderLaunchTests : ProjectCase
         Add("a");
         Tick();
 
-        Assert.DoesNotContain("Folders attached", Py.Str(LastLaunched["prompt"]), StringComparison.Ordinal);
+        Assert.DoesNotContain("Folders attached", JsonRead.Str(LastLaunched["prompt"]), StringComparison.Ordinal);
         Assert.False(LastLaunched.ContainsKey("dirs"));
         Assert.False(Task("a").ContainsKey(TaskKeys.FolderTimes));
     }

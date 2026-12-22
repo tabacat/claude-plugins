@@ -49,16 +49,16 @@ public static class CliToolConfig
         foreach (var (id, node) in tools)
         {
             if (!id.StartsWith(CliCatalog.CustomPrefix, StringComparison.Ordinal) || node is not JsonObject entry
-                || !Py.Truthy(entry["custom"]) || Py.AsString(entry["name"]) is not { Length: > 0 } name
-                || Py.AsString(entry["run"]) is not { Length: > 0 } run)
+                || !JsonRead.Truthy(entry["custom"]) || JsonRead.AsString(entry["name"]) is not { Length: > 0 } name
+                || JsonRead.AsString(entry["run"]) is not { Length: > 0 } run)
             {
                 continue;
             }
 
-            var models = Py.AsString(entry["models"]) is { Length: > 0 } m ? m : null;
+            var models = JsonRead.AsString(entry["models"]) is { Length: > 0 } m ? m : null;
             // the continuation goes only with its session id expression: one without the other is no session CLI
-            var resume = Py.AsString(entry["resume"]) is { Length: > 0 } r ? r : null;
-            var sessionRe = Py.AsString(entry["session_re"]) is { Length: > 0 } s ? s : null;
+            var resume = JsonRead.AsString(entry["resume"]) is { Length: > 0 } r ? r : null;
+            var sessionRe = JsonRead.AsString(entry["session_re"]) is { Length: > 0 } s ? s : null;
             if (resume is null || sessionRe is null)
             {
                 resume = sessionRe = null;

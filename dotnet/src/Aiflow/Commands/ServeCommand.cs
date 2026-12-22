@@ -33,8 +33,8 @@ public static class ServeCommand
             var rows = ServeFile.View(store, tid);
             foreach (var r in rows)
             {
-                c.Print($"{Py.Str(r["name"])}: {Py.Str(r["url"])} "
-                    + (Py.Truthy(r["alive"]) ? Lang.L("работает", "running") : Lang.L("не работает", "not running")));
+                c.Print($"{JsonRead.Str(r["name"])}: {JsonRead.Str(r["url"])} "
+                    + (JsonRead.Truthy(r["alive"]) ? Lang.L("работает", "running") : Lang.L("не работает", "not running")));
             }
 
             if (rows.Count == 0)
@@ -45,7 +45,7 @@ public static class ServeCommand
             return 0;
         }
 
-        if (task["state"] is { } state && TaskStates.Terminal.Contains(Py.Str(state)))
+        if (task["state"] is { } state && TaskStates.Terminal.Contains(JsonRead.Str(state)))
         {
             throw new AiflowError(Lang.L($"задача {tid} уже закончена", $"task {tid} is already finished"));
         }
@@ -60,7 +60,7 @@ public static class ServeCommand
         if (command.Length == 0)
         {
             var dev = store.Config()["dev_server"];
-            command = Py.Truthy(dev) ? Py.Str(dev).Trim() : string.Empty;
+            command = JsonRead.Truthy(dev) ? JsonRead.Str(dev).Trim() : string.Empty;
         }
 
         var dir = c.Args.Str("dir");
@@ -69,8 +69,8 @@ public static class ServeCommand
         var entry = ServeProcesses.Start(store, tid, c.Args.Str("name") ?? "dev", command, cwd, port);
         var wait = c.Args.Float("wait") ?? 60.0;
         var result = ServeProcesses.WaitReady(entry, wait);
-        var (name, url, log) = (Py.Str(entry["name"]), Py.Str(entry["url"]), Py.Str(entry["log"]));
-        var portText = Py.Str(entry["port"]);
+        var (name, url, log) = (JsonRead.Str(entry["name"]), JsonRead.Str(entry["url"]), JsonRead.Str(entry["log"]));
+        var portText = JsonRead.Str(entry["port"]);
         if (result == "exited")
         {
             ServeProcesses.Stop(store, tid, name);
@@ -81,7 +81,7 @@ public static class ServeCommand
         }
 
         store.Event("serve", tid, $"{tid}: {name} — {url}");
-        c.Print($"{name}: {url} (pid {Py.Str(entry["pid"])}, " + Lang.L("журнал", "log") + $" {log})");
+        c.Print($"{name}: {url} (pid {JsonRead.Str(entry["pid"])}, " + Lang.L("журнал", "log") + $" {log})");
         if (result == "timeout")
         {
             var seconds = ((long)Math.Truncate(wait)).ToString(CultureInfo.InvariantCulture);

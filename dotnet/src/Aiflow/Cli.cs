@@ -195,7 +195,7 @@ public static class Cli
                 return 1;
             }
 
-            stdout.Write(PyJson.Indented(new System.Text.Json.Nodes.JsonObject
+            stdout.Write(AiflowJson.Indented(new System.Text.Json.Nodes.JsonObject
             {
                 ["mcpServers"] = new System.Text.Json.Nodes.JsonObject { ["aiflow"] = entry },
             }, 2) + "\n");

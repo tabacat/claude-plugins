@@ -14,17 +14,17 @@ public partial class Dispatcher
         string? sha;
         try
         {
-            sha = Py.AsString(Gh.Pr(PrNumber(t), "headRefOid")["headRefOid"]);
+            sha = JsonRead.AsString(Gh.Pr(PrNumber(t), "headRefOid")["headRefOid"]);
         }
         catch (AiflowError)
         {
             return null;
         }
 
-        var cached = Py.Or(t["files_cache"], null) as JsonObject ?? [];
-        if (!string.IsNullOrEmpty(sha) && Py.AsString(cached["sha"]) == sha)
+        var cached = JsonRead.Or(t["files_cache"], null) as JsonObject ?? [];
+        if (!string.IsNullOrEmpty(sha) && JsonRead.AsString(cached["sha"]) == sha)
         {
-            return [.. (Py.Or(cached["files"], null) as JsonArray ?? []).Select(Py.Str)];
+            return [.. (JsonRead.Or(cached["files"], null) as JsonArray ?? []).Select(JsonRead.Str)];
         }
 
         var files = Gh.PrFiles(PrNumber(t));
@@ -33,7 +33,7 @@ public partial class Dispatcher
             t["files_cache"] = new JsonObject
             {
                 ["sha"] = sha,
-                ["files"] = new JsonArray([.. Py.Sorted(files).Select(f => (JsonNode)f)]),
+                ["files"] = new JsonArray([.. TextTools.Sorted(files).Select(f => (JsonNode)f)]),
             };
         }
 
@@ -41,7 +41,7 @@ public partial class Dispatcher
     }
 
     /// <summary><c>shared_files_in_turn</c>: PRs with shared files are reviewed one at a time (<c>review_shared_files: in_turn</c>).</summary>
-    public bool SharedFilesInTurn() => Py.AsString(Cfg["review_shared_files"]) == "in_turn";
+    public bool SharedFilesInTurn() => JsonRead.AsString(Cfg["review_shared_files"]) == "in_turn";
 
     /// <summary>
     /// <c>review_free</c>: the PR can be taken to review now. Nothing under review: yes. Otherwise, when there is room
@@ -74,7 +74,7 @@ public partial class Dispatcher
 
         foreach (var o in others)
         {
-            var theirs = Py.Truthy(o["pr"]) ? ChangedFiles(o) : null;
+            var theirs = JsonRead.Truthy(o["pr"]) ? ChangedFiles(o) : null;
             if (theirs is null || mine.Overlaps(theirs))
             {
                 return false;
@@ -95,10 +95,10 @@ public partial class Dispatcher
         var mine = ChangedFiles(t);
         foreach (var o in Others(t, locks, waiting))
         {
-            var theirs = Py.Truthy(o["pr"]) ? ChangedFiles(o) : null;
+            var theirs = JsonRead.Truthy(o["pr"]) ? ChangedFiles(o) : null;
             if (mine is null || theirs is null || mine.Overlaps(theirs))
             {
-                return Py.Str(o["id"]);
+                return JsonRead.Str(o["id"]);
             }
         }
 
@@ -111,13 +111,13 @@ public partial class Dispatcher
     /// </summary>
     public void ScheduleReviews(List<JsonObject> tasks, Dictionary<string, JsonObject> byId)
     {
-        var locks = new JsonArray([.. (Py.Or(Q["review_locks"], null) as JsonArray ?? [])
-            .Where(i => Py.AsString(byId.GetValueOrDefault(Py.Str(i))?["state"]) == "in_review")
+        var locks = new JsonArray([.. (JsonRead.Or(Q["review_locks"], null) as JsonArray ?? [])
+            .Where(i => JsonRead.AsString(byId.GetValueOrDefault(JsonRead.Str(i))?["state"]) == "in_review")
             .Select(i => i?.DeepClone())]);
         Q["review_locks"] = locks;
         var limit = ReviewLimit;
-        var ready = tasks.Where(t => Py.AsString(t["state"]) == "ready" && !Py.Truthy(t["hold"]))
-            .OrderBy(t => Py.AsString(Py.Or(t["ready_at"], null)) ?? string.Empty, StringComparer.Ordinal)
+        var ready = tasks.Where(t => JsonRead.AsString(t["state"]) == "ready" && !JsonRead.Truthy(t["hold"]))
+            .OrderBy(t => JsonRead.AsString(JsonRead.Or(t["ready_at"], null)) ?? string.Empty, StringComparer.Ordinal)
             .ToList();
         var skipped = new List<JsonObject>();
         foreach (var t in ready)
@@ -132,7 +132,7 @@ public partial class Dispatcher
                 // the session has not ended its turn, or the PR shares files with a running review: the panel says
                 // whom it waits for
                 var wait = ReviewBlocker(t, locks, skipped);
-                if (Py.AsString(t["review_wait"]) != wait)
+                if (JsonRead.AsString(t["review_wait"]) != wait)
                 {
                     t["review_wait"] = wait;
                     Store.SaveTask(t);
@@ -148,8 +148,8 @@ public partial class Dispatcher
             if (woke)
             {
                 t.Remove("review_wait");
-                locks.Add(Py.Str(t["id"]));
-                if (!Py.Truthy(t["auto_review"]))
+                locks.Add(JsonRead.Str(t["id"]));
+                if (!JsonRead.Truthy(t["auto_review"]))
                 {
                     Touch(t, "worker");
                 }
@@ -194,13 +194,13 @@ public partial class Dispatcher
     /// </summary>
     public bool StartAutoReview(JsonObject t)
     {
-        if (Cfg.ContainsKey("auto_review") && !Py.Truthy(Cfg["auto_review"]))
+        if (Cfg.ContainsKey("auto_review") && !JsonRead.Truthy(Cfg["auto_review"]))
         {
             return false;
         }
 
         var e = Cur(t, "worker");
-        var cwd = Py.AsString(Py.Or(e?["cwd"], Sess(e)?["cwd"]));
+        var cwd = JsonRead.AsString(JsonRead.Or(e?["cwd"], Sess(e)?["cwd"]));
         if (string.IsNullOrEmpty(cwd) || !Directory.Exists(cwd))
         {
             return false; // the review reads the code from the task's work folder
@@ -209,7 +209,7 @@ public partial class Dispatcher
         string? head;
         try
         {
-            head = Py.AsString(Gh.Pr(PrNumber(t), "headRefOid")["headRefOid"]);
+            head = JsonRead.AsString(Gh.Pr(PrNumber(t), "headRefOid")["headRefOid"]);
         }
         catch (AiflowError)
         {
@@ -228,22 +228,22 @@ public partial class Dispatcher
         }
 
         t["auto_review"] = new JsonObject { ["pid"] = pid, ["at"] = Iso(), ["head"] = head };
-        Store.Log(Py.Str(t["id"]), new JsonObject { ["auto_review"] = t["auto_review"]!.DeepClone() });
+        Store.Log(JsonRead.Str(t["id"]), new JsonObject { ["auto_review"] = t["auto_review"]!.DeepClone() });
         return true;
     }
 
     /// <summary><c>watch_auto_review</c>: the review that aiflow started itself. True: it still runs, or its result was just handled.</summary>
     public bool WatchAutoReview(JsonObject t)
     {
-        if (Py.Or(t["auto_review"], null) is not JsonObject info)
+        if (JsonRead.Or(t["auto_review"], null) is not JsonObject info)
         {
             return false;
         }
 
-        var id = Py.Str(t["id"]);
+        var id = JsonRead.Str(t["id"]);
         var rv = Store.Review(id) as JsonObject ?? [];
-        var finished = Time.After(Py.AsString(rv["at"]), Py.AsString(info["at"]))
-            || (JsonNode.DeepEquals(rv["at"], info["at"]) && Py.Truthy(rv["status"]));
+        var finished = Time.After(JsonRead.AsString(rv["at"]), JsonRead.AsString(info["at"]))
+            || (JsonNode.DeepEquals(rv["at"], info["at"]) && JsonRead.Truthy(rv["status"]));
         if (!finished)
         {
             if (ProcessInfo.OwnerAlive(info) != 0 || AgeMinutes(info["at"]) < 1)
@@ -272,7 +272,7 @@ public partial class Dispatcher
         }
 
         t.Remove("auto_review");
-        var status = Py.AsString(rv["status"]);
+        var status = JsonRead.AsString(rv["status"]);
         if (status is "changes_requested" or "ci_failed" or "merge_conflict" or "human_input")
         {
             // the model has work to do: the worker is woken with the result, and it leads the cycle from here
@@ -305,15 +305,15 @@ public partial class Dispatcher
     public void RecordCi(JsonObject t, JsonObject pr)
     {
         var rollup = pr["statusCheckRollup"] as JsonArray;
-        var head = Py.AsString(pr["headRefOid"]);
+        var head = JsonRead.AsString(pr["headRefOid"]);
         t["ci"] = Ci.Summary(rollup, head);
-        if (!Py.Truthy(rollup))
+        if (!JsonRead.Truthy(rollup))
         {
             return; // no checks in this pass: the earlier ones (if any) stay
         }
 
         var repo = Gh.RepoUrl();
-        t["ci_checks"] = Ci.Checks(rollup, head, string.IsNullOrEmpty(repo) ? null : $"{repo}/pull/{Py.Str(t["pr"])}/checks");
+        t["ci_checks"] = Ci.Checks(rollup, head, string.IsNullOrEmpty(repo) ? null : $"{repo}/pull/{JsonRead.Str(t["pr"])}/checks");
     }
 
     /// <summary><c>adv_ready</c>: the PR waits for the review: merged, closed, or the worker already started the review itself.</summary>
@@ -321,7 +321,7 @@ public partial class Dispatcher
     {
         var pr = Gh.Pr(PrNumber(t), "state,headRefOid,statusCheckRollup");
         RecordCi(t, pr);
-        var state = Py.AsString(pr["state"]);
+        var state = JsonRead.AsString(pr["state"]);
         if (state == "MERGED")
         {
             FinishMerged(t);
@@ -336,8 +336,8 @@ public partial class Dispatcher
             // Otherwise the task would count as "waits for review" while the reviewer works, and nobody would read
             // the result of the round.
             var locks = SetDefaultArray(Q, "review_locks");
-            var id = Py.Str(t["id"]);
-            if (!locks.Any(x => Py.AsString(x) == id))
+            var id = JsonRead.Str(t["id"]);
+            if (!locks.Any(x => JsonRead.AsString(x) == id))
             {
                 locks.Add(id);
             }
@@ -350,20 +350,20 @@ public partial class Dispatcher
     /// <summary><c>review_running</c>: <c>aiflow review</c> of this task runs now: it writes its phase to phase.json while it works.</summary>
     public bool ReviewRunning(JsonObject t)
     {
-        var ph = PyJson.Read(Path.Combine(Store.Runs, Py.Str(t["id"]), "phase.json"));
-        return Py.Truthy(ph) && ProcessInfo.OwnerAlive(ph) != 0;
+        var ph = AiflowJson.Read(Path.Combine(Store.Runs, JsonRead.Str(t["id"]), "phase.json"));
+        return JsonRead.Truthy(ph) && ProcessInfo.OwnerAlive(ph) != 0;
     }
 
     /// <summary><c>adv_in_review</c>: the review round: its report, the PR labels and CI, and the state of the worker session.</summary>
     public void AdvInReview(JsonObject t)
     {
-        var id = Py.Str(t["id"]);
+        var id = JsonRead.Str(t["id"]);
         var pr = Gh.Pr(PrNumber(t), "state,labels,headRefOid,statusCheckRollup,reviews");
         RecordCi(t, pr);
         // the board step "Merge": the reviewer approved exactly this commit, and its CI is not red
         var approval = TaskApproval.Of(t);
         approval.StopAwaitingMerge();
-        var prState = Py.AsString(pr["state"]);
+        var prState = JsonRead.AsString(pr["state"]);
         if (prState == "MERGED")
         {
             FinishMerged(t);
@@ -377,7 +377,7 @@ public partial class Dispatcher
             return;
         }
 
-        var labels = (pr["labels"] as JsonArray ?? []).Select(lb => Py.AsString(lb?["name"])).ToHashSet();
+        var labels = (pr["labels"] as JsonArray ?? []).Select(lb => JsonRead.AsString(lb?["name"])).ToHashSet();
         NoteReviewRound(t);
         if (WatchAutoReview(t))
         {
@@ -388,8 +388,8 @@ public partial class Dispatcher
         var rep = NewReport(t, "worker");
         if (rep is not null)
         {
-            var st = Py.AsString(rep["status"]);
-            var summary = Py.AsString(rep["summary"]) ?? string.Empty;
+            var st = JsonRead.AsString(rep["status"]);
+            var summary = JsonRead.AsString(rep["summary"]) ?? string.Empty;
             if (st != "error")
             {
                 t.Remove("review_retried"); // the round passed: the next failure is retried by itself again
@@ -420,7 +420,7 @@ public partial class Dispatcher
                 ReleaseLock(t);
                 ForgetApproval(t);
                 var reasons = (Store.Review(id) as JsonObject)?["reasons"] as JsonArray ?? [];
-                if (reasons.Any(r => Py.AsString(r) == "task_hold")) // the reasons are in review.json
+                if (reasons.Any(r => JsonRead.AsString(r) == "task_hold")) // the reasons are in review.json
                 {
                     SetState(t, "ready", Lang.L("ревью отложено: задача была на паузе", "review postponed: the task was on hold"));
                 }
@@ -440,10 +440,10 @@ public partial class Dispatcher
                     "CI failed on the runner: jobs rerun, the review runs again"));
                 var why = HumanCodes.ShortReason(summary, 300);
                 Emit(t, "retry", why.Length > 0 ? why : Lang.L("CI перезапущен", "CI rerun"),
-                    key: $"cirerun:{Py.Str(rep["rid"])}");
+                    key: $"cirerun:{JsonRead.Str(rep["rid"])}");
                 return;
             }
-            else if (st == "error" && !Py.Truthy(t["review_retried"]))
+            else if (st == "error" && !JsonRead.Truthy(t["review_retried"]))
             {
                 // a failure of the tool (the reviewer did not answer, a shutdown stopped it), not of the code: retried
                 // once by itself, and only a second failure in a row goes to a human
@@ -454,7 +454,7 @@ public partial class Dispatcher
                 Emit(t, "retry", Lang.L(
                     $"{id}: сбой ревью ({HumanCodes.ShortReason(summary.Length > 0 ? summary : "ошибка", 80)}) — повторяю сам",
                     $"{id}: review failed ({HumanCodes.ShortReason(summary.Length > 0 ? summary : "error", 80)}) — retrying it myself"),
-                    key: $"autoretry:{Py.Str(rep["rid"])}");
+                    key: $"autoretry:{JsonRead.Str(rep["rid"])}");
                 return;
             }
             else if (st == "no_ci" && CheckGithub(force: true))
@@ -469,8 +469,8 @@ public partial class Dispatcher
             {
                 // "blocked" is a session that asks for a decision, or a round whose merge waits for a person's review
                 var rv = Store.Review(id) as JsonObject;
-                var changesRequested = st == "blocked" && Py.AsString(rv?["status"]) == "blocked"
-                    && Py.AsString(rv!["message"]) == summary;
+                var changesRequested = st == "blocked" && JsonRead.AsString(rv?["status"]) == "blocked"
+                    && JsonRead.AsString(rv!["message"]) == summary;
                 var action = st == "limit_reached" && summary.Contains("CI", StringComparison.Ordinal) ? "ci"
                     : changesRequested ? "changes_requested"
                     : HumanCodes.ReviewActions[st];
@@ -517,9 +517,9 @@ public partial class Dispatcher
             }
 
             var failed = (pr["statusCheckRollup"] as JsonArray ?? []).OfType<JsonObject>()
-                .Where(c => (Py.AsString(Py.Or(c["conclusion"], Py.Or(c["state"], null))) ?? string.Empty)
+                .Where(c => (JsonRead.AsString(JsonRead.Or(c["conclusion"], JsonRead.Or(c["state"], null))) ?? string.Empty)
                     .ToUpperInvariant() is "FAILURE" or "ERROR" or "TIMED_OUT" or "CANCELLED")
-                .Select(c => Py.Str(Py.Or(c["name"], c["context"])))
+                .Select(c => JsonRead.Str(JsonRead.Or(c["name"], c["context"])))
                 .ToList();
             if (failed.Count == 0)
             {
@@ -544,12 +544,12 @@ public partial class Dispatcher
                         "CI went red after approval, and the worker session could not be woken"), "session");
                 }
             }
-            else if (AgeMinutes(Py.Or(approval.ReviewedAt, t["state_at"])) > MergeWaitMinutes)
+            else if (AgeMinutes(JsonRead.Or(approval.ReviewedAt, t["state_at"])) > MergeWaitMinutes)
             {
                 // approved but not merged (auto-merge is off, the branch protection waits for an approval): the review
                 // queue is not held. When the PR is merged, the task closes by itself from needs_human.
-                var wait = Py.Str(Py.Or(Cfg["merge_wait_minutes"], 60));
-                var n = Py.Str(t["pr"]);
+                var wait = JsonRead.Str(JsonRead.Or(Cfg["merge_wait_minutes"], 60));
+                var n = JsonRead.Str(t["pr"]);
                 ToHuman(t, Lang.L($"PR #{n} одобрен, но не смержен за {wait} мин",
                     $"PR #{n} is approved but not merged within {wait} min"), "merge");
             }
@@ -558,7 +558,7 @@ public partial class Dispatcher
         }
 
         var e = Cur(t, "worker");
-        var lastReview = Py.Or((Store.Review(id) as JsonObject)?["at"], t["state_at"]);
+        var lastReview = JsonRead.Or((Store.Review(id) as JsonObject)?["at"], t["state_at"]);
         var s = SState(e);
         if (s is "failed" or "stopped")
         {
@@ -568,7 +568,7 @@ public partial class Dispatcher
                     Lang.L("сессия worker'а завершилась во время ревью", "the worker session ended during the review"));
             }
         }
-        else if (e is not null && s is null && AgeMinutes(Py.Or(e["resumed_at"], e["started_at"])) > 10
+        else if (e is not null && s is null && AgeMinutes(JsonRead.Or(e["resumed_at"], e["started_at"])) > 10
             && AgeMinutes(lastReview) > 10)
         {
             Lost(t, "worker", "in_review", Lang.L("сессия пропала", "session gone"),
@@ -612,36 +612,36 @@ public partial class Dispatcher
     /// </summary>
     public void NoteReviewRound(JsonObject t)
     {
-        var rv = Store.Review(Py.Str(t["id"])) as JsonObject ?? [];
-        var at = Py.AsString(rv["at"]);
-        var status = Py.AsString(rv["status"]);
-        if (string.IsNullOrEmpty(at) || !Time.After(at, Py.AsString(t["state_at"])))
+        var rv = Store.Review(JsonRead.Str(t["id"])) as JsonObject ?? [];
+        var at = JsonRead.AsString(rv["at"]);
+        var status = JsonRead.AsString(rv["status"]);
+        if (string.IsNullOrEmpty(at) || !Time.After(at, JsonRead.AsString(t["state_at"])))
         {
             return; // the result of an earlier visit to the review: the task went back to the queue since
         }
 
         // the review runs as its own process and cannot emit: the outside comments it saw come through review.json
-        foreach (var f in (Py.Or(rv["foreign_comments"], null) as JsonArray ?? []).OfType<JsonObject>())
+        foreach (var f in (JsonRead.Or(rv["foreign_comments"], null) as JsonArray ?? []).OfType<JsonObject>())
         {
             EmitForeign(t, f);
         }
 
-        var tid = Py.Str(t["id"]);
-        var pr = Py.Str(t["pr"]);
+        var tid = JsonRead.Str(t["id"]);
+        var pr = JsonRead.Str(t["pr"]);
         var rnd = rv["round"];
-        var (ru, en) = Py.Truthy(rnd) ? ($", раунд {Py.Str(rnd)}", $", round {Py.Str(rnd)}") : (string.Empty, string.Empty);
+        var (ru, en) = JsonRead.Truthy(rnd) ? ($", раунд {JsonRead.Str(rnd)}", $", round {JsonRead.Str(rnd)}") : (string.Empty, string.Empty);
         string text;
         switch (status)
         {
             case "changes_requested":
-                var comments = (Py.Or(rv["comments"], null) as JsonArray ?? []).OfType<JsonObject>().ToList();
-                var blocking = comments.Count(c => Py.AsString(c["severity"]) == "blocking");
+                var comments = (JsonRead.Or(rv["comments"], null) as JsonArray ?? []).OfType<JsonObject>().ToList();
+                var blocking = comments.Count(c => JsonRead.AsString(c["severity"]) == "blocking");
                 text = Lang.L($"{tid}: ревью{ru}: замечаний {comments.Count}, из них блокирующих {blocking} — исполнитель правит",
                     $"{tid}: review{en}: {comments.Count} findings, {blocking} of them blocking — the worker corrects them");
                 break;
             case "ci_failed":
-                var failed = string.Join(", ", (Py.Or(rv["failed"], null) as JsonArray ?? []).Take(3)
-                    .Where(Py.Truthy).Select(Py.Str));
+                var failed = string.Join(", ", (JsonRead.Or(rv["failed"], null) as JsonArray ?? []).Take(3)
+                    .Where(JsonRead.Truthy).Select(JsonRead.Str));
                 var named = failed.Length > 0 ? $" ({failed})" : string.Empty;
                 text = Lang.L($"{tid}: сборка PR #{pr} красная{named} — исполнитель чинит",
                     $"{tid}: the build of PR #{pr} is red{named} — the worker corrects it");
@@ -673,8 +673,8 @@ public partial class Dispatcher
     // the tasks under review other than t, then the ones that wait before it
     private List<JsonObject> Others(JsonObject t, JsonArray locks, IReadOnlyList<JsonObject>? waiting)
     {
-        var id = Py.Str(t["id"]);
-        var others = locks.Select(Py.Str).Where(i => i != id && ById.ContainsKey(i)).Select(i => ById[i]).ToList();
+        var id = JsonRead.Str(t["id"]);
+        var others = locks.Select(JsonRead.Str).Where(i => i != id && ById.ContainsKey(i)).Select(i => ById[i]).ToList();
         others.AddRange(waiting ?? []);
         return others;
     }
@@ -682,8 +682,8 @@ public partial class Dispatcher
     // the PR was closed without a merge: the task is cancelled
     private void CancelClosed(JsonObject t)
     {
-        var id = Py.Str(t["id"]);
-        var pr = Py.Str(t["pr"]);
+        var id = JsonRead.Str(t["id"]);
+        var pr = JsonRead.Str(t["pr"]);
         SetState(t, "cancelled", Lang.L("PR закрыт", "PR closed"));
         Emit(t, "cancelled", Lang.L($"{id}: PR #{pr} закрыт, задача снята", $"{id}: PR #{pr} closed, task cancelled"),
             key: "cancelled");

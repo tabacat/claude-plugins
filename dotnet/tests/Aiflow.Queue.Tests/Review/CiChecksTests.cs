@@ -18,7 +18,7 @@ public sealed class CiChecksTests
 
     private static ProcessResult Out(string stdout = "", int rc = 0, string stderr = "") => new([], rc, stdout, stderr);
 
-    private static ProcessResult Json(params JsonObject[] checks) => Out(PyJson.Line(new JsonArray([.. checks.Select(c => (JsonNode)c.DeepClone())])));
+    private static ProcessResult Json(params JsonObject[] checks) => Out(AiflowJson.Line(new JsonArray([.. checks.Select(c => (JsonNode)c.DeepClone())])));
 
     /// <summary>An answer of <c>gh pr checks</c>: an empty list is "no checks reported".</summary>
     private static ProcessResult Answer(params JsonObject[] checks) => checks.Length > 0 ? Json(checks) : Out(string.Empty, 1, "no checks reported");

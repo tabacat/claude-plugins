@@ -141,20 +141,20 @@ public static class LimitStates
         JsonObject? worst = null;
         foreach (var w in windows)
         {
-            var rank = Array.IndexOf(Ranked, Py.AsString(w["state"]));
+            var rank = Array.IndexOf(Ranked, JsonRead.AsString(w["state"]));
             if (rank < 0)
             {
                 continue;
             }
 
-            var best = worst is null ? -1 : Array.IndexOf(Ranked, Py.AsString(worst["state"]));
+            var best = worst is null ? -1 : Array.IndexOf(Ranked, JsonRead.AsString(worst["state"]));
             if (rank > best || (rank == best && Ahead(w) > Ahead(worst!)))
             {
                 worst = w;
             }
         }
 
-        return worst is null ? null : Py.AsString(worst["state"]);
+        return worst is null ? null : JsonRead.AsString(worst["state"]);
     }
 
     private static double Ahead(JsonObject w) =>

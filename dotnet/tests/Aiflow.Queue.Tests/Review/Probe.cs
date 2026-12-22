@@ -12,11 +12,11 @@ internal static class Probe
         ["type"] = kind,
         ["timestamp"] = 1,
         ["sessionID"] = "ses_test1",
-        ["part"] = PyJson.Parse(part),
+        ["part"] = AiflowJson.Parse(part),
     };
 
     /// <summary>A text event.</summary>
-    public static JsonObject Text(string text) => Ev("text", PyJson.Line(new JsonObject { ["type"] = "text", ["text"] = text }));
+    public static JsonObject Text(string text) => Ev("text", AiflowJson.Line(new JsonObject { ["type"] = "text", ["text"] = text }));
 
     /// <summary>A fresh copy of <c>PROBE</c>: two steps, a read and the answer.</summary>
     public static List<JsonObject> Events() =>

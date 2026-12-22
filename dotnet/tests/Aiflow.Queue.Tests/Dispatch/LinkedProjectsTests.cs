@@ -17,8 +17,8 @@ public sealed class LinkedProjectsTests : ProjectCase
     public LinkedProjectsTests()
     {
         _lib = Path.Combine(Project.Tmp, "lib");
-        PyJson.Write(Path.Combine(_lib, ".aiflow", "config.json"), new JsonObject { ["description"] = "shared packages" });
-        PyJson.Write(Path.Combine(Env.AiflowHome, "projects.json"), new JsonObject
+        AiflowJson.Write(Path.Combine(_lib, ".aiflow", "config.json"), new JsonObject { ["description"] = "shared packages" });
+        AiflowJson.Write(Path.Combine(Env.AiflowHome, "projects.json"), new JsonObject
         {
             ["projects"] = new JsonArray(new JsonObject { ["root"] = Project.Root }, new JsonObject { ["root"] = _lib }),
         });
@@ -44,7 +44,7 @@ public sealed class LinkedProjectsTests : ProjectCase
         Other.SaveTask(t);
     }
 
-    private static string Joined(IEnumerable<JsonObject> events) => string.Join(" ", events.Select(e => Py.Str(e["text"])));
+    private static string Joined(IEnumerable<JsonObject> events) => string.Join(" ", events.Select(e => JsonRead.Str(e["text"])));
 
     [Fact]
     public void TaskWaitsForMergeAndPublishInTheOtherProject()
@@ -60,13 +60,13 @@ public sealed class LinkedProjectsTests : ProjectCase
         Tick();
         Assert.Equal("new", State("a"));
         var row = Row();
-        Assert.Equal(["lib/x (идёт Publish)"], ((JsonArray)row["waits_for"]!).Select(x => Py.Str(x)));
-        Assert.Contains("ждёт задачу", Py.Str(row["activity"]), StringComparison.Ordinal);
+        Assert.Equal(["lib/x (идёт Publish)"], ((JsonArray)row["waits_for"]!).Select(x => JsonRead.Str(x)));
+        Assert.Contains("ждёт задачу", JsonRead.Str(row["activity"]), StringComparison.Ordinal);
         Patch("a", new JsonObject { ["deps_checked"] = new JsonObject() });
         _flows = ("ok", string.Empty);
         Tick();
         Assert.Equal("in_progress", State("a"));
-        Assert.Equal(["lib/x"], ((JsonArray)Task("a")["deps_published"]!).Select(x => Py.Str(x)));
+        Assert.Equal(["lib/x"], ((JsonArray)Task("a")["deps_published"]!).Select(x => JsonRead.Str(x)));
         Assert.Contains("lib/x: Static covers (merged PR #7", DepsNote(Store, Task("a")), StringComparison.Ordinal);
     }
 
@@ -78,7 +78,7 @@ public sealed class LinkedProjectsTests : ProjectCase
         Tick();
         Assert.Equal("planning", State("a"));
         Assert.Equal(0, _asked); // the planning gate does not ask for the publish workflows
-        var prompt = Py.Str(LastLaunched["prompt"]);
+        var prompt = JsonRead.Str(LastLaunched["prompt"]);
         Assert.Contains("lib/x: Static covers (not merged yet, PR #7 in review, repository", prompt, StringComparison.Ordinal);
         Assert.DoesNotContain("gh pr diff 7", prompt, StringComparison.Ordinal); // another repository: no diff to read here
     }
@@ -91,7 +91,7 @@ public sealed class LinkedProjectsTests : ProjectCase
         Add("a", new JsonObject { ["depends_on"] = new JsonArray("lib/x") });
         Tick();
         Assert.Equal("planning", State("a"));
-        Assert.Contains("its publish workflows are still running", Py.Str(LastLaunched["prompt"]), StringComparison.Ordinal);
+        Assert.Contains("its publish workflows are still running", JsonRead.Str(LastLaunched["prompt"]), StringComparison.Ordinal);
         Report("a", "planner", "self_execute");
         Tick();
         Assert.Equal("planning", State("a"));
@@ -126,7 +126,7 @@ public sealed class LinkedProjectsTests : ProjectCase
         _flows = ("failed", "после мержа упал workflow Publish");
         Tick();
         Assert.Equal("needs_human", State("a"));
-        Assert.Contains("Publish", Py.Str(Task("a")["human_reason"]), StringComparison.Ordinal);
+        Assert.Contains("Publish", JsonRead.Str(Task("a")["human_reason"]), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -148,7 +148,7 @@ public sealed class LinkedProjectsTests : ProjectCase
         Assert.Contains("нет проекта", Assert.Throws<AiflowError>(() => SetAfter(Store, "a", "nope/x")).Message, StringComparison.Ordinal);
         Assert.Contains("нет задачи", Assert.Throws<AiflowError>(() => SetAfter(Store, "a", "lib/y")).Message, StringComparison.Ordinal);
         SetAfter(Store, "a", "lib/x");
-        Assert.Equal(["lib/x"], ((JsonArray)Task("a")["depends_on"]!).Select(x => Py.Str(x)));
+        Assert.Equal(["lib/x"], ((JsonArray)Task("a")["depends_on"]!).Select(x => JsonRead.Str(x)));
         SetAfter(Store, "a", "lib/x", remove: true);
         Assert.Empty((JsonArray)Task("a")["depends_on"]!);
     }
@@ -220,7 +220,7 @@ public sealed class LinkedProjectsTests : ProjectCase
         Assert.Equal("new", State("a"));
         Assert.Equal(resumed, Claude.Resumed.Count);
         Assert.Null(Task("a")["human_reason"]);
-        Assert.Contains("ждёт задачу", Py.Str(Row()["activity"]), StringComparison.Ordinal);
+        Assert.Contains("ждёт задачу", JsonRead.Str(Row()["activity"]), StringComparison.Ordinal);
         // a planner session that ended its turn with a question does not make the task "waits for you": it waits for the dependency
         Claude.Sessions[Sid("a", "planner")]["state"] = "blocked";
         Assert.Null(LiveRow()["needs"]);

@@ -3,12 +3,12 @@ using System.Text;
 
 namespace Aiflow.Args;
 
-/// <summary>Python's <c>int(text)</c> and <c>float(text)</c> for argument types: null where Python raises <c>ValueError</c>.</summary>
-internal static class PyNumbers
+/// <summary>Numbers in the arguments of a command: null for a text that is not a number.</summary>
+internal static class ArgNumbers
 {
     /// <summary>
-    /// <c>int(text)</c>: spaces around, an optional sign, decimal digits (any script) with single underscores between
-    /// them. A number beyond <see cref="long"/> is refused.
+    /// An integer: spaces around, an optional sign, decimal digits (any script) with single underscores between them. A
+    /// number beyond <see cref="long"/> is refused.
     /// </summary>
     public static long? Int(string text)
     {
@@ -18,7 +18,7 @@ internal static class PyNumbers
             : null;
     }
 
-    /// <summary><c>float(text)</c>: a decimal number with an optional exponent, <c>inf</c>, <c>infinity</c>, <c>nan</c>.</summary>
+    /// <summary>A decimal number with an optional exponent, <c>inf</c>, <c>infinity</c>, <c>nan</c>.</summary>
     public static double? Float(string text)
     {
         var s = text.Trim();

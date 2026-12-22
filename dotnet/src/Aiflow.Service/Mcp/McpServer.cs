@@ -139,10 +139,10 @@ public sealed class McpServer(IMcpProjects projects, TimeProvider? clock = null)
         }
 
         JsonObject result;
-        switch (Py.AsString(method))
+        switch (JsonRead.AsString(method))
         {
             case "initialize":
-                var want = Py.AsString(args["protocolVersion"]);
+                var want = JsonRead.AsString(args["protocolVersion"]);
                 result = new JsonObject
                 {
                     ["protocolVersion"] = want is not null && Protocols.Contains(want) ? want : Protocols[0],
@@ -157,7 +157,7 @@ public sealed class McpServer(IMcpProjects projects, TimeProvider? clock = null)
                 result = new JsonObject { ["tools"] = ToolList() };
                 break;
             case "tools/call":
-                result = CallTool(Py.Str(args["name"]), args["arguments"] as JsonObject ?? []);
+                result = CallTool(JsonRead.Str(args["name"]), args["arguments"] as JsonObject ?? []);
                 break;
             case "resources/list":
                 result = new JsonObject
@@ -172,7 +172,7 @@ public sealed class McpServer(IMcpProjects projects, TimeProvider? clock = null)
                 };
                 break;
             case "resources/read":
-                if (Py.AsString(args["uri"]) != AppUri)
+                if (JsonRead.AsString(args["uri"]) != AppUri)
                 {
                     return Error(id, -32002, "resource not found");
                 }
@@ -190,7 +190,7 @@ public sealed class McpServer(IMcpProjects projects, TimeProvider? clock = null)
                 break;
             default:
                 // server/discover too: a client of a newer protocol goes on to initialize after this error
-                return Error(id, -32601, $"method not found: {Py.Str(method)}");
+                return Error(id, -32601, $"method not found: {JsonRead.Str(method)}");
         }
 
         return new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id.DeepClone(), ["result"] = result };
@@ -219,7 +219,7 @@ public sealed class McpServer(IMcpProjects projects, TimeProvider? clock = null)
             line.Clear();
             if (answer is not null)
             {
-                stdout.Write(PyJson.Line(answer) + "\n");
+                stdout.Write(AiflowJson.Line(answer) + "\n");
                 stdout.Flush();
             }
 
@@ -252,7 +252,7 @@ public sealed class McpServer(IMcpProjects projects, TimeProvider? clock = null)
         JsonNode? msg;
         try
         {
-            msg = PyJson.Parse(strict.GetString([.. raw.Skip(start).Take(end - start)]));
+            msg = AiflowJson.Parse(strict.GetString([.. raw.Skip(start).Take(end - start)]));
         }
         catch (Exception e) when (e is JsonException or ArgumentException)
         {

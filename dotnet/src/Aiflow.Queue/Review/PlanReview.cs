@@ -57,13 +57,13 @@ public static class PlanReview
     /// <summary><c>plan_brief</c>: the brief of the plan reviewer: it reads the plan and the code itself.</summary>
     public static string PlanBrief(long n, JsonObject pr, string baseBranch, JsonObject? task, IEnumerable<JsonObject> others)
     {
-        var title = pr.ContainsKey("title") ? Py.Str(pr["title"]) : string.Empty;
+        var title = pr.ContainsKey("title") ? JsonRead.Str(pr["title"]) : string.Empty;
         var output = new StringBuilder(
             $"# Plan in PR #{n}: {title}\n\nBase branch: {baseBranch}. The current directory is the repository. "
             + $"The PR has no code changes yet: it carries only the plan. Read the plan: `gh pr view {n}`. Then read "
             + "the repository files that the plan names, to check its statements about the code.\n"
             + ReviewTexts.ProjectRules(baseBranch));
-        var text = (Py.Truthy(task?["text"]) ? Py.Str(task!["text"]) : string.Empty).Trim(Reviewer.PyWhitespace);
+        var text = (JsonRead.Truthy(task?["text"]) ? JsonRead.Str(task!["text"]) : string.Empty).Trim(Reviewer.Whitespace);
         if (text.Length > 0)
         {
             output.Append("\n# Task text (what the user asked for)\n\n").Append(text).Append('\n')
@@ -82,7 +82,7 @@ public static class PlanReview
             output.Append("\n# Other tasks in work\n\nA plan that changes the same area as one of them needs a note in ")
                 .Append("\"Risks and overlaps\".\n\n")
                 .Append(string.Join("\n", list.Select(o =>
-                    $"- {Py.Str(o["id"])}: {(o.ContainsKey("title") ? Py.Str(o["title"]) : string.Empty)}")))
+                    $"- {JsonRead.Str(o["id"])}: {(o.ContainsKey("title") ? JsonRead.Str(o["title"]) : string.Empty)}")))
                 .Append('\n');
         }
 
@@ -96,7 +96,7 @@ public static class PlanReview
     public static (List<JsonObject> Findings, string Summary) NormalizePlan(JsonObject data)
     {
         var findings = new List<JsonObject>();
-        if (Py.Truthy(data["findings"]) && data["findings"] is JsonArray items)
+        if (JsonRead.Truthy(data["findings"]) && data["findings"] is JsonArray items)
         {
             foreach (var item in items)
             {
@@ -110,7 +110,7 @@ public static class PlanReview
                 {
                     ["severity"] = Severities.Contains(sev) ? sev : "blocking",
                     ["section"] = Text(f["section"]),
-                    ["text"] = Py.Str(f["text"]).Trim(Reviewer.PyWhitespace),
+                    ["text"] = JsonRead.Str(f["text"]).Trim(Reviewer.Whitespace),
                 });
             }
         }
@@ -122,9 +122,9 @@ public static class PlanReview
     public static string FormatPlanFindings(IReadOnlyList<JsonObject> findings) =>
         string.Join("\n", findings.Select((f, i) =>
         {
-            var section = Py.Str(f["section"]);
-            return $"{(i + 1).ToString(CultureInfo.InvariantCulture)}. [{Py.Str(f["severity"])}]"
-                + (section.Length > 0 ? $" ({section})" : string.Empty) + $" {Py.Str(f["text"])}";
+            var section = JsonRead.Str(f["section"]);
+            return $"{(i + 1).ToString(CultureInfo.InvariantCulture)}. [{JsonRead.Str(f["severity"])}]"
+                + (section.Length > 0 ? $" ({section})" : string.Empty) + $" {JsonRead.Str(f["text"])}";
         }));
 
     /// <summary><c>format_plan_body</c>: the PR comment of the plan review.</summary>
@@ -169,7 +169,7 @@ public static class PlanReview
         }
         catch (AiflowError e)
         {
-            stdout.Write(PyJson.Line(new JsonObject { ["status"] = "error", ["message"] = e.Message }) + "\n");
+            stdout.Write(AiflowJson.Line(new JsonObject { ["status"] = "error", ["message"] = e.Message }) + "\n");
             return 1;
         }
 
@@ -192,7 +192,7 @@ public static class PlanReview
             {
                 try
                 {
-                    PyJson.Write(store.PlanReviewPath(Py.Str(task["id"])), output);
+                    AiflowJson.Write(store.PlanReviewPath(JsonRead.Str(task["id"])), output);
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
@@ -200,7 +200,7 @@ public static class PlanReview
                 }
             }
 
-            stdout.Write(PyJson.Text(output));
+            stdout.Write(AiflowJson.Text(output));
             return status != "error" ? 0 : 1;
         }
 
@@ -231,34 +231,34 @@ public static class PlanReview
         {
             var pr = r.GhJson("pr", "view", prNumber.ToString(CultureInfo.InvariantCulture), "--json", "state,title") as JsonObject
                 ?? throw new ReviewError("'NoneType' object has no attribute 'get'");
-            var state = Py.AsString(pr["state"]);
+            var state = JsonRead.AsString(pr["state"]);
             if (state != "OPEN")
             {
-                var shown = pr.ContainsKey("state") ? Py.Str(pr["state"]) : "None";
+                var shown = pr.ContainsKey("state") ? JsonRead.Str(pr["state"]) : "None";
                 return Done("error", new JsonObject
                 {
                     ["message"] = Lang.L($"PR #{prNumber} не открыт: {shown}", $"PR #{prNumber} is not open: {shown}"),
                 });
             }
 
-            var tid = task is null ? null : Py.Str(task["id"]);
-            var others = store.Tasks().Where(o => Py.Str(o["id"]) != tid
-                && !(Py.AsString(o["state"]) is { } s && TaskStates.Terminal.Contains(s))
-                && !(Py.AsString(o["kind"]) is { } k && TaskStates.TalkKinds.Contains(k)));
+            var tid = task is null ? null : JsonRead.Str(task["id"]);
+            var others = store.Tasks().Where(o => JsonRead.Str(o["id"]) != tid
+                && !(JsonRead.AsString(o["state"]) is { } s && TaskStates.Terminal.Contains(s))
+                && !(JsonRead.AsString(o["kind"]) is { } k && TaskStates.TalkKinds.Contains(k)));
             var folders = Reviewer.Folders(cfg, task);
             ctx.Folders = folders.Dirs;
-            ctx.BaseBranch = Py.Str(cfg["base_branch"]);
+            ctx.BaseBranch = JsonRead.Str(cfg["base_branch"]);
             var brief = PlanBrief(prNumber, pr, ctx.BaseBranch, task, others) + folders.Block;
-            var model = Py.Truthy(cfg["reviewer_model"]) ? Py.Str(cfg["reviewer_model"]) : string.Empty;
-            var idle = Py.Truthy(cfg["reviewer_idle_minutes"])
-                ? double.Parse(Py.Str(cfg["reviewer_idle_minutes"]), NumberStyles.Float, CultureInfo.InvariantCulture)
+            var model = JsonRead.Truthy(cfg["reviewer_model"]) ? JsonRead.Str(cfg["reviewer_model"]) : string.Empty;
+            var idle = JsonRead.Truthy(cfg["reviewer_idle_minutes"])
+                ? double.Parse(JsonRead.Str(cfg["reviewer_idle_minutes"]), NumberStyles.Float, CultureInfo.InvariantCulture)
                 : 5;
             var call = seams.CallReviewer ?? ((runner, c, n, m, b, t, i) =>
                 Reviewer.CallReviewer(runner, c, n, 1, 1, m, b, t, idleMinutes: i, plan: true, hosted: seams.Hosted));
             var data = call(r, ctx, prNumber, model, brief, tmp, idle);
             var (findings, summary) = NormalizePlan(data);
             var body = Path.Combine(tmp, "plan-review.md");
-            File.WriteAllText(body, PyJson.TextMode(FormatPlanBody(findings, summary)), new UTF8Encoding(false));
+            File.WriteAllText(body, AiflowJson.TextMode(FormatPlanBody(findings, summary)), new UTF8Encoding(false));
             var posted = r.GhRun(["pr", "comment", prNumber.ToString(CultureInfo.InvariantCulture), "--body-file", body],
                 check: false).ExitCode == 0;
             return Done(findings.Count > 0 ? "findings" : "ok", new JsonObject
@@ -329,7 +329,7 @@ public static class PlanReview
             if (!long.TryParse(value.Trim().Replace("_", string.Empty, StringComparison.Ordinal), NumberStyles.AllowLeadingSign,
                     CultureInfo.InvariantCulture, out var n))
             {
-                return Error(stderr, $"argument --pr: invalid int value: {Py.Repr(value)}");
+                return Error(stderr, $"argument --pr: invalid int value: {TextTools.Quoted(value)}");
             }
 
             pr = n;
@@ -345,5 +345,5 @@ public static class PlanReview
         return null;
     }
 
-    private static string Text(JsonNode? node) => (Py.Truthy(node) ? Py.Str(node) : string.Empty).Trim(Reviewer.PyWhitespace);
+    private static string Text(JsonNode? node) => (JsonRead.Truthy(node) ? JsonRead.Str(node) : string.Empty).Trim(Reviewer.Whitespace);
 }

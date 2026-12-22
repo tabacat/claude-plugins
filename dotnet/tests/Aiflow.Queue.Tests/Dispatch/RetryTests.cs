@@ -24,7 +24,7 @@ public sealed class RetryTests : ProjectCase
         var events = Tick();
         Assert.Contains("retry", Kinds(events));
         Assert.Equal("in_progress", State("a"));
-        var prompt = Py.Str(LastLaunched["prompt"]);
+        var prompt = JsonRead.Str(LastLaunched["prompt"]);
         Assert.Contains("already has PR #5", prompt);
         Assert.Contains("There is no plan", prompt);
         Assert.DoesNotContain("The plan is in the PR description", prompt);
@@ -54,9 +54,9 @@ public sealed class RetryTests : ProjectCase
         Tick();
         var cid = Retry();
         var other = Store.Command(new JsonObject { ["cmd"] = "pause" });
-        Assert.Equal("retry", Py.Str(Store.DropCommand(cid)!["cmd"]));
+        Assert.Equal("retry", JsonRead.Str(Store.DropCommand(cid)!["cmd"]));
         Assert.Null(Store.DropCommand(cid));
-        Assert.Equal([other], Store.PendingCommands().Select(c => Py.Str(c!["cid"])));
+        Assert.Equal([other], Store.PendingCommands().Select(c => JsonRead.Str(c!["cid"])));
         Tick();
         Assert.Equal("needs_human", State("a"));
         var late = Retry();
@@ -96,7 +96,7 @@ public sealed class RetryAfterTheReviewLimitTests : ProjectCase
         review["at"] = Ago(0);
         review["pr"] = 1;
         WriteReview("a", review);
-        Report("a", "worker", "limit_reached", 1, summary: Py.Str(review["message"]));
+        Report("a", "worker", "limit_reached", 1, summary: JsonRead.Str(review["message"]));
         Tick();
         Assert.Equal("needs_human", State("a"));
     }
@@ -120,9 +120,9 @@ public sealed class RetryAfterTheReviewLimitTests : ProjectCase
     {
         ToLimit(Limit(5));
         var events = Retry();
-        Assert.Equal(2, Py.Int(Task("a")["extra_rounds"])); // retry_rounds: two more rounds, the sixth and the seventh
-        Assert.Contains("повтор даёт ещё 2", string.Join(" ", events.Select(e => Py.Str(e["text"]))));
-        Assert.Equal(7, Py.Int(LiveRow()["max_rounds"]));
+        Assert.Equal(2, JsonRead.Int(Task("a")["extra_rounds"])); // retry_rounds: two more rounds, the sixth and the seventh
+        Assert.Contains("повтор даёт ещё 2", string.Join(" ", events.Select(e => JsonRead.Str(e["text"]))));
+        Assert.Equal(7, JsonRead.Int(LiveRow()["max_rounds"]));
     }
 
     [Fact]
@@ -132,8 +132,8 @@ public sealed class RetryAfterTheReviewLimitTests : ProjectCase
         Retry();
         Patch("a", new JsonObject { ["state"] = "needs_human" });
         var events = Retry();
-        Assert.Equal(2, Py.Int(Task("a")["extra_rounds"]));
-        Assert.DoesNotContain(events, e => Py.Str(e["text"]).Contains("повтор даёт", StringComparison.Ordinal));
+        Assert.Equal(2, JsonRead.Int(Task("a")["extra_rounds"]));
+        Assert.DoesNotContain(events, e => JsonRead.Str(e["text"]).Contains("повтор даёт", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -142,7 +142,7 @@ public sealed class RetryAfterTheReviewLimitTests : ProjectCase
         ToLimit(Limit(7));
         Patch("a", new JsonObject { ["extra_rounds"] = 2 });
         Retry();
-        Assert.Equal(4, Py.Int(Task("a")["extra_rounds"]));
+        Assert.Equal(4, JsonRead.Int(Task("a")["extra_rounds"]));
     }
 
     [Fact]
@@ -154,7 +154,7 @@ public sealed class RetryAfterTheReviewLimitTests : ProjectCase
             ["failed"] = new JsonArray("frontend"),
             ["message"] = "CI красный 5 раз подряд",
         });
-        PyJson.Write(ReviewState, new JsonObject { ["status"] = "ci_failed", ["key"] = "", ["n"] = 6 });
+        AiflowJson.Write(ReviewState, new JsonObject { ["status"] = "ci_failed", ["key"] = "", ["n"] = 6 });
         Retry();
         Assert.False(File.Exists(ReviewState));
         Assert.False(Task("a").ContainsKey("extra_rounds"));
@@ -170,7 +170,7 @@ public sealed class RetryAfterTheReviewLimitTests : ProjectCase
         Report("a", "worker", "error", 1, summary: "сбой ревьюера");
         Tick();
         Assert.Equal("needs_human", State("a"));
-        PyJson.Write(ReviewState, new JsonObject { ["status"] = "error", ["key"] = "", ["n"] = 1 });
+        AiflowJson.Write(ReviewState, new JsonObject { ["status"] = "error", ["key"] = "", ["n"] = 1 });
         Retry();
         Assert.False(Task("a").ContainsKey("extra_rounds"));
         Assert.True(File.Exists(ReviewState)); // only the limit is lifted
@@ -206,7 +206,7 @@ public sealed class NeedsHumanTests : ProjectCase
         Report("a", "worker", "error", 1, summary: "новая ошибка");
         Tick();
         Assert.Equal("needs_human", State("a"));
-        Assert.Equal("новая ошибка", Py.Str(Task("a")["human_reason"]));
+        Assert.Equal("новая ошибка", JsonRead.Str(Task("a")["human_reason"]));
     }
 
     // the task in review went to a human, and its session goes on working
@@ -218,7 +218,7 @@ public sealed class NeedsHumanTests : ProjectCase
         Report("a", "worker", "error", 1, summary: "сбой ревьюера");
         Tick();
         Assert.Equal("needs_human", State("a"));
-        Assert.Equal("working", Py.Str(Claude.Sessions[WorkerSid("a")]["state"]));
+        Assert.Equal("working", JsonRead.Str(Claude.Sessions[WorkerSid("a")]["state"]));
         Patch("a", new JsonObject { ["human_watch"] = null });
     }
 
@@ -261,7 +261,7 @@ public sealed class NeedsHumanTests : ProjectCase
         ToReady("b", 2, files: ["a.py"]);
         Tick();
         Assert.Equal("ready", State("b"));
-        Assert.Equal("a", Py.Str(Task("b")["review_wait"])); // the panel text from it → dotnet-view-state
+        Assert.Equal("a", JsonRead.Str(Task("b")["review_wait"])); // the panel text from it → dotnet-view-state
     }
 
     [Fact]
@@ -291,8 +291,8 @@ public sealed class NeedsHumanTests : ProjectCase
             + "stderr opencode: ! permission requested " + new string('x', 400));
         var events = Tick();
         var t = Task("a");
-        Assert.Equal("ревьюер не вернул валидный JSON. Конец вывода:", Py.Str(t["human_reason"]));
-        Assert.Contains("сбой инструмента", Py.Str(t["human_action"]));
+        Assert.Equal("ревьюер не вернул валидный JSON. Конец вывода:", JsonRead.Str(t["human_reason"]));
+        Assert.Contains("сбой инструмента", JsonRead.Str(t["human_action"]));
         var text = Texts(events, "needs_human")[0];
         Assert.Contains("Что сделать:", text);
         Assert.DoesNotContain("permission requested", text);
@@ -314,7 +314,7 @@ public sealed class NeedsHumanTests : ProjectCase
             Tick();
             Report(tid, "worker", status, pr, summary: summary);
             Tick();
-            advice[summary] = Py.Str(Task(tid)["human_action"]);
+            advice[summary] = JsonRead.Str(Task(tid)["human_action"]);
         }
 
         Assert.Equal(3, advice.Values.Distinct().Count());
@@ -344,7 +344,7 @@ public sealed class NeedsHumanTests : ProjectCase
     }
 
     private void ReviewOfARuns() =>
-        PyJson.Write(Path.Combine(Project.Root, ".aiflow", "a", "phase.json"), new JsonObject
+        AiflowJson.Write(Path.Combine(Project.Root, ".aiflow", "a", "phase.json"), new JsonObject
         {
             ["pid"] = Environment.ProcessId,
             ["at"] = Ago(0),
@@ -433,7 +433,7 @@ public sealed class NeedsHumanTests : ProjectCase
         Tick();
         Report("a", "planner", "blocked", summary: "нужно менять защищённый путь .github/workflows/ci.yml");
         Tick();
-        Assert.Contains("Разрешить пути", Py.Str(Task("a")["human_action"]));
+        Assert.Contains("Разрешить пути", JsonRead.Str(Task("a")["human_action"]));
     }
 
     [Fact]

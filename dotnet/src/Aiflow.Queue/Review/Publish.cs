@@ -31,16 +31,16 @@ public static class ReviewPublish
     public static (string Verdict, List<JsonObject> Comments, string Summary) Normalize(JsonObject data, bool truncated)
     {
         var comments = new List<JsonObject>();
-        foreach (var item in Py.Or(data["comments"], null) as JsonArray ?? [])
+        foreach (var item in JsonRead.Or(data["comments"], null) as JsonArray ?? [])
         {
             var c = item as JsonObject;
             if (item is null || c is { Count: 0 }
-                || (Py.AsString(item) is { } s && s.Trim(Reviewer.PyWhitespace).Length == 0))
+                || (JsonRead.AsString(item) is { } s && s.Trim(Reviewer.Whitespace).Length == 0))
             {
                 continue;
             }
 
-            var text = (Py.AsString(c?["text"]) ?? string.Empty).Trim(Reviewer.PyWhitespace); // only a string is a text
+            var text = (JsonRead.AsString(c?["text"]) ?? string.Empty).Trim(Reviewer.Whitespace); // only a string is a text
             var sev = "blocking";
             if (text.Length > 0)
             {
@@ -48,10 +48,10 @@ public static class ReviewPublish
             }
             else
             {
-                text = ReviewRunner.Head((Py.AsString(item) ?? PyJson.Line(item)).Trim(Reviewer.PyWhitespace), RawFindingChars);
+                text = ReviewRunner.Head((JsonRead.AsString(item) ?? AiflowJson.Line(item)).Trim(Reviewer.Whitespace), RawFindingChars);
             }
 
-            long? line = c?["line"] is JsonValue v && v.GetValueKind() != JsonValueKind.Null ? Py.Int(v) : null;
+            long? line = c?["line"] is JsonValue v && v.GetValueKind() != JsonValueKind.Null ? JsonRead.Int(v) : null;
             comments.Add(new JsonObject { ["severity"] = sev, ["file"] = Text(c?["file"]), ["line"] = line, ["text"] = text });
         }
 
@@ -66,7 +66,7 @@ public static class ReviewPublish
             });
         }
 
-        return (comments.Count > 0 ? "changes" : "approve", comments, Get(data, "summary").Trim(Reviewer.PyWhitespace));
+        return (comments.Count > 0 ? "changes" : "approve", comments, Get(data, "summary").Trim(Reviewer.Whitespace));
     }
 
     /// <summary><c>format_body</c>: the text of the review: the verdict, the summary and the findings with no place in the code.</summary>
@@ -97,7 +97,7 @@ public static class ReviewPublish
 
         foreach (var (title, sev) in new[] { ("Blocking", "blocking"), ("Nit", "nit") })
         {
-            var group = offDiff.Where(c => Py.AsString(c["severity"]) == sev).ToList();
+            var group = offDiff.Where(c => JsonRead.AsString(c["severity"]) == sev).ToList();
             if (group.Count == 0)
             {
                 continue;
@@ -107,10 +107,10 @@ public static class ReviewPublish
             for (var i = 0; i < group.Count; i++)
             {
                 var c = group[i];
-                var file = Py.Str(c["file"]);
-                var where = file.Length > 0 && Py.Truthy(c["line"]) ? $"`{file}:{Py.Str(c["line"])}` "
+                var file = JsonRead.Str(c["file"]);
+                var where = file.Length > 0 && JsonRead.Truthy(c["line"]) ? $"`{file}:{JsonRead.Str(c["line"])}` "
                     : file.Length > 0 ? $"`{file}` " : string.Empty;
-                parts.Add($"{i + 1}. {where}{Py.Str(c["text"])}");
+                parts.Add($"{i + 1}. {where}{JsonRead.Str(c["text"])}");
             }
 
             parts.Add(string.Empty);
@@ -133,16 +133,16 @@ public static class ReviewPublish
     /// </summary>
     public static long? FileComment(IReviewRunner r, long pr, string? headSha, JsonObject c, string tmp)
     {
-        var where = Py.Truthy(c["line"])
-            ? $"line {Py.Str(c["line"])}, outside the diff"
+        var where = JsonRead.Truthy(c["line"])
+            ? $"line {JsonRead.Str(c["line"])}, outside the diff"
             : "outside the diff";
         var p = Path.Combine(tmp, $"file-comment-{Directory.EnumerateFiles(tmp, "file-comment-*.json").Count()}.json");
-        File.WriteAllText(p, PyJson.TextMode(PyJson.Line(new JsonObject
+        File.WriteAllText(p, AiflowJson.TextMode(AiflowJson.Line(new JsonObject
         {
             ["commit_id"] = headSha,
             ["path"] = c["file"]?.DeepClone(),
             ["subject_type"] = "file",
-            ["body"] = $"**{Py.Str(c["severity"])}**: ({where}) {Py.Str(c["text"])}",
+            ["body"] = $"**{JsonRead.Str(c["severity"])}**: ({where}) {JsonRead.Str(c["text"])}",
         })), new UTF8Encoding(false));
         var res = r.GhRun(["api", "--method", "POST", $"repos/{r.Repo}/pulls/{Threads.N(pr)}/comments", "--input", p], check: false);
         if (res.ExitCode != 0)
@@ -152,9 +152,9 @@ public static class ReviewPublish
 
         try
         {
-            var answer = PyJson.Parse(res.Stdout.Length > 0 ? res.Stdout : "{}") as JsonObject;
-            var id = answer is null ? null : Py.Or(answer["id"], null);
-            return id is null ? null : Py.Int(id) is { } n && n != 0 ? n : null;
+            var answer = AiflowJson.Parse(res.Stdout.Length > 0 ? res.Stdout : "{}") as JsonObject;
+            var id = answer is null ? null : JsonRead.Or(answer["id"], null);
+            return id is null ? null : JsonRead.Int(id) is { } n && n != 0 ? n : null;
         }
         catch (JsonException)
         {
@@ -174,9 +174,9 @@ public static class ReviewPublish
         List<JsonObject> inline = [], inFile = [], off = [];
         foreach (var c in comments)
         {
-            if (lines.TryGetValue(Py.Str(c["file"]), out var set))
+            if (lines.TryGetValue(JsonRead.Str(c["file"]), out var set))
             {
-                (Py.Int(c["line"]) is { } line && c["line"] is JsonValue && set.Contains((int)line) ? inline : inFile).Add(c);
+                (JsonRead.Int(c["line"]) is { } line && c["line"] is JsonValue && set.Contains((int)line) ? inline : inFile).Add(c);
             }
             else
             {
@@ -208,19 +208,19 @@ public static class ReviewPublish
                 ["path"] = c["file"]?.DeepClone(),
                 ["line"] = c["line"]?.DeepClone(),
                 ["side"] = "RIGHT",
-                ["body"] = $"**{Py.Str(c["severity"])}**: {Py.Str(c["text"])}",
+                ["body"] = $"**{JsonRead.Str(c["severity"])}**: {JsonRead.Str(c["text"])}",
             })]),
         };
         var p = Path.Combine(tmp, "review.json");
-        File.WriteAllText(p, PyJson.TextMode(PyJson.Line(payload)), new UTF8Encoding(false));
+        File.WriteAllText(p, AiflowJson.TextMode(AiflowJson.Line(payload)), new UTF8Encoding(false));
         var stdout = r.GhRun(["api", "--method", "POST", $"repos/{r.Repo}/pulls/{Threads.N(pr)}/reviews", "--input", p]).Stdout;
-        var res = PyJson.Parse(stdout.Length > 0 ? stdout : "{}") as JsonObject ?? [];
+        var res = AiflowJson.Parse(stdout.Length > 0 ? stdout : "{}") as JsonObject ?? [];
         var posted = new List<JsonObject>();
-        if (inline.Count > 0 && Py.Truthy(res["id"]))
+        if (inline.Count > 0 && JsonRead.Truthy(res["id"]))
         {
-            var text = r.GhRun(["api", $"repos/{r.Repo}/pulls/{Threads.N(pr)}/reviews/{Py.Str(res["id"])}/comments"]).Stdout;
-            posted = [.. (PyJson.Parse(text.Length > 0 ? text : "[]") as JsonArray ?? []).OfType<JsonObject>()
-                .OrderBy(x => x.ContainsKey("id") ? Py.Int(x["id"]) ?? 0 : 0)];
+            var text = r.GhRun(["api", $"repos/{r.Repo}/pulls/{Threads.N(pr)}/reviews/{JsonRead.Str(res["id"])}/comments"]).Stdout;
+            posted = [.. (AiflowJson.Parse(text.Length > 0 ? text : "[]") as JsonArray ?? []).OfType<JsonObject>()
+                .OrderBy(x => x.ContainsKey("id") ? JsonRead.Int(x["id"]) ?? 0 : 0)];
         }
 
         // a finding stays in the answer to the worker also when GitHub gave no id of its comment: without the id the
@@ -232,7 +232,7 @@ public static class ReviewPublish
     }
 
     /// <summary><c>str(d.get(key, ""))</c>: a missing key is empty, a null is "None".</summary>
-    private static string Get(JsonObject d, string key) => d.ContainsKey(key) ? Py.Str(d[key]) : string.Empty;
+    private static string Get(JsonObject d, string key) => d.ContainsKey(key) ? JsonRead.Str(d[key]) : string.Empty;
 
-    private static string Text(JsonNode? node) => Py.Truthy(node) ? Py.Str(node) : string.Empty;
+    private static string Text(JsonNode? node) => JsonRead.Truthy(node) ? JsonRead.Str(node) : string.Empty;
 }

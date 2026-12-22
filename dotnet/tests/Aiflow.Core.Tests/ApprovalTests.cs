@@ -38,7 +38,7 @@ public sealed class ApprovalTests : IDisposable
         var record = new ReviewApproval("pid", 2, "sha1", "2026-12-22T10:00:00+00:00", 3);
         record.Write(RecordPath);
         Assert.Equal(record, ReviewApproval.Read(RecordPath));
-        var file = (JsonObject)PyJson.Read(RecordPath)!;
+        var file = (JsonObject)AiflowJson.Read(RecordPath)!;
         Assert.Equal(["patch_id", "round", "head", "at", "amendments"], file.Select(f => f.Key));
     }
 
@@ -46,8 +46,8 @@ public sealed class ApprovalTests : IDisposable
     public void UnknownDiffAndCommitStayInTheFile()
     {
         new ReviewApproval(null, 1, null, "t", 0).Write(RecordPath);
-        var file = (JsonObject)PyJson.Read(RecordPath)!;
-        Assert.Equal(string.Empty, Py.AsString(file["patch_id"]));
+        var file = (JsonObject)AiflowJson.Read(RecordPath)!;
+        Assert.Equal(string.Empty, JsonRead.AsString(file["patch_id"]));
         Assert.True(file.ContainsKey("head"));
         Assert.Null(file["head"]);
     }

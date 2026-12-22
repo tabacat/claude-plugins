@@ -72,40 +72,40 @@ public sealed partial class ClaudeHolderCli(string root, HostedSeams? seams = nu
     protected override (string? Sid, string Output) OpenIdle(string sid) => Continue(sid, refuseRunning: false);
 
     public override string? SessionId(string sid) =>
-        HostedSessions.ToolOf(sid) is null ? null : Py.AsString(HostedSessions.Read(sid, Home)?["thread_id"]);
+        HostedSessions.ToolOf(sid) is null ? null : JsonRead.AsString(HostedSessions.Read(sid, Home)?["thread_id"]);
 
     protected override JsonObject LaunchOf(JsonObject record)
     {
-        var job = HostedSessions.JobDir(Py.Str(record["sid"]), Home);
+        var job = HostedSessions.JobDir(JsonRead.Str(record["sid"]), Home);
         Directory.CreateDirectory(Path.Combine(job, "tmp"));
         var env = OwnEnv([], job);
         env["PATH"] = ClaudeEnv.Env().GetValueOrDefault("PATH", string.Empty);
         var claude = new JsonObject
         {
-            ["settings"] = PyJson.Parse(ClaudeEnv.SessionSettings),
+            ["settings"] = AiflowJson.Parse(ClaudeEnv.SessionSettings),
             ["additionalDirectories"] = Strings(Dirs(record).Prepend(job)),
         };
-        if (Py.AsString(record["agent"]) is { Length: > 0 } agent)
+        if (JsonRead.AsString(record["agent"]) is { Length: > 0 } agent)
         {
             claude["agent"] = agent;
         }
 
-        if (Py.AsString(record["instructions"]) is { Length: > 0 } instructions)
+        if (JsonRead.AsString(record["instructions"]) is { Length: > 0 } instructions)
         {
             claude["systemPrompt"] = SystemPrompt(instructions);
         }
 
-        if (Py.AsString(record["mode"]) is { Length: > 0 } mode)
+        if (JsonRead.AsString(record["mode"]) is { Length: > 0 } mode)
         {
             claude["permissionMode"] = mode;
         }
 
-        if ((Py.Int(record["window"]) ?? Py.Int(record["window_default"])) is > 0 and var window)
+        if ((JsonRead.Int(record["window"]) ?? JsonRead.Int(record["window_default"])) is > 0 and var window)
         {
             claude["autocompact"] = window;
         }
 
-        return LaunchObject(Py.Str(record["cwd"]), env, claude, Py.AsString(record["model"]), Py.AsString(record["effort"]));
+        return LaunchObject(JsonRead.Str(record["cwd"]), env, claude, JsonRead.AsString(record["model"]), JsonRead.AsString(record["effort"]));
     }
 
     /// <summary>
@@ -129,9 +129,9 @@ public sealed partial class ClaudeHolderCli(string root, HostedSeams? seams = nu
     }
 
     private string? OfThread(string thread) => HostedSessions.All(Home)
-        .Where(r => Py.AsString(r["tool"]) == Tool && Py.AsString(r["root"]) == NormRoot && Py.AsString(r["thread_id"]) == thread
-            && !Py.Truthy(r["launch_fixed"]))
-        .MaxBy(r => Py.AsString(r["started_at"]) ?? string.Empty, StringComparer.Ordinal) is { } record ? Py.Str(record["sid"]) : null;
+        .Where(r => JsonRead.AsString(r["tool"]) == Tool && JsonRead.AsString(r["root"]) == NormRoot && JsonRead.AsString(r["thread_id"]) == thread
+            && !JsonRead.Truthy(r["launch_fixed"]))
+        .MaxBy(r => JsonRead.AsString(r["started_at"]) ?? string.Empty, StringComparer.Ordinal) is { } record ? JsonRead.Str(record["sid"]) : null;
 
     private string Import(string thread, LaunchSpec spec)
     {

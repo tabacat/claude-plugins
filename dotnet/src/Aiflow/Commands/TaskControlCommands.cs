@@ -74,9 +74,9 @@ public static class TaskControlCommands
         var (store, tid) = Prompts.TaskRef(c.Store(c.Root), id);
         TaskControl.AllowPaths(store, tid, c.Args.List("paths")!, cmd => TickCommand.QueueOrApply(c, store, cmd), c.Clock);
         var t = store.Task(tid) ?? [];
-        var allowed = (Py.Or(t["allowed_protected_paths"], null) as System.Text.Json.Nodes.JsonArray ?? []).Select(Py.Str);
+        var allowed = (JsonRead.Or(t["allowed_protected_paths"], null) as System.Text.Json.Nodes.JsonArray ?? []).Select(JsonRead.Str);
         c.Print(L($"{id}: разрешены ", $"{id}: allowed: ") + string.Join(", ", allowed)
-            + (Py.AsString(t["state"]) != "needs_human" || Py.Truthy(t["retry_requested"])
+            + (JsonRead.AsString(t["state"]) != "needs_human" || JsonRead.Truthy(t["retry_requested"])
                 ? L(" — задача продолжит работу.", ". The task continues.")
                 : string.Empty));
         return 0;
@@ -104,7 +104,7 @@ public static class TaskControlCommands
         {
             foreach (var ev in TickCommand.RunTickNow(c, store))
             {
-                c.Print(Py.Str(ev["text"]));
+                c.Print(JsonRead.Str(ev["text"]));
             }
         }
         else

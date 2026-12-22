@@ -88,25 +88,25 @@ public static partial class Threads
             }
 
             var stdout = r.GhRun(args).Stdout;
-            var data = PyJson.Parse(stdout.Length > 0 ? stdout : "{}") as JsonObject ?? [];
+            var data = AiflowJson.Parse(stdout.Length > 0 ? stdout : "{}") as JsonObject ?? [];
             var rt = Obj(Obj(Obj(Obj(data["data"])["repository"])["pullRequest"])["reviewThreads"]);
-            foreach (var n in (Py.Or(rt["nodes"], null) as JsonArray ?? []).OfType<JsonObject>())
+            foreach (var n in (JsonRead.Or(rt["nodes"], null) as JsonArray ?? []).OfType<JsonObject>())
             {
-                var nodes = Py.Or(Obj(n["comments"])["nodes"], null) as JsonArray;
+                var nodes = JsonRead.Or(Obj(n["comments"])["nodes"], null) as JsonArray;
                 var first = nodes is { Count: > 0 } ? Obj(nodes[0]) : [];
-                if (Py.Truthy(first["databaseId"]) && Py.Int(first["databaseId"]) is { } id)
+                if (JsonRead.Truthy(first["databaseId"]) && JsonRead.Int(first["databaseId"]) is { } id)
                 {
-                    output[id] = (Py.Str(n["id"]), Py.Truthy(n["isResolved"]));
+                    output[id] = (JsonRead.Str(n["id"]), JsonRead.Truthy(n["isResolved"]));
                 }
             }
 
             var info = Obj(rt["pageInfo"]);
-            if (!Py.Truthy(info["hasNextPage"]))
+            if (!JsonRead.Truthy(info["hasNextPage"]))
             {
                 break;
             }
 
-            after = Py.Truthy(info["endCursor"]) ? Py.Str(info["endCursor"]) : null;
+            after = JsonRead.Truthy(info["endCursor"]) ? JsonRead.Str(info["endCursor"]) : null;
         }
 
         return output;
@@ -119,18 +119,18 @@ public static partial class Threads
         var result = new List<JsonObject>();
         foreach (var c in threads)
         {
-            if (Py.Truthy(c["in_reply_to_id"]) || Py.AsString(c["user"]) != login || !SeverityTag().IsMatch(Text(c["body"])))
+            if (JsonRead.Truthy(c["in_reply_to_id"]) || JsonRead.AsString(c["user"]) != login || !SeverityTag().IsMatch(Text(c["body"])))
             {
                 continue;
             }
 
-            if (Py.Int(c["id"]) is not { } id || !states.TryGetValue(id, out var st) || st.Resolved)
+            if (JsonRead.Int(c["id"]) is not { } id || !states.TryGetValue(id, out var st) || st.Resolved)
             {
                 continue;
             }
 
             // a reply of an outside account does not answer the thread: the reviewer never sees it
-            var replies = threads.Where(x => Py.Int(x["in_reply_to_id"]) == id && x["in_reply_to_id"] is JsonValue
+            var replies = threads.Where(x => JsonRead.Int(x["in_reply_to_id"]) == id && x["in_reply_to_id"] is JsonValue
                 && Comments.IsTrustedAuthor(x, login));
             result.Add(new JsonObject
             {
@@ -140,7 +140,7 @@ public static partial class Threads
                 ["line"] = c["line"]?.DeepClone(),
                 ["body"] = ReviewTexts.StripMarkers(Text(c["body"])),
                 ["replies"] = new JsonArray([.. replies.Select(x =>
-                    (JsonNode)$"{Py.Str(x["user"])}: {ReviewTexts.StripMarkers(Text(x["body"]))}")]),
+                    (JsonNode)$"{JsonRead.Str(x["user"])}: {ReviewTexts.StripMarkers(Text(x["body"]))}")]),
             });
         }
 
@@ -162,8 +162,8 @@ public static partial class Threads
         };
         foreach (var t in items)
         {
-            parts.Add($"[{Py.Str(t["comment_id"])}] `{ReviewTexts.Place(t["path"], t["line"])}` {Py.Str(t["body"])}");
-            var replies = (t["replies"] as JsonArray ?? []).Select(x => $"  ↳ {Py.Str(x)}").ToList();
+            parts.Add($"[{JsonRead.Str(t["comment_id"])}] `{ReviewTexts.Place(t["path"], t["line"])}` {JsonRead.Str(t["body"])}");
+            var replies = (t["replies"] as JsonArray ?? []).Select(x => $"  ↳ {JsonRead.Str(x)}").ToList();
             parts.AddRange(replies.Count > 0 ? replies : ["  ↳ (no reply from the worker)"]);
             parts.Add(string.Empty);
         }
@@ -182,14 +182,14 @@ public static partial class Threads
         var byId = new Dictionary<long, JsonObject>();
         foreach (var v in verdicts)
         {
-            byId[(long)Py.Int(v["comment_id"])!] = v;
+            byId[(long)JsonRead.Int(v["comment_id"])!] = v;
         }
 
         var answers = new List<ThreadAnswer>();
         var stillOpen = new List<JsonObject>();
         foreach (var t in items)
         {
-            var cid = Py.Int(t["comment_id"]) ?? throw new ReviewError("invalid comment_id: " + Py.Str(t["comment_id"]));
+            var cid = JsonRead.Int(t["comment_id"]) ?? throw new ReviewError("invalid comment_id: " + JsonRead.Str(t["comment_id"]));
             if (untouched?.Contains(cid) == true)
             {
                 stillOpen.Add(With(t, "reason", Lang.L("человек написал в треде во время ревью: ответьте ему",
@@ -203,15 +203,15 @@ public static partial class Threads
                 continue;
             }
 
-            var accepted = Py.Truthy(v["accepted"]);
+            var accepted = JsonRead.Truthy(v["accepted"]);
             // the reviewer may write the prefix itself: aiflow adds its own, so one prefix is posted
-            var text = VerdictPrefix().Replace(Py.Str(v["text"]), string.Empty, 1);
+            var text = VerdictPrefix().Replace(JsonRead.Str(v["text"]), string.Empty, 1);
             if (text.Length == 0)
             {
                 text = accepted ? "fixed" : "the finding stands";
             }
 
-            answers.Add(new ThreadAnswer(cid, Py.Str(t["thread"]), accepted, text));
+            answers.Add(new ThreadAnswer(cid, JsonRead.Str(t["thread"]), accepted, text));
             if (!accepted)
             {
                 stillOpen.Add(With(t, "reason", text));
@@ -230,7 +230,7 @@ public static partial class Threads
         foreach (var a in answers)
         {
             var p = Path.Combine(tmp, $"reply-{N(a.CommentId)}.md");
-            File.WriteAllText(p, PyJson.TextMode(ReviewTexts.ReviewMarker + "\n" + (a.Accepted ? "Accepted: " : "Not accepted: ") + a.Text),
+            File.WriteAllText(p, AiflowJson.TextMode(ReviewTexts.ReviewMarker + "\n" + (a.Accepted ? "Accepted: " : "Not accepted: ") + a.Text),
                 new UTF8Encoding(false));
             r.GhRun(["api", "--method", "POST", $"repos/{r.Repo}/pulls/{N(pr)}/comments/{N(a.CommentId)}/replies", "-F", $"body=@{p}"],
                 check: false);
@@ -245,9 +245,9 @@ public static partial class Threads
     public static List<JsonObject> ThreadVerdicts(JsonObject data)
     {
         var output = new List<JsonObject>();
-        foreach (var item in Py.Or(data["threads"], null) as JsonArray ?? [])
+        foreach (var item in JsonRead.Or(data["threads"], null) as JsonArray ?? [])
         {
-            if (item is not JsonObject v || Py.Int(v["comment_id"]) is not { } cid)
+            if (item is not JsonObject v || JsonRead.Int(v["comment_id"]) is not { } cid)
             {
                 continue;
             }
@@ -256,7 +256,7 @@ public static partial class Threads
             {
                 ["comment_id"] = cid,
                 ["accepted"] = v["accepted"] is JsonValue a && a.GetValueKind() == JsonValueKind.True,
-                ["text"] = Text(v["text"]).Trim(Reviewer.PyWhitespace),
+                ["text"] = Text(v["text"]).Trim(Reviewer.Whitespace),
             });
         }
 
@@ -274,9 +274,9 @@ public static partial class Threads
     }
 
     private static List<JsonObject> JsonLines(string output) =>
-        [.. Py.SplitLines(output).Where(x => x.Trim(Reviewer.PyWhitespace).Length > 0).Select(x => PyJson.Parse(x) as JsonObject ?? [])];
+        [.. TextTools.SplitLines(output).Where(x => x.Trim(Reviewer.Whitespace).Length > 0).Select(x => AiflowJson.Parse(x) as JsonObject ?? [])];
 
-    private static JsonObject Obj(JsonNode? node) => Py.Or(node, null) as JsonObject ?? [];
+    private static JsonObject Obj(JsonNode? node) => JsonRead.Or(node, null) as JsonObject ?? [];
 
-    private static string Text(JsonNode? node) => Py.Truthy(node) ? Py.Str(node) : string.Empty;
+    private static string Text(JsonNode? node) => JsonRead.Truthy(node) ? JsonRead.Str(node) : string.Empty;
 }

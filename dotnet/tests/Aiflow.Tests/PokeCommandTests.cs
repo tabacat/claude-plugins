@@ -20,8 +20,8 @@ public sealed class PokeCommandTests : CliCase
     {
         _lib = Path.Combine(Tmp, "lib");
         Directory.CreateDirectory(Path.Combine(_lib, ".aiflow"));
-        PyJson.Write(Path.Combine(_lib, ".aiflow", "config.json"), new JsonObject { ["description"] = "shared packages" });
-        PyJson.Write(Path.Combine(Env.AiflowHome, "projects.json"), new JsonObject
+        AiflowJson.Write(Path.Combine(_lib, ".aiflow", "config.json"), new JsonObject { ["description"] = "shared packages" });
+        AiflowJson.Write(Path.Combine(Env.AiflowHome, "projects.json"), new JsonObject
         {
             ["projects"] = new JsonArray(new JsonObject { ["root"] = Root }, new JsonObject { ["root"] = _lib }),
         });

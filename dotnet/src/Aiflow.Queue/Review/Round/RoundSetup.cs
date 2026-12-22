@@ -41,12 +41,12 @@ internal sealed class RoundSetup : IDisposable
 
     public string PrText => Pr.ToString(CultureInfo.InvariantCulture);
 
-    public string? TaskId => Task is null ? null : Py.Str(Task["id"]);
+    public string? TaskId => Task is null ? null : JsonRead.Str(Task["id"]);
 
     /// <summary>The path of the record of the approval; null for a PR without a task.</summary>
     public string? ApprovedFile => TaskId is { } tid ? Store.ApprovedPath(tid) : null;
 
-    public string BaseBranch => Py.Str(Config["base_branch"]);
+    public string BaseBranch => JsonRead.Str(Config["base_branch"]);
 
     /// <summary>Reads the project and checks the tools; what is missing ends the round.</summary>
     public static RoundSetup Create(ReviewRoundSeams seams, ReviewContext ctx, RoundOutcome outcome, long pr)
@@ -58,7 +58,7 @@ internal sealed class RoundSetup : IDisposable
         var task = Reviewer.FindTask(root, pr);
         ctx.Task = task;
         // extra_rounds: the rounds the human gave with the "Retry" button after the limit was used up
-        var maxRounds = (Py.Int(cfg["max_rounds"]) ?? 0) + (Py.Int(Py.Or(task?["extra_rounds"], null)) ?? 0);
+        var maxRounds = (JsonRead.Int(cfg["max_rounds"]) ?? 0) + (JsonRead.Int(JsonRead.Or(task?["extra_rounds"], null)) ?? 0);
 
         var gh = seams.Which("gh");
         var (tool, toolError) = ReviewerTools.Resolve(cfg, seams.Which, seams.OpencodeExe, seams.TakesVariant);
@@ -130,7 +130,7 @@ internal sealed class RoundSetup : IDisposable
             throw new ReviewError(Lang.L("не удалось прочитать комментарии PR", "could not read the comments of the PR"));
         }
 
-        var input = new PrInput([.. (Py.Or(view["comments"], null) as JsonArray ?? []).OfType<JsonObject>()],
+        var input = new PrInput([.. (JsonRead.Or(view["comments"], null) as JsonArray ?? []).OfType<JsonObject>()],
             Threads.ReviewComments(Runner, Pr), Threads.Reviews(Runner, Pr), () => Threads.ReviewThreads(Runner, Pr));
         Outcome.NoteForeign(input.PrComments.Select(c => Comments.Foreign(c, "comment", login)));
         Outcome.NoteForeign(input.ThreadComments.Select(c => Comments.Foreign(c, "review_comment", login)));
@@ -140,7 +140,7 @@ internal sealed class RoundSetup : IDisposable
 
     public void LabelNeedsHuman()
     {
-        var label = Py.Str((Config["labels"] as JsonObject)?["needs_human"]);
+        var label = JsonRead.Str((Config["labels"] as JsonObject)?["needs_human"]);
         Runner.GhRun(["label", "create", label, "--color", "D93F0B", "--force"], check: false);
         Runner.GhRun(["pr", "edit", PrText, "--add-label", label], check: false);
     }
@@ -181,11 +181,11 @@ internal sealed class RoundSetup : IDisposable
 
     private static string ReadIdentity(JsonObject cfg, RoundOutcome outcome)
     {
-        var node = Py.Or(cfg["review_identity"], JsonValue.Create("self"));
-        var identity = Py.AsString(node);
+        var node = JsonRead.Or(cfg["review_identity"], JsonValue.Create("self"));
+        var identity = JsonRead.AsString(node);
         if (identity is null || !ReviewRound.Identities.Contains(identity))
         {
-            var shown = node is JsonValue v && v.GetValueKind() == JsonValueKind.String ? Py.Repr(identity!) : Py.Str(node);
+            var shown = node is JsonValue v && v.GetValueKind() == JsonValueKind.String ? TextTools.Quoted(identity!) : JsonRead.Str(node);
             outcome.Error(Lang.L($"review_identity в .aiflow/config.json: {shown}, ожидается self или bot",
                 $"review_identity in .aiflow/config.json: {shown}, self or bot is expected"));
         }

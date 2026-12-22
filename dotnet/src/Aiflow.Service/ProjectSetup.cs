@@ -58,7 +58,7 @@ public static class ProjectSetup
                 cfg["concurrency"] = n;
             }
 
-            PyJson.Write(configPath, cfg);
+            AiflowJson.Write(configPath, cfg);
             created.Add(".aiflow/config.json");
         }
         else if (store.MigrateConfig() is { Count: > 0 } added)
@@ -71,7 +71,7 @@ public static class ProjectSetup
         var add = new[] { Path.GetFileName(store.Runs) + "/", ".claude/worktrees/" }.Where(x => !lines.Contains(x)).ToList();
         if (add.Count > 0)
         {
-            File.WriteAllBytes(gi, PyJson.TextModeBytes(string.Join("\n", lines.Concat(add)) + "\n"));
+            File.WriteAllBytes(gi, AiflowJson.TextModeBytes(string.Join("\n", lines.Concat(add)) + "\n"));
             created.Add(".gitignore (+" + string.Join(", ", add) + ")");
         }
 
@@ -141,7 +141,7 @@ public static class ProjectSetup
         JsonObject data;
         if (File.Exists(lp))
         {
-            if (PyJson.Read(lp) is not JsonObject existing)
+            if (AiflowJson.Read(lp) is not JsonObject existing)
             {
                 return (L(".claude/launch.json не тронут (в нём комментарии или нестандартный JSON) — "
                     + "добавьте конфигурации aiflow вручную, см. README",
@@ -157,11 +157,11 @@ public static class ProjectSetup
         }
 
         var kept = (data["configurations"] as JsonArray ?? [])
-            .Where(x => !(x is JsonObject conf && Py.Str(Py.Or(conf["name"], string.Empty)).StartsWith("aiflow", StringComparison.Ordinal)))
+            .Where(x => !(x is JsonObject conf && JsonRead.Str(JsonRead.Or(conf["name"], string.Empty)).StartsWith("aiflow", StringComparison.Ordinal)))
             .Select(x => x?.DeepClone())
             .ToList();
         data["configurations"] = new JsonArray([.. kept, .. entries]);
-        PyJson.Write(lp, data);
+        AiflowJson.Write(lp, data);
         return (L(".claude/launch.json (панель aiflow в Browser pane Claude Desktop)",
             ".claude/launch.json (the aiflow panel in the Browser pane of Claude Desktop)"), true);
     }
@@ -170,7 +170,7 @@ public static class ProjectSetup
     public static List<string> LabelNames(Store store)
     {
         var labels = store.Config()["labels"] as JsonObject;
-        return [.. Labels.Specs.Select(s => Py.Str(labels?[s.Key]))];
+        return [.. Labels.Specs.Select(s => JsonRead.Str(labels?[s.Key]))];
     }
 
     /// <summary>
@@ -224,7 +224,7 @@ public static class ProjectSetup
         var originUrl = Git(run, root, "remote", "get-url", "origin") ?? string.Empty;
         var store = new Store(root);
         var cfg = store.Initialized ? store.Config() : null;
-        var baseBranch = cfg is not null && Py.Truthy(cfg["base_branch"]) ? Py.Str(cfg["base_branch"])
+        var baseBranch = cfg is not null && JsonRead.Truthy(cfg["base_branch"]) ? JsonRead.Str(cfg["base_branch"])
             : OriginHead(root, run) ?? branch;
         if (baseBranch.Length > 0 && !branches.Contains(baseBranch))
         {
@@ -241,7 +241,7 @@ public static class ProjectSetup
         output["registered"] = registered(root);
         output["name"] = Path.GetFileName(Path.TrimEndingDirectorySeparator(root));
         output["base"] = baseBranch;
-        output["concurrency"] = cfg is not null && int.TryParse(Py.Str(cfg["concurrency"]), NumberStyles.Integer,
+        output["concurrency"] = cfg is not null && int.TryParse(JsonRead.Str(cfg["concurrency"]), NumberStyles.Integer,
             CultureInfo.InvariantCulture, out var n) ? n : 1;
         return output;
     }
@@ -271,8 +271,8 @@ public static class ProjectSetup
     // the allow and deny rules of the built-in template that the settings do not have yet
     private static void MergePermissions(string path, string template)
     {
-        var settings = PyJson.Read(path) as JsonObject ?? [];
-        var tpl = (PyJson.Parse(AppFiles.Text(template)) as JsonObject)?["permissions"] as JsonObject
+        var settings = AiflowJson.Read(path) as JsonObject ?? [];
+        var tpl = (AiflowJson.Parse(AppFiles.Text(template)) as JsonObject)?["permissions"] as JsonObject
             ?? throw new AiflowError(L($"шаблон {template} повреждён", $"the template {template} is damaged"));
         if (settings["permissions"] is not JsonObject perms)
         {
@@ -297,7 +297,7 @@ public static class ProjectSetup
             }
         }
 
-        PyJson.Write(path, settings);
+        AiflowJson.Write(path, settings);
     }
 
     // not silent: without plan-approved the plan approval is not set (the queue creates the label itself later, when gh

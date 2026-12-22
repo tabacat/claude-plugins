@@ -42,16 +42,16 @@ public static partial class ViewState
     public static JsonObject GoalView(JsonObject t, IReadOnlyList<JsonObject> tasks, JsonObject cfg, string? needs = null)
     {
         var n = Count(t["goal_round"]);
-        var id = Py.Str(t["id"]);
-        var mine = tasks.Where(c => Py.AsString(c["goal"]) == id).ToList();
+        var id = JsonRead.Str(t["id"]);
+        var mine = tasks.Where(c => JsonRead.AsString(c["goal"]) == id).ToList();
         var current = mine.Where(c => Count(c["goal_round"]) == n).ToList();
-        var done = mine.Count(c => Py.AsString(c["state"]) is "merged" or "done");
+        var done = mine.Count(c => JsonRead.AsString(c["state"]) is "merged" or "done");
         var top = Goals.Rounds(t, cfg);
         var text = string.Empty;
-        var st = Py.AsString(t["state"]);
+        var st = JsonRead.AsString(t["state"]);
         if (st == "goal_waiting")
         {
-            var left = string.Join(", ", current.Where(c => !IsIn(c["state"], TaskStates.Terminal)).Select(c => Py.Str(c["id"])));
+            var left = string.Join(", ", current.Where(c => !IsIn(c["state"], TaskStates.Terminal)).Select(c => JsonRead.Str(c["id"])));
             text = Lang.L($"круг {n} из {top}: идут {(left.Length > 0 ? left : "—")}",
                 $"round {n} of {top}: running {(left.Length > 0 ? left : "-")}");
         }
@@ -63,13 +63,13 @@ public static partial class ViewState
         }
 
         var log = new JsonArray();
-        foreach (var x in Py.Last(Items(t["goal_log"]).ToList(), 20))
+        foreach (var x in TextTools.Last(Items(t["goal_log"]).ToList(), 20))
         {
             var e = x as JsonObject ?? [];
             // the tasks of the round by their state now: the panel writes the result of the round from these counts
             var r = Count(e["round"]);
-            var ids = Items(e["tasks"]).Select(Py.Str).ToHashSet(StringComparer.Ordinal);
-            var of = mine.Where(c => Count(c["goal_round"]) == r || ids.Contains(Py.Str(c["id"]))).ToList();
+            var ids = Items(e["tasks"]).Select(JsonRead.Str).ToHashSet(StringComparer.Ordinal);
+            var of = mine.Where(c => Count(c["goal_round"]) == r || ids.Contains(JsonRead.Str(c["id"]))).ToList();
             var merged = of.Count(c => State(c) is "merged" or "done");
             var human = of.Count(c => State(c) == "needs_human");
             var running = of.Count(c => !IsIn(c["state"], TaskStates.Terminal) && State(c) != "needs_human");
@@ -78,7 +78,7 @@ public static partial class ViewState
                 ["round"] = C(e["round"]),
                 ["at"] = C(e["at"]),
                 ["summary"] = C(e["summary"]),
-                ["tasks"] = C(Py.Or(e["tasks"], new JsonArray())),
+                ["tasks"] = C(JsonRead.Or(e["tasks"], new JsonArray())),
                 ["total"] = of.Count,
                 ["merged"] = merged,
                 ["running"] = running,

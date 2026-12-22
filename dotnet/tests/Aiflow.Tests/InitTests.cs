@@ -28,8 +28,8 @@ public sealed class InitTests : CliCase
         var (code, stdout, stderr) = Run("init");
         Assert.Equal((0, string.Empty), (code, stderr));
 
-        var cfg = (JsonObject)PyJson.Read(ConfigPath)!;
-        Assert.Equal("trunk", Py.Str(cfg["base_branch"]));
+        var cfg = (JsonObject)AiflowJson.Read(ConfigPath)!;
+        Assert.Equal("trunk", JsonRead.Str(cfg["base_branch"]));
         Assert.Equal(Settings.DefaultConfig().Select(p => p.Key), cfg.Select(p => p.Key));
         Assert.Equal(".aiflow/\n.claude/worktrees/\n", File.ReadAllText(Path.Combine(Root, ".gitignore")).Replace("\r\n", "\n", StringComparison.Ordinal));
         Assert.Equal(File.ReadAllText(Path.Combine(Templates, "ci.yml")), File.ReadAllText(Path.Combine(Root, ".github", "workflows", "ci.yml")));
@@ -61,7 +61,7 @@ public sealed class InitTests : CliCase
     {
         File.Delete(ConfigPath);
         Directory.CreateDirectory(Env.AiflowHome);
-        PyJson.Write(Path.Combine(Env.AiflowHome, "config.json"), new JsonObject
+        AiflowJson.Write(Path.Combine(Env.AiflowHome, "config.json"), new JsonObject
         {
             ["max_rounds"] = 9,
             ["base_branch"] = "develop",
@@ -71,9 +71,9 @@ public sealed class InitTests : CliCase
 
         Assert.Equal(0, Run("init").Code);
 
-        var cfg = (JsonObject)PyJson.Read(ConfigPath)!;
+        var cfg = (JsonObject)AiflowJson.Read(ConfigPath)!;
         Assert.Equal(9, (int)cfg["max_rounds"]!);
-        Assert.Equal("trunk", Py.Str(cfg["base_branch"])); // a project's own key: from the repository, not the service file
+        Assert.Equal("trunk", JsonRead.Str(cfg["base_branch"])); // a project's own key: from the repository, not the service file
         Assert.False(cfg.ContainsKey("lang"));
         Assert.False(cfg.ContainsKey("ui_port"));
     }
@@ -102,29 +102,29 @@ public sealed class InitTests : CliCase
         Assert.Contains("  .aiflow/config.json (+" + string.Join(", ", added) + ")\n", stdout, StringComparison.Ordinal);
         Assert.Contains("  .gitignore (+.claude/worktrees/)\n", stdout, StringComparison.Ordinal);
         Assert.Equal("bin/\n.aiflow/\n.claude/worktrees/\n", File.ReadAllText(Path.Combine(Root, ".gitignore")).Replace("\r\n", "\n", StringComparison.Ordinal));
-        Assert.Equal("off", Py.Str(PyJson.Read(ConfigPath)!["plan_check"])); // set values stay
+        Assert.Equal("off", JsonRead.Str(AiflowJson.Read(ConfigPath)!["plan_check"])); // set values stay
     }
 
     [Fact]
     public void PermissionsOfTheTemplateAreMergedIn()
     {
         var path = Path.Combine(Root, ".claude", "settings.json");
-        PyJson.Write(path, new JsonObject
+        AiflowJson.Write(path, new JsonObject
         {
             ["model"] = "opus",
             ["permissions"] = new JsonObject { ["allow"] = new JsonArray("Bash(make:*)"), ["ask"] = new JsonArray("Bash(rm:*)") },
         });
         Run("init");
         Run("init");
-        var settings = (JsonObject)PyJson.Read(path)!;
-        var tpl = (JsonObject)((JsonObject)PyJson.Read(Path.Combine(Templates, "settings.json"))!)["permissions"]!;
-        Assert.Equal("opus", Py.Str(settings["model"]));
+        var settings = (JsonObject)AiflowJson.Read(path)!;
+        var tpl = (JsonObject)((JsonObject)AiflowJson.Read(Path.Combine(Templates, "settings.json"))!)["permissions"]!;
+        Assert.Equal("opus", JsonRead.Str(settings["model"]));
         var perms = (JsonObject)settings["permissions"]!;
-        Assert.Equal(["Bash(rm:*)"], ((JsonArray)perms["ask"]!).Select(Py.Str));
+        Assert.Equal(["Bash(rm:*)"], ((JsonArray)perms["ask"]!).Select(JsonRead.Str));
         foreach (var key in (string[])["allow", "deny"])
         {
-            var rules = ((JsonArray)perms[key]!).Select(Py.Str).ToList();
-            var want = ((JsonArray)tpl[key]!).Select(Py.Str).ToList();
+            var rules = ((JsonArray)perms[key]!).Select(JsonRead.Str).ToList();
+            var want = ((JsonArray)tpl[key]!).Select(JsonRead.Str).ToList();
             Assert.Equal(key == "allow" ? ["Bash(make:*)", .. want] : want, rules); // in order, each once
         }
     }
@@ -133,10 +133,10 @@ public sealed class InitTests : CliCase
     public void LaunchJsonKeepsOtherConfigurations()
     {
         Directory.CreateDirectory(Env.AiflowHome);
-        PyJson.Write(Path.Combine(Env.AiflowHome, "config.json"), new JsonObject { ["ui_port"] = 9000 });
+        AiflowJson.Write(Path.Combine(Env.AiflowHome, "config.json"), new JsonObject { ["ui_port"] = 9000 });
         CommandLine = ["dotnet", "/opt/aiflow/aiflow.dll"];
         var path = Path.Combine(Root, ".claude", "launch.json");
-        PyJson.Write(path, new JsonObject
+        AiflowJson.Write(path, new JsonObject
         {
             ["version"] = "0.0.1",
             ["configurations"] = new JsonArray(
@@ -144,7 +144,7 @@ public sealed class InitTests : CliCase
                 new JsonObject { ["name"] = "aiflow old", ["port"] = 1 }),
         });
         Run("init");
-        var confs = ((JsonArray)PyJson.Read(path)!["configurations"]!).Select(c => c!.ToJsonString()).ToList();
+        var confs = ((JsonArray)AiflowJson.Read(path)!["configurations"]!).Select(c => c!.ToJsonString()).ToList();
         Assert.Equal(
         [
             "{\"name\":\"web\",\"port\":3000}",
@@ -159,9 +159,9 @@ public sealed class InitTests : CliCase
         CommandLine = null;
         Assert.Equal(".claude/launch.json (the aiflow panel in the Browser pane of Claude Desktop)",
             WithLang("en", () => InitCommand.SetupDesktopPreview(Root, null)));
-        var confs = (JsonArray)PyJson.Read(Path.Combine(Root, ".claude", "launch.json"))!["configurations"]!;
+        var confs = (JsonArray)AiflowJson.Read(Path.Combine(Root, ".claude", "launch.json"))!["configurations"]!;
         var only = (JsonObject)Assert.Single(confs)!;
-        Assert.Equal("http://127.0.0.1:8765", Py.Str(only["url"]));
+        Assert.Equal("http://127.0.0.1:8765", JsonRead.Str(only["url"]));
     }
 
     [Fact]

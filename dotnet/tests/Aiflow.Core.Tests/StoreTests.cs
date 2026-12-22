@@ -26,7 +26,7 @@ public sealed class StoreTests : IDisposable
         Assert.Contains("labels.approved", added);
         Assert.DoesNotContain("base_fix", added);
         Assert.Empty(_p.Store.MigrateConfig());
-        var file = Assert.IsType<JsonObject>(PyJson.Read(Path.Combine(_p.Root, ".aiflow", "config.json")));
+        var file = Assert.IsType<JsonObject>(AiflowJson.Read(Path.Combine(_p.Root, ".aiflow", "config.json")));
         Assert.Equal("off", (string)file["base_fix"]!);
     }
 
@@ -43,9 +43,9 @@ public sealed class StoreTests : IDisposable
     public void ATaskIdThatIsNotOneNameHasNoTaskAndNoPath(string id)
     {
         // files that are not in a task folder
-        PyJson.Write(Path.Combine(_p.Store.Runs, "task.json"), new JsonObject { ["id"] = "x" });
-        PyJson.Write(Path.Combine(_p.Root, "task.json"), new JsonObject { ["id"] = "x" });
-        PyJson.Write(Path.Combine(_p.Store.Runs, "a", "b", "report.json"), new JsonObject { ["id"] = "x" });
+        AiflowJson.Write(Path.Combine(_p.Store.Runs, "task.json"), new JsonObject { ["id"] = "x" });
+        AiflowJson.Write(Path.Combine(_p.Root, "task.json"), new JsonObject { ["id"] = "x" });
+        AiflowJson.Write(Path.Combine(_p.Store.Runs, "a", "b", "report.json"), new JsonObject { ["id"] = "x" });
 
         Assert.Null(_p.Store.Task(id));
         Assert.Null(_p.Store.Report(id));
@@ -85,15 +85,15 @@ public sealed class StoreTests : IDisposable
     [Fact]
     public void QueueOfAnOldVersionIsConverted()
     {
-        PyJson.Write(Path.Combine(_p.Store.Runs, "queue.json"), new JsonObject
+        AiflowJson.Write(Path.Combine(_p.Store.Runs, "queue.json"), new JsonObject
         {
             ["paused"] = new JsonObject { ["reason"] = "rate_limit", ["at"] = "2026-12-13T10:00:00+00:00" },
             ["review_lock"] = "a",
         });
         var q = _p.Store.Queue();
         Assert.Equal("rate_limit", (string)q["paused"]!["reason"]!);
-        Assert.Equal("[\"rate_limit\"]", PyJson.Line(q["paused"]!["reasons"]));
-        Assert.Equal("[\"a\"]", PyJson.Line(q["review_locks"]));
+        Assert.Equal("[\"rate_limit\"]", AiflowJson.Line(q["paused"]!["reasons"]));
+        Assert.Equal("[\"a\"]", AiflowJson.Line(q["review_locks"]));
         Assert.Equal("a", (string)q["review_lock"]!);
         Assert.Null(q["review_hold"]);
     }
@@ -113,8 +113,8 @@ public sealed class StoreTests : IDisposable
         };
         Store.SyncQueue(q);
         Assert.Equal("manual", (string)q["paused"]!["reason"]!);
-        Assert.Equal("[\"manual\", \"rate_limit\"]", PyJson.Line(q["paused"]!["reasons"]));
-        Assert.Equal("[\"integration_red\"]", PyJson.Line(q["review_hold"]!["reasons"]));
+        Assert.Equal("[\"manual\", \"rate_limit\"]", AiflowJson.Line(q["paused"]!["reasons"]));
+        Assert.Equal("[\"integration_red\"]", AiflowJson.Line(q["review_hold"]!["reasons"]));
         Assert.Null(q["review_lock"]);
     }
 
@@ -140,7 +140,7 @@ public sealed class StoreTests : IDisposable
         var store = new Store(_p.Root, new FixedClock(Noon));
         var ev = store.Event("merged", "a", "готово");
         Assert.Equal("{\"at\": \"2026-12-13T12:00:00+00:00\", \"kind\": \"merged\", \"task\": \"a\", \"text\": \"готово\"}",
-            PyJson.Line(ev));
+            AiflowJson.Line(ev));
         File.AppendAllText(Path.Combine(store.Runs, "events.jsonl"), "not json\n");
         store.Event("done", null, "2");
         store.Event("done", null, "3");
@@ -165,7 +165,7 @@ public sealed class StoreTests : IDisposable
             {
                 for (var i = 1; i <= 200; i++)
                 {
-                    appender.Write(PyJson.TextModeBytes(PyJson.Line(new JsonObject { ["kind"] = "n", ["text"] = $"{i}" }) + "\n"));
+                    appender.Write(AiflowJson.TextModeBytes(AiflowJson.Line(new JsonObject { ["kind"] = "n", ["text"] = $"{i}" }) + "\n"));
                     appender.Flush();
                 }
             });
@@ -184,7 +184,7 @@ public sealed class StoreTests : IDisposable
         File.WriteAllText(json, "{\"a\": 1}");
         using (new FileStream(json, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
         {
-            Assert.Equal(1, (int)PyJson.Read(json)!["a"]!);
+            Assert.Equal(1, (int)AiflowJson.Read(json)!["a"]!);
         }
     }
 
@@ -289,7 +289,7 @@ public sealed class StoreTests : IDisposable
     }
 
     [Fact]
-    public void LogAndReportWritePythonsKeysInOrder()
+    public void LogAndReportHaveTheirKeysInOrder()
     {
         var clock = new FixedClock(Noon);
         _p.Store.SaveTask(TaskIntake.NormalizeTask(new JsonObject { ["id"] = "a", ["text"] = "x" }, clock));
@@ -298,7 +298,7 @@ public sealed class StoreTests : IDisposable
         Assert.Equal(new[] { "rid", "at", "role", "status", "pr", "summary", "details", "effort" }, rep.Select(p => p.Key));
         Assert.Equal("ok", (string)rep["summary"]!);
         Assert.Equal(32, ((string)rep["rid"]!).Length);
-        Assert.Equal(PyJson.Text(rep), PyJson.Text(_p.Store.Report("a")));
+        Assert.Equal(AiflowJson.Text(rep), AiflowJson.Text(_p.Store.Report("a")));
 
         var log = File.ReadAllText(Path.Combine(_p.Store.Runs, "a", "log.jsonl"), Encoding.UTF8);
         Assert.StartsWith("{\"at\": \"", log, StringComparison.Ordinal);
@@ -309,7 +309,7 @@ public sealed class StoreTests : IDisposable
     }
 
     [Fact]
-    public void NormalizeTaskBuildsPythonsTask()
+    public void NormalizeTaskCleansTheValuesAndFillsTheDefaults()
     {
         var t = TaskIntake.NormalizeTask(new JsonObject
         {
@@ -330,7 +330,7 @@ public sealed class StoreTests : IDisposable
             + "\"sessions\": {\"planner\": [], \"worker\": []}, \"usage\": {}, "
             + "\"created_at\": \"2026-12-13T12:00:00+00:00\", \"state_at\": \"2026-12-13T12:00:00+00:00\", "
             + "\"history\": [{\"at\": \"2026-12-13T12:00:00+00:00\", \"event\": \"created\", \"by\": \"intake\"}]}",
-            PyJson.Line(t));
+            AiflowJson.Line(t));
 
         var goal = TaskIntake.NormalizeTask(new JsonObject
         {
@@ -353,7 +353,7 @@ public sealed class StoreTests : IDisposable
     [InlineData("{\"id\": \"a\", \"text\": \"x\", \"items\": \"many\"}")]
     [InlineData("{\"id\": \"a\", \"text\": \"x\", \"kind\": \"goal\", \"goal_rounds\": \"many\"}")]
     public void NormalizeTaskRefusesBadInput(string raw) =>
-        Assert.Throws<AiflowError>(() => TaskIntake.NormalizeTask((JsonObject)PyJson.Parse(raw)!));
+        Assert.Throws<AiflowError>(() => TaskIntake.NormalizeTask((JsonObject)AiflowJson.Parse(raw)!));
 
     [Fact]
     public void FileLockIsTakenOnceAndTakenOverFromADeadOwner()

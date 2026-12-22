@@ -459,7 +459,7 @@ public static partial class SearchGuard
     /// </summary>
     public static JsonObject? Answer(JsonObject data, string home)
     {
-        var tool = HookIO.Get(data, "tool_name") is JsonValue tv && Py.AsString(tv) is { } t ? t : null;
+        var tool = HookIO.Get(data, "tool_name") is JsonValue tv && JsonRead.AsString(tv) is { } t ? t : null;
         if (tool is null || (!IsShell(tool) && tool != "Grep" && !WriteFence.WriteTools.ContainsKey(tool)))
         {
             return null;
@@ -498,7 +498,7 @@ public static partial class SearchGuard
             try
             {
                 // the attached folders with write access are written as well
-                var extra = (info["write_roots"] as JsonArray ?? []).Select(Py.AsString).OfType<string>().Where(x => x.Length > 0);
+                var extra = (info["write_roots"] as JsonArray ?? []).Select(JsonRead.AsString).OfType<string>().Where(x => x.Length > 0);
                 outside = root.Length > 0 ? WriteFence.Offending(tool, toolInput, root, cwd.Length > 0 ? cwd : root, extra) : null;
             }
             catch (Exception)
@@ -527,7 +527,7 @@ public static partial class SearchGuard
             }
         }
 
-        if (Py.Truthy(HookIO.Get(data, "agent_id")))
+        if (JsonRead.Truthy(HookIO.Get(data, "agent_id")))
         {
             return null; // a subagent searches itself: the ban is for the main session only
         }
@@ -567,7 +567,7 @@ public static partial class SearchGuard
         long n;
         try
         {
-            var text = HookIO.Strip(HookIO.Utf8Text(PyJson.ReadShared(path)));
+            var text = HookIO.Strip(HookIO.Utf8Text(AiflowJson.ReadShared(path)));
             n = text.Length == 0 ? 1
                 : long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var v) ? v + 1 : 1;
         }

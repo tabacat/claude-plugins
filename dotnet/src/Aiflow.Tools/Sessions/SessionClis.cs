@@ -106,7 +106,7 @@ public sealed class SessionClis
 
     /// <summary>The tool of a session entry of a task: its <c>tool</c>, absent: Claude Code.</summary>
     public static string EntryTool(JsonObject? entry) =>
-        Py.AsString(entry?["tool"]) is { Length: > 0 } tool ? tool : CliCatalog.Claude;
+        JsonRead.AsString(entry?["tool"]) is { Length: > 0 } tool ? tool : CliCatalog.Claude;
 
     /// <summary>The CLI of <paramref name="tool"/> (null or empty: Claude Code); an unknown one is an error.</summary>
     public IAgentCli For(string? tool) =>

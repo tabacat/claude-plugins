@@ -449,25 +449,25 @@ public sealed class LimitsMonitor : IPanelLimits
         var toasts = new List<ToastItem>();
         foreach (var p in (limits["providers"] as JsonArray ?? []).OfType<JsonObject>())
         {
-            var id = Py.AsString(p["id"]) ?? string.Empty;
-            var name = Py.AsString(p["name"]) ?? id;
+            var id = JsonRead.AsString(p["id"]) ?? string.Empty;
+            var name = JsonRead.AsString(p["name"]) ?? id;
             var outs = new List<DateTimeOffset>();
             foreach (var w in (p["windows"] as JsonArray ?? []).OfType<JsonObject>())
             {
-                var state = Py.AsString(w["state"]);
+                var state = JsonRead.AsString(w["state"]);
                 if (state is not ("high" or "pace" or "out") || (state == "pace" && !settings.PaceNotify))
                 {
                     continue;
                 }
 
-                var window = Py.AsString(w["id"]) ?? string.Empty;
-                var resets = Time.ParseIso(Py.AsString(w["resets_at"]));
+                var window = JsonRead.AsString(w["id"]) ?? string.Empty;
+                var resets = Time.ParseIso(JsonRead.AsString(w["resets_at"]));
                 if (state == "out" && resets is { } r)
                 {
                     outs.Add(r);
                 }
 
-                if (!_told.Add($"{id}|{window}|{Py.AsString(w["resets_at"])}|{state}"))
+                if (!_told.Add($"{id}|{window}|{JsonRead.AsString(w["resets_at"])}|{state}"))
                 {
                     continue;
                 }

@@ -48,7 +48,7 @@ public static class InboxHook
         }
 
         item["at"] = HookIO.UtcStamp(time);
-        File.WriteAllBytes(dst, Encoding.UTF8.GetBytes(PyJson.Line(item)));
+        File.WriteAllBytes(dst, Encoding.UTF8.GetBytes(AiflowJson.Line(item)));
         var text = "[aiflow] " + HookIO.StrOr(item, "text");
         if (evt == "Stop")
         {

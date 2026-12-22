@@ -45,20 +45,20 @@ public static class Coordinator
     {
         var sessions = clis.Sessions();
         var markPath = Path.Combine(store.Runs, "orchestrator_chat.json");
-        var mark = PyJson.Read(markPath) as JsonObject ?? [];
-        var markSid = Py.AsString(Py.Or(mark["sid"], null));
-        var mine = markSid is not null && sessions.TryGetValue(markSid, out var chat) && Py.AsString(chat["state"]) != "stopped"
+        var mark = AiflowJson.Read(markPath) as JsonObject ?? [];
+        var markSid = JsonRead.AsString(JsonRead.Or(mark["sid"], null));
+        var mine = markSid is not null && sessions.TryGetValue(markSid, out var chat) && JsonRead.AsString(chat["state"]) != "stopped"
             ? markSid
             : null;
         var cfg = store.Config();
         var model = Setting(cfg, "coordinator_model");
         var effort = Setting(cfg, "coordinator_effort");
         var tool = Setting(cfg, "coordinator_tool") ?? CliCatalog.Claude;
-        var markTool = Py.AsString(Py.Or(mark["tool"], null)) ?? CliCatalog.Claude;
+        var markTool = JsonRead.AsString(JsonRead.Or(mark["tool"], null)) ?? CliCatalog.Claude;
         // the model of the chat comes from the project setting, not from the agent: a setting changed, the open
         // chat is replaced by a new one
-        if (mine is not null && Py.Int(mark["rev"]) == Rev && Py.AsString(mark["version"]) == BuildInfo.Version
-            && Py.AsString(mark["model"]) == model && Py.AsString(mark["effort"]) == effort && markTool == tool)
+        if (mine is not null && JsonRead.Int(mark["rev"]) == Rev && JsonRead.AsString(mark["version"]) == BuildInfo.Version
+            && JsonRead.AsString(mark["model"]) == model && JsonRead.AsString(mark["effort"]) == effort && markTool == tool)
         {
             Usage.TrackCoordinator(store, clis.Of(mine).SessionId(mine), mine);
             return (mine, false);
@@ -68,14 +68,14 @@ public static class Coordinator
         var stale = new List<string>();
         foreach (var (sid, s) in sessions) // the old coordinator chats: two chats of one name only confuse
         {
-            var old = sid == mine || (Py.AsString(s["name"]) == Name
-                && Folder(Py.Truthy(s["cwd"]) ? Py.Str(s["cwd"]) : string.Empty) is var cwd && (cwd.Length == 0 || cwd == root));
+            var old = sid == mine || (JsonRead.AsString(s["name"]) == Name
+                && Folder(JsonRead.Truthy(s["cwd"]) ? JsonRead.Str(s["cwd"]) : string.Empty) is var cwd && (cwd.Length == 0 || cwd == root));
             if (old)
             {
-                Usage.TrackCoordinator(store, Py.AsString(s["sessionId"]), sid); // the usage of the old chats is not lost
+                Usage.TrackCoordinator(store, JsonRead.AsString(s["sessionId"]), sid); // the usage of the old chats is not lost
             }
 
-            if (old && Py.AsString(s["state"]) is not ("stopped" or "working"))
+            if (old && JsonRead.AsString(s["state"]) is not ("stopped" or "working"))
             {
                 stale.Add(sid);
             }
@@ -84,7 +84,7 @@ public static class Coordinator
         if (markSid is not null && HostedSessions.ToolOf(markSid) is null)
         {
             // a chat of an older aiflow: a background session of Claude Code, not in the map
-            Usage.TrackCoordinator(store, Py.AsString(Py.Or(mark["session_id"], null)), markSid);
+            Usage.TrackCoordinator(store, JsonRead.AsString(JsonRead.Or(mark["session_id"], null)), markSid);
             stale.Add(markSid);
         }
 
@@ -100,7 +100,7 @@ public static class Coordinator
                 Name = Name,
                 Model = model,
                 Effort = effort,
-                Mode = Py.AsString(Py.Or(cfg["permission_mode"], null)),
+                Mode = JsonRead.AsString(JsonRead.Or(cfg["permission_mode"], null)),
                 System = Prompt(Path.GetFileName(store.Root)),
             });
         }
@@ -140,7 +140,7 @@ public static class Coordinator
             written["tool"] = tool;
         }
 
-        PyJson.Write(markPath, written);
+        AiflowJson.Write(markPath, written);
         Usage.TrackCoordinator(store, sessionId, newSid);
         return (newSid, true);
     }
@@ -148,7 +148,7 @@ public static class Coordinator
     // str(cfg.get(key) or "").strip() or None
     private static string? Setting(JsonObject cfg, string key)
     {
-        var value = Py.Truthy(cfg[key]) ? Py.Str(cfg[key]).Trim() : string.Empty;
+        var value = JsonRead.Truthy(cfg[key]) ? JsonRead.Str(cfg[key]).Trim() : string.Empty;
         return value.Length > 0 ? value : null;
     }
 

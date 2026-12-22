@@ -180,8 +180,8 @@ public sealed class SearchGuardHookTests : HookCase
         GuardOf();
         Assert.Null(Before()); // before the command the hook is silent
         var output = Specific(After());
-        Assert.Equal("PostToolUse", Py.Str(output["hookEventName"]));
-        var text = Py.Str(output["additionalContext"]);
+        Assert.Equal("PostToolUse", JsonRead.Str(output["hookEventName"]));
+        var text = JsonRead.Str(output["additionalContext"]);
         Assert.Contains(Search, text);
         Assert.Contains("the LSP tool yourself", text);
         Assert.Contains("ToolSearch, `select:LSP`", text);
@@ -193,8 +193,8 @@ public sealed class SearchGuardHookTests : HookCase
     public void LaterRemindersAreOneLine()
     {
         GuardOf();
-        var first = Py.Str(Specific(After())["additionalContext"]);
-        var second = Py.Str(Specific(After())["additionalContext"]);
+        var first = JsonRead.Str(Specific(After())["additionalContext"]);
+        var second = JsonRead.Str(Specific(After())["additionalContext"]);
         Assert.Contains("again (2 times in this session)", second);
         Assert.True(second.Length < first.Length / 3.0);
         Assert.Equal("2", File.ReadAllText(Path.Combine(Home, "guard", $"{SessionId}.count")));
@@ -205,8 +205,8 @@ public sealed class SearchGuardHookTests : HookCase
     {
         GuardOf(mode: "deny");
         var output = Specific(Before());
-        Assert.Equal(("PreToolUse", "deny"), (Py.Str(output["hookEventName"]), Py.Str(output["permissionDecision"])));
-        var why = Py.Str(output["permissionDecisionReason"]);
+        Assert.Equal(("PreToolUse", "deny"), (JsonRead.Str(output["hookEventName"]), JsonRead.Str(output["permissionDecision"])));
+        var why = JsonRead.Str(output["permissionDecisionReason"]);
         Assert.Contains(Search, why);
         Assert.Contains("# explore failed: <why>", why);
         Assert.Null(After()); // and after the command it no longer reminds
@@ -216,7 +216,7 @@ public sealed class SearchGuardHookTests : HookCase
     public void PluginExplorerIsNamedWhenTheProjectHasNone()
     {
         GuardOf(explorer: "aiflow");
-        Assert.Contains("aiflow:explorer", Py.Str(Specific(After())["additionalContext"]));
+        Assert.Contains("aiflow:explorer", JsonRead.Str(Specific(After())["additionalContext"]));
     }
 
     [Fact]
@@ -251,7 +251,7 @@ public sealed class SearchGuardHookTests : HookCase
     [Fact]
     public void ABrokenGuardFileOrPayloadGivesNoAnswer()
     {
-        PyJson.Write(Path.Combine(Home, "guard", $"{SessionId}.json"), new JsonArray("not", "an", "object"));
+        AiflowJson.Write(Path.Combine(Home, "guard", $"{SessionId}.json"), new JsonArray("not", "an", "object"));
         Assert.Null(After());
         Assert.Equal(string.Empty, HookText("search-guard", "not json"));
         Assert.Equal(string.Empty, HookText("search-guard", "[1, 2]"));
@@ -265,9 +265,9 @@ public sealed class SearchGuardHookTests : HookCase
         {
             extra["tool_input"] = new JsonObject { ["command"] = "timeout 5m dotnet test --filter A" };
             var output = Specific(Before(extra));
-            Assert.Equal("deny", Py.Str(output["permissionDecision"]));
-            Assert.Contains("`docker run --rm t {args}`", Py.Str(output["permissionDecisionReason"]));
-            Assert.Contains("in place of {args}", Py.Str(output["permissionDecisionReason"]));
+            Assert.Equal("deny", JsonRead.Str(output["permissionDecision"]));
+            Assert.Contains("`docker run --rm t {args}`", JsonRead.Str(output["permissionDecisionReason"]));
+            Assert.Contains("in place of {args}", JsonRead.Str(output["permissionDecisionReason"]));
         }
     }
 
@@ -286,7 +286,7 @@ public sealed class SearchGuardHookTests : HookCase
         foreach (var command in new[] { "dotnet test", @"& C:\tools\dotnet.exe test", Search })
         {
             var extra = new JsonObject { ["tool_name"] = "PowerShell", ["tool_input"] = new JsonObject { ["command"] = command } };
-            Assert.Equal("deny", Py.Str(Specific(Before(extra))["permissionDecision"]));
+            Assert.Equal("deny", JsonRead.Str(Specific(Before(extra))["permissionDecision"]));
         }
     }
 
@@ -294,7 +294,7 @@ public sealed class SearchGuardHookTests : HookCase
     public void SearchGuardOffStillGuardsTheTests()
     {
         GuardOf(mode: "off", tests: "docker run --rm t");
-        var why = Py.Str(Specific(Before(new JsonObject { ["tool_input"] = new JsonObject { ["command"] = "pytest" } }))["permissionDecisionReason"]);
+        var why = JsonRead.Str(Specific(Before(new JsonObject { ["tool_input"] = new JsonObject { ["command"] = "pytest" } }))["permissionDecisionReason"]);
         Assert.Contains("at its end", why);
         Assert.Null(After()); // with off the search is not reminded
     }
@@ -323,7 +323,7 @@ public sealed class SearchGuardHookTests : HookCase
     {
         var sid = Start();
         var entry = (JsonObject)((JsonArray)Task("a")["sessions"]!["planner"]!)[0]!;
-        var root = Py.AsString(entry["cwd"]) is { Length: > 0 } cwd ? cwd : Root;
+        var root = JsonRead.AsString(entry["cwd"]) is { Length: > 0 } cwd ? cwd : Root;
         var expected = new JsonObject
         {
             ["project"] = Root,
@@ -358,7 +358,7 @@ public sealed class SearchGuardHookTests : HookCase
         {
             SetConfig(new JsonObject { ["search_guard"] = value.DeepClone() });
             Tick();
-            Assert.Equal(mode, Py.Str(Files()[sid]["mode"]));
+            Assert.Equal(mode, JsonRead.Str(Files()[sid]["mode"]));
         }
     }
 
@@ -368,8 +368,8 @@ public sealed class SearchGuardHookTests : HookCase
         var sid = Start();
         SetConfig(new JsonObject { ["test_command"] = "docker  run --rm t {args}", ["search_guard"] = "off" });
         Tick();
-        Assert.Equal("docker run --rm t {args}", Py.Str(Files()[sid]["test_command"]));
-        Assert.Equal("off", Py.Str(Files()[sid]["mode"]));
+        Assert.Equal("docker run --rm t {args}", JsonRead.Str(Files()[sid]["test_command"]));
+        Assert.Equal("off", JsonRead.Str(Files()[sid]["mode"]));
         SetConfig(new JsonObject { ["test_command"] = string.Empty });
         Tick();
         Assert.False(Files()[sid].ContainsKey("test_command"));
@@ -422,7 +422,7 @@ public sealed class SearchGuardHookTests : HookCase
     {
         var folder = Path.Combine(Home, "guard");
         return Directory.Exists(folder)
-            ? Directory.EnumerateFiles(folder, "*.json").ToDictionary(p => Path.GetFileNameWithoutExtension(p), p => (JsonObject)PyJson.Read(p)!)
+            ? Directory.EnumerateFiles(folder, "*.json").ToDictionary(p => Path.GetFileNameWithoutExtension(p), p => (JsonObject)AiflowJson.Read(p)!)
             : [];
     }
 

@@ -21,20 +21,20 @@ public sealed class PanelNodeTests : PanelCase
         var (status, body) = Run("node_join", new JsonObject { ["value"] = $"  {stub.Origin}  ", ["name"] = " my\n box " });
 
         Assert.Equal(200, status);
-        Assert.Equal((true, "pending", stub.Origin), ((bool)body["ok"]!, Py.Str(body["status"]), Py.Str(body["origin"])));
-        Assert.Equal(NodeIdentity.Fingerprint(NodeIdentity.KeyId()!), Py.Str(body["fingerprint"]));
+        Assert.Equal((true, "pending", stub.Origin), ((bool)body["ok"]!, JsonRead.Str(body["status"]), JsonRead.Str(body["origin"])));
+        Assert.Equal(NodeIdentity.Fingerprint(NodeIdentity.KeyId()!), JsonRead.Str(body["fingerprint"]));
         Assert.Equal("my box", Assert.Single(stub.Nodes.Values).Name);
 
         var view = Run("get_settings").Body["node"]!;
-        Assert.Equal((stub.Origin, "my box", "pending", Py.Str(body["fingerprint"]), string.Empty),
-            (Py.Str(view["origin"]), Py.Str(view["name"]), Py.Str(view["status"]), Py.Str(view["fingerprint"]), Py.Str(view["error"])));
+        Assert.Equal((stub.Origin, "my box", "pending", JsonRead.Str(body["fingerprint"]), string.Empty),
+            (JsonRead.Str(view["origin"]), JsonRead.Str(view["name"]), JsonRead.Str(view["status"]), JsonRead.Str(view["fingerprint"]), JsonRead.Str(view["error"])));
         Assert.False(Run("get_settings", origin: "remote:bob").Body.ContainsKey("node"));
 
         Assert.Equal(200, Run("node_leave").Status);
         Assert.False(File.Exists(NodeFiles.KeyPath()));
         Assert.False(File.Exists(NodeFiles.FileOf("node.json")));
         Assert.False(File.Exists(NodeFiles.FileOf("status.json")));
-        Assert.Equal("not_joined", Py.Str(Run("get_settings").Body["node"]!["status"]));
+        Assert.Equal("not_joined", JsonRead.Str(Run("get_settings").Body["node"]!["status"]));
     }
 
     [Fact]
@@ -45,7 +45,7 @@ public sealed class PanelNodeTests : PanelCase
         var (status, body) = Run("node_join", new JsonObject { ["value"] = stub.Origin });
 
         Assert.Equal(400, status);
-        Assert.Equal("вход не выполнен: HTTP 400: invalid_signature bad", Py.Str(body["error"]));
+        Assert.Equal("вход не выполнен: HTTP 400: invalid_signature bad", JsonRead.Str(body["error"]));
     }
 
     [Fact]
@@ -54,7 +54,7 @@ public sealed class PanelNodeTests : PanelCase
         foreach (var name in (string[])["node_join", "node_leave"])
         {
             var (status, body) = Run(name, new JsonObject { ["value"] = "https://hub.example" }, "remote:bob");
-            Assert.Equal((403, "local_only"), (status, Py.Str(body["error"])));
+            Assert.Equal((403, "local_only"), (status, JsonRead.Str(body["error"])));
         }
     }
 
@@ -80,8 +80,8 @@ public sealed class PanelNodeTests : PanelCase
         Assert.Equal($"сервер {stub.Origin}: ждёт одобрения: ошибка — HTTP 502", NodeCli.StatusLine());
         info = NodeCli.PanelInfo()!;
         Assert.True((bool)info["error"]!);
-        Assert.Equal("ждёт одобрения: ошибка — HTTP 502", Py.Str(info["state"]));
-        Assert.Equal("HTTP 502", Py.Str(NodeCli.SettingsView()["error"]));
+        Assert.Equal("ждёт одобрения: ошибка — HTTP 502", JsonRead.Str(info["state"]));
+        Assert.Equal("HTTP 502", JsonRead.Str(NodeCli.SettingsView()["error"]));
     }
 
     [Fact]
@@ -107,7 +107,7 @@ public sealed class PanelNodeTests : PanelCase
 /// <summary><c>record_pass</c>: the count of the queue passes of one start of the service.</summary>
 public sealed class RecordPassTests : ServiceCase
 {
-    private static JsonObject Passes() => (JsonObject)PyJson.Read(NodeFiles.FileOf("passes.json"))!;
+    private static JsonObject Passes() => (JsonObject)AiflowJson.Read(NodeFiles.FileOf("passes.json"))!;
 
     [Fact]
     public void Passes_are_counted_per_process_and_start()
@@ -117,16 +117,16 @@ public sealed class RecordPassTests : ServiceCase
         NodeFiles.RecordPass("2026-03-01T09:00:00Z", Clock);
 
         Assert.Equal((2L, Environment.ProcessId, "2026-03-01T10:00:05Z"),
-            (Py.Int(Passes()["passes"]), (int)Py.Int(Passes()["pid"])!, Py.Str(Passes()["last_pass_at"])));
+            (JsonRead.Int(Passes()["passes"]), (int)JsonRead.Int(Passes()["pid"])!, JsonRead.Str(Passes()["last_pass_at"])));
 
         NodeFiles.RecordPass("2026-03-01T10:00:00Z", Clock);
-        Assert.Equal(1L, Py.Int(Passes()["passes"]));
+        Assert.Equal(1L, JsonRead.Int(Passes()["passes"]));
 
-        PyJson.Write(NodeFiles.FileOf("passes.json"),
+        AiflowJson.Write(NodeFiles.FileOf("passes.json"),
             new JsonObject { ["passes"] = 7, ["started_at"] = "2026-03-01T10:00:00Z", ["pid"] = Environment.ProcessId + 1 });
         NodeFiles.RecordPass("2026-03-01T10:00:00Z", Clock);
-        Assert.Equal(1L, Py.Int(Passes()["passes"]));
-        Assert.Equal(1L, Py.Int(NodeCli.Status()["passes"]));
+        Assert.Equal(1L, JsonRead.Int(Passes()["passes"]));
+        Assert.Equal(1L, JsonRead.Int(NodeCli.Status()["passes"]));
     }
 
     [Fact]

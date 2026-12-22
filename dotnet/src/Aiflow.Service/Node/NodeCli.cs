@@ -48,7 +48,7 @@ public static class NodeCli
         Directory.CreateDirectory(NodeFiles.Dir());
         var nid = NodeIdentity.KeyId();
         var st = NodeFiles.LoadStatus();
-        if (fresh || nid is null || (Py.AsString(st["status"]) == "revoked" && Py.AsString(st["node_id"]) == nid))
+        if (fresh || nid is null || (JsonRead.AsString(st["status"]) == "revoked" && JsonRead.AsString(st["node_id"]) == nid))
         {
             // the server revoked this key: it cannot join with it again
             NodeIdentity.NewKey();
@@ -67,12 +67,12 @@ public static class NodeCli
         try
         {
             (code, data) = NodeHttp.Request("POST", origin, "/node/v1/challenge", new JsonObject { ["node_id"] = nid });
-            if (code != 200 || data is not JsonObject answer || !Py.Truthy(answer["challenge"]))
+            if (code != 200 || data is not JsonObject answer || !JsonRead.Truthy(answer["challenge"]))
             {
                 throw new AiflowError(NodeHttp.ErrorText(code, data));
             }
 
-            var challenge = Py.Str(answer["challenge"]);
+            var challenge = JsonRead.Str(answer["challenge"]);
             (code, data) = NodeHttp.Request("POST", origin, "/node/v1/enroll", new JsonObject
             {
                 ["public_key"] = NodeIdentity.PublicPem(),
@@ -91,13 +91,13 @@ public static class NodeCli
         {
             202 => "pending",
             409 => "approved",
-            403 when data is JsonObject o && Py.AsString(o["status"]) is { } s && NodeFiles.Statuses.Contains(s) => s,
+            403 when data is JsonObject o && JsonRead.AsString(o["status"]) is { } s && NodeFiles.Statuses.Contains(s) => s,
             _ => null,
         };
         if (code is 202 or 409)
         {
             var prev = NodeFiles.LoadStatus();
-            PyJson.Write(NodeFiles.FileOf("node.json"), new JsonObject
+            AiflowJson.Write(NodeFiles.FileOf("node.json"), new JsonObject
             {
                 ["origin"] = origin,
                 ["name"] = name,
@@ -110,8 +110,8 @@ public static class NodeCli
                 ["status"] = status,
                 ["last_ok_at"] = NodeFiles.Zulu(clock),
                 ["last_error"] = null,
-                ["last_state_at"] = Py.AsString(prev["node_id"]) == nid ? prev["last_state_at"]?.DeepClone() : null,
-                ["seq"] = Py.Int(Py.Or(prev["seq"], 0)) ?? 0,
+                ["last_state_at"] = JsonRead.AsString(prev["node_id"]) == nid ? prev["last_state_at"]?.DeepClone() : null,
+                ["seq"] = JsonRead.Int(JsonRead.Or(prev["seq"], 0)) ?? 0,
             });
             return new EnrollResult(0, status!, nid, fp, origin, status == "pending"
                 ? L("нода ждёт одобрения на сервере", "the node waits for approval on the server")
@@ -173,11 +173,11 @@ public static class NodeCli
     {
         var node = NodeFiles.LoadNode();
         var st = NodeFiles.LoadStatus();
-        var passes = PyJson.Read(NodeFiles.FileOf("passes.json")) as JsonObject ?? [];
+        var passes = AiflowJson.Read(NodeFiles.FileOf("passes.json")) as JsonObject ?? [];
         var state = "not_joined";
         if (node is not null)
         {
-            state = Py.AsString(st["node_id"]) == Py.AsString(node["node_id"]) && Py.AsString(st["status"]) is { } s
+            state = JsonRead.AsString(st["node_id"]) == JsonRead.AsString(node["node_id"]) && JsonRead.AsString(st["status"]) is { } s
                 && NodeFiles.Statuses.Contains(s)
                 ? s
                 : "pending";
@@ -201,11 +201,11 @@ public static class NodeCli
             ["name"] = node?["name"]?.DeepClone(),
             ["status"] = state,
             ["last_ok_at"] = st["last_ok_at"]?.DeepClone(),
-            ["last_error"] = Py.Truthy(st["last_error"]) ? st["last_error"]!.DeepClone() : null,
+            ["last_error"] = JsonRead.Truthy(st["last_error"]) ? st["last_error"]!.DeepClone() : null,
             ["last_state_at"] = st["last_state_at"]?.DeepClone(),
-            ["seq"] = Py.Int(Py.Or(st["seq"], 0)) ?? 0,
+            ["seq"] = JsonRead.Int(JsonRead.Or(st["seq"], 0)) ?? 0,
             ["last_pass_at"] = passes["last_pass_at"]?.DeepClone(),
-            ["passes"] = Py.Int(Py.Or(passes["passes"], 0)) ?? 0,
+            ["passes"] = JsonRead.Int(JsonRead.Or(passes["passes"], 0)) ?? 0,
             ["service_running"] = running,
         };
     }
@@ -218,11 +218,11 @@ public static class NodeCli
     /// <summary><c>state_text</c>: the state in words without the address: «ждёт одобрения», «подключена: ошибка — …».</summary>
     public static string StateText(JsonObject s)
     {
-        var status = Py.Str(s["status"]);
+        var status = JsonRead.Str(s["status"]);
         var text = StatusText.TryGetValue(status, out var t) ? L(t.Ru, t.En) : status;
         if (Failing(s) && status != "revoked")
         {
-            var message = s["last_error"] is JsonObject err && Py.Truthy(err["message"]) ? Py.Str(err["message"]) : string.Empty;
+            var message = s["last_error"] is JsonObject err && JsonRead.Truthy(err["message"]) ? JsonRead.Str(err["message"]) : string.Empty;
             text += L(": ошибка — ", ": error: ") + NodeFiles.Cut(message, 160);
         }
 
@@ -233,12 +233,12 @@ public static class NodeCli
     public static string? StatusLine(JsonObject? s = null)
     {
         s ??= Status();
-        if (!Py.Truthy(s["origin"]))
+        if (!JsonRead.Truthy(s["origin"]))
         {
             return null;
         }
 
-        var origin = Py.Str(s["origin"]);
+        var origin = JsonRead.Str(s["origin"]);
         var text = StateText(s);
         return L($"сервер {origin}: {text}", $"server {origin}: {text}");
     }
@@ -280,7 +280,7 @@ public static class NodeCli
     public static JsonObject SettingsView()
     {
         var s = Status();
-        var message = s["last_error"] is JsonObject err && Py.Truthy(err["message"]) ? Py.Str(err["message"]) : string.Empty;
+        var message = s["last_error"] is JsonObject err && JsonRead.Truthy(err["message"]) ? JsonRead.Str(err["message"]) : string.Empty;
         return new JsonObject
         {
             ["origin"] = s["origin"]?.DeepClone(),
@@ -311,20 +311,20 @@ public static class NodeCli
         var s = Status();
         if (json)
         {
-            stdout.Write(PyJson.Indented(s, 2) + "\n");
+            stdout.Write(AiflowJson.Indented(s, 2) + "\n");
             return 0;
         }
 
         stdout.Write((StatusLine(s) ?? L(StatusText["not_joined"].Ru, StatusText["not_joined"].En)) + "\n");
         foreach (var key in new[] { "node_id", "name", "last_ok_at", "last_state_at", "seq", "last_pass_at", "passes", "service_running" })
         {
-            stdout.Write($"  {key}: {Py.Str(s[key])}\n");
+            stdout.Write($"  {key}: {JsonRead.Str(s[key])}\n");
         }
 
-        if (Py.Truthy(s["last_error"]))
+        if (JsonRead.Truthy(s["last_error"]))
         {
             var err = s["last_error"] as JsonObject;
-            stdout.Write($"  last_error: {Py.Str(err?["at"])} {Py.Str(err?["message"])}\n");
+            stdout.Write($"  last_error: {JsonRead.Str(err?["at"])} {JsonRead.Str(err?["message"])}\n");
         }
 
         return 0;
@@ -341,7 +341,7 @@ public static class NodeCli
     }
 
     private static string? FingerprintOf(JsonObject s) =>
-        Py.Truthy(s["node_id"]) ? NodeIdentity.Fingerprint(Py.Str(s["node_id"])) : null;
+        JsonRead.Truthy(s["node_id"]) ? NodeIdentity.Fingerprint(JsonRead.Str(s["node_id"])) : null;
 
     private static string HostName()
     {

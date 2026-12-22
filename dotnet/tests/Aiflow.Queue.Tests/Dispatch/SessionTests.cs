@@ -14,13 +14,13 @@ public sealed class InteractiveSessionTests : ProjectCase
         Add("live", new JsonObject { ["kind"] = "session", ["worker_model"] = "sonnet" });
         Tick();
         var t = Task("live");
-        Assert.Equal("in_progress", Py.Str(t["state"]));
-        Assert.True(Py.Truthy(t["direct"]) && Py.Truthy(t["interactive"]));
+        Assert.Equal("in_progress", JsonRead.Str(t["state"]));
+        Assert.True(JsonRead.Truthy(t["direct"]) && JsonRead.Truthy(t["interactive"]));
         var run = LastLaunched;
-        Assert.Equal("aiflow:session", Py.Str(run["agent"]));
-        Assert.Equal("worker: live", Py.Str(run["name"]));
-        Assert.Equal("sonnet", Py.Str(run["model"]));
-        Assert.Contains("aiflow serve live", Py.Str(run["prompt"]));
+        Assert.Equal("aiflow:session", JsonRead.Str(run["agent"]));
+        Assert.Equal("worker: live", JsonRead.Str(run["name"]));
+        Assert.Equal("sonnet", JsonRead.Str(run["model"]));
+        Assert.Contains("aiflow serve live", JsonRead.Str(run["prompt"]));
         Assert.Empty((JsonArray)t["sessions"]!["planner"]!);
     }
 
@@ -31,7 +31,7 @@ public sealed class InteractiveSessionTests : ProjectCase
         Add("live", new JsonObject { ["kind"] = "session" });
         Add("work");
         Tick();
-        var names = Claude.Launched.Select(x => Py.Str(x["name"])).ToList();
+        var names = Claude.Launched.Select(x => JsonRead.Str(x["name"])).ToList();
         Assert.Contains("worker: live", names);
         Assert.Contains("planner: work", names); // the slot is free: the session does not hold it
     }
@@ -49,8 +49,8 @@ public sealed class InteractiveSessionTests : ProjectCase
         Assert.Contains("needs_input", Kinds(events));
         Assert.DoesNotContain("needs_input", Kinds(Tick())); // once a session
         var row = LiveRow("live");
-        Assert.Contains("ждёт вас", Py.Str(row["needs"]));
-        Assert.Equal("интерактивная сессия", Py.Str(row["label"]));
+        Assert.Contains("ждёт вас", JsonRead.Str(row["needs"]));
+        Assert.Equal("интерактивная сессия", JsonRead.Str(row["label"]));
         Assert.Empty((JsonArray)row["serve"]!);
     }
 
@@ -64,7 +64,7 @@ public sealed class InteractiveSessionTests : ProjectCase
         Claude.FinishTurn(Sid("live", "worker"));
         Tick();
         Assert.Equal("in_review", State("live"));
-        Assert.Equal(7, Py.Int(Task("live")["pr"]));
+        Assert.Equal(7, JsonRead.Int(Task("live")["pr"]));
     }
 
     [Fact]
@@ -77,8 +77,8 @@ public sealed class InteractiveSessionTests : ProjectCase
         Claude.FinishTurn(Sid("live", "worker"));
         Tick();
         var t = Task("live");
-        Assert.Equal("done", Py.Str(t["state"]));
-        Assert.Equal(8, Py.Int(t["pr"]));
+        Assert.Equal("done", JsonRead.Str(t["state"]));
+        Assert.Equal(8, JsonRead.Int(t["pr"]));
         Assert.DoesNotContain(Gh.Calls, c => c.Count >= 2 && c[0] == "pr" && c[1] == "close");
     }
 
@@ -110,7 +110,7 @@ public sealed class InteractiveSessionTests : ProjectCase
         Store.SaveTask(t);
         Tick();
         Assert.Equal([old], Claude.Stopped);
-        Assert.Equal("working", Py.Str(Claude.Sessions[FakeClaude.Sid(9)]["state"]));
+        Assert.Equal("working", JsonRead.Str(Claude.Sessions[FakeClaude.Sid(9)]["state"]));
         Tick();
         Assert.Equal([old], Claude.Stopped); // the stopped one is not touched again
     }
@@ -120,8 +120,8 @@ public sealed class InteractiveSessionTests : ProjectCase
     {
         Add("ui", new JsonObject { ["complexity"] = "trivial", ["interactive"] = true });
         Tick();
-        Assert.Equal("aiflow:worker", Py.Str(LastLaunched["agent"]));
-        Assert.Contains("This task is interactive", Py.Str(LastLaunched["prompt"]));
+        Assert.Equal("aiflow:worker", JsonRead.Str(LastLaunched["agent"]));
+        Assert.Contains("This task is interactive", JsonRead.Str(LastLaunched["prompt"]));
     }
 
     [Fact]
@@ -131,8 +131,8 @@ public sealed class InteractiveSessionTests : ProjectCase
         Add("a", new JsonObject { ["interactive"] = true });
         Add("b", new JsonObject { ["interactive"] = true });
         Tick();
-        Assert.Equal(["planner: a"], Claude.Launched.Select(x => Py.Str(x["name"])));
-        Assert.Contains("interactive", Py.Str(Claude.Launched[0]["prompt"]));
+        Assert.Equal(["planner: a"], Claude.Launched.Select(x => JsonRead.Str(x["name"])));
+        Assert.Contains("interactive", JsonRead.Str(Claude.Launched[0]["prompt"]));
     }
 
     [Fact]
@@ -140,7 +140,7 @@ public sealed class InteractiveSessionTests : ProjectCase
     {
         Add("live", new JsonObject { ["kind"] = "session" });
         Tick();
-        var prompt = Py.Str(LastLaunched["prompt"]);
+        var prompt = JsonRead.Str(LastLaunched["prompt"]);
         Assert.Contains("git branch --list ai/live", prompt);
         Assert.Contains("do not start the scenario again", prompt);
     }
@@ -155,14 +155,14 @@ public sealed class InteractiveSessionTests : ProjectCase
         Claude.FinishTurn(planner);
         var events = Tick();
         var t = Task("ui");
-        Assert.Equal("session", Py.Str(t["kind"]));
-        Assert.Equal("in_progress", Py.Str(t["state"]));
-        Assert.Equal("opus", Py.Str(t["worker_model"]));
+        Assert.Equal("session", JsonRead.Str(t["kind"]));
+        Assert.Equal("in_progress", JsonRead.Str(t["state"]));
+        Assert.Equal("opus", JsonRead.Str(t["worker_model"]));
         Assert.Contains(planner, Claude.Stopped);
         var run = LastLaunched;
-        Assert.Equal("aiflow:session", Py.Str(run["agent"]));
-        Assert.Equal("opus", Py.Str(run["model"]));
-        Assert.Contains("npm run dev", Py.Str(run["prompt"]));
+        Assert.Equal("aiflow:session", JsonRead.Str(run["agent"]));
+        Assert.Equal("opus", JsonRead.Str(run["model"]));
+        Assert.Contains("npm run dev", JsonRead.Str(run["prompt"]));
         Assert.Contains("session", Kinds(events));
     }
 
@@ -171,15 +171,15 @@ public sealed class InteractiveSessionTests : ProjectCase
     {
         Add("ui", new JsonObject { ["kind"] = "discuss" }); // intake of an older version: the model only in the text
         Tick();
-        Assert.Contains("--model", Py.Str(LastLaunched["prompt"]));
+        Assert.Contains("--model", JsonRead.Str(LastLaunched["prompt"]));
         Reports.WriteReport(Project.Root, "ui", "planner", "session", summary: "живая правка", model: "opus", effort: "high");
         Claude.FinishTurn(Sid("ui", "planner"));
         Tick();
         var t = Task("ui");
-        Assert.Equal("opus", Py.Str(t["worker_model"]));
-        Assert.Equal("high", Py.Str(t["worker_effort"]));
-        Assert.Equal("aiflow:session", Py.Str(LastLaunched["agent"]));
-        Assert.Equal("opus", Py.Str(LastLaunched["model"]));
+        Assert.Equal("opus", JsonRead.Str(t["worker_model"]));
+        Assert.Equal("high", JsonRead.Str(t["worker_effort"]));
+        Assert.Equal("aiflow:session", JsonRead.Str(LastLaunched["agent"]));
+        Assert.Equal("opus", JsonRead.Str(LastLaunched["model"]));
         var error = Assert.Throws<AiflowError>(() =>
             Reports.WriteReport(Project.Root, "ui", "planner", "session", effort: "huge"));
         Assert.Contains("effort", error.Message);
@@ -190,12 +190,12 @@ public sealed class InteractiveSessionTests : ProjectCase
     {
         Add("ui", new JsonObject { ["kind"] = "discuss" });
         Tick();
-        Assert.Contains("--context", Py.Str(LastLaunched["prompt"]));
+        Assert.Contains("--context", JsonRead.Str(LastLaunched["prompt"]));
         Reports.WriteReport(Project.Root, "ui", "planner", "session", summary: "живая правка", context: "1M");
         Claude.FinishTurn(Sid("ui", "planner"));
         Tick();
-        Assert.Equal("aiflow:session", Py.Str(LastLaunched["agent"]));
-        Assert.Equal(1000000, Py.Int(LastLaunched["window"]));
+        Assert.Equal("aiflow:session", JsonRead.Str(LastLaunched["agent"]));
+        Assert.Equal(1000000, JsonRead.Int(LastLaunched["window"]));
         var error = Assert.Throws<AiflowError>(() =>
             Reports.WriteReport(Project.Root, "ui", "planner", "session", context: "5M"));
         Assert.Contains("context", error.Message);
@@ -209,9 +209,9 @@ public sealed class InteractiveSessionTests : ProjectCase
         Report("ui", "planner", "session");
         Claude.FinishTurn(Sid("ui", "planner"));
         Tick();
-        Assert.Equal("session", Py.Str(Task("ui")["kind"]));
-        Assert.Equal("aiflow:session", Py.Str(LastLaunched["agent"]));
-        Assert.Contains("--status session", Py.Str(Claude.Launched[0]["prompt"]));
+        Assert.Equal("session", JsonRead.Str(Task("ui")["kind"]));
+        Assert.Equal("aiflow:session", JsonRead.Str(LastLaunched["agent"]));
+        Assert.Contains("--status session", JsonRead.Str(Claude.Launched[0]["prompt"]));
     }
 
     [Fact]
@@ -239,8 +239,8 @@ public sealed class InteractiveSessionTests : ProjectCase
         Amend("plain", "и ещё README", "cli");
         Tick();
         var entry = (JsonObject)Assert.Single((JsonArray)Task("plain")["sessions"]!["planner"]!)!;
-        Assert.Equal((sid, FakeClaude.Uuid(1)), (Py.Str(entry["id"]), Py.Str(entry["session_id"])));
-        Assert.Equal(400000, Py.Int(entry["window"]));
+        Assert.Equal((sid, FakeClaude.Uuid(1)), (JsonRead.Str(entry["id"]), JsonRead.Str(entry["session_id"])));
+        Assert.Equal(400000, JsonRead.Int(entry["window"]));
         Assert.Contains("и ещё README", LastResumed);
         Assert.Empty(Claude.Stopped);
     }
@@ -278,7 +278,7 @@ public sealed class BlockedSessionSaysWhyTests : ProjectCase
                 ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text }),
             },
         };
-        Env.Transcript($"{Py.Str(Claude.Sessions[sid]["sessionId"])}.jsonl", row.ToJsonString() + "\n", "p");
+        Env.Transcript($"{JsonRead.Str(Claude.Sessions[sid]["sessionId"])}.jsonl", row.ToJsonString() + "\n", "p");
     }
 
     [Fact]
@@ -289,12 +289,12 @@ public sealed class BlockedSessionSaysWhyTests : ProjectCase
         Claude.Sessions[sid]["waitingFor"] = "ответ";
         Says(sid, "Разрешите защищённый путь .claude/skills/x");
         var events = Tick();
-        Assert.Contains("защищённый путь", string.Join(" ", events.Select(e => Py.Str(e["text"]))));
-        Assert.Equal("сессия ждёт ответа: Разрешите защищённый путь .claude/skills/x", Py.Str(LiveRow()["needs"]));
+        Assert.Contains("защищённый путь", string.Join(" ", events.Select(e => JsonRead.Str(e["text"]))));
+        Assert.Equal("сессия ждёт ответа: Разрешите защищённый путь .claude/skills/x", JsonRead.Str(LiveRow()["needs"]));
     }
 
     private static (bool, List<string>) Asks(JsonObject row) =>
-        (Py.Truthy(row["asks_paths"]), [.. (row["wants_paths"] as JsonArray ?? []).Select(x => Py.Str(x))]);
+        (JsonRead.Truthy(row["asks_paths"]), [.. (row["wants_paths"] as JsonArray ?? []).Select(x => JsonRead.Str(x))]);
 
     private static string Text((bool Asks, List<string> Paths) a) => $"{a.Asks} [{string.Join(", ", a.Paths)}]";
 
@@ -307,8 +307,8 @@ public sealed class BlockedSessionSaysWhyTests : ProjectCase
         Claude.FinishTurn(Sid("a", "planner"));
         Tick();
         var t = Task("a");
-        Assert.Equal("needs_human", Py.Str(t["state"]));
-        Assert.Equal("paths", Py.Str(((JsonArray)t["history"]!)[^1]!["code"]));
+        Assert.Equal("needs_human", JsonRead.Str(t["state"]));
+        Assert.Equal("paths", JsonRead.Str(((JsonArray)t["history"]!)[^1]!["code"]));
         Assert.Equal("True [.github/workflows/ci.yml]", Text(Asks(Row())));
     }
 
@@ -322,13 +322,13 @@ public sealed class BlockedSessionSaysWhyTests : ProjectCase
         Claude.FinishTurn(Sid("a", "planner"));
         Tick();
         var t = Task("a");
-        Assert.Equal("needs_human", Py.Str(t["state"]));
-        Assert.Contains("Claude Code", Py.Str(t["human_action"]));
-        Assert.False(Py.Truthy(Row()["asks_paths"]));
+        Assert.Equal("needs_human", JsonRead.Str(t["state"]));
+        Assert.Contains("Claude Code", JsonRead.Str(t["human_action"]));
+        Assert.False(JsonRead.Truthy(Row()["asks_paths"]));
     }
 
     private static List<string> Paths(JsonObject t) =>
-        [.. (t["path_request"] as JsonArray ?? []).Select(x => Py.Str(x))];
+        [.. (t["path_request"] as JsonArray ?? []).Select(x => JsonRead.Str(x))];
 
     [Fact]
     public void PlanThatAsksForAProtectedPathShowsTheAllowButton()
@@ -340,8 +340,8 @@ public sealed class BlockedSessionSaysWhyTests : ProjectCase
         Report("a", "planner", "plan_ready", 7);
         Tick();
         var t = Task("a");
-        Assert.Equal("plan_review", Py.Str(t["state"]));
-        Assert.True(Py.Truthy(t["path_asked"]));
+        Assert.Equal("plan_review", JsonRead.Str(t["state"]));
+        Assert.True(JsonRead.Truthy(t["path_asked"]));
         Assert.Equal([".github/**"], Paths(t));
         Assert.Equal("True [.github/**]", Text(Asks(LiveRow())));
         // aiflow allow-path (→ dotnet-cli) queues this command while a pass runs
@@ -370,16 +370,16 @@ public sealed class BlockedSessionSaysWhyTests : ProjectCase
         Tick();
         var t = Task("a");
         Assert.Null(t["waits"]);
-        Assert.True(Py.Truthy(t["path_asked"]));
+        Assert.True(JsonRead.Truthy(t["path_asked"]));
         Assert.Equal([".claude/skills/x/SKILL.md"], Paths(t));
         var row = LiveRow();
         Assert.Null(row["needs"]); // the session works: it does not wait for an answer
-        Assert.True(Py.Truthy(row["asks_paths"])); // the button stays until the path is allowed
+        Assert.True(JsonRead.Truthy(row["asks_paths"])); // the button stays until the path is allowed
         Store.Command(new JsonObject { ["cmd"] = "allow_paths", ["id"] = "a", ["paths"] = new JsonArray(".claude/skills/x/SKILL.md") });
         Tick();
         t = Task("a");
         Assert.Empty(Paths(t));
-        Assert.False(Py.Truthy(t["path_asked"]));
+        Assert.False(JsonRead.Truthy(t["path_asked"]));
         Assert.Equal("False []", Text(Asks(LiveRow())));
     }
 
@@ -405,13 +405,13 @@ public sealed class StatsTests : ProjectCase
         var d = NewDispatcher();
         var t = Add("a", new JsonObject { ["state"] = "in_review" });
         d.ToHuman(t, "ревьюер не вернул валидный JSON", "tool");
-        Assert.Equal("tool", Py.Str(((JsonArray)t["history"]!)[^1]!["code"]));
+        Assert.Equal("tool", JsonRead.Str(((JsonArray)t["history"]!)[^1]!["code"]));
         t = Add("b", new JsonObject { ["state"] = "in_progress" });
         d.ToHuman(t, "Blocked: src/x.ts is a protected path", "asks");
-        Assert.Equal("paths", Py.Str(((JsonArray)t["history"]!)[^1]!["code"])); // the path matters more than who said it
+        Assert.Equal("paths", JsonRead.Str(((JsonArray)t["history"]!)[^1]!["code"])); // the path matters more than who said it
         t = Add("c", new JsonObject { ["state"] = "in_progress" });
         d.ToHuman(t, "что-то ещё");
-        Assert.Equal("other", Py.Str(((JsonArray)t["history"]!)[^1]!["code"]));
+        Assert.Equal("other", JsonRead.Str(((JsonArray)t["history"]!)[^1]!["code"]));
     }
 }
 
@@ -426,7 +426,7 @@ public sealed class TaskCrashTests : ProjectCase
     {
         protected override void Advance(JsonObject t)
         {
-            if (Py.Str(t["id"]) == tid)
+            if (JsonRead.Str(t["id"]) == tid)
             {
                 t["title"] = "изменено наполовину";
                 throw new KeyNotFoundException("pr");
@@ -452,7 +452,7 @@ public sealed class TaskCrashTests : ProjectCase
         Assert.Contains("задача a: ошибка в коде aiflow (KeyNotFoundException: pr)", error!.Message);
         Assert.NotNull(error.Events);
         Assert.Equal("planning", State("b")); // the schedule reached b
-        Assert.Equal("как было", Py.Str(Task("a")["title"])); // the half-changed task did not reach the disk
+        Assert.Equal("как было", JsonRead.Str(Task("a")["title"])); // the half-changed task did not reach the disk
         var log = File.ReadAllText(Path.Combine(Project.Root, ".aiflow", "a", "log.jsonl"));
         Assert.Single(log.Split('\n'), l => l.Contains("\"traceback\"", StringComparison.Ordinal)); // once a cause
         Assert.Contains("KeyNotFoundException", log);
@@ -466,13 +466,13 @@ public sealed class TaskCrashTests : ProjectCase
 public sealed class HungBackgroundTests : ProjectCase
 {
     private string Transcript(string sid) =>
-        Path.Combine(Env.ClaudeDir, "projects", "p", $"{Py.Str(Claude.Sessions[sid]["sessionId"])}.jsonl");
+        Path.Combine(Env.ClaudeDir, "projects", "p", $"{JsonRead.Str(Claude.Sessions[sid]["sessionId"])}.jsonl");
 
     private string WorkerWaits(double minutes = 45, double outputAge = 45, bool finished = false)
     {
         ToDelegated("a");
         var sid = Sid("a", "worker");
-        Assert.Equal("working", Py.Str(Claude.Sessions[sid]["state"]));
+        Assert.Equal("working", JsonRead.Str(Claude.Sessions[sid]["state"]));
         var output = Path.Combine(Env.Dir, "tasks", "bg1.output");
         Directory.CreateDirectory(Path.GetDirectoryName(output)!);
         File.WriteAllText(output, string.Empty);
@@ -499,7 +499,7 @@ public sealed class HungBackgroundTests : ProjectCase
             rows.Add(Row("user", "<task-notification>\n<task-id>bg1</task-id>\n<status>completed</status>\n</task-notification>"));
         }
 
-        var path = Env.Transcript($"{Py.Str(Claude.Sessions[sid]["sessionId"])}.jsonl",
+        var path = Env.Transcript($"{JsonRead.Str(Claude.Sessions[sid]["sessionId"])}.jsonl",
             string.Concat(rows.Select(r => r.ToJsonString() + "\n")), "p");
         File.SetLastWriteTimeUtc(path, DateTime.UtcNow - TimeSpan.FromMinutes(minutes));
         File.SetLastWriteTimeUtc(output, DateTime.UtcNow - TimeSpan.FromMinutes(outputAge));
@@ -522,7 +522,7 @@ public sealed class HungBackgroundTests : ProjectCase
         Assert.Contains("bash tools/check.sh", LastResumed);
         Assert.Contains("timeout 20m", LastResumed);
         Assert.Contains("resumed", Kinds(events));
-        Assert.Equal("working", Py.Str(Claude.Sessions[sid]["state"])); // continued
+        Assert.Equal("working", JsonRead.Str(Claude.Sessions[sid]["state"])); // continued
     }
 
     [Fact]
@@ -555,13 +555,13 @@ public sealed class HungBackgroundTests : ProjectCase
     {
         WorkerWaits();
         Tick();
-        Assert.Equal(["bg1"], ((JsonArray)Task("a")["hung_jobs"]!).Select(x => Py.Str(x)));
+        Assert.Equal(["bg1"], ((JsonArray)Task("a")["hung_jobs"]!).Select(x => JsonRead.Str(x)));
         File.SetLastWriteTimeUtc(Transcript(Sid("a", "worker")), DateTime.UtcNow - TimeSpan.FromMinutes(45));
         Transcripts.ForgetCaches();
         Age("a", 45);
         Tick();
         Assert.Equal("needs_human", State("a"));
-        Assert.Contains("фоновую команду", Py.Str(Task("a")["human_reason"]));
+        Assert.Contains("фоновую команду", JsonRead.Str(Task("a")["human_reason"]));
         Assert.Single(Claude.Resumed);
     }
 

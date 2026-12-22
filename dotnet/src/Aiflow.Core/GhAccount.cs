@@ -36,7 +36,7 @@ public static partial class GhAccount
         string here;
         try
         {
-            here = PyPath.Resolve(start);
+            here = RealPath.Resolve(start);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -54,7 +54,7 @@ public static partial class GhAccount
             JsonNode? data;
             try
             {
-                data = PyJson.Parse(File.ReadAllText(cfg));
+                data = AiflowJson.Parse(File.ReadAllText(cfg));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException
                 or ArgumentException)
@@ -62,12 +62,12 @@ public static partial class GhAccount
                 return string.Empty;
             }
 
-            if (Py.Truthy(data) && data is not JsonObject)
+            if (JsonRead.Truthy(data) && data is not JsonObject)
             {
                 return string.Empty; // AttributeError of .get on a list or a value
             }
 
-            var login = Py.Str(Py.Or((data as JsonObject)?["gh_account"], string.Empty)).Trim();
+            var login = JsonRead.Str(JsonRead.Or((data as JsonObject)?["gh_account"], string.Empty)).Trim();
             return LoginRegex().IsMatch(login) ? login : string.Empty;
         }
 

@@ -63,7 +63,7 @@ public sealed partial class OpencodeModels(string root, ServiceSeams seams)
             return ([], e.Message);
         }
 
-        var lines = Py.SplitLines(p.Stdout ?? string.Empty).Select(x => AnsiRegex().Replace(x, string.Empty).Trim());
+        var lines = TextTools.SplitLines(p.Stdout ?? string.Empty).Select(x => AnsiRegex().Replace(x, string.Empty).Trim());
         var items = lines.Where(x => ModelRegex().IsMatch(x)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
         if (p.ExitCode != 0 && items.Count == 0)
         {

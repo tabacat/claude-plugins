@@ -48,14 +48,14 @@ public sealed class DepsTests : PromptTests
         Store.SaveTask(a);
         Add("b");
         var t = SetAfter(Store, "a", "b");
-        Assert.Equal("[\"lib/x\", \"b\"]", PyJson.Line(t["depends_on"]));
-        Assert.Equal("[\"lib/x\"]", PyJson.Line(t["deps_published"]));
+        Assert.Equal("[\"lib/x\", \"b\"]", AiflowJson.Line(t["depends_on"]));
+        Assert.Equal("[\"lib/x\"]", AiflowJson.Line(t["deps_published"]));
         Assert.False(t.ContainsKey("deps_checked"));
         var saved = Store.Task("a")!;
-        Assert.Equal(PyJson.Line(t), PyJson.Line(saved));
+        Assert.Equal(AiflowJson.Line(t), AiflowJson.Line(saved));
         var ev = Store.Events().Last()!;
-        Assert.Equal("deps", Py.Str(ev["kind"]));
-        Assert.Equal("a: поставлена после b", Py.Str(ev["text"]));
+        Assert.Equal("deps", JsonRead.Str(ev["kind"]));
+        Assert.Equal("a: поставлена после b", JsonRead.Str(ev["text"]));
         Assert.False(File.Exists(Path.Combine(Store.Runs, "tick.lock")));
     }
 
@@ -67,9 +67,9 @@ public sealed class DepsTests : PromptTests
         a["deps_published"] = new JsonArray("b");
         Store.SaveTask(a);
         var t = SetAfter(Store, "a", "b", remove: true);
-        Assert.Equal("[\"c\"]", PyJson.Line(t["depends_on"]));
-        Assert.Equal("[]", PyJson.Line(t["deps_published"]));
-        Assert.Equal("a: больше не ждёт b", Py.Str(Store.Events().Last()!["text"]));
+        Assert.Equal("[\"c\"]", AiflowJson.Line(t["depends_on"]));
+        Assert.Equal("[]", AiflowJson.Line(t["deps_published"]));
+        Assert.Equal("a: больше не ждёт b", JsonRead.Str(Store.Events().Last()!["text"]));
         var e = Assert.Throws<AiflowError>(() => SetAfter(Store, "a", "b", remove: true));
         Assert.Equal("a не зависит от b", e.Message);
     }
@@ -81,7 +81,7 @@ public sealed class DepsTests : PromptTests
         var other = new Store(lib);
         other.SaveTask(new JsonObject { ["id"] = "x", ["state"] = "planning", ["depends_on"] = new JsonArray() });
         Add("a");
-        Assert.Equal("[\"lib/x\"]", PyJson.Line(SetAfter(Store, "a", "lib/x")["depends_on"]));
+        Assert.Equal("[\"lib/x\"]", AiflowJson.Line(SetAfter(Store, "a", "lib/x")["depends_on"]));
         other.SaveTask(new JsonObject { ["id"] = "y", ["state"] = "planning", ["depends_on"] = new JsonArray("repo/b") });
         Add("b");
         var e = Assert.Throws<AiflowError>(() => SetAfter(Store, "b", "lib/y"));
@@ -104,7 +104,7 @@ public sealed class DepsTests : PromptTests
                 held.Release();
             });
             var t = SetAfter(Store, "a", "b", clock: clock);
-            Assert.Equal("[\"b\"]", PyJson.Line(t["depends_on"]));
+            Assert.Equal("[\"b\"]", AiflowJson.Line(t["depends_on"]));
             await released;
         }
         finally
@@ -117,8 +117,8 @@ public sealed class DepsTests : PromptTests
     private string Neighbour(string name)
     {
         var root = Path.Combine(Project.Tmp, name);
-        PyJson.Write(Path.Combine(root, ".aiflow", "config.json"), new JsonObject());
-        PyJson.Write(Path.Combine(Env.AiflowHome, "projects.json"), new JsonObject
+        AiflowJson.Write(Path.Combine(root, ".aiflow", "config.json"), new JsonObject());
+        AiflowJson.Write(Path.Combine(Env.AiflowHome, "projects.json"), new JsonObject
         {
             ["projects"] = new JsonArray(new JsonObject { ["root"] = Project.Root }, new JsonObject { ["root"] = root }),
         });

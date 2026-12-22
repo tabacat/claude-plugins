@@ -584,9 +584,9 @@ public sealed class ServiceCommandTests : CliCase
     // its guard and channel; without them a service of 2.0.x
     private void FakeRunning(bool piped = true)
     {
-        PyJson.Write(Path.Combine(Env.AiflowHome, "service.lock"),
+        AiflowJson.Write(Path.Combine(Env.AiflowHome, "service.lock"),
             new JsonObject { ["pid"] = Environment.ProcessId, ["at"] = Time.Iso(), ["version"] = "1.0.0", ["build"] = "1.0.0" });
-        PyJson.Write(Path.Combine(Env.AiflowHome, "service.json"),
+        AiflowJson.Write(Path.Combine(Env.AiflowHome, "service.json"),
             new JsonObject { ["pid"] = Environment.ProcessId, ["version"] = "1.0.0", ["build"] = "1.0.0", ["port"] = 8765 });
         _service?.Dispose();
         _service = piped ? new FakeService(Env.AiflowHome, onShow: url => _desktop.Add("show " + url)) : null;

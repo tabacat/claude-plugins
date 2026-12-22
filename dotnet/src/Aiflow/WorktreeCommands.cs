@@ -125,9 +125,9 @@ public static class WorktreeCommands
 
         Update(result, RunCommands(cmds, dir, stdout));
         result["at"] = Time.Iso();
-        PyJson.Write(Path.Combine(store.Runs, id, "setup.json"), result);
-        Print(stdout, $"{Time.Iso()} " + Lang.L("подготовка рабочей копии: ", "worktree setup: ") + Py.Str(result["status"]));
-        return Py.Str(result["status"]) == "done" ? 0 : 1;
+        AiflowJson.Write(Path.Combine(store.Runs, id, "setup.json"), result);
+        Print(stdout, $"{Time.Iso()} " + Lang.L("подготовка рабочей копии: ", "worktree setup: ") + JsonRead.Str(result["status"]));
+        return JsonRead.Str(result["status"]) == "done" ? 0 : 1;
     }
 
     /// <summary>
@@ -330,22 +330,22 @@ public static class WorktreeCommands
         var t = store.Task(id) ?? [];
         var env = Environ(null);
         env["AIFLOW_TASK"] = id;
-        env["AIFLOW_PR"] = Py.Truthy(t["pr"]) ? Py.Str(t["pr"]) : string.Empty;
-        env["AIFLOW_BASE"] = Py.Truthy(cfg["base_branch"]) ? Py.Str(cfg["base_branch"]) : string.Empty;
+        env["AIFLOW_PR"] = JsonRead.Truthy(t["pr"]) ? JsonRead.Str(t["pr"]) : string.Empty;
+        env["AIFLOW_BASE"] = JsonRead.Truthy(cfg["base_branch"]) ? JsonRead.Str(cfg["base_branch"]) : string.Empty;
         var start = Math.Max(0, fromIndex);
-        var prior = Py.Or((Py.Or(t["after_merge"], null) as JsonObject)?["scripts"], null) as JsonArray ?? [];
+        var prior = JsonRead.Or((JsonRead.Or(t["after_merge"], null) as JsonObject)?["scripts"], null) as JsonArray ?? [];
         var scripts = new List<JsonObject>();
         for (var i = 0; i < cmds.Count; i++)
         {
-            var p = i < prior.Count && prior[i] is JsonObject o && Py.AsString(o["cmd"]) == cmds[i] ? o : null;
-            var keep = p is not null && (i < start || (i > start && Py.AsString(p["status"]) == "ok"));
+            var p = i < prior.Count && prior[i] is JsonObject o && JsonRead.AsString(o["cmd"]) == cmds[i] ? o : null;
+            var keep = p is not null && (i < start || (i > start && JsonRead.AsString(p["status"]) == "ok"));
             scripts.Add(keep
                 ? (JsonObject)p!.DeepClone()
                 : new JsonObject { ["cmd"] = cmds[i], ["status"] = "wait", ["code"] = null, ["at"] = null, ["started"] = null });
         }
 
         var todo = Enumerable.Range(start, Math.Max(0, scripts.Count - start))
-            .Where(i => i == start || Py.AsString(scripts[i]["status"]) != "ok")
+            .Where(i => i == start || JsonRead.AsString(scripts[i]["status"]) != "ok")
             .ToList();
         var progress = Path.Combine(store.Runs, id, "after_merge.json");
         var logs = Path.Combine(store.Runs, id, "after_merge");
@@ -362,23 +362,23 @@ public static class WorktreeCommands
                 s["started"] = s["at"]!.DeepClone();
             }
 
-            PyJson.Write(progress, new JsonObject { ["at"] = Time.Iso(), ["scripts"] = Rows() });
+            AiflowJson.Write(progress, new JsonObject { ["at"] = Time.Iso(), ["scripts"] = Rows() });
         }
 
-        PyJson.Write(progress, new JsonObject { ["at"] = Time.Iso(), ["scripts"] = Rows() });
+        AiflowJson.Write(progress, new JsonObject { ["at"] = Time.Iso(), ["scripts"] = Rows() });
         var result = new JsonObject { ["status"] = "done", ["commands"] = cmds.Count };
         Update(result, RunCommands([.. todo.Select(i => cmds[i])], root, stdout, env, OnCommand,
             [.. todo.Select(i => Path.Combine(logs, $"{i}.log"))]));
-        foreach (var i in todo.Where(i => Py.AsString(scripts[i]["status"]) == "wait"))
+        foreach (var i in todo.Where(i => JsonRead.AsString(scripts[i]["status"]) == "wait"))
         {
             scripts[i]["status"] = "skip";
         }
 
         result["at"] = Time.Iso();
         result["scripts"] = Rows();
-        PyJson.Write(progress, result);
-        Print(stdout, $"{Time.Iso()} " + Lang.L("команды после мержа: ", "after-merge commands: ") + Py.Str(result["status"]));
-        return Py.Str(result["status"]) == "done" ? 0 : 1;
+        AiflowJson.Write(progress, result);
+        Print(stdout, $"{Time.Iso()} " + Lang.L("команды после мержа: ", "after-merge commands: ") + JsonRead.Str(result["status"]));
+        return JsonRead.Str(result["status"]) == "done" ? 0 : 1;
     }
 
     /// <summary>
@@ -392,7 +392,7 @@ public static class WorktreeCommands
     {
         long freed = 0;
         var first = string.Empty;
-        var @base = PyPath.Resolve(path);
+        var @base = RealPath.Resolve(path);
 
         void Fail(Exception e, string p)
         {
@@ -505,7 +505,7 @@ public static class WorktreeCommands
         try
         {
             var p = ProcessRunner.Start(["git", "rev-parse", "--show-toplevel"], path, 60);
-            return p.ExitCode == 0 && PyPath.Same(p.Stdout.Trim(), path);
+            return p.ExitCode == 0 && RealPath.Same(p.Stdout.Trim(), path);
         }
         catch (Exception e) when (e is FileNotFoundException or RunTimeoutException or IOException)
         {
@@ -521,12 +521,12 @@ public static class WorktreeCommands
     /// </summary>
     public static int DropWorktree(string id, string dir, string root, TextWriter stdout)
     {
-        dir = PyPath.Pure(dir); // str(Path(dir)): a retry spelled differently is the same folder
+        dir = RealPath.Pure(dir); // str(Path(dir)): a retry spelled differently is the same folder
         var store = new Store(root);
         var output = Path.Combine(store.Runs, id, "worktree.json");
-        var prev = PyJson.Read(output) as JsonObject ?? [];
+        var prev = AiflowJson.Read(output) as JsonObject ?? [];
         var result = new JsonObject { ["at"] = Time.Iso(), ["dir"] = dir };
-        if (Py.AsString(prev["dir"]) == dir)
+        if (JsonRead.AsString(prev["dir"]) == dir)
         {
             // what the earlier tries did stays in the result, also when this one fails early
             foreach (var key in new[] { "started", "stashed", "freed" })
@@ -552,7 +552,7 @@ public static class WorktreeCommands
                 result["freed"] = freed;
             }
 
-            PyJson.Write(output, result);
+            AiflowJson.Write(output, result);
             Print(stdout, $"{Time.Iso()} " + Lang.L($"рабочая копия {id}: {status}", $"worktree {id}: {status}")
                 + (string.IsNullOrEmpty(error) ? string.Empty : $" — {error}"));
             return status == "done" ? 0 : 1;
@@ -561,8 +561,8 @@ public static class WorktreeCommands
         string home, real;
         try
         {
-            home = PyPath.Resolve(Path.Combine(root, ".claude", "worktrees"));
-            real = PyPath.Resolve(dir);
+            home = RealPath.Resolve(Path.Combine(root, ".claude", "worktrees"));
+            real = RealPath.Resolve(dir);
         }
         catch (IOException e)
         {
@@ -570,7 +570,7 @@ public static class WorktreeCommands
         }
 
         // only the folder of this task in .claude/worktrees is removed: never the repository itself or anything near it
-        if (Path.GetDirectoryName(real) is not { } parent || !PyPath.Same(parent, home) || Path.GetFileName(real) != id)
+        if (Path.GetDirectoryName(real) is not { } parent || !RealPath.Same(parent, home) || Path.GetFileName(real) != id)
         {
             return Finish("failed", error: Lang.L($"{dir} — не рабочая копия задачи {id}", $"{dir} is not the worktree of the task {id}"));
         }
@@ -581,10 +581,10 @@ public static class WorktreeCommands
         if (!Directory.Exists(real))
         {
             Git(root, "worktree", "prune");
-            return Finish("done", freed: Py.Int(Py.Or(prev["freed"], null)) ?? 0);
+            return Finish("done", freed: JsonRead.Int(JsonRead.Or(prev["freed"], null)) ?? 0);
         }
 
-        var started = Py.Truthy(result["started"]);
+        var started = JsonRead.Truthy(result["started"]);
         if (!IsWorktreeRoot(real))
         {
             // The folder is there, and the git worktree in it is not (its .git is gone: an empty folder that a removal left
@@ -657,7 +657,7 @@ public static class WorktreeCommands
         WriteDeleting(output, result);
         var (freedNow, wipeError) = WipeTree(real);
         Git(root, "worktree", "prune");
-        var total = freedNow + (Py.Int(Py.Or(prev["freed"], null)) ?? 0);
+        var total = freedNow + (JsonRead.Int(JsonRead.Or(prev["freed"], null)) ?? 0);
         if (wipeError.Length > 0 && (Directory.Exists(real) || File.Exists(real)))
         {
             return Finish("failed", error: wipeError, freed: total);
@@ -676,7 +676,7 @@ public static class WorktreeCommands
     {
         var deleting = (JsonObject)result.DeepClone();
         deleting["status"] = "deleting";
-        PyJson.Write(output, deleting);
+        AiflowJson.Write(output, deleting);
     }
 
     // (st.stderr or st.stdout).strip()[:300]
@@ -700,7 +700,7 @@ public static class WorktreeCommands
 
     // [str(c) for c in cfg.get(key) or [] if str(c).strip()]
     private static List<string> Commands(JsonObject cfg, string key) =>
-        [.. (Py.Or(cfg[key], null) as JsonArray ?? []).Select(Py.Str).Where(c => c.Trim().Length > 0)];
+        [.. (JsonRead.Or(cfg[key], null) as JsonArray ?? []).Select(JsonRead.Str).Where(c => c.Trim().Length > 0)];
 
     // dict(os.environ if env is None else env): the names of the variables do not count their case on Windows
     private static Dictionary<string, string> Environ(IReadOnlyDictionary<string, string>? env)

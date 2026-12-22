@@ -14,25 +14,25 @@ public partial class Dispatcher
     public void Schedule(List<JsonObject> tasks, List<JsonObject>? reviewable = null)
     {
         var byId = ByIdOf(tasks);
-        var conc = Py.Int(Cfg["concurrency"]) ?? 0;
+        var conc = JsonRead.Int(Cfg["concurrency"]) ?? 0;
         // an interactive task waits for a human, not for a model: it holds no concurrency slot; a paused task neither
-        var active = tasks.Count(t => (TaskStates.Implementing.Contains(Py.AsString(t["state"]) ?? string.Empty)
-                || Py.Truthy(t["launching"])) && !TaskStates.HoldsNoSlot(t) && !Py.Truthy(t["hold"]));
+        var active = tasks.Count(t => (TaskStates.Implementing.Contains(JsonRead.AsString(t["state"]) ?? string.Empty)
+                || JsonRead.Truthy(t["launching"])) && !TaskStates.HoldsNoSlot(t) && !JsonRead.Truthy(t["hold"]));
         foreach (var t in tasks)
         {
-            var kind = Py.AsString(t["kind"]);
+            var kind = JsonRead.AsString(t["kind"]);
             var talk = kind is not null && TaskStates.TalkKinds.Contains(kind);
             if (active >= conc && !talk && kind != "goal" && !TaskStates.HoldsNoSlot(t))
             {
                 continue;
             }
 
-            if (Py.Truthy(t["launching"]) || Py.Truthy(t["hold"]))
+            if (JsonRead.Truthy(t["launching"]) || JsonRead.Truthy(t["hold"]))
             {
                 continue;
             }
 
-            var st = Py.AsString(t["state"]);
+            var st = JsonRead.AsString(t["state"]);
             // the gate of the task: a planner or a talk starts when every dependency is in review, everything that
             // starts work (a goal, a task without a plan, a planner stopped for the merge) when they are merged
             var open = st == "new" && StartGateOpen(t, byId);
@@ -40,7 +40,7 @@ public partial class Dispatcher
             {
                 // the session of a goal thinks between rounds and waits for their tasks: it holds no concurrency slot
                 var (model, effort) = Models.PlannerChoice(Cfg, t,
-                    (Py.Or(Cfg["goal_model"], JsonValue.Create("opus")), Py.Or(Cfg["goal_effort"], null)));
+                    (JsonRead.Or(Cfg["goal_model"], JsonValue.Create("opus")), JsonRead.Or(Cfg["goal_effort"], null)));
                 if (Launch(t, "planner", P.GoalPrompt(Store, t, Cfg) + P.LaunchAmendments(t), model, effort))
                 {
                     P.MarkDelivered(t, "launch", _clock);
@@ -105,7 +105,7 @@ public partial class Dispatcher
             }
             else if (st == "approved")
             {
-                var retry = Py.Truthy(t["retry_pending"]);
+                var retry = JsonRead.Truthy(t["retry_pending"]);
                 t.Remove("retry_pending");
                 var (model, effort) = Models.WorkerChoice(Cfg, t);
                 SetDefault(t, "comments_floor", Iso());

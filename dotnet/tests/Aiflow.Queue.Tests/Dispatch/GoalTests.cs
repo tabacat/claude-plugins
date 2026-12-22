@@ -34,7 +34,7 @@ public sealed class GoalTests : ProjectCase
             ids = ["a", "b"];
         }
 
-        var n = (Py.Int(Task("g")["goal_round"]) ?? 0) + (State("g") == "goal_waiting" ? 0 : 1);
+        var n = (JsonRead.Int(Task("g")["goal_round"]) ?? 0) + (State("g") == "goal_waiting" ? 0 : 1);
         foreach (var id in ids)
         {
             Add(id, new JsonObject { ["title"] = id, ["goal"] = "g", ["goal_round"] = n });
@@ -51,7 +51,7 @@ public sealed class GoalTests : ProjectCase
         Claude.FinishTurn(Sid(tid, "planner"));
     }
 
-    private string Woken(string sid) => Py.Str(Claude.Resumed.Last(r => Py.Str(r["sid"]) == sid)["prompt"]);
+    private string Woken(string sid) => JsonRead.Str(Claude.Resumed.Last(r => JsonRead.Str(r["sid"]) == sid)["prompt"]);
 
     [Fact]
     public void GoalSessionStartsWithoutASlotAndGetsTheGoalBrief()
@@ -62,12 +62,12 @@ public sealed class GoalTests : ProjectCase
         StartGoal();
         Assert.Equal("goal_working", State("g"));
         var launched = LastLaunched;
-        Assert.Equal("aiflow:planner", Py.Str(launched["agent"]));
-        Assert.Equal("planner: g", Py.Str(launched["name"]));
-        Assert.Equal("opus", Py.Str(launched["model"]));
+        Assert.Equal("aiflow:planner", JsonRead.Str(launched["agent"]));
+        Assert.Equal("planner: g", JsonRead.Str(launched["name"]));
+        Assert.Equal("opus", JsonRead.Str(launched["model"]));
         foreach (var part in new[] { "aiflow enqueue --goal g", "--status round", "--status done", "at most 10 rounds" })
         {
-            Assert.Contains(part, Py.Str(launched["prompt"]));
+            Assert.Contains(part, JsonRead.Str(launched["prompt"]));
         }
     }
 
@@ -80,17 +80,17 @@ public sealed class GoalTests : ProjectCase
         Assert.Equal("goal_waiting", State("g"));
         foreach (var id in new[] { "a", "b" })
         {
-            Assert.Equal("g", Py.Str(Task(id)["goal"]));
-            Assert.Equal(1, Py.Int(Task(id)["goal_round"]));
+            Assert.Equal("g", JsonRead.Str(Task(id)["goal"]));
+            Assert.Equal(1, JsonRead.Int(Task(id)["goal_round"]));
         }
 
         Assert.Contains("goal_round", Kinds(events));
-        Assert.Equal(["a", "b"], ((JsonArray)((JsonArray)Task("g")["goal_log"]!)[0]!["tasks"]!).Select(x => Py.Str(x)));
+        Assert.Equal(["a", "b"], ((JsonArray)((JsonArray)Task("g")["goal_log"]!)[0]!["tasks"]!).Select(x => JsonRead.Str(x)));
         Assert.Contains("критерии", File.ReadAllText(Path.Combine(Store.Runs, "g", "goal-notes.md")));
         // the tasks of a goal are ordinary tasks: their planners already work
         Assert.Equal("planning", State("a"));
         Assert.Equal("planning", State("b"));
-        Assert.Contains("step of the goal g", Py.Str(LastLaunched["prompt"]));
+        Assert.Contains("step of the goal g", JsonRead.Str(LastLaunched["prompt"]));
     }
 
     [Fact]
@@ -151,7 +151,7 @@ public sealed class GoalTests : ProjectCase
         Assert.Equal("done", State("g"));
         var kinds = Kinds(events);
         Assert.Contains("goal_done", kinds);
-        Assert.Contains("заметки работают", Py.Str(events.First(e => Py.Str(e["kind"]) == "goal_done")["text"]));
+        Assert.Contains("заметки работают", JsonRead.Str(events.First(e => JsonRead.Str(e["kind"]) == "goal_done")["text"]));
         Assert.Contains("batch_done", kinds); // the batch ended when the goal ended
     }
 
@@ -174,7 +174,7 @@ public sealed class GoalTests : ProjectCase
         Patch("a", new JsonObject { ["state"] = "merged", ["pr"] = 21 });
         Tick();
         Assert.Equal("needs_human", State("g"));
-        Assert.Contains("«Повторить» даст ещё кругов", Py.Str(Task("g")["human_action"]));
+        Assert.Contains("«Повторить» даст ещё кругов", JsonRead.Str(Task("g")["human_action"]));
         Patch("g", new JsonObject { ["retry_requested"] = true });
         var before = Claude.Resumed.Count;
         Tick();
@@ -193,7 +193,7 @@ public sealed class GoalTests : ProjectCase
         Patch("a", new JsonObject { ["state"] = "merged", ["pr"] = 21 });
         Tick();
         Assert.Equal("needs_human", State("g"));
-        Assert.Equal("out", Py.Str(LiveRow("g")["goal_info"]!["state"]));
+        Assert.Equal("out", JsonRead.Str(LiveRow("g")["goal_info"]!["state"]));
 
         Store.Command(new JsonObject { ["cmd"] = "goal_rounds", ["id"] = "g", ["n"] = 3 });
         var events = Tick();
@@ -201,7 +201,7 @@ public sealed class GoalTests : ProjectCase
 
         Assert.Contains("goal_rounds_added", Kinds(events));
         Assert.Equal("goal_working", State("g"));
-        Assert.Equal(3, Py.Int(Task("g")["goal_extra_rounds"]));
+        Assert.Equal(3, JsonRead.Int(Task("g")["goal_extra_rounds"]));
         Assert.Contains("Rounds left: 3", Woken(sid)); // only the rounds given, no default extra on top
     }
 
@@ -217,9 +217,9 @@ public sealed class GoalTests : ProjectCase
         Tick();
 
         Assert.Equal("goal_waiting", State("g"));
-        Assert.Equal(5, Py.Int(Task("g")["goal_extra_rounds"]));
+        Assert.Equal(5, JsonRead.Int(Task("g")["goal_extra_rounds"]));
         Assert.NotEqual(true, Task("g")["retry_requested"]?.GetValue<bool>());
-        Assert.Equal(15, Py.Int(LiveRow("g")["goal_info"]!["max"]));
+        Assert.Equal(15, JsonRead.Int(LiveRow("g")["goal_info"]!["max"]));
     }
 
     [Fact]
@@ -230,8 +230,8 @@ public sealed class GoalTests : ProjectCase
         Tick();
         // the goal waits for an answer to its question, not for more rounds
         Patch("g", new JsonObject { ["state"] = "needs_human", ["human_reason"] = "Postgres или SQLite?" });
-        Assert.Equal("human", Py.Str(LiveRow("g")["goal_info"]!["state"]));
-        int Woke() => Claude.Resumed.Count(r => Py.Str(r["sid"]) == sid);
+        Assert.Equal("human", JsonRead.Str(LiveRow("g")["goal_info"]!["state"]));
+        int Woke() => Claude.Resumed.Count(r => JsonRead.Str(r["sid"]) == sid);
         var resumed = Woke();
 
         Store.Command(new JsonObject { ["cmd"] = "goal_rounds", ["id"] = "g", ["n"] = 4 });
@@ -239,10 +239,10 @@ public sealed class GoalTests : ProjectCase
         Tick();
 
         Assert.Equal("needs_human", State("g"));
-        Assert.Equal(4, Py.Int(Task("g")["goal_extra_rounds"]));
+        Assert.Equal(4, JsonRead.Int(Task("g")["goal_extra_rounds"]));
         Assert.NotEqual(true, Task("g")["retry_requested"]?.GetValue<bool>());
         Assert.Equal(resumed, Woke()); // the goal session is not woken
-        Assert.Equal("human", Py.Str(LiveRow("g")["goal_info"]!["state"]));
+        Assert.Equal("human", JsonRead.Str(LiveRow("g")["goal_info"]!["state"]));
     }
 
     [Fact]
@@ -263,16 +263,16 @@ public sealed class GoalTests : ProjectCase
         QueueRound();
         Tick();
         var g = LiveRow("g");
-        Assert.Equal(1, Py.Int(g["goal_info"]!["round"]));
-        Assert.Equal(2, Py.Int(g["goal_info"]!["tasks"]));
-        Assert.Contains("круг 1 из 10", Py.Str(g["activity"]));
-        Assert.Equal("waiting", Py.Str(g["goal_info"]!["state"]));
+        Assert.Equal(1, JsonRead.Int(g["goal_info"]!["round"]));
+        Assert.Equal(2, JsonRead.Int(g["goal_info"]!["tasks"]));
+        Assert.Contains("круг 1 из 10", JsonRead.Str(g["activity"]));
+        Assert.Equal("waiting", JsonRead.Str(g["goal_info"]!["state"]));
         var round = (JsonObject)g["goal_info"]!["log"]![0]!;
-        Assert.Equal((2, 2, 0), (Py.Int(round["total"]), Py.Int(round["running"]), Py.Int(round["merged"])));
-        Assert.False(string.IsNullOrEmpty(Py.Str(round["at"])));
+        Assert.Equal((2, 2, 0), (JsonRead.Int(round["total"]), JsonRead.Int(round["running"]), JsonRead.Int(round["merged"])));
+        Assert.False(string.IsNullOrEmpty(JsonRead.Str(round["at"])));
         var a = LiveRow("a");
-        Assert.Equal("g", Py.Str(a["goal"]));
-        Assert.Equal(1, Py.Int(a["goal_round"]));
+        Assert.Equal("g", JsonRead.Str(a["goal"]));
+        Assert.Equal(1, JsonRead.Int(a["goal_round"]));
     }
 
     [Fact]

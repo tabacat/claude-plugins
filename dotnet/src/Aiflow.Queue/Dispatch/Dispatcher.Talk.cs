@@ -13,24 +13,24 @@ public partial class Dispatcher
     /// </summary>
     public void ToSession(JsonObject t, JsonObject rep)
     {
-        var id = Py.Str(t["id"]);
+        var id = JsonRead.Str(t["id"]);
         t["kind"] = "session";
         t["direct"] = true;
         t["interactive"] = true;
         foreach (var field in new[] { "model", "effort", "context" })
         {
-            if (Py.Truthy(rep[field]))
+            if (JsonRead.Truthy(rep[field]))
             {
                 t[$"worker_{field}"] = rep[field]!.DeepClone();
             }
-            else if (!Py.Truthy(t[$"worker_{field}"]) && Py.Truthy(t[$"planner_{field}"]))
+            else if (!JsonRead.Truthy(t[$"worker_{field}"]) && JsonRead.Truthy(t[$"planner_{field}"]))
             {
                 t[$"worker_{field}"] = t[$"planner_{field}"]!.DeepClone();
             }
         }
 
         var notes = string.Join("\n\n", new[] { rep["summary"], rep["details"] }
-            .Where(x => Py.Truthy(x) && Py.Str(x).Trim().Length > 0).Select(x => Py.Str(x)));
+            .Where(x => JsonRead.Truthy(x) && JsonRead.Str(x).Trim().Length > 0).Select(x => JsonRead.Str(x)));
         if (notes.Length > 0)
         {
             t["brief"] = notes;
@@ -42,9 +42,9 @@ public partial class Dispatcher
         }
 
         var e = Cur(t, "planner");
-        if (e is not null && SState(e) is "working" or "done" or "blocked" && Clis.Of(Py.Str(e["id"])).Stop(Py.Str(e["id"])))
+        if (e is not null && SState(e) is "working" or "done" or "blocked" && Clis.Of(JsonRead.Str(e["id"])).Stop(JsonRead.Str(e["id"])))
         {
-            if (Sessions.TryGetValue(Py.Str(e["id"]), out var s))
+            if (Sessions.TryGetValue(JsonRead.Str(e["id"]), out var s))
             {
                 s["state"] = "stopped";
             }
@@ -52,34 +52,34 @@ public partial class Dispatcher
 
         SetState(t, "new", Lang.L("в интерактивную сессию", "to an interactive session"));
         Emit(t, "session", Lang.L($"{id}: переведена в интерактивную сессию — она скоро начнётся",
-            $"{id}: moved to an interactive session — it starts shortly"), key: $"to_session:{Py.Str(rep["rid"])}");
+            $"{id}: moved to an interactive session — it starts shortly"), key: $"to_session:{JsonRead.Str(rep["rid"])}");
     }
 
     /// <summary><c>adv_discussing</c>: the reports of the talk session and the wait for the user in it.</summary>
     public void AdvDiscussing(JsonObject t)
     {
-        var id = Py.Str(t["id"]);
+        var id = JsonRead.Str(t["id"]);
         var rep = NewReport(t, "planner");
         if (rep is not null)
         {
-            var status = Py.AsString(rep["status"]);
-            var rid = Py.Str(rep["rid"]);
-            var summary = Py.AsString(Py.Or(rep["summary"], null)) ?? string.Empty;
+            var status = JsonRead.AsString(rep["status"]);
+            var rid = JsonRead.Str(rep["rid"]);
+            var summary = JsonRead.AsString(JsonRead.Or(rep["summary"], null)) ?? string.Empty;
             if (status == "session")
             {
                 ToSession(t, rep);
                 return;
             }
 
-            if (status == "plan_ready" && Py.Truthy(rep["pr"]))
+            if (status == "plan_ready" && JsonRead.Truthy(rep["pr"]))
             {
                 if (!VerifyPr(t, "planner", rep, plan: true))
                 {
                     return;
                 }
 
-                t["pr"] = Py.Int(rep["pr"]);
-                if (Py.AsString(rep["complexity"]) is "simple" or "complex")
+                t["pr"] = JsonRead.Int(rep["pr"]);
+                if (JsonRead.AsString(rep["complexity"]) is "simple" or "complex")
                 {
                     t["complexity"] = rep["complexity"]!.DeepClone();
                 }
@@ -92,7 +92,7 @@ public partial class Dispatcher
                 }
 
                 SetState(t, "plan_review", Lang.L("обсуждение: договорились, план готов", "discussion: agreed, plan ready"));
-                var pr = Py.Str(t["pr"]);
+                var pr = JsonRead.Str(t["pr"]);
                 AnnouncePlan(t, Lang.L($"{id}: обсуждение завершено, план готов — PR #{pr}",
                     $"{id}: discussion finished, plan ready — PR #{pr}"), $"plan:{rid}");
                 return;
@@ -102,8 +102,8 @@ public partial class Dispatcher
             {
                 t["answer"] = new JsonObject
                 {
-                    ["summary"] = Py.Or(rep["summary"], JsonValue.Create(string.Empty))?.DeepClone(),
-                    ["details"] = Py.Or(rep["details"], JsonValue.Create(string.Empty))?.DeepClone(),
+                    ["summary"] = JsonRead.Or(rep["summary"], JsonValue.Create(string.Empty))?.DeepClone(),
+                    ["details"] = JsonRead.Or(rep["details"], JsonValue.Create(string.Empty))?.DeepClone(),
                     ["at"] = Iso(),
                 };
                 SetState(t, "answered", Lang.L("ответ дан", "answered"));
@@ -143,13 +143,13 @@ public partial class Dispatcher
         else if (st is "done" or "blocked")
         {
             // the turn is over: the session waits for the user; one reminder for each turn
-            var eid = Py.Str(e!["id"]);
-            var mark = Py.Str(Py.Or(Sess(e)?["updatedAt"], e["id"]));
-            var what = Py.AsString(t["kind"]) == "ask" ? Lang.L("вопрос", "the question") : Lang.L("обсуждение", "the discussion");
+            var eid = JsonRead.Str(e!["id"]);
+            var mark = JsonRead.Str(JsonRead.Or(Sess(e)?["updatedAt"], e["id"]));
+            var what = JsonRead.AsString(t["kind"]) == "ask" ? Lang.L("вопрос", "the question") : Lang.L("обсуждение", "the discussion");
             Emit(t, "needs_input", Lang.L($"{id}: {what} ждёт вас — откройте сессию (панель или {OpenHint(e)})",
                 $"{id}: {what} needs you — open the session (panel or {OpenHint(e)})"), key: $"discuss:{eid}:{mark}");
         }
-        else if (e is not null && st is null && AgeMinutes(Py.Or(e["resumed_at"], e["started_at"])) > 10)
+        else if (e is not null && st is null && AgeMinutes(JsonRead.Or(e["resumed_at"], e["started_at"])) > 10)
         {
             Lost(t, "planner", "discussing", Lang.L("сессия пропала", "session gone"),
                 Lang.L("сессия обсуждения пропала", "the discussion session is gone"));

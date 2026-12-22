@@ -238,7 +238,7 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
                 {
                     var id = terminal.GetValue<string>();
                     var project = task is null ? "~home" : Str(body, "project") ?? string.Empty;
-                    opened[id] = new TerminalInfo(id, Py.Str(open["kind"]), task, project, Py.Str(open["sid"]), TerminalInfo.Running, null,
+                    opened[id] = new TerminalInfo(id, JsonRead.Str(open["kind"]), task, project, JsonRead.Str(open["sid"]), TerminalInfo.Running, null,
                         time.GetUtcNow()).ToJson();
                 }
 
@@ -275,7 +275,7 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
 
     // the terminals the open actions of the console scenario answered, oldest first
     private JsonArray Terminals() =>
-        [.. opened.Values.OrderBy(t => Py.Str(t["createdAt"]), StringComparer.Ordinal).Select(t => (JsonNode?)t.DeepClone())];
+        [.. opened.Values.OrderBy(t => JsonRead.Str(t["createdAt"]), StringComparer.Ordinal).Select(t => (JsonNode?)t.DeepClone())];
 
     // the WebSocket of a terminal of the console scenario: the token in the address and the Origin of the panel, as the
     // service checks them; then the canned screen, the size (this page owns it). The input is read and
@@ -351,9 +351,9 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
         try
         {
             var text = new StringBuilder();
-            foreach (var e in events.OfType<JsonObject>().Where(e => (Py.Int(e["seq"]) ?? 0) > after))
+            foreach (var e in events.OfType<JsonObject>().Where(e => (JsonRead.Int(e["seq"]) ?? 0) > after))
             {
-                text.Append($"id: {Py.Int(e["seq"])}\nevent: event\ndata: {e.ToJsonString()}\n\n");
+                text.Append($"id: {JsonRead.Int(e["seq"])}\nevent: event\ndata: {e.ToJsonString()}\n\n");
             }
 
             text.Append($"event: session\ndata: {status.ToJsonString()}\n\n");

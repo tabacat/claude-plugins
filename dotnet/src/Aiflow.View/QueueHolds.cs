@@ -14,40 +14,40 @@ internal static class QueueHolds
         var byHand = Lang.L("почините ветку или перезапустите упавшую сборку", "fix the branch or rerun the failed build");
         var mode = TaskStates.BaseFixMode(cfg);
         var fix = Obj(q["base_fix"]) ?? [];
-        if (mode == "off" && !Py.Truthy(fix["wanted"]) && !Py.Truthy(fix["task"]))
+        if (mode == "off" && !JsonRead.Truthy(fix["wanted"]) && !JsonRead.Truthy(fix["task"]))
         {
             return byHand;
         }
 
         var decide = Lang.L("решите: поставить задачу на починку или продолжить ревью и мерж, если ветку уже чинит другая задача",
             "decide: add a task to fix it, or continue review and merge if another task already fixes the branch");
-        var network = Py.Truthy(fix["infra"]) && Py.AsString(fix["infra_kind"]) == "network";
-        if (network && !Py.Truthy(fix["wanted"]) && !Py.Truthy(fix["task"]))
+        var network = JsonRead.Truthy(fix["infra"]) && JsonRead.AsString(fix["infra_kind"]) == "network";
+        if (network && !JsonRead.Truthy(fix["wanted"]) && !JsonRead.Truthy(fix["task"]))
         {
             var minutes = BaseInfra.Minutes(cfg);
-            var count = Py.Int(Py.Or(fix["infra_reruns"], 0)) ?? 0;
-            var next = Py.Truthy(fix["rerun_at"]) && DateTimeOffset.TryParse(Py.Str(fix["rerun_at"]), out var last)
+            var count = JsonRead.Int(JsonRead.Or(fix["infra_reruns"], 0)) ?? 0;
+            var next = JsonRead.Truthy(fix["rerun_at"]) && DateTimeOffset.TryParse(JsonRead.Str(fix["rerun_at"]), out var last)
                 ? Formats.When(last.AddMinutes(minutes).ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture), clock)
                 : Lang.L("на ближайшем проходе", "on the next pass");
             return Lang.L($"сбой сети GitHub, не кода; aiflow перезапускает упавшие задания раз в {minutes} мин: "
-                    + $"перезапусков {count}, следующий {(Py.Truthy(fix["rerun_at"]) ? "в " : string.Empty)}{next}",
+                    + $"перезапусков {count}, следующий {(JsonRead.Truthy(fix["rerun_at"]) ? "в " : string.Empty)}{next}",
                 $"GitHub network failure, not the code; aiflow reruns the failed jobs every {minutes} min: "
-                    + $"{count} reruns so far, the next one {(Py.Truthy(fix["rerun_at"]) ? "at " : string.Empty)}{next}");
+                    + $"{count} reruns so far, the next one {(JsonRead.Truthy(fix["rerun_at"]) ? "at " : string.Empty)}{next}");
         }
 
-        if (Py.Truthy(fix["infra"]) && !network)
+        if (JsonRead.Truthy(fix["infra"]) && !network)
         {
-            var infra = Py.Str(fix["infra"]);
-            var at = Py.Truthy(fix["rerun_at"]) ? Formats.When(Py.Str(fix["rerun_at"]), clock) : string.Empty;
+            var infra = JsonRead.Str(fix["infra"]);
+            var at = JsonRead.Truthy(fix["rerun_at"]) ? Formats.When(JsonRead.Str(fix["rerun_at"]), clock) : string.Empty;
             return Lang.L($"{infra}; aiflow перезапускает упавшие задания сам" + (at.Length > 0 ? $" (последний раз в {at})" : string.Empty)
                     + ", задачу на починку не ставит. Если раннеры офлайн — поднимите их",
                 $"{infra}; aiflow reruns the failed jobs itself" + (at.Length > 0 ? $" (last at {at})" : string.Empty)
                     + " and queues no fix task. If the runners are offline, bring them back");
         }
 
-        if (Py.Truthy(fix["task"]))
+        if (JsonRead.Truthy(fix["task"]))
         {
-            var task = Py.Str(fix["task"]);
+            var task = JsonRead.Str(fix["task"]);
             var state = byId?.GetValueOrDefault(task)?["state"];
             if (IsIn(state, TaskStates.Terminal))
             {
@@ -55,18 +55,18 @@ internal static class QueueHolds
                     $"task {task} has ended, but the branch is still red — {decide}");
             }
 
-            return Py.AsString(state) == "needs_human"
+            return JsonRead.AsString(state) == "needs_human"
                 ? Lang.L($"чинит задача {task}, и ей нужны вы", $"task {task} is fixing it and needs you")
                 : Lang.L($"чинит задача {task}", $"task {task} is fixing it");
         }
 
-        if (Py.Truthy(fix["wanted"]))
+        if (JsonRead.Truthy(fix["wanted"]))
         {
             return Lang.L("задача на починку будет поставлена на ближайшем проходе очереди",
                 "the task to fix it is added on the next queue pass");
         }
 
-        if (Py.Truthy(fix["asked"]))
+        if (JsonRead.Truthy(fix["asked"]))
         {
             return Lang.L($"сборка упала и после перезапуска — {decide}", $"the build failed after the rerun too — {decide}");
         }
@@ -74,10 +74,10 @@ internal static class QueueHolds
         var then = mode == "auto"
             ? Lang.L("поставит задачу на починку", "it queues a task to fix them")
             : Lang.L("спросит вас, что делать", "it asks you what to do");
-        if (Py.Truthy(fix["reruns"]))
+        if (JsonRead.Truthy(fix["reruns"]))
         {
             var failed = Text(fix["failed"]) ?? string.Empty;
-            var at = Py.Truthy(fix["rerun_at"]) ? Formats.When(Py.Str(fix["rerun_at"]), clock) : string.Empty;
+            var at = JsonRead.Truthy(fix["rerun_at"]) ? Formats.When(JsonRead.Str(fix["rerun_at"]), clock) : string.Empty;
             if (Lang.Current == "en")
             {
                 var whatEn = failed.Length > 0 ? $"{failed} failed, " : string.Empty;
@@ -103,7 +103,7 @@ internal static class QueueHolds
     /// </summary>
     public static JsonObject? PausedState(JsonObject q)
     {
-        if (!Py.Truthy(q["paused"]))
+        if (!JsonRead.Truthy(q["paused"]))
         {
             return null;
         }
@@ -136,7 +136,7 @@ internal static class QueueHolds
 
         var note = Text(hold["note"]) ?? string.Empty;
         var fix = Obj(q["base_fix"]) ?? [];
-        var reasons = Items(hold["reasons"]).Select(Py.Str).ToList();
+        var reasons = Items(hold["reasons"]).Select(JsonRead.Str).ToList();
         var reasonsNode = new JsonArray([.. reasons.Select(r => (JsonNode?)r)]);
         if (!reasons.Contains("integration_red"))
         {
@@ -152,16 +152,16 @@ internal static class QueueHolds
             };
         }
 
-        var task = Py.Truthy(fix["task"]) ? Py.Str(fix["task"]) : null;
-        var loop = Py.AsString(fix["infra_kind"]) == "network" && Py.Truthy(fix["infra"]); // reruns until green: nothing to decide
+        var task = JsonRead.Truthy(fix["task"]) ? JsonRead.Str(fix["task"]) : null;
+        var loop = JsonRead.AsString(fix["infra_kind"]) == "network" && JsonRead.Truthy(fix["infra"]); // reruns until green: nothing to decide
         return new JsonObject
         {
             ["reasons"] = reasonsNode,
             ["at"] = C(hold["at"]),
-            ["rerun"] = Py.Truthy(fix["reruns"]) && task is null && !Py.Truthy(fix["asked"]) && !Py.Truthy(fix["wanted"])
+            ["rerun"] = JsonRead.Truthy(fix["reruns"]) && task is null && !JsonRead.Truthy(fix["asked"]) && !JsonRead.Truthy(fix["wanted"])
                 && TaskStates.BaseFixMode(cfg) != "off",
-            ["ask"] = Py.Truthy(fix["asked"]) && task is null && !Py.Truthy(fix["wanted"]) && !loop,
-            ["can_fix"] = !Py.Truthy(fix["wanted"])
+            ["ask"] = JsonRead.Truthy(fix["asked"]) && task is null && !JsonRead.Truthy(fix["wanted"]) && !loop,
+            ["can_fix"] = !JsonRead.Truthy(fix["wanted"])
                 && (task is null || IsIn(byId?.GetValueOrDefault(task)?["state"], TaskStates.Terminal)),
             ["lifts"] = TaskStates.PauseLifts["integration_red"] + ": " + BaseFixNote(q, cfg, byId, clock),
             ["url"] = note.StartsWith("http", StringComparison.Ordinal) ? note : string.Empty,
@@ -172,7 +172,7 @@ internal static class QueueHolds
     public static string HoldText(JsonObject t)
     {
         var h = Obj(t["hold"]) ?? [];
-        var reason = Py.Truthy(h["reason"]) ? $" ({Py.Str(h["reason"])})" : string.Empty;
+        var reason = JsonRead.Truthy(h["reason"]) ? $" ({JsonRead.Str(h["reason"])})" : string.Empty;
         return Lang.L($"на паузе{reason}: очередь её не двигает, идущий ход сессии доработает — нажмите «Продолжить»",
             $"paused{reason}: the queue does not move it, a running session turn finishes — press “Resume”");
     }

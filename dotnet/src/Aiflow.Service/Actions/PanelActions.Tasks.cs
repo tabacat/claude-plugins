@@ -26,7 +26,7 @@ public sealed partial class PanelActions
         }
 
         var gh = _c.Seams.Gh(store.Root);
-        if (Py.Truthy(body["later"]))
+        if (JsonRead.Truthy(body["later"]))
         {
             // the button of a notification: a queue pass approves, until then it can be taken back (undo)
             PlanApproval.ApprovePlan(store, tid, gh, checkOnly: true); // a refusal with its reason at once
@@ -43,7 +43,7 @@ public sealed partial class PanelActions
         {
             try
             {
-                if (store.Task(tid) is { } task && Py.AsString(task["state"]) == "plan_review")
+                if (store.Task(tid) is { } task && JsonRead.AsString(task["state"]) == "plan_review")
                 {
                     TaskApproval.Of(task).GrantPlan();
                     store.SaveTask(task);
@@ -79,16 +79,16 @@ public sealed partial class PanelActions
         try
         {
             options = body["value"] as JsonObject
-                ?? (Value(body).Trim() is { Length: > 0 } raw ? PyJson.Parse(raw) as JsonObject : null) ?? [];
+                ?? (Value(body).Trim() is { Length: > 0 } raw ? AiflowJson.Parse(raw) as JsonObject : null) ?? [];
         }
         catch (System.Text.Json.JsonException)
         {
             return Error(400, L("неверные параметры снятия", "bad cancel options"));
         }
 
-        var withDependents = Py.Truthy(options["with_dependents"]);
+        var withDependents = JsonRead.Truthy(options["with_dependents"]);
         List<string>? confirmed = withDependents
-            ? [.. (Py.Or(options["confirmed"], null) as JsonArray ?? []).Select(x => Py.Str(x))]
+            ? [.. (JsonRead.Or(options["confirmed"], null) as JsonArray ?? []).Select(x => JsonRead.Str(x))]
             : null;
         var note = ActionTexts.By(origin);
         CancelResult r;
@@ -168,7 +168,7 @@ public sealed partial class PanelActions
             return Error(400, L("задача уже завершена", "the task is already finished"));
         }
 
-        var on = Py.AsString(body["action"]) == "hold";
+        var on = JsonRead.AsString(body["action"]) == "hold";
         return Command(store, new JsonObject
         {
             ["cmd"] = on ? "hold" : "unhold",
@@ -224,8 +224,8 @@ public sealed partial class PanelActions
         {
             foreach (var f in items.OfType<JsonObject>())
             {
-                var name = Py.Truthy(f["name"]) ? Py.Str(f["name"]) : "file";
-                files.Add((name, Convert.FromBase64String(Py.Truthy(f["data"]) ? Py.Str(f["data"]) : string.Empty)));
+                var name = JsonRead.Truthy(f["name"]) ? JsonRead.Str(f["name"]) : "file";
+                files.Add((name, Convert.FromBase64String(JsonRead.Truthy(f["data"]) ? JsonRead.Str(f["data"]) : string.Empty)));
             }
         }
         catch (FormatException)
@@ -233,7 +233,7 @@ public sealed partial class PanelActions
             return Error(400, L("файл повреждён при передаче", "a file was damaged in transfer"));
         }
 
-        var note = Py.Truthy(value["note"]) ? Py.Str(value["note"]) : string.Empty;
+        var note = JsonRead.Truthy(value["note"]) ? JsonRead.Str(value["note"]) : string.Empty;
         var paths = TaskControl.AttachFiles(store, tid, files, note.Length > 20000 ? note[..20000] : note, source: "panel");
         var (code, output) = Done(store);
         output["files"] = new JsonArray([.. paths.Select(p => (JsonNode?)Path.GetFileName(p))]);
@@ -249,7 +249,7 @@ public sealed partial class PanelActions
         }
 
         var paths = body["value"] is JsonArray list
-            ? list.Select(x => Py.Str(x)).ToList()
+            ? list.Select(x => JsonRead.Str(x)).ToList()
             : ListSplitRegex().Split(Value(body)).ToList();
         TaskControl.AllowPaths(store, tid, paths.Where(p => p.Trim().Length > 0), cmd => _c.QueueOrApply(store, cmd), _c.Clock);
         return Done(store);
@@ -286,7 +286,7 @@ public sealed partial class PanelActions
             return Unknown();
         }
 
-        if (store.Task(tid) is not { } t || Py.AsString(t["kind"]) != "goal")
+        if (store.Task(tid) is not { } t || JsonRead.AsString(t["kind"]) != "goal")
         {
             return Error(400, L("это не цель", "this is not a goal"));
         }
@@ -296,7 +296,7 @@ public sealed partial class PanelActions
             return Error(400, L("цель уже завершена", "the goal is already finished"));
         }
 
-        if (body["value"] is not JsonValue v || Py.Int(v) is not { } n || n is < 1 or > 100 || v.TryGetValue<bool>(out _))
+        if (body["value"] is not JsonValue v || JsonRead.Int(v) is not { } n || n is < 1 or > 100 || v.TryGetValue<bool>(out _))
         {
             return Error(400, L("число кругов — от 1 до 100", "the number of rounds is 1 to 100"));
         }
@@ -315,14 +315,14 @@ public sealed partial class PanelActions
             return Error(400, L("нужны название и текст задачи", "a task title and text are needed"));
         }
 
-        var title = OneLine(Py.Truthy(value["title"]) ? Py.Str(value["title"]) : string.Empty, 200);
-        var text = (Py.Truthy(value["text"]) ? Py.Str(value["text"]) : string.Empty).Trim();
+        var title = OneLine(JsonRead.Truthy(value["title"]) ? JsonRead.Str(value["title"]) : string.Empty, 200);
+        var text = (JsonRead.Truthy(value["text"]) ? JsonRead.Str(value["text"]) : string.Empty).Trim();
         if (text.Length == 0 || text.Length > 20000)
         {
             return Error(400, L("пустой или слишком длинный текст задачи", "the task text is empty or too long"));
         }
 
-        var kind = Py.Truthy(value["kind"]) ? Py.Str(value["kind"]) : "task";
+        var kind = JsonRead.Truthy(value["kind"]) ? JsonRead.Str(value["kind"]) : "task";
         if (kind is not ("task" or "goal"))
         {
             return Error(400, L("тип задачи: task или goal", "task type: task or goal"));
@@ -331,7 +331,7 @@ public sealed partial class PanelActions
         long? goalRounds = null;
         if (kind == "goal" && value["goal_rounds"] is { } gr)
         {
-            if (gr is not JsonValue grv || Py.Int(grv) is not { } g || g is < 1 or > 100 || grv.TryGetValue<bool>(out _))
+            if (gr is not JsonValue grv || JsonRead.Int(grv) is not { } g || g is < 1 or > 100 || grv.TryGetValue<bool>(out _))
             {
                 return Error(400, L("число кругов — от 1 до 100", "the number of rounds is 1 to 100"));
             }
@@ -348,7 +348,7 @@ public sealed partial class PanelActions
         string tid;
         try
         {
-            tid = ActionTexts.TaskIdFor(store, title.Length > 0 ? title : Py.SplitLines(text)[0]);
+            tid = ActionTexts.TaskIdFor(store, title.Length > 0 ? title : TextTools.SplitLines(text)[0]);
             var raw = new JsonObject
             {
                 ["id"] = tid,

@@ -76,20 +76,20 @@ public static class LocalRoutes
         foreach (var (key, store) in projects.Stores())
         {
             var ps = projects.ProjectState(key, store);
-            var name = Py.Str(ps["name"]);
+            var name = JsonRead.Str(ps["name"]);
             names.Add(new JsonObject { ["key"] = key, ["name"] = name });
-            paused = paused || Py.Truthy(ps["paused"]);
+            paused = paused || JsonRead.Truthy(ps["paused"]);
             foreach (var t in (ps["tasks"] as JsonArray ?? []).OfType<JsonObject>())
             {
-                if (Py.Truthy(t["needs"]))
+                if (JsonRead.Truthy(t["needs"]))
                 {
-                    var needs = Py.Str(t["needs"]);
+                    var needs = JsonRead.Str(t["needs"]);
                     waiting.Add(new JsonObject
                     {
                         ["key"] = key,
                         ["project"] = name,
                         ["id"] = t["id"]?.DeepClone(),
-                        ["title"] = Py.Truthy(t["title"]) ? Py.Str(t["title"]) : string.Empty,
+                        ["title"] = JsonRead.Truthy(t["title"]) ? JsonRead.Str(t["title"]) : string.Empty,
                         ["needs"] = needs.Length > 160 ? needs[..160] : needs,
                     });
                 }
@@ -139,7 +139,7 @@ public static class LocalRoutes
 
             foreach (var u in daily["unpriced"] as JsonArray ?? [])
             {
-                unpriced.Add(Py.Str(u));
+                unpriced.Add(JsonRead.Str(u));
             }
 
             var add = daily["rows"] as JsonArray ?? [];
@@ -155,7 +155,7 @@ public static class LocalRoutes
         var names = new JsonArray();
         foreach (var (key, store) in every)
         {
-            names.Add(new JsonObject { ["key"] = key, ["name"] = Path.GetFileName(PyPath.Pure(store.Root).TrimEnd('/')) });
+            names.Add(new JsonObject { ["key"] = key, ["name"] = Path.GetFileName(RealPath.Pure(store.Root).TrimEnd('/')) });
         }
 
         return new JsonObject
@@ -176,7 +176,7 @@ public static class LocalRoutes
     {
         var p = UsageReport.Period(period);
         var every = projects.Stores().Where(s => s.Value.Initialized).ToList();
-        var names = every.Select(s => (s.Key, Name: Path.GetFileName(PyPath.Pure(s.Value.Root).TrimEnd('/')))).ToList();
+        var names = every.Select(s => (s.Key, Name: Path.GetFileName(RealPath.Pure(s.Value.Root).TrimEnd('/')))).ToList();
         var built = new List<(string Key, string Name, JsonObject Built)>();
         foreach (var ((key, store), (_, name)) in every.Zip(names))
         {
@@ -212,7 +212,7 @@ public static class LocalRoutes
             return none;
         }
 
-        var commands = (store.Config()["after_merge"] as JsonArray ?? []).Where(c => Py.Str(c).Trim().Length > 0).Count();
+        var commands = (store.Config()["after_merge"] as JsonArray ?? []).Where(c => JsonRead.Str(c).Trim().Length > 0).Count();
         if (!int.TryParse(index, System.Globalization.CultureInfo.InvariantCulture, out var i) || i >= commands)
         {
             return none;
@@ -220,7 +220,7 @@ public static class LocalRoutes
 
         var scripts = am["scripts"] as JsonArray ?? [];
         var status = i < scripts.Count && scripts[i] is JsonObject row ? row["status"]?.DeepClone() : null;
-        var path = Path.Combine(store.Runs, Py.Str(task["id"]), "after_merge", $"{i}.log");
+        var path = Path.Combine(store.Runs, JsonRead.Str(task["id"]), "after_merge", $"{i}.log");
         if (!File.Exists(path))
         {
             return (200, new JsonObject { ["text"] = string.Empty, ["truncated"] = false, ["size"] = 0, ["status"] = status, ["missing"] = true });
@@ -251,9 +251,9 @@ public static class LocalRoutes
         .Replace("__NOTE__", Lang.L(
             "Так интерфейс aiflow выглядит в чате Claude. Здесь страница заменяет чат.",
             "This is how the aiflow interface looks in the Claude chat. Here the page stands in for the chat."), StringComparison.Ordinal)
-        .Replace("__APP__", ScriptSafe(PyJson.Dumps(JsonValue.Create(appPage))), StringComparison.Ordinal)
+        .Replace("__APP__", ScriptSafe(AiflowJson.Dumps(JsonValue.Create(appPage))), StringComparison.Ordinal)
         .Replace("__VIEW__", view, StringComparison.Ordinal)
-        .Replace("__ARGS__", ScriptSafe(PyJson.Line(args)), StringComparison.Ordinal);
+        .Replace("__ARGS__", ScriptSafe(AiflowJson.Line(args)), StringComparison.Ordinal);
 
     // "</" inside a string would close the <script> of the preview page itself
     private static string ScriptSafe(string json) => json.Replace("</", "<\\/", StringComparison.Ordinal);
@@ -304,12 +304,12 @@ public static class LocalRoutes
         var byDate = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
         foreach (var r in into.OfType<JsonObject>())
         {
-            byDate[Py.Str(r["date"])] = r;
+            byDate[JsonRead.Str(r["date"])] = r;
         }
 
         foreach (var a in add.OfType<JsonObject>())
         {
-            if (!byDate.TryGetValue(Py.Str(a["date"]), out var row))
+            if (!byDate.TryGetValue(JsonRead.Str(a["date"]), out var row))
             {
                 continue;
             }

@@ -20,8 +20,8 @@ public sealed class InboxHookTests : HookCase
     {
         Put("The user amended task a: синяя кнопка");
         var output = Specific(Call("PostToolUse"));
-        Assert.Equal("PostToolUse", Py.Str(output["hookEventName"]));
-        Assert.Equal("[aiflow] The user amended task a: синяя кнопка", Py.Str(output["additionalContext"]));
+        Assert.Equal("PostToolUse", JsonRead.Str(output["hookEventName"]));
+        Assert.Equal("[aiflow] The user amended task a: синяя кнопка", JsonRead.Str(output["additionalContext"]));
         Assert.False(File.Exists(Inbox));
         Assert.Null(Call("PostToolUse")); // taken once
     }
@@ -31,8 +31,8 @@ public sealed class InboxHookTests : HookCase
     {
         Put("ещё правка");
         var answer = Call("Stop");
-        Assert.Equal("block", Py.Str(answer!["decision"]));
-        Assert.Equal("[aiflow] ещё правка", Py.Str(answer["reason"]));
+        Assert.Equal("block", JsonRead.Str(answer!["decision"]));
+        Assert.Equal("[aiflow] ещё правка", JsonRead.Str(answer["reason"]));
     }
 
     [Fact]
@@ -41,8 +41,8 @@ public sealed class InboxHookTests : HookCase
         Put("правка");
         Call("PostToolUse");
         var file = Path.Combine(Delivered, $"{SessionId}-{Now.ToUnixTimeMilliseconds()}.json");
-        var item = (JsonObject)PyJson.Read(file)!;
-        Assert.Equal(("правка", "a", "2026-12-14T10:00:00+00:00"), (Py.Str(item["text"]), Py.Str(item["task"]), Py.Str(item["at"])));
+        var item = (JsonObject)AiflowJson.Read(file)!;
+        Assert.Equal(("правка", "a", "2026-12-14T10:00:00+00:00"), (JsonRead.Str(item["text"]), JsonRead.Str(item["task"]), JsonRead.Str(item["at"])));
         Assert.Single(Directory.EnumerateFiles(Delivered));
     }
 
@@ -56,7 +56,7 @@ public sealed class InboxHookTests : HookCase
         Assert.False(Directory.Exists(Delivered));
     }
 
-    private void Put(string text) => PyJson.Write(Inbox, new JsonObject { ["task"] = "a", ["text"] = text });
+    private void Put(string text) => AiflowJson.Write(Inbox, new JsonObject { ["task"] = "a", ["text"] = text });
 
     private JsonObject? Call(string evt) => Hook("inbox", new JsonObject { ["session_id"] = SessionId, ["hook_event_name"] = evt });
 }

@@ -63,14 +63,14 @@ public sealed class OpencodeCli(string root, HostedSeams? seams = null) : Holder
     protected override JsonObject LaunchOf(JsonObject record)
     {
         var (exe, major) = Server();
-        var effort = Py.AsString(record["effort"]) is { Length: > 0 } e && (CliCatalog.Find(Tool)?.Efforts ?? []).Contains(e) ? e : null;
+        var effort = JsonRead.AsString(record["effort"]) is { Length: > 0 } e && (CliCatalog.Find(Tool)?.Efforts ?? []).Contains(e) ? e : null;
         return new JsonObject
         {
             ["serve_argv"] = ServeArgv(exe, major),
             ["cwd"] = record["cwd"]?.DeepClone(),
             ["env"] = TurnEnv(record),
-            ["model"] = Py.AsString(record["model"]) is { Length: > 0 } model ? model : null,
-            ["agent"] = Py.AsString(record["mode"]) == "plan" ? "plan" : null,
+            ["model"] = JsonRead.AsString(record["model"]) is { Length: > 0 } model ? model : null,
+            ["agent"] = JsonRead.AsString(record["mode"]) == "plan" ? "plan" : null,
             ["variant"] = effort,
             ["effort"] = effort,
             ["major"] = major,
@@ -81,7 +81,7 @@ public sealed class OpencodeCli(string root, HostedSeams? seams = null) : Holder
     public override JsonObject TurnEnv(JsonObject record)
     {
         var env = base.TurnEnv(record);
-        env[ConfigVariable] = ConfigPath(Py.Str(record["sid"]));
+        env[ConfigVariable] = ConfigPath(JsonRead.Str(record["sid"]));
         return env;
     }
 
@@ -93,7 +93,7 @@ public sealed class OpencodeCli(string root, HostedSeams? seams = null) : Holder
     protected override void Prepare(JsonObject record)
     {
         var rules = WriteRules(record, "instructions.md");
-        PyJson.Write(ConfigPath(Py.Str(record["sid"])), Config(record, rules, Seams.Aiflow()));
+        AiflowJson.Write(ConfigPath(JsonRead.Str(record["sid"])), Config(record, rules, Seams.Aiflow()));
     }
 
     /// <summary>
@@ -124,14 +124,14 @@ public sealed class OpencodeCli(string root, HostedSeams? seams = null) : Holder
 
         // the folders outside the working copy: any in the mode bypassPermissions, else the job folder and the attached ones
         List<(string Resource, string Effect)> outside = [];
-        if (Py.AsString(record["mode"]) == "bypassPermissions")
+        if (JsonRead.AsString(record["mode"]) == "bypassPermissions")
         {
             outside.Add(("*", "allow"));
         }
         else
         {
             outside.Add(("*", "deny"));
-            foreach (var folder in Dirs(record).Prepend(HostedSessions.JobDir(Py.Str(record["sid"]), Home)))
+            foreach (var folder in Dirs(record).Prepend(HostedSessions.JobDir(JsonRead.Str(record["sid"]), Home)))
             {
                 var path = Slash(Path.TrimEndingDirectorySeparator(folder));
                 outside.AddRange([(path, "allow"), (path + "/*", "allow"), (path + "/**", "allow")]);
@@ -185,7 +185,7 @@ public sealed class OpencodeCli(string root, HostedSeams? seams = null) : Holder
         File.WriteAllText(prompt, spec.Instructions.Replace("\r\n", "\n", StringComparison.Ordinal), new System.Text.UTF8Encoding(false));
         var config = ReviewerConfig(UserConfig(spec.UserEnv?.GetValueOrDefault(ConfigVariable)), spec.Agent, prompt, spec.Instructions, spec.Folders, job, major >= 2);
         var path = Path.Combine(job, "opencode.json");
-        PyJson.Write(path, config);
+        AiflowJson.Write(path, config);
         var env = new JsonObject();
         foreach (var (k, v) in spec.Env.Concat(ReviewerVariables))
         {
@@ -217,7 +217,7 @@ public sealed class OpencodeCli(string root, HostedSeams? seams = null) : Holder
 
         try
         {
-            return PyJson.Parse(File.ReadAllText(path, System.Text.Encoding.UTF8)) as JsonObject ?? [];
+            return AiflowJson.Parse(File.ReadAllText(path, System.Text.Encoding.UTF8)) as JsonObject ?? [];
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {

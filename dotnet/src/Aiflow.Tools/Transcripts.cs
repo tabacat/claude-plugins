@@ -108,7 +108,7 @@ public static partial class Transcripts
         Tools.Usage.Int(u["output_tokens"]),
         Tools.Usage.Int(u["cache_read_input_tokens"]),
         Tools.Usage.Int(u["cache_creation_input_tokens"]),
-        Tools.Usage.Int((Py.Or(u["cache_creation"], null) as JsonObject)?["ephemeral_1h_input_tokens"]),
+        Tools.Usage.Int((JsonRead.Or(u["cache_creation"], null) as JsonObject)?["ephemeral_1h_input_tokens"]),
         at);
 
     /// <summary><c>last_words</c>: the start of the session's last message: where it stopped and what it waits for.</summary>
@@ -124,18 +124,18 @@ public static partial class Transcripts
             return string.Empty;
         }
 
-        foreach (var line in Enumerable.Reverse(Py.SplitLines(tail)))
+        foreach (var line in Enumerable.Reverse(TextTools.SplitLines(tail)))
         {
-            if (!PyJson.TryParse(line, out var node) || node is not JsonObject obj || obj["message"] is not JsonObject msg
-                || Py.AsString(obj["type"]) != "assistant" || Py.Truthy(obj["isSidechain"]))
+            if (!AiflowJson.TryParse(line, out var node) || node is not JsonObject obj || obj["message"] is not JsonObject msg
+                || JsonRead.AsString(obj["type"]) != "assistant" || JsonRead.Truthy(obj["isSidechain"]))
             {
                 continue;
             }
 
             var parts = msg["content"] as JsonArray ?? [];
             var text = string.Join(" ", parts.OfType<JsonObject>()
-                .Where(b => Py.AsString(b["type"]) == "text")
-                .Select(b => Py.Truthy(b["text"]) ? Py.Str(b["text"]) : string.Empty));
+                .Where(b => JsonRead.AsString(b["type"]) == "text")
+                .Select(b => JsonRead.Truthy(b["text"]) ? JsonRead.Str(b["text"]) : string.Empty));
             text = Spaces().Replace(text, " ").Trim();
             if (text.Length > 0)
             {
@@ -316,39 +316,39 @@ public static partial class Transcripts
                     continue;
                 }
 
-                if (!PyJson.TryParse(line, out var node) || node is not JsonObject row)
+                if (!AiflowJson.TryParse(line, out var node) || node is not JsonObject row)
                 {
                     continue;
                 }
 
-                var text = new StringBuilder(Py.AsString(row["type"]) == "queue-operation" ? line : string.Empty);
-                var content = (Py.Or(row["message"], null) as JsonObject)?["content"];
-                if (Py.AsString(content) is { } said)
+                var text = new StringBuilder(JsonRead.AsString(row["type"]) == "queue-operation" ? line : string.Empty);
+                var content = (JsonRead.Or(row["message"], null) as JsonObject)?["content"];
+                if (JsonRead.AsString(content) is { } said)
                 {
                     text.Append(said);
                 }
 
                 foreach (var c in (content as JsonArray ?? []).OfType<JsonObject>())
                 {
-                    var kind = Py.AsString(c["type"]);
+                    var kind = JsonRead.AsString(c["type"]);
                     if (kind == "tool_use")
                     {
-                        var inp = Py.Or(c["input"], null) as JsonObject ?? [];
-                        var name = Py.AsString(c["name"]);
+                        var inp = JsonRead.Or(c["input"], null) as JsonObject ?? [];
+                        var name = JsonRead.AsString(c["name"]);
                         if (name == "Bash")
                         {
-                            commands[Py.Str(c["id"])] = Py.Truthy(inp["command"]) ? Py.Str(inp["command"]) : string.Empty;
+                            commands[JsonRead.Str(c["id"])] = JsonRead.Truthy(inp["command"]) ? JsonRead.Str(inp["command"]) : string.Empty;
                         }
-                        else if (name == "TaskStop" && Py.Truthy(inp["task_id"]))
+                        else if (name == "TaskStop" && JsonRead.Truthy(inp["task_id"]))
                         {
-                            done.Add(Py.Str(inp["task_id"]));
+                            done.Add(JsonRead.Str(inp["task_id"]));
                         }
                     }
                     else if (kind == "tool_result")
                     {
                         var body = c["content"] is JsonArray list
-                            ? string.Join(" ", list.OfType<JsonObject>().Select(x => Py.Truthy(x["text"]) ? Py.Str(x["text"]) : string.Empty))
-                            : Py.Truthy(c["content"]) ? Py.Str(c["content"]) : string.Empty;
+                            ? string.Join(" ", list.OfType<JsonObject>().Select(x => JsonRead.Truthy(x["text"]) ? JsonRead.Str(x["text"]) : string.Empty))
+                            : JsonRead.Truthy(c["content"]) ? JsonRead.Str(c["content"]) : string.Empty;
                         var m = BackgroundStarted().Match(body);
                         if (m.Success)
                         {
@@ -356,7 +356,7 @@ public static partial class Transcripts
                             {
                                 ["id"] = m.Groups[1].Value,
                                 ["output"] = m.Groups[2].Value,
-                                ["command"] = commands.GetValueOrDefault(Py.Str(c["tool_use_id"]), string.Empty),
+                                ["command"] = commands.GetValueOrDefault(JsonRead.Str(c["tool_use_id"]), string.Empty),
                             };
                         }
 
@@ -390,21 +390,21 @@ public static partial class Transcripts
             return false;
         }
 
-        foreach (var line in Enumerable.Reverse(Py.SplitLines(tail)))
+        foreach (var line in Enumerable.Reverse(TextTools.SplitLines(tail)))
         {
-            if (!PyJson.TryParse(line, out var node) || node is not JsonObject row || Py.Truthy(row["isSidechain"])
-                || Py.Truthy(row["isMeta"]) || Py.AsString(row["type"]) is not ("user" or "assistant") || row["message"] is not JsonObject message)
+            if (!AiflowJson.TryParse(line, out var node) || node is not JsonObject row || JsonRead.Truthy(row["isSidechain"])
+                || JsonRead.Truthy(row["isMeta"]) || JsonRead.AsString(row["type"]) is not ("user" or "assistant") || row["message"] is not JsonObject message)
             {
                 continue;
             }
 
-            if (Py.AsString(row["type"]) == "assistant")
+            if (JsonRead.AsString(row["type"]) == "assistant")
             {
-                return Py.AsString(message["stop_reason"]) is "end_turn" or "stop_sequence" && !Py.Truthy(row["isApiErrorMessage"])
+                return JsonRead.AsString(message["stop_reason"]) is "end_turn" or "stop_sequence" && !JsonRead.Truthy(row["isApiErrorMessage"])
                     && PendingBackground(sessionId).Count == 0;
             }
 
-            if (Py.AsString(message["content"]) is not { } said || !LocalCommand().IsMatch(said))
+            if (JsonRead.AsString(message["content"]) is not { } said || !LocalCommand().IsMatch(said))
             {
                 return false;
             }
@@ -418,7 +418,7 @@ public static partial class Transcripts
     {
         foreach (var key in ToolLineKeys)
         {
-            if (Py.AsString(args[key]) is not { } v || string.IsNullOrWhiteSpace(v))
+            if (JsonRead.AsString(args[key]) is not { } v || string.IsNullOrWhiteSpace(v))
             {
                 continue;
             }
@@ -472,10 +472,10 @@ public static partial class Transcripts
         var output = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
         foreach (var (aid, path) in files)
         {
-            var meta = PyJson.Read(path[..^".jsonl".Length] + ".meta.json") as JsonObject;
-            if (meta is not null && Py.Truthy(meta["toolUseId"]))
+            var meta = AiflowJson.Read(path[..^".jsonl".Length] + ".meta.json") as JsonObject;
+            if (meta is not null && JsonRead.Truthy(meta["toolUseId"]))
             {
-                output[Py.Str(meta["toolUseId"])] = new JsonObject { ["agent"] = aid, ["type"] = meta["agentType"]?.DeepClone() };
+                output[JsonRead.Str(meta["toolUseId"])] = new JsonObject { ["agent"] = aid, ["type"] = meta["agentType"]?.DeepClone() };
             }
         }
 
@@ -494,7 +494,7 @@ public static partial class Transcripts
         if (Sessions.HostedSessions.ToolOf(sessionId) is not null)
         {
             var hosted = Sessions.HostedSessions.Conversation(sessionId!);
-            return (Py.Last(hosted, limit), hosted.Count);
+            return (TextTools.Last(hosted, limit), hosted.Count);
         }
 
         if (Path(sessionId) is not { } path)
@@ -505,7 +505,7 @@ public static partial class Transcripts
         try
         {
             var output = TranscriptFile(path, SubagentCalls(SubagentFiles([sessionId, .. related ?? []])));
-            return (Py.Last(output, limit), output.Count);
+            return (TextTools.Last(output, limit), output.Count);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -528,7 +528,7 @@ public static partial class Transcripts
         try
         {
             var output = TranscriptFile(path);
-            return (Py.Last(output, limit), output.Count, true);
+            return (TextTools.Last(output, limit), output.Count, true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -733,51 +733,51 @@ public static partial class Transcripts
         var output = new List<JsonObject>();
         foreach (var line in ReadLines(path))
         {
-            if (!PyJson.TryParse(line, out var node) || node is not JsonObject obj)
+            if (!AiflowJson.TryParse(line, out var node) || node is not JsonObject obj)
             {
                 continue;
             }
 
-            var kind = Py.AsString(obj["type"]);
-            if (kind is not ("user" or "assistant") || Py.Truthy(obj["isMeta"])
-                || Py.Or(obj["message"], new JsonObject()) is not JsonObject msg)
+            var kind = JsonRead.AsString(obj["type"]);
+            if (kind is not ("user" or "assistant") || JsonRead.Truthy(obj["isMeta"])
+                || JsonRead.Or(obj["message"], new JsonObject()) is not JsonObject msg)
             {
                 continue;
             }
 
             var at = obj["timestamp"];
             var content = msg["content"];
-            IEnumerable<JsonNode?> parts = Py.AsString(content) is { } said
+            IEnumerable<JsonNode?> parts = JsonRead.AsString(content) is { } said
                 ? [new JsonObject { ["type"] = "text", ["text"] = said }]
                 : content as JsonArray ?? [];
             foreach (var part in parts.OfType<JsonObject>())
             {
-                var type = Py.AsString(part["type"]);
-                if (type == "text" && Py.Truthy(part["text"]) && Py.Str(part["text"]).Trim().Length > 0)
+                var type = JsonRead.AsString(part["type"]);
+                if (type == "text" && JsonRead.Truthy(part["text"]) && JsonRead.Str(part["text"]).Trim().Length > 0)
                 {
                     output.Add(new JsonObject
                     {
                         ["who"] = kind == "user" ? "user" : "assistant",
                         ["at"] = at?.DeepClone(),
-                        ["text"] = Cut(Py.Str(part["text"]).Trim()),
+                        ["text"] = Cut(JsonRead.Str(part["text"]).Trim()),
                     });
                 }
                 else if (type == "tool_use" && kind == "assistant")
                 {
                     var args = part["input"] as JsonObject ?? [];
-                    var name = Py.Truthy(part["name"]) ? Py.Str(part["name"]) : "?";
-                    if (name == "SubagentHandback" && Py.Truthy(args["message"]) && Py.Str(args["message"]).Trim().Length > 0)
+                    var name = JsonRead.Truthy(part["name"]) ? JsonRead.Str(part["name"]) : "?";
+                    if (name == "SubagentHandback" && JsonRead.Truthy(args["message"]) && JsonRead.Str(args["message"]).Trim().Length > 0)
                     {
                         // the subagent's answer to the main session is in the argument of the call, not in a text
-                        output.Add(new JsonObject { ["who"] = "assistant", ["at"] = at?.DeepClone(), ["text"] = Cut(Py.Str(args["message"]).Trim()) });
+                        output.Add(new JsonObject { ["who"] = "assistant", ["at"] = at?.DeepClone(), ["text"] = Cut(JsonRead.Str(args["message"]).Trim()) });
                         continue;
                     }
 
                     JsonObject? sub = null;
-                    calls?.TryGetValue(Py.Truthy(part["id"]) ? Py.Str(part["id"]) : string.Empty, out sub);
-                    if (name is "Agent" or "Task" && (sub is not null || Py.Truthy(args["subagent_type"])))
+                    calls?.TryGetValue(JsonRead.Truthy(part["id"]) ? JsonRead.Str(part["id"]) : string.Empty, out sub);
+                    if (name is "Agent" or "Task" && (sub is not null || JsonRead.Truthy(args["subagent_type"])))
                     {
-                        name = $"{name} {Py.Str(Py.Or(sub?["type"], args["subagent_type"]))}";
+                        name = $"{name} {JsonRead.Str(JsonRead.Or(sub?["type"], args["subagent_type"]))}";
                     }
 
                     var m = new JsonObject { ["who"] = "tool", ["at"] = at?.DeepClone(), ["text"] = ToolLine(name, args) };
