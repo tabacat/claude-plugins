@@ -10,7 +10,7 @@ import { boardRepaint, setHTML } from "./render.js";
 import { conLog } from "./conlog.js";
 import { CON, CON_DOCK_KEY, CON_EXT, CON_HOME, CON_KEY, CON_NARROW, CON_OFF, CON_WIDE, conAction, conAdd, conCheck, conClaim, conConnect, conDropWs, conFit, conHeld, conIcon, conKey, conOpen, conOut, conOutAdd, conOutDrop, conOutSet, conSave, conShow, conTab, conTrustWatch } from "./console.js";
 import { conMenuInit } from "./console-menu.js";
-import { chatBindTab, chatInfo, chatPaint } from "./chat.js";
+import { chatBindTab, chatInfo, chatPaint, chatPeek, chatShow } from "./chat.js";
 
 // Сессия вкладки задачи из session_steps: сессия Claude (или ревью opencode) с sid вкладки
 export function conItemOf(c) {
@@ -197,7 +197,11 @@ export function conPaint() {
     + (CON.wide ? `<button type="button" class="cbtn" data-cact="wide">${T("Вернуть доску", "Bring the board back")}</button>` : ""));
   for (const x of CON.tabs) {
     if (x.el) x.el.hidden = x !== c || x.kind === "chat";
-    if (x.chat) x.chat.el.hidden = x !== c || x.kind !== "chat";
+    if (x.chat) {
+      const on = x === c && x.kind === "chat";
+      x.chat.el.hidden = !on;
+      chatShow(x, on);
+    }
   }
   $("clog").classList.toggle("chat", !!c && c.kind === "chat");
   if (!c) conShownKey = null;
@@ -334,6 +338,7 @@ export function conTick() {
     } else conFollow(c, t);
   }
   conPaint();
+  for (const c of CON.tabs) chatPeek(c, conPaint);  // после отрисовки: известно, какой чат показан и держит поток сам
 }
 // Консоль шла, а служба перезапустилась (обновление приложения) и её терминала больше нет: вкладка один раз открывает
 // свою сессию снова, не меняя активную вкладку. Чат координатора и ревью opencode открываются всегда, консоль

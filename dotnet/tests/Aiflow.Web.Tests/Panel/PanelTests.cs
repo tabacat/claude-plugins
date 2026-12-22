@@ -1068,6 +1068,149 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains("coordinator: () => T(\"Координатор\", \"Coordinator\")", PanelFiles.Read("js/dialogs.js"), StringComparison.Ordinal);
     }
 
+    // a module without its imports and exports: the script around it gives the fakes of what it imports
+    private static string Module(string name) => System.Text.RegularExpressions.Regex.Replace(
+        System.Text.RegularExpressions.Regex.Replace(PanelFiles.Read(name).ReplaceLineEndings("\n"), @"(?m)^import .*$", string.Empty),
+        "(?m)^export ", string.Empty);
+
+    // chat.js with a fake service: `asked` holds the history requests to answer, `live()` counts the open streams
+    private static JsonNode Chat(string script) => Node("""
+        const T = (ru, en) => en, TOKEN = "t", closeContext = () => {}, contextState = () => ({}), staleToken = () => {};
+        const node = () => ({ dataset: {}, append() {}, remove() {}, addEventListener() {}, querySelector: node });
+        const document = { createElement: node }, $ = node, requestAnimationFrame = () => 0;
+        const asked = [], streams = [], live = () => streams.filter(s => s.open).length;
+        const api = (method, path) => new Promise((ok, fail) => asked.push({ path, ok: (events, status) => ok({ data: { events, status } }), fail }));
+        class EventSource {
+          constructor(url) { Object.assign(this, { url, open: true, on: {} }); streams.push(this); }
+          addEventListener(name, f) { this.on[name] = f; }
+          send(name, data) { if (this.open) this.on[name]({ data: JSON.stringify(data) }); }
+          close() { this.open = false; }
+        }
+        const settle = () => new Promise(r => setImmediate(r));
+        const tab = (sid) => ({ sid, kind: "chat" });
+        const idle = { status: "idle" };
+
+        """ + Module("js/chat.js") + """
+
+        chatPaint = () => {};
+        (async () => {
+        """ + script + """
+
+        })().then(out => { process.stdout.write(JSON.stringify(out)); process.exit(0); });
+        """, new JsonArray());
+
+    [Fact]
+    public void Only_the_chat_tab_on_screen_holds_an_event_stream()
+    {
+        var result = Chat("""
+            const tabs = Array.from({ length: 8 }, (_, i) => tab("s" + i));
+            for (const c of tabs) chatStart(c);
+            chatShow(tabs[0], true);
+            for (const a of asked) a.ok([{ seq: 5, kind: "text" }], idle);
+            await settle();
+            const restored = live();
+            chatShow(tabs[0], false);
+            const hidden = live();
+            chatShow(tabs[1], true);
+            return { restored, hidden, switched: live(), url: streams.at(-1).url, histories: asked.length };
+            """);
+
+        Assert.Equal((1, 0, 1), (result["restored"]!.GetValue<int>(), result["hidden"]!.GetValue<int>(), result["switched"]!.GetValue<int>()));
+        // the tab shown again goes on from its last event, without the history
+        Assert.StartsWith("/api/session/s1/events?after=5&", result["url"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.Equal(8, result["histories"]!.GetValue<int>());
+        // the page paints which tab is on screen, and refreshes the others with each state
+        var page = PanelFiles.Read("js/console-panel.js");
+        Assert.Contains("chatShow(x, on);", page, StringComparison.Ordinal);
+        Assert.Contains("for (const c of CON.tabs) chatPeek(c, conPaint);", page, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_background_chat_tab_learns_its_status_and_lets_the_stream_go()
+    {
+        var result = Chat("""
+            const c = tab("s");
+            let changed = 0;
+            const peek = () => chatPeek(c, () => changed++);
+            chatStart(c);
+            asked[0].ok([], idle);
+            await settle();
+            peek();
+            peek();
+            const opened = live();
+            streams[0].send("event", { seq: 1, kind: "ask", id: "a" });
+            streams[0].send("session", { status: "waiting" });
+            const after = live();
+            peek();
+            streams[1].send("session", { status: "waiting" });
+            chatShow(c, true);
+            peek();
+            return { opened, after, changed, status: c.chat.status.status, events: c.chat.events.size, streams: streams.length, shown: live() };
+            """);
+
+        Assert.Equal((1, 0), (result["opened"]!.GetValue<int>(), result["after"]!.GetValue<int>()));
+        Assert.Equal(("waiting", 1, 1), (result["status"]!.GetValue<string>(), result["events"]!.GetValue<int>(), result["changed"]!.GetValue<int>()));
+        Assert.Equal((3, 1), (result["streams"]!.GetValue<int>(), result["shown"]!.GetValue<int>()));
+    }
+
+    [Theory]
+    // the same session again after a stop, and a tab closed and opened: the first history answers late
+    [InlineData("chatStop(c); chatStart(c);")]
+    [InlineData("chatStop(c, true); chatStart(c); chatShow(c, true);")]
+    // another session and back
+    [InlineData("c.sid = 'b'; chatStart(c); c.sid = 'a'; chatStart(c);")]
+    public void A_late_history_opens_no_second_stream(string again)
+    {
+        var result = Chat($$"""
+            const c = tab("a");
+            chatStart(c);
+            chatShow(c, true);
+            {{again}}
+            for (const a of asked) a.ok([], idle);
+            await settle();
+            const open = live();
+            chatStop(c);
+            return { asked: asked.length, open, left: live() };
+            """);
+
+        Assert.True(result["asked"]!.GetValue<int>() > 1);
+        Assert.Equal((1, 0), (result["open"]!.GetValue<int>(), result["left"]!.GetValue<int>()));
+    }
+
+    [Theory]
+    // requests 1, 2, 3 in the order of their answers ("!" fails): what is drawn, and whether the page is offline at the end
+    [InlineData("1 2 3", "1 2 3", false)]
+    [InlineData("2 1 3", "2 3", false)]
+    [InlineData("3 1! 2", "3", false)]
+    [InlineData("3! 1 2", "", true)]
+    public void An_old_state_never_replaces_a_newer_one(string answers, string drawn, bool offline)
+    {
+        var result = Node("""
+            const S = { last: null }, requests = [], drawn = [];
+            let off = false;
+            const api = () => new Promise((ok, fail) => requests.push({ ok, fail }));
+            const selecting = () => false, psFoldersState = () => {}, syncPulse = () => {}, checkPendingOpen = () => {};
+            const render = (s) => { S.last = s; drawn.push(s.n); };
+
+            """ + Module("js/load.js") + """
+
+            hideOffline = () => { off = false; };
+            showOffline = () => { off = true; };
+            bootFailed = () => {};
+            (async () => {
+              load(); load(); load();
+              for (const a of input[0].split(" ")) {
+                const n = parseInt(a, 10);
+                if (a.endsWith("!")) requests[n - 1].fail(new Error("down")); else requests[n - 1].ok({ data: { n, projects: [] } });
+                await new Promise(r => setImmediate(r));
+              }
+              process.stdout.write(JSON.stringify({ drawn: drawn.join(" "), off }));
+            })();
+            """, new JsonArray(answers));
+
+        Assert.Equal((drawn, offline), (result["drawn"]!.GetValue<string>(), result["off"]!.GetValue<bool>()));
+    }
+
     [Fact]
     public void The_chat_footer_opens_the_context_window_with_the_compaction_threshold()
     {
@@ -1128,7 +1271,7 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains("<code>aiflow status</code>", load, StringComparison.Ordinal);
         Assert.Contains("if (e.target.closest(\"#offretry\")) return loadStamped();", version, StringComparison.Ordinal);
         // the way back needs no reload: an answer hides the banner, then the board is painted from it
-        Assert.Matches(@"const s = \(await api\(""GET"", ""/api/state""\)\)\.data;\s*hideOffline\(\);", load);
+        Assert.Matches(@"const s = \(await api\(""GET"", ""/api/state""\)\)\.data;\s*if \(late\(\)\) return;\s*hideOffline\(\);", load);
         Assert.Contains("showOffline(e.status ? e.message : \"\", !e.status);", load, StringComparison.Ordinal);
         // data already shown: the board is not reset, the banner carries the time of the last data and a countdown; the
         // board, the right column, the rail and (as the task asks) the project list are dimmed, the banner is not
