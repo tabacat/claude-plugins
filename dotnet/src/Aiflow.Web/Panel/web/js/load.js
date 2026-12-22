@@ -60,9 +60,15 @@ function hideOffline() {
   $("offline").hidden = true;
 }
 
+// Запросы состояния идут внахлёст (опрос, /api/wait, фокус окна, действия). Ответ, который пришёл после ответа на более
+// новый запрос, устарел: он не рисуется и баннер не трогает
+let asked = 0, answered = 0;
 export async function load() {
+  const n = ++asked;
+  const late = () => n < answered || (answered = n, false);
   try {
     const s = (await api("GET", "/api/state")).data;
+    if (late()) return;
     hideOffline();
     if (s.lang && s.lang !== S.LANG) {  // язык сменили: в этой панели, в другой вкладке или командой
       applyLang(s.lang);
@@ -71,6 +77,7 @@ export async function load() {
       if (S.psKey) { psTitle(); loadSettings(true); }  // тексты окна настроек — на новом языке, правки остаются
     }
     if (selecting()) { S.pendingState = s; return; }
+    S.pendingState = null;  // отложенное на время выделения состояние старше этого
     const merged = lastMerged(S.last, s);
     render(s);
     psFoldersState();  // окно настроек открыто: статусы папок в карточках — по новому состоянию
@@ -80,7 +87,7 @@ export async function load() {
     // сессии подтягиваются в фоне: пока их нет, спросить ещё раз через секунду
     if ((s.projects || []).some(p => p.sessions_loading)) setTimeout(load, 1000);
   } catch (e) {
-    if (e.silent) return;
+    if (e.silent || late()) return;
     // ответ с ошибкой (на сервере — например, 403: пользователь не в разрешённой группе) — его текст
     showOffline(e.status ? e.message : "", !e.status);
     if (!S.last) bootFailed();
