@@ -4,10 +4,10 @@ using Aiflow.Tools;
 
 namespace Aiflow.Testing;
 
-/// <summary><c>FakeGH</c> of <c>tests/helpers.py</c>: PRs in memory in the form <c>gh pr view --json</c> gives them.</summary>
+/// <summary>GitHub for the tests: PRs in memory in the form <c>gh pr view --json</c> gives them.</summary>
 public sealed class FakeGh : IGh
 {
-    /// <summary><c>PLAN</c> of <c>tests/helpers.py</c>: the default PR body.</summary>
+    /// <summary>The default PR body.</summary>
     public const string Plan = "<!-- ai-plan v1 -->\n## Цель и границы\nплан";
 
     public Dictionary<int, JsonObject> Prs { get; } = [];
@@ -17,7 +17,7 @@ public sealed class FakeGh : IGh
 
     public JsonObject? PushRun { get; set; }
 
-    /// <summary>push_runs: the last run of each workflow that runs on push.</summary>
+    /// <summary>The answer of <see cref="PushRuns"/>: the last run of each workflow that runs on push.</summary>
     public List<JsonObject> Runs { get; set; } = [];
 
     /// <summary>gh run list did not answer.</summary>
@@ -38,7 +38,7 @@ public sealed class FakeGh : IGh
 
     public List<IReadOnlyList<string>> Calls { get; } = [];
 
-    /// <summary>The requests of lines_batch.</summary>
+    /// <summary>The requests of <see cref="LinesBatch"/>.</summary>
     public List<List<int>> Batches { get; } = [];
 
     /// <summary>GitHub does not answer.</summary>
@@ -60,7 +60,6 @@ public sealed class FakeGh : IGh
 
     public string FailLog { get; set; } = "FAIL Tests.Login_is_limited";
 
-    /// <summary><c>add_pr</c>.</summary>
     public JsonObject AddPr(int n, string tid, string body = Plan, bool draft = false, string state = "OPEN",
         string? branch = null, IEnumerable<string>? files = null)
     {
@@ -190,7 +189,7 @@ public sealed class FakeGh : IGh
 
     public string RepoUrl() => "https://example.test/o/r";
 
-    /// <summary><c>labels</c>: the label names of a PR.</summary>
+    /// <summary>The label names of a PR.</summary>
     public HashSet<string> Labels(int number) =>
         [.. ((JsonArray)Prs[number]["labels"]!).Select(x => JsonRead.Str(x?["name"]))];
 }
