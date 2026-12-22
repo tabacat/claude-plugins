@@ -16,7 +16,7 @@ public sealed class SessionMeterTests : IDisposable
         SessionMeter.Measure(sid, model, window, Prices.Table(), Prices.Windows());
 
     private static string Msg(string id, string model, long input, long output, long read = 0, long write = 0) =>
-        PyJson.Line(new JsonObject
+        AiflowJson.Line(new JsonObject
         {
             ["type"] = "assistant",
             ["timestamp"] = "2026-12-14T10:00:00Z",
@@ -81,7 +81,7 @@ public sealed class SessionMeterTests : IDisposable
     {
         Assert.Equal(new SessionMeta(null, null, null), Measure("nothing"));
         Transcripts.ForgetCaches(); // the file index is scanned once in a few seconds
-        _env.Transcript("m5.jsonl", PyJson.Line(new JsonObject { ["type"] = "user", ["message"] = new JsonObject { ["content"] = "hi" } }) + "\n");
+        _env.Transcript("m5.jsonl", AiflowJson.Line(new JsonObject { ["type"] = "user", ["message"] = new JsonObject { ["content"] = "hi" } }) + "\n");
         Assert.Equal(new SessionMeta(null, null, null), Measure("m5"));
     }
 
@@ -190,7 +190,7 @@ public sealed class SessionMeterTests : IDisposable
     [Fact]
     public void OwnWindowsFromTheConfigWinByTheLongestPrefix()
     {
-        PyJson.Write(Path.Combine(_env.AiflowHome, "config.json"), PyJson.Parse("""{"context_windows": {"claude-sonnet-5-5": 500000}}"""));
+        AiflowJson.Write(Path.Combine(_env.AiflowHome, "config.json"), AiflowJson.Parse("""{"context_windows": {"claude-sonnet-5-5": 500000}}"""));
         _env.Transcript("m7.jsonl", Msg("a", "claude-sonnet-5-5", 100_000, 0) + "\n");
         Assert.Equal(20, Measure("m7").Context);
     }

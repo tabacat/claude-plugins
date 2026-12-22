@@ -72,9 +72,9 @@ public static class ClaudeUsage
         try
         {
             var path = CredentialsPath(configDir);
-            if (!File.Exists(path) || PyJson.Read(path) is not JsonObject file
+            if (!File.Exists(path) || AiflowJson.Read(path) is not JsonObject file
                 || file["claudeAiOauth"] is not JsonObject oauth
-                || Py.AsString(oauth["accessToken"]) is not { Length: > 0 } token)
+                || JsonRead.AsString(oauth["accessToken"]) is not { Length: > 0 } token)
             {
                 return null;
             }
@@ -142,7 +142,7 @@ public static class ClaudeUsage
     /// </summary>
     public static IReadOnlyList<LimitWindowData>? Parse(string body)
     {
-        if (!PyJson.TryParse(body, out var node) || node is not JsonObject usage
+        if (!AiflowJson.TryParse(body, out var node) || node is not JsonObject usage
             || (!usage.ContainsKey("five_hour") && !usage.ContainsKey("seven_day")))
         {
             return null;
@@ -161,7 +161,7 @@ public static class ClaudeUsage
                 return null;
             }
 
-            var resets = w["resets_at"] is null ? null : Time.ParseIso(Py.AsString(w["resets_at"]));
+            var resets = w["resets_at"] is null ? null : Time.ParseIso(JsonRead.AsString(w["resets_at"]));
             windows.Add(new LimitWindowData(id, used, resets));
         }
 

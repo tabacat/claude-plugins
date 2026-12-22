@@ -15,7 +15,7 @@ public sealed class LimitPauseCommandTests : ProjectCase
 
         Tick();
 
-        var until = Time.ParseIso(Py.AsString(Pauses()["rate_limit"]!["until"]))!.Value;
+        var until = Time.ParseIso(JsonRead.AsString(Pauses()["rate_limit"]!["until"]))!.Value;
         Assert.Equal(reset.AddMinutes(2), until, TimeSpan.FromSeconds(2));
     }
 

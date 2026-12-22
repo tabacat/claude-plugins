@@ -21,7 +21,7 @@ public static class HolderChannel
     /// <summary>Sends <paramref name="command"/> to the holder of <paramref name="record"/>; its reply, or <c>{ok: false, error}</c>.</summary>
     public static JsonObject Call(JsonObject record, JsonObject command, int timeoutMs = 15_000)
     {
-        if (record["holder"] is not JsonObject holder || Py.AsString(holder["channel"]) is not { Length: > 0 } channel)
+        if (record["holder"] is not JsonObject holder || JsonRead.AsString(holder["channel"]) is not { Length: > 0 } channel)
         {
             return Failure(Lang.L("у сессии нет держателя", "the session has no holder"));
         }

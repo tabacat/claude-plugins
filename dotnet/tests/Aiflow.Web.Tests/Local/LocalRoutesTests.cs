@@ -55,7 +55,7 @@ public sealed class LocalRoutesTests() : LocalCase("en"), IDisposable
 
     private static void Save(Store store, JsonObject task)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(store.TaskPath(Py.Str(task["id"])))!);
+        Directory.CreateDirectory(Path.GetDirectoryName(store.TaskPath(JsonRead.Str(task["id"])))!);
         store.SaveTask(task);
     }
 
@@ -155,7 +155,7 @@ public sealed class LocalRoutesTests() : LocalCase("en"), IDisposable
         {
             Save(p.Store, NewTask("a", "in_progress"));
             Directory.CreateDirectory(Path.Combine(p.Store.Runs, "a"));
-            PyJson.Write(Path.Combine(p.Store.Runs, "a", "reviewer.json"), new JsonObject
+            AiflowJson.Write(Path.Combine(p.Store.Runs, "a", "reviewer.json"), new JsonObject
             {
                 ["runs"] = new JsonArray(new JsonObject
                 {
@@ -226,9 +226,9 @@ public sealed class LocalRoutesTests() : LocalCase("en"), IDisposable
     public async Task Script_log_needs_the_panel_token_and_gives_the_end_of_the_log()
     {
         var cfgPath = Path.Combine(_one.Root, ".aiflow", "config.json");
-        var cfg = PyJson.Read(cfgPath) as JsonObject ?? [];
+        var cfg = AiflowJson.Read(cfgPath) as JsonObject ?? [];
         cfg["after_merge"] = new JsonArray("deploy", "notify");
-        PyJson.Write(cfgPath, cfg);
+        AiflowJson.Write(cfgPath, cfg);
         Save(_one.Store, NewTask("a", "merged", new JsonObject
         {
             ["after_merge"] = new JsonObject

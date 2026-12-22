@@ -1,97 +1,16 @@
 using System.Globalization;
-using System.Numerics;
 using System.Text;
-using System.Text.Json;
-using System.Text.Json.Nodes;
 
 namespace Aiflow.Core;
 
-/// <summary>
-/// Python semantics the engine relies on when it reads JSON values: truthiness, <c>str()</c>, <c>int()</c>,
-/// <c>repr()</c> of a string, <c>str.splitlines()</c>, ordinal <c>sorted()</c>. The ported code calls these where
-/// the Python code writes <c>x or y</c>, <c>str(x)</c> or <c>int(x)</c>.
-/// </summary>
-public static class Py
+/// <summary>Text helpers with fixed rules: quoting, lines, the last items, code point order, close matches.</summary>
+public static class TextTools
 {
     private const char LineSeparator = (char)0x2028;
     private const char ParagraphSeparator = (char)0x2029;
 
-    /// <summary><c>bool(x)</c>: <c>None</c>, <c>false</c>, <c>0</c>, <c>""</c>, <c>[]</c> and <c>{}</c> are false.</summary>
-    public static bool Truthy(JsonNode? node) => node switch
-    {
-        null => false,
-        JsonObject o => o.Count > 0,
-        JsonArray a => a.Count > 0,
-        JsonValue v => v.GetValueKind() switch
-        {
-            JsonValueKind.True => true,
-            JsonValueKind.False => false,
-            JsonValueKind.Null => false,
-            JsonValueKind.String => v.GetValue<string>().Length > 0,
-            JsonValueKind.Number => Number(v) != 0,
-            _ => true,
-        },
-        _ => true,
-    };
-
-    /// <summary><c>x or fallback</c>.</summary>
-    public static JsonNode? Or(JsonNode? node, JsonNode? fallback) => Truthy(node) ? node : fallback;
-
-    /// <summary>The string value, or null when the node is not a JSON string.</summary>
-    public static string? AsString(JsonNode? node) =>
-        node is JsonValue v && v.GetValueKind() == JsonValueKind.String ? v.GetValue<string>() : null;
-
-    /// <summary><c>str(x)</c> of a JSON value: <c>None</c>, <c>True</c>, numbers as Python prints them.</summary>
-    public static string Str(JsonNode? node) => node switch
-    {
-        null => "None",
-        JsonValue v => v.GetValueKind() switch
-        {
-            JsonValueKind.String => v.GetValue<string>(),
-            JsonValueKind.True => "True",
-            JsonValueKind.False => "False",
-            JsonValueKind.Null => "None",
-            JsonValueKind.Number => PyJson.NumberText(v),
-            _ => v.ToJsonString(),
-        },
-        _ => PyJson.Line(node),
-    };
-
-    /// <summary><c>int(x)</c>: integers, floats (truncated), bools and strings of an integer; null when Python raises.</summary>
-    public static long? Int(JsonNode? node)
-    {
-        if (node is not JsonValue v)
-        {
-            return null;
-        }
-
-        switch (v.GetValueKind())
-        {
-            case JsonValueKind.True:
-                return 1;
-            case JsonValueKind.False:
-                return 0;
-            case JsonValueKind.Number:
-                var text = PyJson.NumberText(v);
-                if (long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var whole))
-                {
-                    return whole;
-                }
-
-                var d = Number(v);
-                return double.IsFinite(d) && Math.Abs(d) < 9.2e18 ? (long)Math.Truncate(d) : null;
-            case JsonValueKind.String:
-                var s = v.GetValue<string>().Trim().Replace("_", string.Empty, StringComparison.Ordinal);
-                return long.TryParse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var parsed)
-                    ? parsed
-                    : null;
-            default:
-                return null;
-        }
-    }
-
     /// <summary><c>repr(s)</c> of a string: single quotes unless the text has a single quote and no double one.</summary>
-    public static string Repr(string s)
+    public static string Quoted(string s)
     {
         var quote = s.Contains('\'') && !s.Contains('"') ? '"' : '\'';
         var sb = new StringBuilder(s.Length + 2).Append(quote);
@@ -215,138 +134,6 @@ public static class Py
             .Take(n)
             .Select(r => r.Word)
             .ToList();
-    }
-
-    /// <summary><c>float(x)</c> of a JSON value: numbers, bools and number strings; null when Python raises.</summary>
-    public static double? Float(JsonNode? node)
-    {
-        if (node is not JsonValue v)
-        {
-            return null;
-        }
-
-        switch (v.GetValueKind())
-        {
-            case JsonValueKind.True:
-                return 1;
-            case JsonValueKind.False:
-                return 0;
-            case JsonValueKind.Number:
-                return double.Parse(PyJson.NumberText(v), NumberStyles.Float, CultureInfo.InvariantCulture);
-            case JsonValueKind.String:
-                var s = v.GetValue<string>().Trim().Replace("_", string.Empty, StringComparison.Ordinal);
-                return s.ToLowerInvariant() switch
-                {
-                    "inf" or "+inf" or "infinity" or "+infinity" => double.PositiveInfinity,
-                    "-inf" or "-infinity" => double.NegativeInfinity,
-                    "nan" or "+nan" or "-nan" => double.NaN,
-                    _ => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null,
-                };
-            default:
-                return null;
-        }
-    }
-
-    /// <summary>
-    /// <c>f"{x:.{digits}f}"</c>: fixed-point text of the exact binary value, a tie goes to the even last digit, the
-    /// point is always <c>.</c>, whatever the current culture is. <c>nan</c>, <c>inf</c> and <c>-inf</c> as Python prints them.
-    /// </summary>
-    public static string Fixed(double x, int digits)
-    {
-        if (double.IsNaN(x))
-        {
-            return "nan";
-        }
-
-        if (double.IsInfinity(x))
-        {
-            return x > 0 ? "inf" : "-inf";
-        }
-
-        ArgumentOutOfRangeException.ThrowIfNegative(digits);
-        var bits = BitConverter.DoubleToInt64Bits(x);
-        var exponent = (int)((bits >> 52) & 0x7FF);
-        var mantissa = bits & 0xFFFFFFFFFFFFFL;
-        if (exponent == 0)
-        {
-            exponent = 1;
-        }
-        else
-        {
-            mantissa |= 1L << 52;
-        }
-
-        // |x| = mantissa × 2^exponent, exactly
-        exponent -= 1075;
-        var numerator = new BigInteger(mantissa) * BigInteger.Pow(10, digits);
-        var denominator = BigInteger.One;
-        if (exponent >= 0)
-        {
-            numerator <<= exponent;
-        }
-        else
-        {
-            denominator <<= -exponent;
-        }
-
-        var quotient = BigInteger.DivRem(numerator, denominator, out var rest);
-        var tie = (rest * 2).CompareTo(denominator);
-        if (tie > 0 || (tie == 0 && !quotient.IsEven))
-        {
-            quotient += 1;
-        }
-
-        var text = quotient.ToString(CultureInfo.InvariantCulture);
-        if (digits > 0)
-        {
-            text = text.PadLeft(digits + 1, '0');
-            text = text[..^digits] + "." + text[^digits..];
-        }
-
-        return (bits < 0 ? "-" : string.Empty) + text;
-    }
-
-    /// <summary><c>round(x, digits)</c> of a float: the exact binary value rounded half to even; a float again.</summary>
-    public static double Round(double x, int digits) =>
-        double.IsFinite(x) ? double.Parse(Fixed(x, digits), NumberStyles.Float, CultureInfo.InvariantCulture) : x;
-
-    /// <summary><c>round(x)</c> of a float: an integer, a tie goes to the even one.</summary>
-    public static long RoundInt(double x) => (long)Math.Round(x, MidpointRounding.ToEven);
-
-    /// <summary>A JSON number as a double, whether it was parsed or created from a CLR value.</summary>
-    internal static double Number(JsonValue v)
-    {
-        if (v.TryGetValue<JsonElement>(out var e))
-        {
-            return e.TryGetDouble(out var parsed) ? parsed : double.Parse(e.GetRawText(), CultureInfo.InvariantCulture);
-        }
-
-        if (v.TryGetValue<double>(out var d))
-        {
-            return d;
-        }
-
-        if (v.TryGetValue<long>(out var l))
-        {
-            return l;
-        }
-
-        if (v.TryGetValue<int>(out var i))
-        {
-            return i;
-        }
-
-        if (v.TryGetValue<float>(out var f))
-        {
-            return f;
-        }
-
-        if (v.TryGetValue<decimal>(out var m))
-        {
-            return (double)m;
-        }
-
-        return double.Parse(v.ToJsonString(), CultureInfo.InvariantCulture);
     }
 
     private static bool IsLineBreak(char c) =>

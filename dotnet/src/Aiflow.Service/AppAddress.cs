@@ -66,7 +66,7 @@ public sealed class AppAddress(ServiceSeams seams, Func<string> panelBase, Panel
 
     // the pid of service.json of the running service, or null
     private static int? RunningPid() =>
-        ServiceState.Info() is { } data && Py.Int(data["pid"]) is long pid and > 0 and <= int.MaxValue ? (int)pid : null;
+        ServiceState.Info() is { } data && JsonRead.Int(data["pid"]) is long pid and > 0 and <= int.MaxValue ? (int)pid : null;
 
     /// <summary>
     /// <c>open_url</c>: handles the address. → the exit code: 0 done, 1 failed (also: the service has no panel, or the
@@ -153,12 +153,12 @@ public sealed class AppAddress(ServiceSeams seams, Func<string> panelBase, Panel
         if (forTask.Done is { } text)
         {
             IReadOnlyList<(string Label, string Url)> buttons = [];
-            if (Py.Truthy(data["undo"]))
+            if (JsonRead.Truthy(data["undo"]))
             {
                 buttons =
                 [
                     (Lang.L("Отменить", "Cancel"), $"{ToastTexts.AppScheme}://undo?id={Quote(tid)}&project={Quote(project)}"
-                        + $"&cid={Quote(Py.Str(data["undo"]))}&k={Quote(token())}"),
+                        + $"&cid={Quote(JsonRead.Str(data["undo"]))}&k={Quote(token())}"),
                 ];
             }
 

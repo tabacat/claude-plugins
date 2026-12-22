@@ -122,7 +122,7 @@ public sealed class TranscriptUsageCacheTests : IDisposable
 
         Assert.Equal(("x", "t"), (message.Model, message.At));
         Assert.Equal("""{"input": 1, "output": 2, "cache_read": 3, "cache_write": 4, "cache_write_1h": 5}""",
-            PyJson.Line(message.Usage()));
+            AiflowJson.Line(message.Usage()));
     }
 
     private static string Line(string id, long input) =>

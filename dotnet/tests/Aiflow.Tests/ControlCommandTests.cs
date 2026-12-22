@@ -23,7 +23,7 @@ public abstract class ControlCase(string lang = "ru") : CliCase(lang)
     {
         var path = Path.Combine(Store.Runs, "commands.jsonl");
         return File.Exists(path)
-            ? [.. File.ReadAllLines(path).Where(l => l.Trim().Length > 0).Select(l => (JsonObject)PyJson.Parse(l)!)]
+            ? [.. File.ReadAllLines(path).Where(l => l.Trim().Length > 0).Select(l => (JsonObject)AiflowJson.Parse(l)!)]
             : [];
     }
 
@@ -44,7 +44,7 @@ public abstract class ControlCase(string lang = "ru") : CliCase(lang)
     protected List<string> PauseReasons() => [.. ((JsonObject)Store.Queue()["pauses"]!).Select(p => p.Key)];
 
     protected List<string> EventTexts(string kind) =>
-        [.. Store.Events(500).OfType<JsonObject>().Where(e => Py.Str(e["kind"]) == kind).Select(e => Py.Str(e["text"]))];
+        [.. Store.Events(500).OfType<JsonObject>().Where(e => JsonRead.Str(e["kind"]) == kind).Select(e => JsonRead.Str(e["text"]))];
 
     /// <summary>A file in the current folder of the runs.</summary>
     protected string WriteFile(string name, string text = "data")
@@ -55,13 +55,13 @@ public abstract class ControlCase(string lang = "ru") : CliCase(lang)
 
     /// <summary>The registry of the service names this project: the event delivery looks for tasks there.</summary>
     protected void Register() =>
-        PyJson.Write(Path.Combine(Env.AiflowHome, "projects.json"), new JsonObject
+        AiflowJson.Write(Path.Combine(Env.AiflowHome, "projects.json"), new JsonObject
         {
             ["projects"] = new JsonArray(new JsonObject { ["root"] = Root }),
         });
 
     protected List<string> Amendments(string tid) =>
-        [.. (Task(tid)["amendments"] as JsonArray ?? []).Select(a => Py.Str(a!["text"]))];
+        [.. (Task(tid)["amendments"] as JsonArray ?? []).Select(a => JsonRead.Str(a!["text"]))];
 }
 
 /// <summary><c>pause</c>, <c>resume</c>, <c>fix-base</c>, <c>hold</c>, <c>unhold</c> and <c>retry</c>.</summary>
@@ -87,7 +87,7 @@ public sealed class QueueControlCommandTests : ControlCase
         using var _ = new Releaser(Service());
         Assert.Equal(0, Run("pause").Code);
         var cmd = Assert.Single(Commands());
-        Assert.Equal(("pause", ""), (Py.Str(cmd["cmd"]), Py.Str(cmd["reason"])));
+        Assert.Equal(("pause", ""), (JsonRead.Str(cmd["cmd"]), JsonRead.Str(cmd["reason"])));
         Assert.Equal([PanelLinks.ProjectKey(Root)], Pokes);
         Assert.Empty(PauseReasons());
     }
@@ -109,7 +109,7 @@ public sealed class QueueControlCommandTests : ControlCase
         }
 
         var cmd = Assert.Single(Commands()); // the next pass takes it
-        Assert.Equal(("hold", "a"), (Py.Str(cmd["cmd"]), Py.Str(cmd["id"])));
+        Assert.Equal(("hold", "a"), (JsonRead.Str(cmd["cmd"]), JsonRead.Str(cmd["id"])));
         Assert.False(Task("a").ContainsKey("hold"));
     }
 
@@ -153,7 +153,7 @@ public sealed class QueueControlCommandTests : ControlCase
         var red = Run("resume", "--red");
         Assert.Equal(0, red.Code);
         Assert.Equal("Ревью и мерж продолжают, хотя базовая ветка красная. Покраснеет следующий коммит — пауза вернётся.\n", red.Out);
-        Assert.Equal(["accept_red"], Commands().Select(c => Py.Str(c["cmd"])));
+        Assert.Equal(["accept_red"], Commands().Select(c => JsonRead.Str(c["cmd"])));
         Assert.Single(Pokes);
     }
 
@@ -169,7 +169,7 @@ public sealed class QueueControlCommandTests : ControlCase
         var fix = Run("fix-base");
         Assert.Equal(0, fix.Code);
         Assert.Equal("Задача на починку базовой ветки будет поставлена на ближайшем проходе очереди.\n", fix.Out);
-        Assert.Equal(["fix_base"], Commands().Select(c => Py.Str(c["cmd"])));
+        Assert.Equal(["fix_base"], Commands().Select(c => JsonRead.Str(c["cmd"])));
     }
 
     [Fact]
@@ -180,7 +180,7 @@ public sealed class QueueControlCommandTests : ControlCase
         var (code, stdout, _) = Run("hold", "a", "--reason", "ждём дизайн");
         Assert.Equal(0, code);
         Assert.EndsWith("a: на паузе — очередь её не двигает, идущий ход сессии доработает. Снять: aiflow unhold a\n", stdout);
-        Assert.Equal("ждём дизайн", Py.Str(Task("a")["hold"]!["reason"]));
+        Assert.Equal("ждём дизайн", JsonRead.Str(Task("a")["hold"]!["reason"]));
         var unheld = Run("unhold", "a");
         Assert.Equal(0, unheld.Code);
         Assert.EndsWith("a: продолжает работу\n", unheld.Out);
@@ -195,7 +195,7 @@ public sealed class QueueControlCommandTests : ControlCase
         Run("hold", "a", "--reason", "x");
         Run("unhold", "a");
         Assert.Equal([("hold", "a", "x"), ("unhold", "a", "")],
-            Commands().Select(c => (Py.Str(c["cmd"]), Py.Str(c["id"]), Py.Str(c["reason"]))));
+            Commands().Select(c => (JsonRead.Str(c["cmd"]), JsonRead.Str(c["id"]), JsonRead.Str(c["reason"]))));
     }
 
     [Fact]
@@ -217,7 +217,7 @@ public sealed class QueueControlCommandTests : ControlCase
         Assert.Equal(0, code);
         Assert.Equal("Повтор m поставлен.\n", stdout);
         var cmd = Assert.Single(Commands());
-        Assert.Equal(("retry", "m"), (Py.Str(cmd["cmd"]), Py.Str(cmd["id"])));
+        Assert.Equal(("retry", "m"), (JsonRead.Str(cmd["cmd"]), JsonRead.Str(cmd["id"])));
     }
 }
 
@@ -249,15 +249,15 @@ public sealed class CancelCommandTests : ControlCase
         Assert.True(code == 0, stderr);
         Assert.Equal("Сняты: a\n", stdout);
         var t = Task("a");
-        Assert.Equal("cancelled", Py.Str(t["state"]));
-        Assert.True(Py.Truthy(t["cleaned"]));
-        Assert.True(Py.Truthy(t["state_at"]));
+        Assert.Equal("cancelled", JsonRead.Str(t["state"]));
+        Assert.True(JsonRead.Truthy(t["cleaned"]));
+        Assert.True(JsonRead.Truthy(t["state_at"]));
         Assert.False(t.ContainsKey("retry_requested"));
         var last = (JsonObject)((JsonArray)t["history"]!)[^1]!;
-        Assert.Equal(("in_progress", "cancelled", "aiflow cancel"), (Py.Str(last["from"]), Py.Str(last["to"]), Py.Str(last["note"])));
+        Assert.Equal(("in_progress", "cancelled", "aiflow cancel"), (JsonRead.Str(last["from"]), JsonRead.Str(last["to"]), JsonRead.Str(last["note"])));
         Assert.Equal(["s2", "s3"], Claude.Stopped);
         Assert.Equal([["pr", "close", "7", "--comment", "The task is cancelled in aiflow. The branch is kept."]], Gh.Calls);
-        Assert.Equal(["b"], ((JsonArray)Store.Queue()["review_locks"]!).Select(Py.Str));
+        Assert.Equal(["b"], ((JsonArray)Store.Queue()["review_locks"]!).Select(JsonRead.Str));
         Assert.Equal(["a: снята (была в стадии «реализация»)"], EventTexts("cancelled"));
     }
 
@@ -314,8 +314,8 @@ public sealed class CancelCommandTests : ControlCase
     public void WithDependentsATaskOfALaterProjectCancelledWithAnEarlierOneIsNotAnError()
     {
         var lib = Path.Combine(Tmp, "lib");
-        PyJson.Write(Path.Combine(lib, ".aiflow", "config.json"), new JsonObject());
-        PyJson.Write(Path.Combine(Env.AiflowHome, "projects.json"), new JsonObject
+        AiflowJson.Write(Path.Combine(lib, ".aiflow", "config.json"), new JsonObject());
+        AiflowJson.Write(Path.Combine(Env.AiflowHome, "projects.json"), new JsonObject
         {
             ["projects"] = new JsonArray(new JsonObject { ["root"] = Root }, new JsonObject { ["root"] = lib }),
         });
@@ -330,7 +330,7 @@ public sealed class CancelCommandTests : ControlCase
 
         // lib/x goes with a as its dependent; the group of lib then has nothing left to cancel
         Assert.Equal((0, "Сняты: a, lib/x\n", ""), Run("cancel", "a", "lib/x", "--with-dependents"));
-        Assert.Equal(("cancelled", "cancelled"), (State("a"), Py.Str(other.Task("x")!["state"])));
+        Assert.Equal(("cancelled", "cancelled"), (State("a"), JsonRead.Str(other.Task("x")!["state"])));
     }
 
     [Fact]
@@ -370,7 +370,7 @@ public sealed class CancelCommandTests : ControlCase
         // the cancel_tasks half of test_session.test_cancel_stops_the_processes: the entry of a process that is gone
         Add("a", new JsonObject { ["kind"] = "session", ["state"] = "in_progress" });
         var serve = ServeFile.ServePath(Store, "a");
-        PyJson.Write(serve, new JsonObject
+        AiflowJson.Write(serve, new JsonObject
         {
             ["dev"] = new JsonObject { ["name"] = "dev", ["pid"] = 0, ["port"] = 0, ["at"] = Ago(1), ["status"] = "running" },
         });
@@ -396,11 +396,11 @@ public sealed class AllowPathCommandTests : ControlCase
         Assert.True(code == 0, stderr);
         Assert.Equal("a: разрешены db/**, db/seed.sql\n", stdout); // the retry is queued, not applied yet
         var t = Task("a");
-        Assert.Equal(["db/**", "db/seed.sql"], ((JsonArray)t["allowed_protected_paths"]!).Select(Py.Str));
+        Assert.Equal(["db/**", "db/seed.sql"], ((JsonArray)t["allowed_protected_paths"]!).Select(JsonRead.Str));
         Assert.False(t.ContainsKey("path_request"));
         Assert.False(t.ContainsKey("path_asked"));
         var cmd = Assert.Single(Commands());
-        Assert.Equal(("retry", "a"), (Py.Str(cmd["cmd"]), Py.Str(cmd["id"])));
+        Assert.Equal(("retry", "a"), (JsonRead.Str(cmd["cmd"]), JsonRead.Str(cmd["id"])));
     }
 
     [Fact]
@@ -412,8 +412,8 @@ public sealed class AllowPathCommandTests : ControlCase
         Assert.Equal(0, code);
         Assert.Equal("a: разрешены docs/**, db/** — задача продолжит работу.\n", stdout);
         var cmd = Assert.Single(Commands());
-        Assert.Equal("paths_allowed", Py.Str(cmd["cmd"]));
-        Assert.Equal(["db/**", "docs/**"], ((JsonArray)cmd["paths"]!).Select(Py.Str));
+        Assert.Equal("paths_allowed", JsonRead.Str(cmd["cmd"]));
+        Assert.Equal(["db/**", "docs/**"], ((JsonArray)cmd["paths"]!).Select(JsonRead.Str));
     }
 
     [Fact]
@@ -477,8 +477,8 @@ public sealed class AllowPathCommandTests : ControlCase
         }
 
         var cmd = Assert.Single(Commands());
-        Assert.Equal(("allow_paths", "a"), (Py.Str(cmd["cmd"]), Py.Str(cmd["id"])));
-        Assert.Equal(["db/**"], ((JsonArray)cmd["paths"]!).Select(Py.Str));
+        Assert.Equal(("allow_paths", "a"), (JsonRead.Str(cmd["cmd"]), JsonRead.Str(cmd["id"])));
+        Assert.Equal(["db/**"], ((JsonArray)cmd["paths"]!).Select(JsonRead.Str));
         Assert.Equal([PanelLinks.ProjectKey(Root)], Pokes);
         Assert.Empty(Task("a")["allowed_protected_paths"] as JsonArray ?? []); // the service applies it after its pass
     }
@@ -516,8 +516,8 @@ public sealed class AttachCommandTests : ControlCase
         using var _ = new Releaser(Service());
         Assert.Equal(0, Run("attach", "a", WriteFile("x.txt")).Code);
         var cmd = Assert.Single(Commands());
-        Assert.Equal(("amend", "a", "cli"), (Py.Str(cmd["cmd"]), Py.Str(cmd["id"]), Py.Str(cmd["source"])));
-        Assert.EndsWith("Файлы удалятся через 30 дн. после конца задачи.", Py.Str(cmd["text"])); // the default files_keep_days
+        Assert.Equal(("amend", "a", "cli"), (JsonRead.Str(cmd["cmd"]), JsonRead.Str(cmd["id"]), JsonRead.Str(cmd["source"])));
+        Assert.EndsWith("Файлы удалятся через 30 дн. после конца задачи.", JsonRead.Str(cmd["text"])); // the default files_keep_days
         Assert.Single(Pokes);
     }
 
@@ -627,7 +627,7 @@ public sealed class NotifyCommandTests : ControlCase
     public void TheServiceDeliversTheEvent()
     {
         PanelUrl = Base;
-        Panel.NotifyAnswer = PyJson.Dumps(new JsonObject
+        Panel.NotifyAnswer = AiflowJson.Dumps(new JsonObject
         {
             ["ok"] = true,
             ["results"] = new JsonArray(new JsonObject { ["ok"] = true, ["project"] = Root, ["task"] = "x" }),
@@ -656,7 +656,7 @@ public sealed class NotifyCommandTests : ControlCase
         Panel.NotifyAnswer = """{"ok": true, "results": [{"ok": true, "duplicate": true}]}""";
         Assert.Equal((0, "это событие уже доставлено\n", ""), Run("notify", "--no-fallback", "текст"));
         var body = Panel.Requests.Single().Body;
-        Assert.Equal(("notify", Tmp, false), (Py.Str(body["source"]), Py.Str(body["path"]), (bool)body["fallback"]!));
+        Assert.Equal(("notify", Tmp, false), (JsonRead.Str(body["source"]), JsonRead.Str(body["path"]), (bool)body["fallback"]!));
     }
 
     [Fact]
@@ -796,8 +796,8 @@ public sealed class EnglishControlCommandTests() : ControlCase("en")
         {
             var attached = Run("attach", "a", WriteFile("x.txt"), "--note", "see");
             Assert.StartsWith("a: 1 files attached; the task session gets their paths:\n  ", attached.Out);
-            Assert.StartsWith("The user attached files to the task. They are outside the working copy", Py.Str(Commands()[^1]["text"]));
-            Assert.EndsWith("\n\nsee", Py.Str(Commands()[^1]["text"]));
+            Assert.StartsWith("The user attached files to the task. They are outside the working copy", JsonRead.Str(Commands()[^1]["text"]));
+            Assert.EndsWith("\n\nsee", JsonRead.Str(Commands()[^1]["text"]));
             Assert.Equal("aiflow: 1 in work, 1 queued\n", Run("statusline").Out);
         }
 

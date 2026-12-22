@@ -36,11 +36,11 @@ public abstract class HookCase : CliCase
     protected string Home => Env.AiflowHome;
 
     /// <summary>The guard file of a session, as the queue writes it.</summary>
-    protected void Guard(JsonObject info, string sid = SessionId) => PyJson.Write(Path.Combine(Home, "guard", $"{sid}.json"), info);
+    protected void Guard(JsonObject info, string sid = SessionId) => AiflowJson.Write(Path.Combine(Home, "guard", $"{sid}.json"), info);
 
     /// <summary>Runs the hook and gives its answer, or null when it wrote nothing.</summary>
-    protected JsonObject? Hook(string name, JsonObject payload) => HookText(name, PyJson.Line(payload)) is { Length: > 0 } text
-        ? (JsonObject)PyJson.Parse(text)!
+    protected JsonObject? Hook(string name, JsonObject payload) => HookText(name, AiflowJson.Line(payload)) is { Length: > 0 } text
+        ? (JsonObject)AiflowJson.Parse(text)!
         : null;
 
     /// <summary>Runs the hook with raw stdin and gives its stdout.</summary>

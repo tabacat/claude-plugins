@@ -116,7 +116,7 @@ public static partial class MessageGuard
         }
 
         if (HookIO.StrOr(data, "agent_type").StartsWith("aiflow:", StringComparison.Ordinal)
-            && !Py.Truthy(HookIO.Get(data, "agent_id")))
+            && !JsonRead.Truthy(HookIO.Get(data, "agent_id")))
         {
             return true;
         }
@@ -125,7 +125,7 @@ public static partial class MessageGuard
             && PromptHook.Coordinator(dir, sid);
     }
 
-    private static string? Text(JsonObject? obj, string key) => Py.AsString(HookIO.Get(obj, key));
+    private static string? Text(JsonObject? obj, string key) => JsonRead.AsString(HookIO.Get(obj, key));
 
     private static JsonObject? Read(string path)
     {

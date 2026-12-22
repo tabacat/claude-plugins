@@ -91,7 +91,7 @@ public static class OpencodeMessages
                 found = messages.Count > 0;
                 foreach (var message in messages)
                 {
-                    var who = Parse(message[2]) is JsonObject data ? Py.AsString(data["role"]) : null;
+                    var who = Parse(message[2]) is JsonObject data ? JsonRead.AsString(data["role"]) : null;
                     if (who is not ("user" or "assistant"))
                     {
                         continue;
@@ -113,7 +113,7 @@ public static class OpencodeMessages
             return ([], 0, false);
         }
 
-        return (Py.Last(output, limit), output.Count, found);
+        return (TextTools.Last(output, limit), output.Count, found);
     }
 
     private static List<object?[]> Query(SqliteConnection con, string sql, params (string Name, object? Value)[] args)
@@ -143,7 +143,7 @@ public static class OpencodeMessages
 
     // json.loads of a column; text that is not JSON (or not text) is skipped
     private static JsonNode? Parse(object? value) =>
-        value is string text && PyJson.TryParse(text, out var node) ? node : null;
+        value is string text && AiflowJson.TryParse(text, out var node) ? node : null;
 
     // _oc_at: milliseconds → ISO time in UTC, whole seconds; null when it is not a number or out of range
     private static string? At(object? ms)
@@ -169,15 +169,15 @@ public static class OpencodeMessages
     // _oc_part
     private static void Part(List<JsonObject> output, string who, string? at, JsonObject p)
     {
-        var kind = Py.AsString(p["type"]);
-        if (kind == "text" && Py.Truthy(p["text"]) && Py.Str(p["text"]).Trim().Length > 0)
+        var kind = JsonRead.AsString(p["type"]);
+        if (kind == "text" && JsonRead.Truthy(p["text"]) && JsonRead.Str(p["text"]).Trim().Length > 0)
         {
-            output.Add(new JsonObject { ["who"] = who, ["at"] = at, ["text"] = Transcripts.Cut(Py.Str(p["text"]).Trim()) });
+            output.Add(new JsonObject { ["who"] = who, ["at"] = at, ["text"] = Transcripts.Cut(JsonRead.Str(p["text"]).Trim()) });
         }
         else if (kind == "tool" && who == "assistant")
         {
             var args = (p["state"] as JsonObject)?["input"] as JsonObject ?? [];
-            var name = Py.Str(Py.Or(Py.Or(p["tool"], p["name"]), "?"));
+            var name = JsonRead.Str(JsonRead.Or(JsonRead.Or(p["tool"], p["name"]), "?"));
             output.Add(new JsonObject { ["who"] = "tool", ["at"] = at, ["text"] = Transcripts.ToolLine(name, args) });
         }
     }

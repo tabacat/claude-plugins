@@ -40,13 +40,13 @@ public abstract class HostedEvents
     /// <summary>The reader of the session of <paramref name="record"/>.</summary>
     public static HostedEvents For(JsonObject record)
     {
-        var cli = For(Py.AsString(record["tool"]), Py.AsString(record["session_re"]));
+        var cli = For(JsonRead.AsString(record["tool"]), JsonRead.AsString(record["session_re"]));
         if (!HolderEvents.IsFormat(record))
         {
             return cli;
         }
 
-        return Py.Truthy(record[HolderCli.LegacyLog]) ? new MixedEvents(cli) : new HolderEvents();
+        return JsonRead.Truthy(record[HolderCli.LegacyLog]) ? new MixedEvents(cli) : new HolderEvents();
     }
 
     /// <summary>The reader of the CLI of the hosted short id <paramref name="sid"/>.</summary>
@@ -72,12 +72,12 @@ public abstract class HostedEvents
     /// <summary>The lines <paramref name="e"/> completes.</summary>
     public IEnumerable<HostedLine> Feed(JsonObject e)
     {
-        if (Py.AsString(e["aiflow"]) != "turn")
+        if (JsonRead.AsString(e["aiflow"]) != "turn")
         {
             return Read(e);
         }
 
-        var prompt = Py.AsString(e["prompt"]);
+        var prompt = JsonRead.AsString(e["prompt"]);
         return [.. Flush(), new HostedLine("user", prompt is null ? "── turn ──" : "── turn ──\n> " + Transcripts.Head(prompt, 600), prompt)];
     }
 
@@ -131,11 +131,11 @@ public abstract class HostedEvents
 
     /// <summary>The first string of <paramref name="o"/> under one of <paramref name="keys"/>.</summary>
     protected static string? First(JsonObject? o, params string[] keys) =>
-        o is null ? null : keys.Select(k => Py.AsString(o[k])).FirstOrDefault(v => !string.IsNullOrEmpty(v));
+        o is null ? null : keys.Select(k => JsonRead.AsString(o[k])).FirstOrDefault(v => !string.IsNullOrEmpty(v));
 
     /// <summary>The message of an error that is a string or an object with <c>message</c>.</summary>
     protected static string? ErrorText(JsonNode? error) =>
-        error is JsonObject o ? First(o, "message", "type") : Py.AsString(error);
+        error is JsonObject o ? First(o, "message", "type") : JsonRead.AsString(error);
 
     /// <summary>A usage row of our kinds; a reported input that holds the cached part is counted without it.</summary>
     protected static JsonObject Row(long input, long output, long cacheRead, long cacheWrite) => new()
@@ -177,18 +177,18 @@ public sealed class MixedEvents(HostedEvents cli) : HostedEvents
 /// </summary>
 public sealed class CodexEvents : HostedEvents
 {
-    public override TurnSignal Signal(JsonObject e) => Py.AsString(e["type"]) switch
+    public override TurnSignal Signal(JsonObject e) => JsonRead.AsString(e["type"]) switch
     {
-        "thread.started" when Py.AsString(e["thread_id"]) is { Length: > 0 } thread => new TurnSignal(Thread: thread),
+        "thread.started" when JsonRead.AsString(e["thread_id"]) is { Length: > 0 } thread => new TurnSignal(Thread: thread),
         "turn.completed" => new TurnSignal(Completed: true),
-        "turn.failed" => new TurnSignal(Failure: Py.AsString((e["error"] as JsonObject)?["message"]) ?? "turn failed"),
-        "error" => new TurnSignal(Failure: Py.AsString(e["message"])),
+        "turn.failed" => new TurnSignal(Failure: JsonRead.AsString((e["error"] as JsonObject)?["message"]) ?? "turn failed"),
+        "error" => new TurnSignal(Failure: JsonRead.AsString(e["message"])),
         _ => default,
     };
 
     public override JsonObject? Usage(JsonObject e)
     {
-        if (Py.AsString(e["type"]) != "turn.completed" || e["usage"] is not JsonObject u)
+        if (JsonRead.AsString(e["type"]) != "turn.completed" || e["usage"] is not JsonObject u)
         {
             return null;
         }
@@ -205,40 +205,40 @@ public sealed class CodexEvents : HostedEvents
 
     protected override IEnumerable<HostedLine> Read(JsonObject e)
     {
-        switch (Py.AsString(e["type"]))
+        switch (JsonRead.AsString(e["type"]))
         {
             case "item.completed":
                 var item = e["item"] as JsonObject;
-                switch (Py.AsString(item?["type"]))
+                switch (JsonRead.AsString(item?["type"]))
                 {
                     case "agent_message":
-                        var text = Py.AsString(item?["text"]);
+                        var text = JsonRead.AsString(item?["text"]);
                         return [new HostedLine("assistant", text, text)];
                     case "command_execution":
                         return [new HostedLine("tool",
-                            "$ " + Py.AsString(item?["command"]) + (Py.Int(item?["exit_code"]) is { } code and not 0 ? $"  (exit {code})" : string.Empty),
+                            "$ " + JsonRead.AsString(item?["command"]) + (JsonRead.Int(item?["exit_code"]) is { } code and not 0 ? $"  (exit {code})" : string.Empty),
                             Transcripts.ToolLine("Bash", new JsonObject { ["command"] = item?["command"]?.DeepClone() }))];
                     case "file_change":
                         var changes = (item?["changes"] as JsonArray ?? []).OfType<JsonObject>().ToList();
                         return [new HostedLine("tool",
-                            "✎ " + string.Join(", ", changes.Select(c => Py.AsString(c["path"]))),
-                            "Edit: " + string.Join(", ", changes.Select(c => Py.Str(c["path"]).TrimEnd('\\', '/').Split('\\', '/')[^1])))];
+                            "✎ " + string.Join(", ", changes.Select(c => JsonRead.AsString(c["path"]))),
+                            "Edit: " + string.Join(", ", changes.Select(c => JsonRead.Str(c["path"]).TrimEnd('\\', '/').Split('\\', '/')[^1])))];
                     case "mcp_tool_call":
-                        var call = $"{Py.AsString(item?["server"])}.{Py.AsString(item?["tool"])}";
+                        var call = $"{JsonRead.AsString(item?["server"])}.{JsonRead.AsString(item?["tool"])}";
                         return [new HostedLine("tool", "⚙ " + call, call)];
                     case "web_search":
-                        return [new HostedLine("tool", "🔎 " + Py.AsString(item?["query"]),
+                        return [new HostedLine("tool", "🔎 " + JsonRead.AsString(item?["query"]),
                             Transcripts.ToolLine("WebSearch", new JsonObject { ["query"] = item?["query"]?.DeepClone() }))];
                     case "error":
-                        return [new HostedLine("error", "! " + Py.AsString(item?["message"]), null)];
+                        return [new HostedLine("error", "! " + JsonRead.AsString(item?["message"]), null)];
                     default:
                         return [];
                 }
 
             case "turn.failed":
-                return [new HostedLine("error", "! " + (Py.AsString((e["error"] as JsonObject)?["message"]) ?? "turn failed"), null)];
+                return [new HostedLine("error", "! " + (JsonRead.AsString((e["error"] as JsonObject)?["message"]) ?? "turn failed"), null)];
             case "error":
-                return [new HostedLine("error", "! " + Py.AsString(e["message"]), null)];
+                return [new HostedLine("error", "! " + JsonRead.AsString(e["message"]), null)];
             default:
                 return [];
         }
@@ -254,19 +254,19 @@ public sealed class QwenEvents : HostedEvents
 {
     public override TurnSignal Signal(JsonObject e)
     {
-        var thread = Py.AsString(e["session_id"]) is { Length: > 0 } s ? s : null;
-        return Py.AsString(e["type"]) switch
+        var thread = JsonRead.AsString(e["session_id"]) is { Length: > 0 } s ? s : null;
+        return JsonRead.AsString(e["type"]) switch
         {
-            "result" when Py.Truthy(e["is_error"]) => new TurnSignal(thread, Failure: Failure(e)),
+            "result" when JsonRead.Truthy(e["is_error"]) => new TurnSignal(thread, Failure: Failure(e)),
             "result" => new TurnSignal(thread, Completed: true),
-            "error" => new TurnSignal(thread, Failure: ErrorText(e["error"]) ?? Py.AsString(e["message"])),
+            "error" => new TurnSignal(thread, Failure: ErrorText(e["error"]) ?? JsonRead.AsString(e["message"])),
             _ => new TurnSignal(thread),
         };
     }
 
     public override JsonObject? Usage(JsonObject e)
     {
-        if (Py.AsString(e["type"]) != "result" || e["usage"] is not JsonObject u)
+        if (JsonRead.AsString(e["type"]) != "result" || e["usage"] is not JsonObject u)
         {
             return null;
         }
@@ -278,19 +278,19 @@ public sealed class QwenEvents : HostedEvents
 
     protected override IEnumerable<HostedLine> Read(JsonObject e)
     {
-        switch (Py.AsString(e["type"]))
+        switch (JsonRead.AsString(e["type"]))
         {
             case "assistant":
                 var lines = new List<HostedLine>();
                 foreach (var block in ((e["message"] as JsonObject)?["content"] as JsonArray ?? []).OfType<JsonObject>())
                 {
-                    switch (Py.AsString(block["type"]))
+                    switch (JsonRead.AsString(block["type"]))
                     {
                         case "text":
-                            lines.AddRange(Said(Py.AsString(block["text"])));
+                            lines.AddRange(Said(JsonRead.AsString(block["text"])));
                             break;
                         case "tool_use":
-                            var name = Py.AsString(block["name"]) ?? "tool";
+                            var name = JsonRead.AsString(block["name"]) ?? "tool";
                             var input = block["input"] as JsonObject ?? [];
                             lines.Add(ToolCall(
                                 name is "run_shell_command" or "shell" ? First(input, "command") ?? string.Empty : null,
@@ -301,17 +301,17 @@ public sealed class QwenEvents : HostedEvents
                 }
 
                 return lines;
-            case "result" when Py.Truthy(e["is_error"]):
+            case "result" when JsonRead.Truthy(e["is_error"]):
                 return [new HostedLine("error", "! " + Failure(e), null)];
             case "error":
-                return [new HostedLine("error", "! " + (ErrorText(e["error"]) ?? Py.AsString(e["message"])), null)];
+                return [new HostedLine("error", "! " + (ErrorText(e["error"]) ?? JsonRead.AsString(e["message"])), null)];
             default:
                 return [];
         }
     }
 
     private static string Failure(JsonObject e) =>
-        ErrorText(e["error"]) ?? Py.AsString(e["result"]) ?? Py.AsString(e["subtype"]) ?? "turn failed";
+        ErrorText(e["error"]) ?? JsonRead.AsString(e["result"]) ?? JsonRead.AsString(e["subtype"]) ?? "turn failed";
 }
 
 /// <summary>
@@ -336,7 +336,7 @@ public sealed class AntigravityEvents : HostedEvents
             return new TurnSignal(thread);
         }
 
-        return Py.AsString(data["status"]) == "SUCCESS" ? new TurnSignal(thread, Completed: true) : new TurnSignal(thread, Failure: Failure(data));
+        return JsonRead.AsString(data["status"]) == "SUCCESS" ? new TurnSignal(thread, Completed: true) : new TurnSignal(thread, Failure: Failure(data));
     }
 
     public override JsonObject? Usage(JsonObject e)
@@ -362,8 +362,8 @@ public sealed class AntigravityEvents : HostedEvents
     protected override IEnumerable<HostedLine> Read(JsonObject e)
     {
         var (type, data) = Open(e);
-        var step = Py.Str(Py.Or(data["step_index"], JsonValue.Create(string.Empty)));
-        if (type == "step_update" && Py.AsString(data["text_delta"]) is { Length: > 0 } delta && (_step is null || _step == step))
+        var step = JsonRead.Str(JsonRead.Or(data["step_index"], JsonValue.Create(string.Empty)));
+        if (type == "step_update" && JsonRead.AsString(data["text_delta"]) is { Length: > 0 } delta && (_step is null || _step == step))
         {
             _step = step;
             _text.Append(delta);
@@ -371,15 +371,15 @@ public sealed class AntigravityEvents : HostedEvents
         }
 
         var lines = Flush().ToList();
-        if (type == "step_update" && Py.AsString(data["text_delta"]) is { Length: > 0 } next)
+        if (type == "step_update" && JsonRead.AsString(data["text_delta"]) is { Length: > 0 } next)
         {
             _step = step; // a chunk of another step: the message before it is closed
             _text.Append(next);
         }
 
-        if (type == "step_update" && data["tool_info"] is JsonObject tool && Py.AsString(data["state"]) is null or "DONE")
+        if (type == "step_update" && data["tool_info"] is JsonObject tool && JsonRead.AsString(data["state"]) is null or "DONE")
         {
-            var name = First(tool, "name") ?? Py.AsString(data["tool_name"]) ?? "tool";
+            var name = First(tool, "name") ?? JsonRead.AsString(data["tool_name"]) ?? "tool";
             var args = tool["parameters"] as JsonObject ?? [];
             lines.Add(ToolCall(
                 name is "run_command" ? First(args, "CommandLine", "command_line", "command") ?? string.Empty : null,
@@ -387,7 +387,7 @@ public sealed class AntigravityEvents : HostedEvents
                 name, args, ErrorText(tool["error"])));
         }
 
-        if (type == "result" && Py.AsString(data["status"]) != "SUCCESS")
+        if (type == "result" && JsonRead.AsString(data["status"]) != "SUCCESS")
         {
             lines.Add(new HostedLine("error", "! " + Failure(data), null));
         }
@@ -398,10 +398,10 @@ public sealed class AntigravityEvents : HostedEvents
     // the name of the event and its data
     private static (string? Name, JsonObject Data) Open(JsonObject e)
     {
-        var name = Py.AsString(e["event"]);
+        var name = JsonRead.AsString(e["event"]);
         return (name, name is null ? [] : e[name] as JsonObject ?? []);
     }
 
     private static string Failure(JsonObject result) =>
-        ErrorText(result["error"]) ?? (Py.AsString(result["status"]) is { Length: > 0 } s ? "turn " + s.ToLowerInvariant() : "turn failed");
+        ErrorText(result["error"]) ?? (JsonRead.AsString(result["status"]) is { Length: > 0 } s ? "turn " + s.ToLowerInvariant() : "turn failed");
 }

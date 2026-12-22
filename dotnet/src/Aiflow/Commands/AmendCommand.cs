@@ -37,7 +37,7 @@ public static class AmendCommand
                     continue;
                 }
 
-                numbers.Add(Args.PyNumbers.Int(x) ?? throw new AiflowError(L("--moved: номера дополнений через запятую, например 1,2",
+                numbers.Add(Args.ArgNumbers.Int(x) ?? throw new AiflowError(L("--moved: номера дополнений через запятую, например 1,2",
                     "--moved: amendment numbers separated by commas, for example 1,2")));
             }
 
@@ -55,7 +55,7 @@ public static class AmendCommand
         }
 
         var t = store.Task(tid) ?? throw new AiflowError(L($"задача {id} не найдена", $"task {id} is not found"));
-        var state = Py.Str(t["state"]);
+        var state = JsonRead.Str(t["state"]);
         if (TaskStates.Terminal.Contains(state))
         {
             var label = TaskStates.StageLabel.TryGetValue(state, out var l) ? l : state;
@@ -98,7 +98,7 @@ public static class AmendCommand
         try
         {
             var t = store.Task(tid) ?? throw new AiflowError(L($"задача {tid} не найдена", $"task {tid} is not found"));
-            if (TaskStates.Terminal.Contains(Py.Str(t["state"])))
+            if (TaskStates.Terminal.Contains(JsonRead.Str(t["state"])))
             {
                 throw new AiflowError(L($"задача {tid} уже завершена", $"task {tid} is already finished"));
             }
@@ -130,7 +130,7 @@ public static class AmendCommand
             var items = new Dictionary<long, JsonObject>();
             foreach (var am in (t["amendments"] as JsonArray ?? []).OfType<JsonObject>())
             {
-                if (Py.Int(am["n"]) is { } n)
+                if (JsonRead.Int(am["n"]) is { } n)
                 {
                     items[n] = am;
                 }
@@ -143,9 +143,9 @@ public static class AmendCommand
                     throw new AiflowError(L($"у задачи {tid} нет дополнения №{n}", $"task {tid} has no amendment #{n}"));
                 }
 
-                if (Py.Truthy(item["moved_to"]))
+                if (JsonRead.Truthy(item["moved_to"]))
                 {
-                    var was = Py.Str(item["moved_to"]);
+                    var was = JsonRead.Str(item["moved_to"]);
                     throw new AiflowError(L($"дополнение №{n} уже вынесено в задачу {was}", $"amendment #{n} is already moved to task {was}"));
                 }
             }

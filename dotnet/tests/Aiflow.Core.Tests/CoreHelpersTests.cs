@@ -237,8 +237,8 @@ public sealed class CoreHelpersTests : IDisposable
         Assert.Equal(["ok", "wait", "ok", "wait"], value["scripts"]!.AsArray().Select(s => (string)s!["status"]!));
         Assert.Equal(cmds, value["scripts"]!.AsArray().Select(s => (string)s!["cmd"]!));
         Assert.Equal("{\"cmd\": \"b\", \"status\": \"wait\", \"code\": null, \"at\": null, \"started\": null}",
-            PyJson.Line(value["scripts"]![1]));
-        Assert.Equal("{\"cmd\": \"a\", \"status\": \"ok\", \"code\": 0}", PyJson.Line(value["scripts"]![0]));
+            AiflowJson.Line(value["scripts"]![1]));
+        Assert.Equal("{\"cmd\": \"a\", \"status\": \"ok\", \"code\": 0}", AiflowJson.Line(value["scripts"]![0]));
     }
 
     [Fact]
@@ -246,16 +246,16 @@ public sealed class CoreHelpersTests : IDisposable
     {
         string[] known = ["opencode-go/deepseek-v4.1-flash", "opencode-go/deepseek-v4-pro", "opencode/deepseek-v4.1-flash"];
         Assert.Equal(["opencode-go/deepseek-v4.1-flash", "opencode/deepseek-v4.1-flash"],
-            Py.CloseMatches("opencode-gp/deepseek-v4.1-flash", known, 2));
+            TextTools.CloseMatches("opencode-gp/deepseek-v4.1-flash", known, 2));
         Assert.Equal(["opencode-go/deepseek-v4-pro", "opencode/deepseek-v4.1-flash"],
-            Py.CloseMatches("opencode/deepseek-v4-pro", known, 2));
-        Assert.Equal(["apply", "appel"], Py.CloseMatches("apple", ["ape", "apple pie", "peach", "puppy", "apply", "appel"], 2));
-        Assert.Equal(["wheels", "wheal"], Py.CloseMatches("wheel", ["while", "wheal", "whale", "hello", "wheels"], 2));
-        Assert.Equal(["abf", "abe"], Py.CloseMatches("abc", ["abd", "abe", "abf"], 2));
+            TextTools.CloseMatches("opencode/deepseek-v4-pro", known, 2));
+        Assert.Equal(["apply", "appel"], TextTools.CloseMatches("apple", ["ape", "apple pie", "peach", "puppy", "apply", "appel"], 2));
+        Assert.Equal(["wheels", "wheal"], TextTools.CloseMatches("wheel", ["while", "wheal", "whale", "hello", "wheels"], 2));
+        Assert.Equal(["abf", "abe"], TextTools.CloseMatches("abc", ["abd", "abe", "abf"], 2));
         Assert.Equal([new string('a', 110) + "c"],
-            Py.CloseMatches(new string('a', 109) + "b", [new string('a', 110) + "c", "b"], 2));
-        Assert.Empty(Py.CloseMatches("x", ["y"], 2));
-        Assert.Equal(["sonnnet", "sonet"], Py.CloseMatches("sonnet", ["sonet", "sonnet-4", "opus", "haiku", "sonnnet"], 2));
+            TextTools.CloseMatches(new string('a', 109) + "b", [new string('a', 110) + "c", "b"], 2));
+        Assert.Empty(TextTools.CloseMatches("x", ["y"], 2));
+        Assert.Equal(["sonnnet", "sonet"], TextTools.CloseMatches("sonnet", ["sonet", "sonnet-4", "opus", "haiku", "sonnnet"], 2));
     }
 
     [Fact]
@@ -263,7 +263,7 @@ public sealed class CoreHelpersTests : IDisposable
     {
         // 250 characters: "a" is on more than 1% of the places and is junk for the lookup (autojunk)
         var word = new string('a', 240) + "bcdefghijk";
-        Assert.Equal([word + "x"], Py.CloseMatches(word, [word + "x", "bcdefghijk"], 2));
+        Assert.Equal([word + "x"], TextTools.CloseMatches(word, [word + "x", "bcdefghijk"], 2));
     }
 
     [Fact]

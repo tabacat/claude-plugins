@@ -39,8 +39,8 @@ public static partial class Opencode
     public static string? Exe(Func<string, string?>? which = null)
     {
         which ??= ProcessRunner.Which;
-        var config = PyJson.Read(Path.Combine(AiflowPaths.Home(), "config.json")) as JsonObject;
-        var chosen = Py.Str(Py.Or(config?["opencode"], string.Empty)).Trim();
+        var config = AiflowJson.Read(Path.Combine(AiflowPaths.Home(), "config.json")) as JsonObject;
+        var chosen = JsonRead.Str(JsonRead.Or(config?["opencode"], string.Empty)).Trim();
         if (chosen.Length > 0)
         {
             return File.Exists(chosen) ? chosen : which(chosen);

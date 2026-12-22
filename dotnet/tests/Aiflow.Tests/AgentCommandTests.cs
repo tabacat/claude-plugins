@@ -18,9 +18,9 @@ public sealed class AgentCommandTests : CliCase
             "--summary", "готово", "--details-file", "details.md");
         Assert.Equal(0, code);
         Assert.Equal("Отчёт записан: a worker ready_for_review\n", stdout);
-        var rep = (JsonObject)PyJson.Read(Path.Combine(Store.Runs, "a", "report.json"))!;
-        Assert.Equal(("worker", "ready_for_review", 7L, "готово"), (Py.Str(rep["role"]), Py.Str(rep["status"]), Py.Int(rep["pr"]), Py.Str(rep["summary"])));
-        Assert.Equal("что сделано\nи как", Py.Str(rep["details"]));
+        var rep = (JsonObject)AiflowJson.Read(Path.Combine(Store.Runs, "a", "report.json"))!;
+        Assert.Equal(("worker", "ready_for_review", 7L, "готово"), (JsonRead.Str(rep["role"]), JsonRead.Str(rep["status"]), JsonRead.Int(rep["pr"]), JsonRead.Str(rep["summary"])));
+        Assert.Equal("что сделано\nи как", JsonRead.Str(rep["details"]));
     }
 
     [Fact]
@@ -53,8 +53,8 @@ public sealed class AgentCommandTests : CliCase
         Add("b", new JsonObject { ["state"] = "planning" });
         var (code, stdout, _) = Run("status", "--json");
         Assert.Equal(0, code);
-        var state = (JsonObject)PyJson.Parse(stdout)!;
-        Assert.Equal(["a", "b"], ((JsonArray)state["tasks"]!).Select(t => Py.Str(t!["id"])).Order());
+        var state = (JsonObject)AiflowJson.Parse(stdout)!;
+        Assert.Equal(["a", "b"], ((JsonArray)state["tasks"]!).Select(t => JsonRead.Str(t!["id"])).Order());
         Assert.True(state.ContainsKey("stats"));
         Assert.True(state.ContainsKey("paused"));
         Assert.Contains("\n  \"tasks\": [\n", stdout); // indented by 2, as json.dumps(indent=2)
@@ -75,10 +75,10 @@ public sealed class AgentCommandTests : CliCase
     {
         Add("m", new JsonObject { ["state"] = "merged", ["created_at"] = Ago(60) });
         Add("old", new JsonObject { ["state"] = "merged", ["created_at"] = Ago(40 * 24 * 60) });
-        var month = (JsonObject)PyJson.Parse(Run("stats", "--json").Out)!;
-        Assert.Equal(1, Py.Int(month["tasks"]));
-        var all = (JsonObject)PyJson.Parse(Run("stats", "--json", "--days", "0").Out)!;
-        Assert.Equal(2, Py.Int(all["tasks"]));
+        var month = (JsonObject)AiflowJson.Parse(Run("stats", "--json").Out)!;
+        Assert.Equal(1, JsonRead.Int(month["tasks"]));
+        var all = (JsonObject)AiflowJson.Parse(Run("stats", "--json", "--days", "0").Out)!;
+        Assert.Equal(2, JsonRead.Int(all["tasks"]));
     }
 
     [Fact]
@@ -109,7 +109,7 @@ public sealed class AgentCommandTests : CliCase
         var (code, stdout, _) = Run("after", "a", "b");
         Assert.Equal(0, code);
         Assert.Equal("a начнётся после b (планирование — когда она пойдёт на ревью, работа — после её мержа)\n", stdout);
-        Assert.Equal(["b"], ((JsonArray)Task("a")["depends_on"]!).Select(Py.Str));
+        Assert.Equal(["b"], ((JsonArray)Task("a")["depends_on"]!).Select(JsonRead.Str));
         (code, stdout, _) = Run("after", "a", "b", "--remove");
         Assert.Equal(0, code);
         Assert.Equal("a: больше не ждёт b\n", stdout);
@@ -126,9 +126,9 @@ public sealed class AgentCommandTests : CliCase
         Assert.Equal("a: всё по настройкам проекта\n", stdout);
         Assert.False(Task("a").ContainsKey("planner_model"));
         var history = (JsonObject)((JsonArray)Task("a")["history"]!)[^1]!;
-        Assert.Equal("модели: planner_model=по умолчанию", Py.Str(history["note"]));
+        Assert.Equal("модели: planner_model=по умолчанию", JsonRead.Str(history["note"]));
         Tick();
-        Assert.Equal("opus", Py.Str(Claude.Launched[^1]["model"]));
+        Assert.Equal("opus", JsonRead.Str(Claude.Launched[^1]["model"]));
     }
 
     [Fact]
@@ -143,11 +143,11 @@ public sealed class AgentCommandTests : CliCase
         Assert.Equal("a: planner_model = fable, worker_model = claude-opus-5-5, worker_effort = max\n", stdout);
         Store.Command(new JsonObject { ["cmd"] = "resume" });
         Tick();
-        Assert.Equal("fable", Py.Str(Claude.Launched[^1]["model"]));
+        Assert.Equal("fable", JsonRead.Str(Claude.Launched[^1]["model"]));
         Report("a", "planner", "delegate", summary: "мелочь");
         Tick();
         var worker = Claude.Launched[^1];
-        Assert.Equal(("aiflow:worker", "claude-opus-5-5", "max"), (Py.Str(worker["agent"]), Py.Str(worker["model"]), Py.Str(worker["effort"])));
+        Assert.Equal(("aiflow:worker", "claude-opus-5-5", "max"), (JsonRead.Str(worker["agent"]), JsonRead.Str(worker["model"]), JsonRead.Str(worker["effort"])));
     }
 
     [Fact]
@@ -163,7 +163,7 @@ public sealed class AgentCommandTests : CliCase
         Assert.False(Task("a").ContainsKey("worker_context"));
         Store.Command(new JsonObject { ["cmd"] = "resume" });
         Tick();
-        Assert.Equal(200000, Py.Int(Claude.Launched[^1]["window"]));
+        Assert.Equal(200000, JsonRead.Int(Claude.Launched[^1]["window"]));
     }
 
     [Fact]
@@ -177,7 +177,7 @@ public sealed class AgentCommandTests : CliCase
         var lines = stdout.TrimEnd('\n').Split('\n');
         Assert.Equal(2, lines.Length);
         Assert.StartsWith("Внимание: планировщик этой задачи уже запущен", lines[1]);
-        Assert.Equal("fable", Py.Str(Task("a")["planner_model"]));
+        Assert.Equal("fable", JsonRead.Str(Task("a")["planner_model"]));
     }
 
     [Fact]
@@ -271,7 +271,7 @@ public sealed class AgentCommandTests : CliCase
         Assert.Contains("task a has no PR with a plan", approve.Err);
     }
 
-    private string LastAmendment(string tid) => Py.Str(((JsonArray)Task(tid)["amendments"]!)[^1]!["text"]);
+    private string LastAmendment(string tid) => JsonRead.Str(((JsonArray)Task(tid)["amendments"]!)[^1]!["text"]);
 
     private static JsonObject Step(double minutes, string from, string to, string note = "", string? reason = null)
     {

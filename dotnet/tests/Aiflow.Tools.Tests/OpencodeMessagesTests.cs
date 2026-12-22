@@ -60,7 +60,7 @@ public sealed class OpencodeMessagesTests : IDisposable
     }
 
     private static (string[], int, bool) Unpack((List<System.Text.Json.Nodes.JsonObject> Messages, int Total, bool Found) r) =>
-        ([.. r.Messages.Select(m => PyJson.Line(m))], r.Total, r.Found);
+        ([.. r.Messages.Select(m => AiflowJson.Line(m))], r.Total, r.Found);
 
     private SqliteConnection Open()
     {

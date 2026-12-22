@@ -33,8 +33,8 @@ public sealed class CoordinatorTests : ProjectCase
         Assert.True(started);
         Assert.Empty(Claude.Launched);
         var record = Aiflow.Tools.Sessions.HostedSessions.Read(sid)!;
-        Assert.Equal(("aiflow:orchestrator", "gpt-5.2"), (Py.AsString(record["agent"]), Py.AsString(record["model"])));
-        Assert.Contains("aiflow status --intake-rules", Py.Str(record["instructions"]));
+        Assert.Equal(("aiflow:orchestrator", "gpt-5.2"), (JsonRead.AsString(record["agent"]), JsonRead.AsString(record["model"])));
+        Assert.Contains("aiflow status --intake-rules", JsonRead.Str(record["instructions"]));
         Assert.Equal((sid, false), Coordinator.Open(Store, clis));
         Assert.Single(codex.Turns);
 
@@ -43,7 +43,7 @@ public sealed class CoordinatorTests : ProjectCase
         Assert.True(again);
         Assert.NotEqual(sid, fresh);
         Assert.Single(Claude.Launched);
-        Assert.Equal("stopped", Py.AsString(clis.Sessions()[sid]["state"])); // the old chat on the other CLI ends
+        Assert.Equal("stopped", JsonRead.AsString(clis.Sessions()[sid]["state"])); // the old chat on the other CLI ends
     }
 
     [Fact]
@@ -52,10 +52,10 @@ public sealed class CoordinatorTests : ProjectCase
         var (sid, started) = Open();
         Assert.True(started);
         var run = LastLaunched;
-        Assert.Equal("aiflow:orchestrator", Py.Str(run["agent"]));
+        Assert.Equal("aiflow:orchestrator", JsonRead.Str(run["agent"]));
         Assert.Null(run["prompt"]);
-        Assert.Contains("aiflow status --intake-rules", Py.Str(run["system"]));
-        Assert.Contains($"project {Path.GetFileName(Project.Root)}", Py.Str(run["system"]));
+        Assert.Contains("aiflow status --intake-rules", JsonRead.Str(run["system"]));
+        Assert.Contains($"project {Path.GetFileName(Project.Root)}", JsonRead.Str(run["system"]));
         Claude.Sessions[sid]["name"] = "db-schema-cache"; // Claude Code renamed the chat itself
         Claude.Sessions[sid]["state"] = "done";
         Assert.Equal((sid, false), Open());
@@ -69,14 +69,14 @@ public sealed class CoordinatorTests : ProjectCase
         Claude.Sessions["old"] = Session("old", "aiflow");
         Claude.Sessions["busy"] = Session("busy", "aiflow", state: "working");
         Claude.Sessions["far"] = Session("far", "aiflow", cwd: Path.Combine(Env.Dir, "elsewhere"));
-        PyJson.Write(Path.Combine(Store.Runs, "orchestrator.json"), new JsonObject { ["session_id"] = "uuid-plain" });
+        AiflowJson.Write(Path.Combine(Store.Runs, "orchestrator.json"), new JsonObject { ["session_id"] = "uuid-plain" });
         var (sid, started) = Open();
         Assert.True(started);
         Assert.DoesNotContain(sid, new[] { "plain", "old", "busy", "far" });
-        Assert.Equal("stopped", Py.Str(Claude.Sessions["old"]["state"]));
-        Assert.Equal("done", Py.Str(Claude.Sessions["plain"]["state"]));
-        Assert.Equal("working", Py.Str(Claude.Sessions["busy"]["state"]));
-        Assert.Equal("done", Py.Str(Claude.Sessions["far"]["state"]));
+        Assert.Equal("stopped", JsonRead.Str(Claude.Sessions["old"]["state"]));
+        Assert.Equal("done", JsonRead.Str(Claude.Sessions["plain"]["state"]));
+        Assert.Equal("working", JsonRead.Str(Claude.Sessions["busy"]["state"]));
+        Assert.Equal("done", JsonRead.Str(Claude.Sessions["far"]["state"]));
     }
 
     [Fact]
@@ -85,28 +85,28 @@ public sealed class CoordinatorTests : ProjectCase
         var (sid, _) = Open();
         Claude.FinishTurn(sid);
         var path = Path.Combine(Store.Runs, "orchestrator_chat.json");
-        var mark = (JsonObject)PyJson.Read(path)!;
+        var mark = (JsonObject)AiflowJson.Read(path)!;
         mark["rev"] = 1;
-        PyJson.Write(path, mark);
+        AiflowJson.Write(path, mark);
         var (next, started) = Open();
         Assert.True(started);
         Assert.NotEqual(sid, next);
-        Assert.Equal("stopped", Py.Str(Claude.Sessions[sid]["state"]));
+        Assert.Equal("stopped", JsonRead.Str(Claude.Sessions[sid]["state"]));
     }
 
     [Fact]
     public void ChangedModelSettingReplacesTheChat()
     {
         var (sid, _) = Open();
-        Assert.Equal("sonnet", Py.Str(LastLaunched["model"]));
+        Assert.Equal("sonnet", JsonRead.Str(LastLaunched["model"]));
         Claude.FinishTurn(sid);
         Store.SetConfig("coordinator_model", "opus");
         Store.SetConfig("coordinator_effort", "high");
         var (next, started) = Open();
         Assert.True(started);
-        Assert.Equal("opus", Py.Str(LastLaunched["model"]));
-        Assert.Equal("high", Py.Str(LastLaunched["effort"]));
-        Assert.Equal("stopped", Py.Str(Claude.Sessions[sid]["state"]));
+        Assert.Equal("opus", JsonRead.Str(LastLaunched["model"]));
+        Assert.Equal("high", JsonRead.Str(LastLaunched["effort"]));
+        Assert.Equal("stopped", JsonRead.Str(Claude.Sessions[sid]["state"]));
         Assert.Equal((next, false), Open());
     }
 
@@ -116,11 +116,11 @@ public sealed class CoordinatorTests : ProjectCase
         var (sid, _) = Open();
         Claude.FinishTurn(sid);
         var path = Path.Combine(Store.Runs, "orchestrator_chat.json");
-        var mark = (JsonObject)PyJson.Read(path)!;
+        var mark = (JsonObject)AiflowJson.Read(path)!;
         mark["version"] = "0.2.118";
-        PyJson.Write(path, mark);
+        AiflowJson.Write(path, mark);
         Assert.True(Open().Started);
-        Assert.Equal("stopped", Py.Str(Claude.Sessions[sid]["state"]));
+        Assert.Equal("stopped", JsonRead.Str(Claude.Sessions[sid]["state"]));
     }
 
     [Fact]
@@ -167,7 +167,7 @@ public sealed class CoordinatorUsageTests : ProjectCase
         {
             foreach (var (_, m) in node?["usage"]?["models"] as JsonObject ?? [])
             {
-                total += (Py.Int(m?["input"]) ?? 0) + (Py.Int(m?["output"]) ?? 0);
+                total += (JsonRead.Int(m?["input"]) ?? 0) + (JsonRead.Int(m?["output"]) ?? 0);
             }
         }
 
@@ -178,15 +178,15 @@ public sealed class CoordinatorUsageTests : ProjectCase
     public void UsageOfTheChatIsCounted()
     {
         var (sid, _) = Coordinator.Open(Store, Clis);
-        Transcript(Py.Str(Claude.Sessions[sid]["sessionId"]), 50);
+        Transcript(JsonRead.Str(Claude.Sessions[sid]["sessionId"]), 50);
         Add("a", new JsonObject { ["state"] = "merged" });
         Tick();
         Assert.Equal(150, Tokens());
         var state = PanelState();
         var co = (JsonObject)state["coordinator"]!;
-        Assert.Equal(150, Py.Int(co["tokens"]));
-        Assert.Equal(50, Py.Int(co["usage"]!["claude-sonnet-5-5"]!["output"]));
-        Assert.Equal(50, Py.Int(state["usage"]!["claude-sonnet-5-5"]!["output"]));
+        Assert.Equal(150, JsonRead.Int(co["tokens"]));
+        Assert.Equal(50, JsonRead.Int(co["usage"]!["claude-sonnet-5-5"]!["output"]));
+        Assert.Equal(50, JsonRead.Int(state["usage"]!["claude-sonnet-5-5"]!["output"]));
         Assert.Single((JsonArray)co["chats"]!);
         Assert.False(co.ContainsKey("raw"));
     }
@@ -206,6 +206,6 @@ public sealed class CoordinatorUsageTests : ProjectCase
         Coordinator.Open(Store, Clis);
         Tick();
         Assert.Equal(170, Tokens());
-        Assert.Equal(170, Py.Int(PanelState()["coordinator"]!["tokens"]));
+        Assert.Equal(170, JsonRead.Int(PanelState()["coordinator"]!["tokens"]));
     }
 }

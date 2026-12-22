@@ -20,7 +20,7 @@ public static class TickCommand
             // the pass went through, some tasks failed: the events of the others are still shown
             foreach (var ev in e.Events)
             {
-                c.Print($"[aiflow] {Py.Str(ev["text"])}");
+                c.Print($"[aiflow] {JsonRead.Str(ev["text"])}");
             }
 
             throw;
@@ -28,7 +28,7 @@ public static class TickCommand
 
         foreach (var ev in events)
         {
-            c.Print($"[aiflow] {Py.Str(ev["text"])}");
+            c.Print($"[aiflow] {JsonRead.Str(ev["text"])}");
         }
 
         return 0;
@@ -68,7 +68,7 @@ public static class TickCommand
         {
             foreach (var ev in RunTickNow(c, store))
             {
-                c.Print(Py.Str(ev["text"]));
+                c.Print(JsonRead.Str(ev["text"]));
             }
         }
         else

@@ -125,7 +125,7 @@ public static partial class Reviewer
             {
                 // the usage is recorded for a failed turn too: its tokens are spent
                 var usage = HostedUsage(TurnEvents(sid, home, before));
-                var thread = Py.AsString(HostedSessions.Read(sid, home)?["thread_id"]);
+                var thread = JsonRead.AsString(HostedSessions.Read(sid, home)?["thread_id"]);
                 if ((long)usage["steps"]! > 0 || thread is { Length: > 0 })
                 {
                     var entry = new JsonObject
@@ -137,7 +137,7 @@ public static partial class Reviewer
                         ["at"] = started,
                         ["pr"] = pr,
                         ["model"] = model.Length > 0 ? model : cli.Tool,
-                        ["dir"] = PyPath.Pure(r.Cwd),
+                        ["dir"] = RealPath.Pure(r.Cwd),
                     };
                     if (plan)
                     {
@@ -189,8 +189,8 @@ public static partial class Reviewer
                 ["name"] = title,
                 ["role"] = plan ? "plan_reviewer" : "reviewer",
                 ["agent"] = null,
-                ["root"] = PyPath.Pure(Path.GetFullPath(cli.Root)),
-                ["cwd"] = PyPath.Pure(r.Cwd),
+                ["root"] = RealPath.Pure(Path.GetFullPath(cli.Root)),
+                ["cwd"] = RealPath.Pure(r.Cwd),
                 ["model"] = model.Length > 0 ? model : null,
                 ["effort"] = effort.Length > 0 ? effort : null,
                 ["launch_fixed"] = true,
@@ -288,23 +288,23 @@ public static partial class Reviewer
                     return data;
                 }
 
-                if (turn.Error is { Length: > 0 } && last.Trim(PyWhitespace).Length == 0)
+                if (turn.Error is { Length: > 0 } && last.Trim(Whitespace).Length == 0)
                 {
                     turnError = turn.Error;
                 }
 
-                if (turn.Steps > 0 || last.Trim(PyWhitespace).Length > 0)
+                if (turn.Steps > 0 || last.Trim(Whitespace).Length > 0)
                 {
                     // The model worked, but its answer is not in the schema: the turn ended on a refused tool call or with
                     // text in another form. The same session is asked to send the answer: a minute, not a new review.
-                    var repair = Turn(sid, RepairMessage(key, last.Trim(PyWhitespace).Length > 0), attempt, true);
+                    var repair = Turn(sid, RepairMessage(key, last.Trim(Whitespace).Length > 0), attempt, true);
                     data = CoerceReply(ExtractJson(repair.Text), key);
                     if (data is not null)
                     {
                         return data;
                     }
 
-                    last = repair.Text.Trim(PyWhitespace).Length > 0 ? repair.Text : last;
+                    last = repair.Text.Trim(Whitespace).Length > 0 ? repair.Text : last;
                 }
             }
             finally
@@ -320,18 +320,18 @@ public static partial class Reviewer
             throw new ReviewError(why);
         }
 
-        if (turnError is not null && last.Trim(PyWhitespace).Length == 0)
+        if (turnError is not null && last.Trim(Whitespace).Length == 0)
         {
             throw new ReviewError(Lang.L($"{cli.Tool} сообщил об ошибке: {turnError}", $"{cli.Tool} reported an error: {turnError}"));
         }
 
-        if (startError is not null && last.Trim(PyWhitespace).Length == 0)
+        if (startError is not null && last.Trim(Whitespace).Length == 0)
         {
             throw new ReviewError(Lang.L($"ревьюер {cli.Tool} не запустился: {startError}",
                 $"the {cli.Tool} reviewer did not start: {startError}"));
         }
 
-        var end = last.Trim(PyWhitespace).Length > 0 ? Tail(last, 2000) : Lang.L("(пусто)", "(empty)");
+        var end = last.Trim(Whitespace).Length > 0 ? Tail(last, 2000) : Lang.L("(пусто)", "(empty)");
         throw new ReviewError(Lang.L("ревьюер не вернул валидный JSON. Конец вывода:\n",
             "the reviewer did not return valid JSON. The end of the output:\n") + end);
     }
@@ -339,8 +339,8 @@ public static partial class Reviewer
     // the session of the last round can go on: its record is there, of this CLI, in this working copy
     private static bool Resumable(HolderCli cli, string sid, string cwd) =>
         HostedSessions.Read(sid, cli.Seams.Home) is { } record
-        && Py.AsString(record["tool"]) == cli.Tool
-        && Py.AsString(record["cwd"]) is { Length: > 0 } where
+        && JsonRead.AsString(record["tool"]) == cli.Tool
+        && JsonRead.AsString(record["cwd"]) is { Length: > 0 } where
         && Inside(where, cwd);
 
     // waits for the end of the turn after `before`: answers what the reviewer asks, shows what it does, guards the time
@@ -363,12 +363,12 @@ public static partial class Reviewer
                 HostedProgress(ctx, sid, home, events, rnd, plan);
             }
 
-            if (events.LastOrDefault(e => Py.AsString(e["kind"]) == "turn_end") is { } end)
+            if (events.LastOrDefault(e => JsonRead.AsString(e["kind"]) == "turn_end") is { } end)
             {
                 var latest = HolderEvents.Latest(events);
-                var reason = Py.AsString(end["reason"]);
-                return new ReviewerTurn(HostedText(latest), latest.Count(e => Py.AsString(e["kind"]) == "usage"),
-                    reason == "error" ? Py.AsString(end["error"]) ?? reason : null, true);
+                var reason = JsonRead.AsString(end["reason"]);
+                return new ReviewerTurn(HostedText(latest), latest.Count(e => JsonRead.AsString(e["kind"]) == "usage"),
+                    reason == "error" ? JsonRead.AsString(end["error"]) ?? reason : null, true);
             }
 
             AnswerAsks(cli, sid, events, answered);
@@ -378,9 +378,9 @@ public static partial class Reviewer
                 return new ReviewerTurn(string.Empty, 0, Lang.L("сессии ревьюера больше нет", "the session of the reviewer is gone"), true);
             }
 
-            if (Py.AsString(record["status"]) is HostedSessions.Failed or HostedSessions.Stopped && !cli.Live(record))
+            if (JsonRead.AsString(record["status"]) is HostedSessions.Failed or HostedSessions.Stopped && !cli.Live(record))
             {
-                var error = Py.AsString(record["error"]) is { Length: > 0 } e ? e
+                var error = JsonRead.AsString(record["error"]) is { Length: > 0 } e ? e
                     : Lang.L("держатель сессии закрылся без ответа", "the session holder closed without a reply");
                 return new ReviewerTurn(string.Empty, 0, error, events.Count > 0);
             }
@@ -412,11 +412,11 @@ public static partial class Reviewer
 
     // the events of the turns after `before`
     private static List<JsonObject> TurnEvents(string sid, string? home, int before) =>
-        [.. HostedSessions.Events(sid, home).Where(e => (Py.Int(e["turn"]) ?? 0) > before)];
+        [.. HostedSessions.Events(sid, home).Where(e => (JsonRead.Int(e["turn"]) ?? 0) > before)];
 
     // the number of the last turn in the log; 0 before the first
     private static int LastTurn(string sid, string? home) =>
-        (int)HostedSessions.Events(sid, home).Select(e => Py.Int(e["turn"]) ?? 0).DefaultIfEmpty(0).Max();
+        (int)HostedSessions.Events(sid, home).Select(e => JsonRead.Int(e["turn"]) ?? 0).DefaultIfEmpty(0).Max();
 
     // the answer of the model: the text after the last tool call
     private static string HostedText(IEnumerable<JsonObject> latest)
@@ -424,12 +424,12 @@ public static partial class Reviewer
         var texts = new List<string>();
         foreach (var e in latest)
         {
-            var kind = Py.AsString(e["kind"]);
+            var kind = JsonRead.AsString(e["kind"]);
             if (kind == "tool")
             {
                 texts.Clear();
             }
-            else if (kind == "text" && Py.AsString(e["text"]) is { Length: > 0 } text)
+            else if (kind == "text" && JsonRead.AsString(e["text"]) is { Length: > 0 } text)
             {
                 texts.Add(text);
             }
@@ -446,7 +446,7 @@ public static partial class Reviewer
     {
         long input = 0, output = 0, cacheRead = 0, cacheWrite = 0, steps = 0;
         var cost = 0.0;
-        foreach (var e in HolderEvents.Latest(events).Where(e => Py.AsString(e["kind"]) == "usage"))
+        foreach (var e in HolderEvents.Latest(events).Where(e => JsonRead.AsString(e["kind"]) == "usage"))
         {
             var fresh = IntOr0(e["input"]);
             var cached = IntOr0(e["cache_read"]);
@@ -474,10 +474,10 @@ public static partial class Reviewer
     {
         var latest = HolderEvents.Latest(events);
         var u = HostedUsage(latest);
-        var tool = latest.LastOrDefault(e => Py.AsString(e["kind"]) == "tool");
+        var tool = latest.LastOrDefault(e => JsonRead.AsString(e["kind"]) == "tool");
         var doing = tool is null ? null : ToolNote(new JsonObject
         {
-            ["tool"] = Py.AsString(tool["name"]) switch
+            ["tool"] = JsonRead.AsString(tool["name"]) switch
             {
                 "shell" or "execute" or "Bash" => "bash",
                 "Read" => "read",
@@ -501,15 +501,15 @@ public static partial class Reviewer
     // nobody answers the reviewer: a permission is rejected (it only reads), a question is left to it
     private static void AnswerAsks(HolderCli cli, string sid, List<JsonObject> events, HashSet<string> answered)
     {
-        var replied = events.Where(e => Py.AsString(e["kind"]) == "answer").Select(e => Py.AsString(e["ask_id"])).ToHashSet();
-        foreach (var ask in HolderEvents.Latest(events).Where(e => Py.AsString(e["kind"]) == "ask"))
+        var replied = events.Where(e => JsonRead.AsString(e["kind"]) == "answer").Select(e => JsonRead.AsString(e["ask_id"])).ToHashSet();
+        foreach (var ask in HolderEvents.Latest(events).Where(e => JsonRead.AsString(e["kind"]) == "ask"))
         {
-            if (Py.AsString(ask["id"]) is not { Length: > 0 } id || replied.Contains(id) || !answered.Add(id))
+            if (JsonRead.AsString(ask["id"]) is not { Length: > 0 } id || replied.Contains(id) || !answered.Add(id))
             {
                 continue;
             }
 
-            if (Py.AsString(ask["ask_kind"]) == "question")
+            if (JsonRead.AsString(ask["ask_kind"]) == "question")
             {
                 cli.Answer(sid, id, "answer", QuestionText);
             }

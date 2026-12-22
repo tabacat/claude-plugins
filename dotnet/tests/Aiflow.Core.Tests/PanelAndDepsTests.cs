@@ -31,8 +31,8 @@ public sealed class PanelAndDepsTests : IDisposable
     public void WaitingDepsNamesOwnAndNeighbourTasksThatAreNotFinished()
     {
         var lib = Path.Combine(_p.Tmp, "lib");
-        PyJson.Write(Path.Combine(lib, ".aiflow", "config.json"), new JsonObject());
-        PyJson.Write(Path.Combine(_env.AiflowHome, "projects.json"), new JsonObject
+        AiflowJson.Write(Path.Combine(lib, ".aiflow", "config.json"), new JsonObject());
+        AiflowJson.Write(Path.Combine(_env.AiflowHome, "projects.json"), new JsonObject
         {
             ["projects"] = new JsonArray(new JsonObject { ["root"] = _p.Root }, new JsonObject { ["root"] = lib }),
         });
@@ -73,8 +73,8 @@ public sealed class PanelAndDepsTests : IDisposable
     public void WaitingDepsUsesTheGateOfTheTask(string kind, bool? direct, bool waitMerge, string state, bool early)
     {
         var lib = Path.Combine(_p.Tmp, "lib");
-        PyJson.Write(Path.Combine(lib, ".aiflow", "config.json"), new JsonObject());
-        PyJson.Write(Path.Combine(_env.AiflowHome, "projects.json"), new JsonObject
+        AiflowJson.Write(Path.Combine(lib, ".aiflow", "config.json"), new JsonObject());
+        AiflowJson.Write(Path.Combine(_env.AiflowHome, "projects.json"), new JsonObject
         {
             ["projects"] = new JsonArray(new JsonObject { ["root"] = _p.Root }, new JsonObject { ["root"] = lib }),
         });
@@ -121,7 +121,7 @@ public sealed class PanelAndDepsTests : IDisposable
     [Fact]
     public void ServeViewGivesEachProcessWithItsLife()
     {
-        PyJson.Write(ServeFile.ServePath(_p.Store, "t"), new JsonObject
+        AiflowJson.Write(ServeFile.ServePath(_p.Store, "t"), new JsonObject
         {
             ["web"] = new JsonObject
             {
@@ -134,9 +134,9 @@ public sealed class PanelAndDepsTests : IDisposable
             ["api"] = new JsonObject { ["pid"] = 999_999_999, ["port"] = 5001, ["status"] = "running" },
         });
         var view = ServeFile.View(_p.Store, "t");
-        Assert.Equal(["web", "api"], view.Select(v => Py.Str(v["name"])));
+        Assert.Equal(["web", "api"], view.Select(v => JsonRead.Str(v["name"])));
         Assert.True((bool)view[0]["alive"]!);
-        Assert.Equal("http://127.0.0.1:5000/", Py.Str(view[0]["url"]));
+        Assert.Equal("http://127.0.0.1:5000/", JsonRead.Str(view[0]["url"]));
         Assert.False((bool)view[1]["alive"]!);
         Assert.Null(view[1]["url"]);
         Assert.Empty(ServeFile.View(_p.Store, "none"));
@@ -174,14 +174,14 @@ public sealed class PanelAndDepsTests : IDisposable
         Assert.False(links.ProtocolRegistered()); // no command to compare with
 
         var lockPath = Path.Combine(_env.AiflowHome, "service.lock");
-        PyJson.Write(lockPath, new JsonObject { ["pid"] = Environment.ProcessId, ["at"] = Time.Iso() });
-        PyJson.Write(Path.Combine(_env.AiflowHome, "service.json"), new JsonObject { ["pid"] = 999_999_999, ["port"] = 8765 });
+        AiflowJson.Write(lockPath, new JsonObject { ["pid"] = Environment.ProcessId, ["at"] = Time.Iso() });
+        AiflowJson.Write(Path.Combine(_env.AiflowHome, "service.json"), new JsonObject { ["pid"] = 999_999_999, ["port"] = 8765 });
         Assert.Equal(string.Empty, links.PanelUrl()); // the info of another service
 
-        PyJson.Write(Path.Combine(_env.AiflowHome, "service.json"), new JsonObject { ["pid"] = Environment.ProcessId, ["port"] = 8765 });
+        AiflowJson.Write(Path.Combine(_env.AiflowHome, "service.json"), new JsonObject { ["pid"] = Environment.ProcessId, ["port"] = 8765 });
         Assert.Equal("http://127.0.0.1:8765/", links.PanelUrl());
 
-        PyJson.Write(lockPath, new JsonObject { ["pid"] = 999_999_999 });
+        AiflowJson.Write(lockPath, new JsonObject { ["pid"] = 999_999_999 });
         Assert.Equal(string.Empty, links.PanelUrl()); // the service is gone
     }
 }

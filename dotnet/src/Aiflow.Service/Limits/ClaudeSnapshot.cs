@@ -56,14 +56,14 @@ public static class ClaudeSnapshot
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        PyJson.Write(path, new JsonObject { ["captured_at"] = Time.Iso(seen!.Value), ["rate_limits"] = limits.DeepClone() });
+        AiflowJson.Write(path, new JsonObject { ["captured_at"] = Time.Iso(seen!.Value), ["rate_limits"] = limits.DeepClone() });
     }
 
     // the windows of a record in the form of the file and their time in whole seconds, as the file keeps it
     private static (DateTimeOffset At, JsonObject Windows)? Windows(JsonObject record)
     {
-        if (Py.AsString(record["tool"]) != CliCatalog.Claude || record["adapter_state"] is not JsonObject state
-            || state["rate_limits"] is not JsonObject limits || Time.ParseIso(Py.AsString(state["rate_limits_at"])) is not { } at)
+        if (JsonRead.AsString(record["tool"]) != CliCatalog.Claude || record["adapter_state"] is not JsonObject state
+            || state["rate_limits"] is not JsonObject limits || Time.ParseIso(JsonRead.AsString(state["rate_limits_at"])) is not { } at)
         {
             return null;
         }
@@ -133,8 +133,8 @@ public static class ClaudeSnapshot
     {
         try
         {
-            return File.Exists(path) && PyJson.Read(path) is JsonObject file && file["rate_limits"] is JsonObject limits
-                ? (limits, Time.ParseIso(Py.AsString(file["captured_at"])))
+            return File.Exists(path) && AiflowJson.Read(path) is JsonObject file && file["rate_limits"] is JsonObject limits
+                ? (limits, Time.ParseIso(JsonRead.AsString(file["captured_at"])))
                 : (null, null);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
@@ -152,12 +152,12 @@ public static class ClaudeSnapshot
             return Empty("no_data", LimitReasons.NoSnapshot, null);
         }
 
-        if (PyJson.Read(path) is not JsonObject file)
+        if (AiflowJson.Read(path) is not JsonObject file)
         {
             return Empty("error", LimitReasons.BadResponse, null);
         }
 
-        var at = Time.ParseIso(Py.AsString(file["captured_at"]));
+        var at = Time.ParseIso(JsonRead.AsString(file["captured_at"]));
         if (file["rate_limits"] is null)
         {
             return Empty("no_data", LimitReasons.NoSubscription, at);
@@ -210,7 +210,7 @@ public static class ClaudeSnapshot
 
         return v.GetValueKind() switch
         {
-            JsonValueKind.Number => double.Parse(PyJson.NumberText(v), CultureInfo.InvariantCulture),
+            JsonValueKind.Number => double.Parse(AiflowJson.NumberText(v), CultureInfo.InvariantCulture),
             JsonValueKind.String when double.TryParse(v.GetValue<string>(), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) => d,
             _ => null,
         };

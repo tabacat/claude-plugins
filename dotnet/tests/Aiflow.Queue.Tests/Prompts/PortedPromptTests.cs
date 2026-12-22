@@ -171,7 +171,7 @@ public sealed class MovedAmendmentTests : PromptTests
         Assert.DoesNotContain("moved one", LaunchAmendments(t), StringComparison.Ordinal);
         MarkDelivered(t, "launch");
         Assert.Null(t["amendments"]![0]!["delivered_at"]);
-        Assert.True(Py.Truthy(t["amendments"]![1]!["delivered_at"]));
+        Assert.True(JsonRead.Truthy(t["amendments"]![1]!["delivered_at"]));
     }
 
     [Fact]
@@ -186,10 +186,10 @@ public sealed class MovedAmendmentTests : PromptTests
                 Amendment(2, "new")),
         };
         MarkDelivered(t, "launch", clock);
-        Assert.Equal("2026-12-01T00:00:00+00:00", Py.Str(t["amendments"]![0]!["delivered_at"]));
-        Assert.Equal("hook", Py.Str(t["amendments"]![0]!["via"]));
-        Assert.Equal(Time.Iso(clock), Py.Str(t["amendments"]![1]!["delivered_at"]));
-        Assert.Equal("launch", Py.Str(t["amendments"]![1]!["via"]));
+        Assert.Equal("2026-12-01T00:00:00+00:00", JsonRead.Str(t["amendments"]![0]!["delivered_at"]));
+        Assert.Equal("hook", JsonRead.Str(t["amendments"]![0]!["via"]));
+        Assert.Equal(Time.Iso(clock), JsonRead.Str(t["amendments"]![1]!["delivered_at"]));
+        Assert.Equal("launch", JsonRead.Str(t["amendments"]![1]!["via"]));
     }
 
     /// <summary><c>amendment</c> of <c>test_amend_moved.py</c>.</summary>

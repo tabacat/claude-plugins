@@ -5,7 +5,7 @@ namespace Aiflow.Core;
 /// <c>relative_to</c> as "inside" and <c>==</c> of two resolved paths. Windows compares paths without case, as
 /// <c>PureWindowsPath</c> does.
 /// </summary>
-public static class PyPath
+public static class RealPath
 {
     private static readonly StringComparison Comparison =
         OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;

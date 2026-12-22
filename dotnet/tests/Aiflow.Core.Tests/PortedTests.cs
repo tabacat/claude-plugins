@@ -48,7 +48,7 @@ public sealed class StateDirTests : IDisposable
     {
         var root = Path.Combine(_tmp, "old");
         Directory.CreateDirectory(Path.Combine(root, "runs"));
-        PyJson.Write(Path.Combine(root, "runs", "config.json"),
+        AiflowJson.Write(Path.Combine(root, "runs", "config.json"),
             new JsonObject { ["protected_paths"] = new JsonArray(".github/**", "runs/**") });
         File.WriteAllText(Path.Combine(root, ".gitignore"), "bin/\nruns/\n");
         return root;
@@ -81,11 +81,11 @@ public sealed class OldSettingsTests : IDisposable
     public void EachAdviceIsGivenOnceAndTheSettingsStay()
     {
         var config = Path.Combine(_p.Store.Runs, "config.json");
-        PyJson.Write(config, new JsonObject { ["notify"] = "important" });
+        AiflowJson.Write(config, new JsonObject { ["notify"] = "important" });
         Assert.Equal(new[] { "notify" }, _p.Store.NewAdvice().Keys);
         Assert.Empty(_p.Store.NewAdvice());
 
-        PyJson.Write(config, new JsonObject { ["notify"] = "important", ["worker_model"] = "opus" });
+        AiflowJson.Write(config, new JsonObject { ["notify"] = "important", ["worker_model"] = "opus" });
         Assert.Equal(new[] { "worker_model" }, _p.Store.NewAdvice().Keys);
         Assert.Equal(new[] { "notify", "worker_model" }, _p.Store.Advice().Keys.Order(StringComparer.Ordinal));
         Assert.Equal("important", (string)_p.Store.Config()["notify"]!);

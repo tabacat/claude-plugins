@@ -17,12 +17,12 @@ public partial class Dispatcher
     /// </summary>
     internal void SetupWorktree(JsonObject t)
     {
-        if (Py.Or(t["setup"], null) is not JsonObject setup || Py.Truthy(setup["status"]))
+        if (JsonRead.Or(t["setup"], null) is not JsonObject setup || JsonRead.Truthy(setup["status"]))
         {
             return;
         }
 
-        var id = Py.Str(t["id"]);
+        var id = JsonRead.Str(t["id"]);
         if (!setup.ContainsKey("at"))
         {
             // the setup is wanted (launch) but not started: wait for the worktree folder
@@ -51,16 +51,16 @@ public partial class Dispatcher
             return;
         }
 
-        var res = PyJson.Read(Path.Combine(Store.Runs, id, "setup.json")) as JsonObject ?? [];
-        if (Py.Truthy(res["status"]) && !Time.After(Py.AsString(setup["at"]), Py.AsString(res["at"])))
+        var res = AiflowJson.Read(Path.Combine(Store.Runs, id, "setup.json")) as JsonObject ?? [];
+        if (JsonRead.Truthy(res["status"]) && !Time.After(JsonRead.AsString(setup["at"]), JsonRead.AsString(res["at"])))
         {
-            var status = Py.Str(res["status"]);
+            var status = JsonRead.Str(res["status"]);
             setup["status"] = status;
             setup["done_at"] = res["at"]?.DeepClone();
             if (status != "done")
             {
-                var command = Py.Truthy(res["command"]) ? Py.Str(res["command"]) : "?";
-                var code = Py.Str(res["code"]);
+                var command = JsonRead.Truthy(res["command"]) ? JsonRead.Str(res["command"]) : "?";
+                var code = JsonRead.Str(res["code"]);
                 Emit(t, "error", Lang.L(
                     $"{id}: подготовка рабочей копии не удалась на команде «{command}» (код {code}). Задача идёт дальше; "
                     + $"журнал — .aiflow/{id}/setup.log",
@@ -82,13 +82,13 @@ public partial class Dispatcher
     /// </summary>
     internal bool DropWorktree(JsonObject t)
     {
-        var id = Py.Str(t["id"]);
-        var job = Py.Or(t["worktree_drop"], null) as JsonObject;
-        if (job is not null && Py.Truthy(job["at"]))
+        var id = JsonRead.Str(t["id"]);
+        var job = JsonRead.Or(t["worktree_drop"], null) as JsonObject;
+        if (job is not null && JsonRead.Truthy(job["at"]))
         {
-            var res = PyJson.Read(Path.Combine(Store.Runs, id, "worktree.json")) as JsonObject ?? [];
-            var status = Py.AsString(res["status"]);
-            if (status is "done" or "failed" && !Time.After(Py.AsString(job["at"]), Py.AsString(res["at"])))
+            var res = AiflowJson.Read(Path.Combine(Store.Runs, id, "worktree.json")) as JsonObject ?? [];
+            var status = JsonRead.AsString(res["status"]);
+            if (status is "done" or "failed" && !Time.After(JsonRead.AsString(job["at"]), JsonRead.AsString(res["at"])))
             {
                 if (status == "done")
                 {
@@ -99,8 +99,8 @@ public partial class Dispatcher
                     return true;
                 }
 
-                return DropFailed(t, Py.Truthy(res["error"])
-                    ? Py.Str(res["error"])
+                return DropFailed(t, JsonRead.Truthy(res["error"])
+                    ? JsonRead.Str(res["error"])
                     : Lang.L("ошибка без текста", "error with no message"));
             }
 
@@ -122,18 +122,18 @@ public partial class Dispatcher
             return true;
         }
 
-        var hours = Cfg.TryGetPropertyValue("worktree_keep_hours", out var h) ? h is null ? 1.0 : Py.Float(h) ?? 1.0 : 1.0;
+        var hours = Cfg.TryGetPropertyValue("worktree_keep_hours", out var h) ? h is null ? 1.0 : JsonRead.Float(h) ?? 1.0 : 1.0;
         if (hours < 0 || Dropping || AgeMinutes(t["state_at"]) < hours * 60)
         {
             return false;
         }
 
-        if (job is not null && Py.Truthy(job["next_at"]) && !Time.After(Iso(), Py.AsString(job["next_at"])))
+        if (job is not null && JsonRead.Truthy(job["next_at"]) && !Time.After(Iso(), JsonRead.AsString(job["next_at"])))
         {
             return false; // the last try failed: wait until the processes let the files go
         }
 
-        foreach (var (_, list) in Py.Or(t["sessions"], null) as JsonObject ?? [])
+        foreach (var (_, list) in JsonRead.Or(t["sessions"], null) as JsonObject ?? [])
         {
             if ((list as JsonArray ?? []).Any(e => SState(e as JsonObject) == "working"))
             {
@@ -142,7 +142,7 @@ public partial class Dispatcher
         }
 
         var holders = WorktreeHolders(t, wt);
-        if (holders.Any(s => Py.AsString(s["state"]) == "working"))
+        if (holders.Any(s => JsonRead.AsString(s["state"]) == "working"))
         {
             return false; // another session works in the worktree: wait for it
         }
@@ -159,7 +159,7 @@ public partial class Dispatcher
             // processes have exited.
             foreach (var s in holders)
             {
-                Clis.Of(Py.Str(s["id"])).Stop(Py.Str(s["id"]));
+                Clis.Of(JsonRead.Str(s["id"])).Stop(JsonRead.Str(s["id"]));
             }
 
             return false;
@@ -199,11 +199,11 @@ public partial class Dispatcher
     internal List<JsonObject> WorktreeHolders(JsonObject t, string wt)
     {
         var own = new HashSet<string>();
-        foreach (var (_, list) in Py.Or(t["sessions"], null) as JsonObject ?? [])
+        foreach (var (_, list) in JsonRead.Or(t["sessions"], null) as JsonObject ?? [])
         {
             foreach (var e in list as JsonArray ?? [])
             {
-                own.Add(Py.Str(e?["id"]));
+                own.Add(JsonRead.Str(e?["id"]));
             }
         }
 
@@ -212,12 +212,12 @@ public partial class Dispatcher
         var found = new List<JsonObject>();
         foreach (var (sid, s) in Sessions)
         {
-            if (!Py.Truthy(s["pid"]))
+            if (!JsonRead.Truthy(s["pid"]))
             {
                 continue; // no process: it holds no folder
             }
 
-            var cwd = Py.Truthy(s["cwd"]) ? NormPath(Py.Str(s["cwd"])) : string.Empty;
+            var cwd = JsonRead.Truthy(s["cwd"]) ? NormPath(JsonRead.Str(s["cwd"])) : string.Empty;
             if (own.Contains(sid) || (cwd.Length > 0 && (cwd == @base || cwd.StartsWith(@base + sep, StringComparison.Ordinal))))
             {
                 found.Add(s);
@@ -233,9 +233,9 @@ public partial class Dispatcher
     /// </summary>
     internal bool DropFailed(JsonObject t, string why)
     {
-        var id = Py.Str(t["id"]);
-        var job = Py.Or(t["worktree_drop"], null) as JsonObject;
-        var tries = (Py.Int(Py.Or(job?["tries"], null)) ?? 0) + 1;
+        var id = JsonRead.Str(t["id"]);
+        var job = JsonRead.Or(t["worktree_drop"], null) as JsonObject;
+        var tries = (JsonRead.Int(JsonRead.Or(job?["tries"], null)) ?? 0) + 1;
         if (tries >= DropTries)
         {
             t.Remove("worktree_drop");

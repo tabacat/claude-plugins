@@ -27,7 +27,7 @@ public static class ModelCommand
         var (st, tid) = Prompts.TaskRef(c.Store(c.Root), a.Str("id")!);
         var (now, notes) = SetModels(st, tid, changes, c.Clock);
         c.PokeOwner(st);
-        var shown = string.Join(", ", now.Where(kv => Py.Truthy(kv.Value)).Select(kv => $"{kv.Key} = {Py.Str(kv.Value)}"));
+        var shown = string.Join(", ", now.Where(kv => JsonRead.Truthy(kv.Value)).Select(kv => $"{kv.Key} = {JsonRead.Str(kv.Value)}"));
         c.Print($"{a.Str("id")}: {(shown.Length > 0 ? shown : L("всё по настройкам проекта", "all from the project settings"))}");
         foreach (var n in notes)
         {
@@ -70,12 +70,12 @@ public static class ModelCommand
         try
         {
             var t = store.Task(tid);
-            if (!Py.Truthy(t))
+            if (!JsonRead.Truthy(t))
             {
                 throw new AiflowError(L($"нет задачи {tid}", $"no task {tid}"));
             }
 
-            var state = Py.AsString(t!["state"]);
+            var state = JsonRead.AsString(t!["state"]);
             if (state is not null && TaskStates.Terminal.Contains(state))
             {
                 throw new AiflowError(L($"задача {tid} уже завершена", $"task {tid} is already finished"));
@@ -95,7 +95,7 @@ public static class ModelCommand
                     t[field] = value;
                 }
 
-                if (Py.Truthy(sessions?[role]) && !(role == "planner" && Py.AsString(t["state"]) == "new"))
+                if (JsonRead.Truthy(sessions?[role]) && !(role == "planner" && JsonRead.AsString(t["state"]) == "new"))
                 {
                     var who = role == "planner" ? L("планировщик", "planner") : L("исполнитель", "worker");
                     var note = L($"{who} этой задачи уже запущен: новая настройка подействует только на следующую его сессию",

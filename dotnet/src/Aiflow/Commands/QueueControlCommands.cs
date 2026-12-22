@@ -24,7 +24,7 @@ public static class QueueControlCommands
     public static int Resume(CliContext c)
     {
         var store = c.Store(c.Root);
-        var pauses = Py.Or(store.Queue()["pauses"], null) as JsonObject;
+        var pauses = JsonRead.Or(store.Queue()["pauses"], null) as JsonObject;
         if (c.Args.Flag("red"))
         {
             // a red base branch: review and merge go on by the user's decision, another task already fixes it or the
@@ -68,7 +68,7 @@ public static class QueueControlCommands
     public static int FixBase(CliContext c)
     {
         var store = c.Store(c.Root);
-        if ((Py.Or(store.Queue()["pauses"], null) as JsonObject)?.ContainsKey("integration_red") != true)
+        if ((JsonRead.Or(store.Queue()["pauses"], null) as JsonObject)?.ContainsKey("integration_red") != true)
         {
             c.Print(L("Базовая ветка не держит ревью и мерж: чинить нечего.",
                 "The base branch does not hold review and merge: nothing to fix."));
@@ -88,7 +88,7 @@ public static class QueueControlCommands
         var id = c.Args.Str("id")!;
         var (store, tid) = Prompts.TaskRef(c.Store(c.Root), id);
         var t = store.Task(tid) ?? throw new AiflowError(L($"нет задачи {id}", $"no task {id}"));
-        if (TaskStates.Terminal.Contains(Py.Str(t["state"])))
+        if (TaskStates.Terminal.Contains(JsonRead.Str(t["state"])))
         {
             throw new AiflowError(L($"{id} уже завершена", $"{id} is already finished"));
         }

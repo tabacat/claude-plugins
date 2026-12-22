@@ -12,10 +12,10 @@ public partial class Dispatcher
     /// </summary>
     internal void CheckServes(JsonObject t)
     {
-        var id = Py.Str(t["id"]);
+        var id = JsonRead.Str(t["id"]);
         try
         {
-            var finished = TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty);
+            var finished = TaskStates.Terminal.Contains(JsonRead.AsString(t["state"]) ?? string.Empty);
             foreach (var (kind, text) in ServeProcesses.Check(Store, id, finished))
             {
                 Emit(t, kind, text);

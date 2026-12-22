@@ -30,15 +30,15 @@ public sealed class PausesTests : ProjectCase
     [Fact]
     public void QueueFileOfTheOldVersion()
     {
-        PyJson.Write(Path.Combine(Project.Root, ".aiflow", "queue.json"), new JsonObject
+        AiflowJson.Write(Path.Combine(Project.Root, ".aiflow", "queue.json"), new JsonObject
         {
             ["paused"] = new JsonObject { ["reason"] = "manual", ["at"] = Ago(5), ["until"] = null },
             ["review_lock"] = "x",
         });
         var q = Store.Queue();
         Assert.Equal(["manual"], ((JsonObject)q["pauses"]!).Select(p => p.Key));
-        Assert.Equal(["x"], ((JsonArray)q["review_locks"]!).Select(x => Py.Str(x)));
-        Assert.Equal("manual", Py.Str(q["paused"]!["reason"]));
+        Assert.Equal(["x"], ((JsonArray)q["review_locks"]!).Select(x => JsonRead.Str(x)));
+        Assert.Equal("manual", JsonRead.Str(q["paused"]!["reason"]));
     }
 
     [Fact]
@@ -53,9 +53,9 @@ public sealed class PausesTests : ProjectCase
             },
             ["review_locks"] = new JsonArray("a", "b"),
         });
-        Assert.Equal("manual", Py.Str(q["paused"]!["reason"]));
-        Assert.Equal(["manual", "rate_limit"], ((JsonArray)q["paused"]!["reasons"]!).Select(x => Py.Str(x)));
-        Assert.Equal("a", Py.Str(q["review_lock"]));
+        Assert.Equal("manual", JsonRead.Str(q["paused"]!["reason"]));
+        Assert.Equal(["manual", "rate_limit"], ((JsonArray)q["paused"]!["reasons"]!).Select(x => JsonRead.Str(x)));
+        Assert.Equal("a", JsonRead.Str(q["review_lock"]));
         Assert.Null(Store.SyncQueue(new JsonObject { ["pauses"] = new JsonObject() })["paused"]);
     }
 }
@@ -80,7 +80,7 @@ public sealed class RateLimitTests : ProjectCase
                 ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text }),
             },
         };
-        Env.Transcript($"{Py.Str(Claude.Sessions[sid]["sessionId"])}.jsonl", row.ToJsonString() + "\n", "p");
+        Env.Transcript($"{JsonRead.Str(Claude.Sessions[sid]["sessionId"])}.jsonl", row.ToJsonString() + "\n", "p");
         Transcripts.ForgetCaches();
     }
 
@@ -119,8 +119,8 @@ public sealed class RateLimitTests : ProjectCase
         Claude.LogText = "Which of the two layouts do you want?";
         Says(sid, "Which of the two layouts do you want?");
         Assert.Contains("needs_input", Kinds(Tick()));
-        Assert.Equal("Which of the two layouts do you want?", Py.Str(Task("a")["waits"]!["text"]));
-        Assert.Equal("сессия ждёт ответа: Which of the two layouts do you want?", Py.Str(LiveRow()["needs"]));
+        Assert.Equal("Which of the two layouts do you want?", JsonRead.Str(Task("a")["waits"]!["text"]));
+        Assert.Equal("сессия ждёт ответа: Which of the two layouts do you want?", JsonRead.Str(LiveRow()["needs"]));
     }
 
     [Fact]
@@ -131,7 +131,7 @@ public sealed class RateLimitTests : ProjectCase
         Claude.Sessions[sid]["state"] = "blocked";
         Says(sid, "Which layout?");
         Tick();
-        Assert.Equal("Which layout?", Py.Str(Task("a")["waits"]!["text"]));
+        Assert.Equal("Which layout?", JsonRead.Str(Task("a")["waits"]!["text"]));
         Claude.Sessions[sid]["state"] = "working"; // the user answered, the session went on
         Tick();
         Assert.False(Task("a").ContainsKey("waits"));
@@ -149,13 +149,13 @@ public sealed class RateLimitTests : ProjectCase
         Claude.Sessions[sid]["state"] = "blocked";
         Says(sid, "Which layout?");
         Tick();
-        Assert.Equal("Which layout?", Py.Str(Task("a")["waits"]!["text"]));
+        Assert.Equal("Which layout?", JsonRead.Str(Task("a")["waits"]!["text"]));
         var live = new JsonObject { [sid] = new JsonObject { ["state"] = "blocked", ["waitingFor"] = "ответ" } };
         Report("a", "planner", "plan_ready", 7, complexity: "complex");
         Assert.Null(Row(sessions: live)["needs"]);
         // a report of another role does not hide the planner's question
         Report("a", "worker", "ready_for_review", 7);
-        Assert.Contains("ждёт ответа", Py.Str(Row(sessions: live)["needs"]));
+        Assert.Contains("ждёт ответа", JsonRead.Str(Row(sessions: live)["needs"]));
     }
 
     [Fact]
@@ -163,7 +163,7 @@ public sealed class RateLimitTests : ProjectCase
     {
         var sid = Start();
         var live = new JsonObject { [sid] = new JsonObject { ["state"] = "blocked", ["waitingFor"] = "ответ" } };
-        Assert.Contains("ждёт ответа", Py.Str(Row(sessions: live)["needs"]));
+        Assert.Contains("ждёт ответа", JsonRead.Str(Row(sessions: live)["needs"]));
         Patch("a", new JsonObject { ["state"] = "merged" });
         Assert.Null(Row(sessions: live)["needs"]);
     }
@@ -256,7 +256,7 @@ public sealed class UsageLimitInTheJournalTests : ProjectCase
         var at = DateTimeOffset.UtcNow - TimeSpan.FromMinutes(saidMinutesAgo);
         var reset = TimeZoneInfo.ConvertTime(at + TimeSpan.FromMinutes(resetInMinutes), TimeZoneInfo.Local);
         var hour = reset.ToString("h:mmtt", CultureInfo.InvariantCulture).ToLowerInvariant();
-        Journal(Py.Str(Claude.Sessions[sid]["sessionId"]),
+        Journal(JsonRead.Str(Claude.Sessions[sid]["sessionId"]),
         [
             UserLine(Time.Iso(at - TimeSpan.FromMinutes(5))),
             LimitLine(Time.Iso(at), $"You've hit your session limit · resets {hour}"),
@@ -275,9 +275,9 @@ public sealed class UsageLimitInTheJournalTests : ProjectCase
         var events = Tick();
         var q = Store.Queue();
         Assert.True(((JsonObject)q["pauses"]!).ContainsKey("rate_limit"));
-        var until = Time.ParseIso(Py.Str(q["pauses"]!["rate_limit"]!["until"]))!.Value;
+        var until = Time.ParseIso(JsonRead.Str(q["pauses"]!["rate_limit"]!["until"]))!.Value;
         Assert.True(until > DateTimeOffset.UtcNow + TimeSpan.FromMinutes(110)); // until the reset, not for 30 minutes
-        Assert.Contains("очередь на паузе до", string.Join(" ", events.Select(e => Py.Str(e["text"]))));
+        Assert.Contains("очередь на паузе до", string.Join(" ", events.Select(e => JsonRead.Str(e["text"]))));
         Assert.DoesNotContain("nudged", Kinds(events)); // not a turn without a report
         Assert.DoesNotContain("needs_human", Kinds(events));
         Assert.Empty(Claude.Resumed);
@@ -288,7 +288,7 @@ public sealed class UsageLimitInTheJournalTests : ProjectCase
         }
 
         var row = LiveRow();
-        Assert.Contains("остановилась на лимите использования — продолжит сама в", Py.Str(row["activity"]));
+        Assert.Contains("остановилась на лимите использования — продолжит сама в", JsonRead.Str(row["activity"]));
         Assert.Null(row["needs"]);
         Tick(); // nothing is woken during the pause
         Assert.Empty(Claude.Resumed);
@@ -297,7 +297,7 @@ public sealed class UsageLimitInTheJournalTests : ProjectCase
         events = Tick();
         Assert.False(Pauses().ContainsKey("rate_limit"));
         Assert.Equal(2, Claude.Resumed.Count);
-        Assert.All(Claude.Resumed, r => Assert.Contains("лимит использования восстановился", Py.Str(r["prompt"])));
+        Assert.All(Claude.Resumed, r => Assert.Contains("лимит использования восстановился", JsonRead.Str(r["prompt"])));
         foreach (var tid in new[] { "a", "b" })
         {
             Assert.False(Task(tid).ContainsKey("limit_stopped"));
@@ -323,7 +323,7 @@ public sealed class UsageLimitInTheJournalTests : ProjectCase
         Tick();
         Store.Command(new JsonObject { ["cmd"] = "resume" });
         Tick();
-        Assert.Equal(400000, Py.Int(Claude.Resumed[0]["window"]));
+        Assert.Equal(400000, JsonRead.Int(Claude.Resumed[0]["window"]));
     }
 
     [Fact]
@@ -360,7 +360,7 @@ public sealed class UsageLimitInTheJournalTests : ProjectCase
                     }),
                 },
             };
-            Journal(Py.Str(Claude.Sessions[a]["sessionId"]), [UserLine(at), error]);
+            Journal(JsonRead.Str(Claude.Sessions[a]["sessionId"]), [UserLine(at), error]);
             Claude.FinishTurn(a, "blocked", minutesAgo: minutesAgo);
         }
 
@@ -394,10 +394,10 @@ public sealed class UsageLimitInTheJournalTests : ProjectCase
         var (a, b) = (Start("a"), Start("b"));
         StopOnLimit(a, resetInMinutes: 60);
         Tick();
-        var first = Time.ParseIso(Py.Str(Pauses()["rate_limit"]!["until"]))!.Value;
+        var first = Time.ParseIso(JsonRead.Str(Pauses()["rate_limit"]!["until"]))!.Value;
         StopOnLimit(b, resetInMinutes: 180);
         Tick();
-        Assert.True(Time.ParseIso(Py.Str(Pauses()["rate_limit"]!["until"]))!.Value > first + TimeSpan.FromMinutes(100));
+        Assert.True(Time.ParseIso(JsonRead.Str(Pauses()["rate_limit"]!["until"]))!.Value > first + TimeSpan.FromMinutes(100));
     }
 }
 
@@ -425,7 +425,7 @@ public sealed class DependenciesTests : ProjectCase
         var events = Tick();
         Assert.Equal("needs_human", State("b"));
         Assert.Contains("needs_human", Kinds(events));
-        Assert.Contains("a", Py.Str(Task("b")["human_reason"]));
+        Assert.Contains("a", JsonRead.Str(Task("b")["human_reason"]));
     }
 
     [Fact]
@@ -446,7 +446,7 @@ public sealed class DependenciesTests : ProjectCase
         Store.Command(new JsonObject { ["cmd"] = "fix_base" });
         var events = Tick();
         Assert.Contains("уже чинит задача fix-ci", string.Join(" ", Texts(events, "pause_kept")));
-        Assert.Equal(["fix-ci"], Store.Tasks().Where(t => Py.Truthy(t["base_fix"])).Select(t => Py.Str(t["id"])));
+        Assert.Equal(["fix-ci"], Store.Tasks().Where(t => JsonRead.Truthy(t["base_fix"])).Select(t => JsonRead.Str(t["id"])));
     }
 }
 
@@ -465,10 +465,10 @@ public sealed class PauseTheButtonCannotLiftTests : ProjectCase
     {
         NoBase();
         var paused = (JsonObject)PanelState()["paused"]!;
-        Assert.Equal(["base_missing"], ((JsonArray)paused["reasons"]!).Select(x => Py.Str(x)));
+        Assert.Equal(["base_missing"], ((JsonArray)paused["reasons"]!).Select(x => JsonRead.Str(x)));
         var kept = (JsonArray)paused["kept"]!;
-        Assert.Equal(["base_missing"], kept.Select(k => Py.Str(k!["reason"])));
-        Assert.Contains("появится на origin", Py.Str(kept[0]!["lifts"]));
+        Assert.Equal(["base_missing"], kept.Select(k => JsonRead.Str(k!["reason"])));
+        Assert.Contains("появится на origin", JsonRead.Str(kept[0]!["lifts"]));
     }
 
     [Fact]
@@ -485,9 +485,9 @@ public sealed class PauseTheButtonCannotLiftTests : ProjectCase
         NoBase();
         Store.Command(new JsonObject { ["cmd"] = "resume" });
         var events = Tick();
-        var kept = Assert.Single(events, e => Py.Str(e["kind"]) == "pause_kept");
-        Assert.Contains("эту паузу не снимает", Py.Str(kept["text"]));
-        Assert.Contains("нет базовой ветки", Py.Str(kept["text"]));
+        var kept = Assert.Single(events, e => JsonRead.Str(e["kind"]) == "pause_kept");
+        Assert.Contains("эту паузу не снимает", JsonRead.Str(kept["text"]));
+        Assert.Contains("нет базовой ветки", JsonRead.Str(kept["text"]));
         Assert.DoesNotContain("pause_kept", Kinds(Tick())); // one press, one message
         Assert.True(((JsonObject)Store.Queue()["pauses"]!).ContainsKey("base_missing"));
     }
@@ -496,7 +496,7 @@ public sealed class PauseTheButtonCannotLiftTests : ProjectCase
 /// <summary><c>Models</c> of <c>test_dispatcher.py</c>: the model named for a task.</summary>
 public sealed class ModelsTests : ProjectCase
 {
-    private Dictionary<string, JsonObject> ByName() => Claude.Launched.ToDictionary(x => Py.Str(x["name"]));
+    private Dictionary<string, JsonObject> ByName() => Claude.Launched.ToDictionary(x => JsonRead.Str(x["name"]));
 
     [Fact]
     public void ModelNamedAtIntakeIsUsedForThePlanner()
@@ -511,8 +511,8 @@ public sealed class ModelsTests : ProjectCase
         Add("b");
         Tick();
         var byName = ByName();
-        Assert.Equal(("fable", "high"), (Py.Str(byName["planner: a"]["model"]), Py.Str(byName["planner: a"]["effort"])));
-        Assert.Equal(("opus", "medium"), (Py.Str(byName["planner: b"]["model"]), Py.Str(byName["planner: b"]["effort"])));
+        Assert.Equal(("fable", "high"), (JsonRead.Str(byName["planner: a"]["model"]), JsonRead.Str(byName["planner: a"]["effort"])));
+        Assert.Equal(("opus", "medium"), (JsonRead.Str(byName["planner: b"]["model"]), JsonRead.Str(byName["planner: b"]["effort"])));
     }
 
     [Fact]
@@ -528,8 +528,8 @@ public sealed class ModelsTests : ProjectCase
         Add("d", new JsonObject { ["kind"] = "discuss" });
         Tick();
         var byName = ByName();
-        Assert.Equal("fable", Py.Str(byName["planner: q"]["model"]));
-        Assert.Equal("opus", Py.Str(byName["planner: d"]["model"])); // discuss_model of the project
+        Assert.Equal("fable", JsonRead.Str(byName["planner: q"]["model"]));
+        Assert.Equal("opus", JsonRead.Str(byName["planner: d"]["model"])); // discuss_model of the project
     }
 
     [Fact]
@@ -607,7 +607,7 @@ public sealed class ModelCyclesTests : ProjectCase
     };
 
     private static Dictionary<string, long> Cycles(JsonObject t) =>
-        Usage.TaskCycles(t).ToDictionary(kv => kv.Key, kv => Py.Int(kv.Value) ?? 0);
+        Usage.TaskCycles(t).ToDictionary(kv => kv.Key, kv => JsonRead.Int(kv.Value) ?? 0);
 
     [Fact]
     public void CyclesAreCountedBySessionSubagentsAndReviewer()
@@ -617,20 +617,20 @@ public sealed class ModelCyclesTests : ProjectCase
         var planner = FirstSession();
         Transcript(planner, [("m1", "claude-opus-5-5"), ("m2", "claude-opus-5-5"), ("m3", "claude-opus-5-5")]);
         Transcript(planner, [("s1", "claude-haiku-5-5"), ("s2", "claude-haiku-5-5")], subagent: "agent-1");
-        PyJson.Write(Path.Combine(Project.Root, ".aiflow", "a", "reviewer.json"), new JsonObject
+        AiflowJson.Write(Path.Combine(Project.Root, ".aiflow", "a", "reviewer.json"), new JsonObject
         {
             ["runs"] = new JsonArray(ReviewerRun(1, 40), ReviewerRun(2, 7)),
         });
         Tick();
         var t = Task("a");
-        Assert.Equal((3L, 2L), (Py.Int(t["usage"]![planner]!["cycles"]), Py.Int(t["usage"]![planner]!["sub_cycles"])));
+        Assert.Equal((3L, 2L), (JsonRead.Int(t["usage"]![planner]!["cycles"]), JsonRead.Int(t["usage"]![planner]!["sub_cycles"])));
         Assert.Equal(new Dictionary<string, long> { ["planner"] = 3, ["reviewer"] = 47, ["subagents"] = 2 }, Cycles(t));
         var row = LiveRow();
         Assert.Equal(new Dictionary<string, long> { ["planner"] = 3, ["reviewer"] = 47, ["subagents"] = 2 },
-            ((JsonObject)row["cycles"]!).ToDictionary(kv => kv.Key, kv => Py.Int(kv.Value) ?? 0));
+            ((JsonObject)row["cycles"]!).ToDictionary(kv => kv.Key, kv => JsonRead.Int(kv.Value) ?? 0));
         // the "Cycles" column by model
         Assert.Equal(new Dictionary<string, long> { ["claude-opus-5-5"] = 3, ["claude-haiku-5-5"] = 2, ["m/deepseek"] = 47 },
-            ((JsonObject)row["usage"]!).ToDictionary(kv => kv.Key, kv => Py.Int(kv.Value!["cycles"]) ?? 0));
+            ((JsonObject)row["usage"]!).ToDictionary(kv => kv.Key, kv => JsonRead.Int(kv.Value!["cycles"]) ?? 0));
     }
 
     [Fact]

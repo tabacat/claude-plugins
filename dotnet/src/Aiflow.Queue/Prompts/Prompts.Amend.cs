@@ -8,8 +8,8 @@ public static partial class Prompts
     /// <summary><c>amend_list</c>: the amendments, each with its number, author and time.</summary>
     public static string AmendList(IEnumerable<JsonObject> items) =>
         string.Join("\n\n", items.Select(a =>
-            $"Amendment {Py.Str(a["n"])} ({Py.Str(Py.Or(a["author"], "user"))}, "
-            + $"{HeadCodePoints(Py.Str(a["at"]), 16).Replace('T', ' ')}):\n{Py.Str(a["text"]).Trim()}"));
+            $"Amendment {JsonRead.Str(a["n"])} ({JsonRead.Str(JsonRead.Or(a["author"], "user"))}, "
+            + $"{HeadCodePoints(JsonRead.Str(a["at"]), 16).Replace('T', ' ')}):\n{JsonRead.Str(a["text"]).Trim()}"));
 
     /// <summary>
     /// <c>amend_prompt</c>: the user's amendments to a task, for its session. <paramref name="live"/>: the session
@@ -17,14 +17,14 @@ public static partial class Prompts
     /// </summary>
     public static string AmendPrompt(JsonObject t, string role, string state, IReadOnlyList<JsonObject> items, bool live)
     {
-        var id = Py.Str(t["id"]);
+        var id = JsonRead.Str(t["id"]);
         var head = $"The user amended task {id}:\n\n{AmendList(items)}\n\n";
         if (state == "discussing")
         {
             return head + "Include this in the discussion and reply to the user.";
         }
 
-        if (Py.AsString(t["kind"]) == "goal")
+        if (JsonRead.AsString(t["kind"]) == "goal")
         {
             // a goal: the amendment changes the course, not the plan of one PR
             return head + "This changes the course of the goal. Take it into account from now on: in the criteria, in "
@@ -56,7 +56,7 @@ public static partial class Prompts
 
         if (role == "planner")
         {
-            if (!Py.Truthy(t["pr"]))
+            if (!JsonRead.Truthy(t["pr"]))
             {
                 return head + (live
                     ? "Include this in the plan that you write now (or in the work, if you do the task yourself)."
@@ -71,7 +71,7 @@ public static partial class Prompts
             return head + tail + (live
                 ? " Then continue by your instructions."
                 : $" Then run aiflow report {id} --role planner --status plan_ready "
-                  + $"--pr {Py.Str(t["pr"])} --summary \"<what changed>\".");
+                  + $"--pr {JsonRead.Str(t["pr"])} --summary \"<what changed>\".");
         }
 
         head += "This is a part of the task, equal to the plan. Include the amendment in the implementation. If finished "
@@ -84,21 +84,21 @@ public static partial class Prompts
                 + "a second time. Then continue by your instructions.";
         }
 
-        if (!Py.Truthy(t["pr"]))
+        if (!JsonRead.Truthy(t["pr"]))
         {
             return head + "Then obey the section \"Task without a plan\" of your instructions: report done, or open a PR "
                 + "and report ready_for_review.";
         }
 
         return head + "Run the checks of the change (not the full suite), commit, git push, then run "
-            + $"aiflow report {id} --role worker --status ready_for_review --pr {Py.Str(t["pr"])} --summary \"<1-2 lines>\" "
+            + $"aiflow report {id} --role worker --status ready_for_review --pr {JsonRead.Str(t["pr"])} --summary \"<1-2 lines>\" "
             + "and end your turn. Do not start the review yourself: aiflow wakes you when it is your turn.";
     }
 
     /// <summary><c>launch_amendments</c>: the amendments not delivered yet, for the launch prompt of a new session.</summary>
     public static string LaunchAmendments(JsonObject t)
     {
-        var items = Amendments.Active(t).Where(a => !Py.Truthy(a["delivered_at"])).ToList();
+        var items = Amendments.Active(t).Where(a => !JsonRead.Truthy(a["delivered_at"])).ToList();
         if (items.Count == 0)
         {
             return string.Empty;
@@ -112,7 +112,7 @@ public static partial class Prompts
     /// <summary><c>mark_delivered</c>: the active amendments not delivered yet are delivered now, by <paramref name="via"/>.</summary>
     public static void MarkDelivered(JsonObject t, string via, TimeProvider? clock = null)
     {
-        foreach (var a in Amendments.Active(t).Where(a => !Py.Truthy(a["delivered_at"])))
+        foreach (var a in Amendments.Active(t).Where(a => !JsonRead.Truthy(a["delivered_at"])))
         {
             a["delivered_at"] = Time.Iso(clock);
             a["via"] = via;

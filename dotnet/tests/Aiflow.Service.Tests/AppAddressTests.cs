@@ -384,9 +384,9 @@ public sealed class AppAddressEnglishTests() : AddressCase("en")
     public void New_settings_event_is_in_english()
     {
         var path = Path.Combine(Root, ".aiflow", "config.json");
-        var cfg = (JsonObject)Aiflow.Core.PyJson.Read(path)!;
+        var cfg = (JsonObject)Aiflow.Core.AiflowJson.Read(path)!;
         cfg["base_fix"] = "auto";
-        Aiflow.Core.PyJson.Write(path, cfg);
+        Aiflow.Core.AiflowJson.Write(path, cfg);
 
         new ServiceHost(Seams).MigrateConfig(Root);
 

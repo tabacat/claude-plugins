@@ -24,7 +24,7 @@ public static partial class PlanApproval
     public static int ApprovePlan(Store store, string tid, IPlanGh gh, bool checkOnly = false)
     {
         var t = store.Task(tid);
-        if (t is null || !Py.Truthy(t["pr"]) || Py.Int(t["pr"]) is not { } number)
+        if (t is null || !JsonRead.Truthy(t["pr"]) || JsonRead.Int(t["pr"]) is not { } number)
         {
             throw new AiflowError(Lang.L($"у задачи {tid} нет PR с планом", $"task {tid} has no PR with a plan"));
         }
@@ -41,7 +41,7 @@ public static partial class PlanApproval
                 + "the planner is adding it. Approve it when the message comes that the plan is ready"));
         }
 
-        var qs = PlanQuestions(Py.AsString(gh.Pr(pr, "body")["body"]));
+        var qs = PlanQuestions(JsonRead.AsString(gh.Pr(pr, "body")["body"]));
         if (qs.Count > 0)
         {
             throw new AiflowError(Lang.L(
@@ -55,7 +55,7 @@ public static partial class PlanApproval
 
         if (!checkOnly)
         {
-            gh.AddLabel(pr, Py.Str((store.Config()["labels"] as JsonObject)?["approved"]));
+            gh.AddLabel(pr, JsonRead.Str((store.Config()["labels"] as JsonObject)?["approved"]));
         }
 
         return pr;
@@ -79,7 +79,7 @@ public static partial class PlanApproval
         var next = NextHeadingRegex().Match(rest);
         var items = new List<string>();
         string? cur = null;
-        foreach (var line in Py.SplitLines(next.Success ? rest[..next.Index] : rest))
+        foreach (var line in TextTools.SplitLines(next.Success ? rest[..next.Index] : rest))
         {
             var item = ItemRegex().Match(line);
             if (item.Success)

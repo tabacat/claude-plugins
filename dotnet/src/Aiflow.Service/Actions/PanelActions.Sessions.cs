@@ -24,7 +24,7 @@ public sealed partial class PanelActions
     {
         handlers["session_send"] = (s, b, _) => SessionAction(s, b, (cli, sid, v) =>
         {
-            var text = Py.AsString(v["text"]) ?? string.Empty;
+            var text = JsonRead.AsString(v["text"]) ?? string.Empty;
             var items = v["files"] as JsonArray ?? [];
             if ((text.Trim().Length == 0 && items.Count == 0) || text.Length > MaxMessage)
             {
@@ -38,8 +38,8 @@ public sealed partial class PanelActions
                 {
                     foreach (var f in items.OfType<JsonObject>())
                     {
-                        var name = Py.Truthy(f["name"]) ? Py.Str(f["name"]) : "file";
-                        files.Add((name, Convert.FromBase64String(Py.Truthy(f["data"]) ? Py.Str(f["data"]) : string.Empty)));
+                        var name = JsonRead.Truthy(f["name"]) ? JsonRead.Str(f["name"]) : "file";
+                        files.Add((name, Convert.FromBase64String(JsonRead.Truthy(f["data"]) ? JsonRead.Str(f["data"]) : string.Empty)));
                     }
                 }
                 catch (FormatException)
@@ -50,7 +50,7 @@ public sealed partial class PanelActions
                 List<string> saved;
                 try
                 {
-                    saved = TaskControl.SaveFiles(FilesFolder(b, sid, Py.AsString(v["task"])), files);
+                    saved = TaskControl.SaveFiles(FilesFolder(b, sid, JsonRead.AsString(v["task"])), files);
                 }
                 catch (AiflowError e)
                 {
@@ -67,12 +67,12 @@ public sealed partial class PanelActions
         });
         handlers["session_answer"] = (s, b, _) => SessionAction(s, b, (cli, sid, v) =>
         {
-            if (Py.AsString(v["ask_id"]) is not { Length: > 0 } askId || v["reply"] is null)
+            if (JsonRead.AsString(v["ask_id"]) is not { Length: > 0 } askId || v["reply"] is null)
             {
                 return Error(400, L("нужны ask_id и reply", "ask_id and reply are needed"));
             }
 
-            var (ok, error) = cli.Answer(sid, askId, v["reply"], Py.AsString(v["text"]));
+            var (ok, error) = cli.Answer(sid, askId, v["reply"], JsonRead.AsString(v["text"]));
             return ok ? Ok(new JsonObject { ["sid"] = sid }) : Error(409, error ?? string.Empty);
         });
         handlers["session_interrupt"] = (s, b, _) => SessionAction(s, b, (cli, sid, _) =>
@@ -87,7 +87,7 @@ public sealed partial class PanelActions
         });
         handlers["session_window"] = (s, b, _) => SessionAction(s, b, (cli, sid, v) =>
         {
-            if (Py.Int(v["tokens"]) is not (>= MinWindow and <= MaxWindow and var tokens))
+            if (JsonRead.Int(v["tokens"]) is not (>= MinWindow and <= MaxWindow and var tokens))
             {
                 return Error(400, L("порог сжатия: от 100 000 до 1 000 000 токенов",
                     "the compaction threshold: from 100,000 to 1,000,000 tokens"));
@@ -102,10 +102,10 @@ public sealed partial class PanelActions
     // the task of the project, else <home>/sessions/files/<sid>/ (a coordinator chat, a session of no task)
     private string FilesFolder(JsonObject body, string sid, string? tid)
     {
-        if (tid is { Length: > 0 } && Py.AsString(body["project"]) is { Length: > 0 } project
+        if (tid is { Length: > 0 } && JsonRead.AsString(body["project"]) is { Length: > 0 } project
             && _c.Projects.TryGetStore(project, out var store) && store.Task(tid) is { } t
             && ((string[])["planner", "worker"]).Any(r =>
-                ((t["sessions"] as JsonObject)?[r] as JsonArray)?.OfType<JsonObject>().Any(e => Py.AsString(e["id"]) == sid) == true))
+                ((t["sessions"] as JsonObject)?[r] as JsonArray)?.OfType<JsonObject>().Any(e => JsonRead.AsString(e["id"]) == sid) == true))
         {
             return TaskControl.TaskFilesDir(store, tid);
         }
@@ -117,7 +117,7 @@ public sealed partial class PanelActions
     private (int, JsonObject) SessionAction(Store? store, JsonObject body, Func<HolderCli, string, JsonObject, (int, JsonObject)> act)
     {
         var value = body["value"] as JsonObject ?? [];
-        var sid = Py.AsString(value["sid"]) ?? string.Empty;
+        var sid = JsonRead.AsString(value["sid"]) ?? string.Empty;
         if (HostedSessions.ToolOf(sid) is null)
         {
             return Error(400, L($"некорректный id сессии: {sid}", $"invalid session id: {sid}"));
@@ -129,7 +129,7 @@ public sealed partial class PanelActions
             return Error(404, L($"нет сессии {sid}", $"there is no session {sid}"));
         }
 
-        var root = store?.Root ?? Py.AsString(record["cwd"]) ?? seams?.Home ?? AiflowPaths.Home();
+        var root = store?.Root ?? JsonRead.AsString(record["cwd"]) ?? seams?.Home ?? AiflowPaths.Home();
         if (SessionClis.OwnerOf(sid, root, seams) is not HolderCli cli)
         {
             return Error(400, L("эта сессия не работает в держателе", "this session does not run in a holder"));

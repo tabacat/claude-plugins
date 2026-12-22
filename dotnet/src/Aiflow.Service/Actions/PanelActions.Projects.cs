@@ -74,9 +74,9 @@ public sealed partial class PanelActions
             return Error(400, L("проекты добавляются только в общей панели службы", "projects are added only in the service panel"));
         }
 
-        var form = PyJson.Parse(Value(body)) as JsonObject
+        var form = AiflowJson.Parse(Value(body)) as JsonObject
             ?? throw new ArgumentException(L("нет данных проекта", "no project data"));
-        var probe = ProjectSetup.Probe(Py.Str(Py.Or(form["path"], string.Empty)), ProcessRunner.Default, Registered);
+        var probe = ProjectSetup.Probe(JsonRead.Str(JsonRead.Or(form["path"], string.Empty)), ProcessRunner.Default, Registered);
         if (probe["exists"]?.GetValue<bool>() != true)
         {
             return Error(400, L("папка не найдена", "the folder is not found"));
@@ -93,8 +93,8 @@ public sealed partial class PanelActions
             return Error(400, L("проект уже есть в службе", "the project is already in the service"));
         }
 
-        var root = Py.Str(probe["path"]);
-        var baseBranch = OneLine(Py.Str(Py.Or(form["base"], string.Empty)), 200);
+        var root = JsonRead.Str(probe["path"]);
+        var baseBranch = OneLine(JsonRead.Str(JsonRead.Or(form["base"], string.Empty)), 200);
         if (baseBranch.Length == 0)
         {
             return Error(400, L("укажите базовую ветку", "choose the base branch"));
@@ -105,7 +105,7 @@ public sealed partial class PanelActions
             return Error(400, L("недопустимое имя базовой ветки", "the base branch is not a valid git branch name"));
         }
 
-        if (!int.TryParse(Py.Str(Py.Or(form["concurrency"], "1")), System.Globalization.NumberStyles.Integer,
+        if (!int.TryParse(JsonRead.Str(JsonRead.Or(form["concurrency"], "1")), System.Globalization.NumberStyles.Integer,
             System.Globalization.CultureInfo.InvariantCulture, out var concurrency) || concurrency is < 1 or > 16)
         {
             return Error(400, L("число сессий — от 1 до 16", "the number of sessions is 1 to 16"));
@@ -115,12 +115,12 @@ public sealed partial class PanelActions
         if (store.Initialized)
         {
             var cfg = store.Config();
-            if (Py.Str(cfg["base_branch"]) != baseBranch)
+            if (JsonRead.Str(cfg["base_branch"]) != baseBranch)
             {
                 store.SetConfig("base_branch", baseBranch);
             }
 
-            if (Py.Str(cfg["concurrency"]) != concurrency.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            if (JsonRead.Str(cfg["concurrency"]) != concurrency.ToString(System.Globalization.CultureInfo.InvariantCulture))
             {
                 store.SetConfig("concurrency", concurrency);
             }

@@ -53,7 +53,7 @@ public abstract class CommandTests : IDisposable
         return p;
     }
 
-    protected static JsonObject Json(string path) => (JsonObject)PyJson.Read(path)!;
+    protected static JsonObject Json(string path) => (JsonObject)AiflowJson.Read(path)!;
 
     public virtual void Dispose()
     {
@@ -98,8 +98,8 @@ public sealed class DropWorktreeCommandTests : CommandTests
     public void WorktreeIsRemovedAndTheBranchStays()
     {
         var res = Drop();
-        Assert.Equal("done", Py.Str(res["status"]));
-        Assert.True(Py.Int(res["freed"]) >= 5000);
+        Assert.Equal("done", JsonRead.Str(res["status"]));
+        Assert.True(JsonRead.Int(res["freed"]) >= 5000);
         Assert.False(Directory.Exists(_wt));
         var list = Git(Project.Root, "worktree", "list", "--porcelain").Stdout;
         Assert.Single(list.Split('\n'), l => l.StartsWith("worktree ", StringComparison.Ordinal)); // git forgot the worktree
@@ -112,8 +112,8 @@ public sealed class DropWorktreeCommandTests : CommandTests
         File.WriteAllText(Path.Combine(_wt, "src", "big.bin"), "changed");
         File.WriteAllText(Path.Combine(_wt, "src", "new.txt"), "new file");
         var res = Drop();
-        Assert.Equal("done", Py.Str(res["status"]));
-        Assert.Contains("незакоммиченное", Py.Str(res["stashed"]), StringComparison.Ordinal);
+        Assert.Equal("done", JsonRead.Str(res["status"]));
+        Assert.Contains("незакоммиченное", JsonRead.Str(res["stashed"]), StringComparison.Ordinal);
         Assert.Contains("aiflow: a", Stashes(), StringComparison.Ordinal);
         Assert.Contains("new.txt", Git(Project.Root, "show", "--name-only", "--format=", "stash@{0}^3").Stdout, StringComparison.Ordinal);
     }
@@ -138,7 +138,7 @@ public sealed class DropWorktreeCommandTests : CommandTests
 
         Skip.IfNot(made, "a junction cannot be made here");
         File.WriteAllText(Path.Combine(Project.Root, ".git", "info", "exclude"), "node_modules\n");
-        Assert.Equal("done", Py.Str(Drop()["status"]));
+        Assert.Equal("done", JsonRead.Str(Drop()["status"]));
         Assert.True(File.Exists(Path.Combine(outside, "keep.txt")));
     }
 
@@ -149,8 +149,8 @@ public sealed class DropWorktreeCommandTests : CommandTests
     public void OnlyTheTaskFolderInWorktreesCanBeRemoved(string path, string tid)
     {
         var res = Drop(Path.Combine(Project.Root, path), tid);
-        Assert.Equal("failed", Py.Str(res["status"]));
-        Assert.Contains("не рабочая копия задачи", Py.Str(res["error"]), StringComparison.Ordinal);
+        Assert.Equal("failed", JsonRead.Str(res["status"]));
+        Assert.Contains("не рабочая копия задачи", JsonRead.Str(res["error"]), StringComparison.Ordinal);
         Assert.True(Directory.Exists(_wt));
         Assert.True(Directory.Exists(Path.Combine(Project.Root, ".git")));
     }
@@ -164,8 +164,8 @@ public sealed class DropWorktreeCommandTests : CommandTests
         Git(Project.Root, "worktree", "remove", "--force", _wt);
         Directory.CreateDirectory(_wt);
         var res = Drop();
-        Assert.Equal("done", Py.Str(res["status"]));
-        Assert.True(Py.Truthy(res["not_a_worktree"]));
+        Assert.Equal("done", JsonRead.Str(res["status"]));
+        Assert.True(JsonRead.Truthy(res["not_a_worktree"]));
         Assert.Equal(string.Empty, Stashes());
         Assert.True(File.Exists(Path.Combine(Project.Root, ".aiflow", "config.json")));
         Assert.True(File.Exists(Path.Combine(Project.Root, "notes.txt")));
@@ -176,20 +176,20 @@ public sealed class DropWorktreeCommandTests : CommandTests
     public void MissingFolderIsDone()
     {
         var res = Drop(Path.Combine(Project.Root, ".claude", "worktrees", "gone"), "gone");
-        Assert.Equal("done", Py.Str(res["status"]));
-        Assert.Equal(0, Py.Int(res["freed"]));
+        Assert.Equal("done", JsonRead.Str(res["status"]));
+        Assert.Equal(0, JsonRead.Int(res["freed"]));
     }
 
     [Fact]
     public void RetryAfterAPartialRemovalDoesNotStashTheDeletions()
     {
-        PyJson.Write(Path.Combine(Project.Root, ".aiflow", "a", "worktree.json"),
+        AiflowJson.Write(Path.Combine(Project.Root, ".aiflow", "a", "worktree.json"),
             new JsonObject { ["status"] = "failed", ["started"] = true, ["dir"] = _wt, ["freed"] = 100 });
         File.Delete(Path.Combine(_wt, "src", "big.bin")); // the last try removed the file already
         var res = Drop();
-        Assert.Equal("done", Py.Str(res["status"]));
+        Assert.Equal("done", JsonRead.Str(res["status"]));
         Assert.Equal(string.Empty, Stashes());
-        Assert.True(Py.Int(res["freed"]) >= 100);
+        Assert.True(JsonRead.Int(res["freed"]) >= 100);
     }
 
     [Fact]
@@ -198,7 +198,7 @@ public sealed class DropWorktreeCommandTests : CommandTests
         Git(Project.Root, "config", "status.showUntrackedFiles", "no");
         File.WriteAllText(Path.Combine(_wt, "src", "new.txt"), "new file");
         var res = Drop();
-        Assert.Equal("done", Py.Str(res["status"]));
+        Assert.Equal("done", JsonRead.Str(res["status"]));
         Assert.Contains("new.txt", Git(Project.Root, "show", "--name-only", "--format=", "stash@{0}^3").Stdout, StringComparison.Ordinal);
     }
 
@@ -210,8 +210,8 @@ public sealed class DropWorktreeCommandTests : CommandTests
         Git(nested, "init", "-q");
         File.WriteAllText(Path.Combine(nested, "keep.txt"), "keep");
         var res = Drop();
-        Assert.Equal("failed", Py.Str(res["status"]));
-        Assert.Contains("nested", Py.Str(res["error"]), StringComparison.Ordinal);
+        Assert.Equal("failed", JsonRead.Str(res["status"]));
+        Assert.Contains("nested", JsonRead.Str(res["error"]), StringComparison.Ordinal);
         Assert.True(File.Exists(Path.Combine(nested, "keep.txt")));
         Assert.True(File.Exists(Path.Combine(_wt, "src", "big.bin")));
     }
@@ -229,7 +229,7 @@ public sealed class DropWorktreeCommandTests : CommandTests
         Git(_wt, "-c", "user.email=a@b", "-c", "user.name=t", "commit", "-q", "-m", "submodule");
         File.WriteAllText(Path.Combine(_wt, "lib", "lib.txt"), "two");
         var res = Drop();
-        Assert.Equal("failed", Py.Str(res["status"]));
+        Assert.Equal("failed", JsonRead.Str(res["status"]));
         Assert.False(res.ContainsKey("stashed")); // no stash was made
         Assert.Equal("two", File.ReadAllText(Path.Combine(_wt, "lib", "lib.txt")));
     }
@@ -241,7 +241,7 @@ public sealed class DropWorktreeCommandTests : CommandTests
         File.WriteAllText(Path.Combine(_wt, "src", "a.txt"), "committed");
         Git(_wt, "add", ".gitignore", "src/a.txt");
         Git(_wt, "-c", "user.email=a@b", "-c", "user.name=t", "commit", "-q", "-m", "more");
-        PyJson.Write(Path.Combine(Project.Root, ".aiflow", "a", "worktree.json"),
+        AiflowJson.Write(Path.Combine(Project.Root, ".aiflow", "a", "worktree.json"),
             new JsonObject { ["status"] = "failed", ["started"] = true, ["dir"] = _wt, ["stashed"] = "earlier" });
         File.Delete(Path.Combine(_wt, ".gitignore")); // the last try removed these
         File.Delete(Path.Combine(_wt, "src", "big.bin"));
@@ -250,7 +250,7 @@ public sealed class DropWorktreeCommandTests : CommandTests
         Directory.CreateDirectory(Path.Combine(_wt, "bin"));
         File.WriteAllText(Path.Combine(_wt, "bin", "out.txt"), "ignored");
         var res = Drop();
-        Assert.Equal("done", Py.Str(res["status"]));
+        Assert.Equal("done", JsonRead.Str(res["status"]));
         var changed = Git(Project.Root, "diff", "--name-only", "stash@{0}^1", "stash@{0}").Stdout;
         Assert.Contains("src/a.txt", changed, StringComparison.Ordinal);
         Assert.DoesNotContain("big.bin", changed, StringComparison.Ordinal);
@@ -263,11 +263,11 @@ public sealed class DropWorktreeCommandTests : CommandTests
     [Fact]
     public void RetryWithNothingNewKeepsTheNameOfTheEarlierStash()
     {
-        PyJson.Write(Path.Combine(Project.Root, ".aiflow", "a", "worktree.json"),
+        AiflowJson.Write(Path.Combine(Project.Root, ".aiflow", "a", "worktree.json"),
             new JsonObject { ["status"] = "failed", ["started"] = true, ["dir"] = _wt, ["stashed"] = "earlier" });
         var res = Drop();
-        Assert.Equal("done", Py.Str(res["status"]));
-        Assert.Equal("earlier", Py.Str(res["stashed"]));
+        Assert.Equal("done", JsonRead.Str(res["status"]));
+        Assert.Equal("earlier", JsonRead.Str(res["stashed"]));
     }
 }
 
@@ -283,7 +283,7 @@ public sealed class SetupWorktreeCommandTests : CommandTests
     }
 
     private void Config(params string[] cmds) =>
-        PyJson.Write(Path.Combine(Project.Root, ".aiflow", "config.json"),
+        AiflowJson.Write(Path.Combine(Project.Root, ".aiflow", "config.json"),
             new JsonObject { ["worktree_setup"] = new JsonArray([.. cmds.Select(c => JsonValue.Create(c))]) });
 
     private JsonObject Result() => Json(Path.Combine(Project.Root, ".aiflow", "a", "setup.json"));
@@ -304,7 +304,7 @@ public sealed class SetupWorktreeCommandTests : CommandTests
         using var timer = new Timer(_ => Git(wt, "checkout", "-q", "-f", "ai/a"), null, 1500, Timeout.Infinite);
         Config(ReadFile("App.slnx"));
         Assert.Equal(0, WorktreeCommands.SetupWorktree("a", wt, Project.Root, Out));
-        Assert.Equal("done", Py.Str(Result()["status"]));
+        Assert.Equal("done", JsonRead.Str(Result()["status"]));
     }
 
     [Fact]
@@ -319,11 +319,11 @@ public sealed class SetupWorktreeCommandTests : CommandTests
         Assert.True(File.Exists(Path.Combine(wt, "one.txt"))); // run in the worktree folder
         Assert.False(File.Exists(Path.Combine(wt, "three.txt"))); // no further after a failure
         var res = Result();
-        Assert.Equal(("failed", 3L, 3L), (Py.Str(res["status"]), Py.Int(res["code"]), Py.Int(res["commands"])));
-        Assert.Equal("exit 3", Py.Str(res["command"]));
+        Assert.Equal(("failed", 3L, 3L), (JsonRead.Str(res["status"]), JsonRead.Int(res["code"]), JsonRead.Int(res["commands"])));
+        Assert.Equal("exit 3", JsonRead.Str(res["command"]));
         Config(cmds[0]);
         Assert.Equal(0, WorktreeCommands.SetupWorktree("a", wt, Project.Root, Out));
-        Assert.Equal("done", Py.Str(Result()["status"]));
+        Assert.Equal("done", JsonRead.Str(Result()["status"]));
         Assert.Contains("подготовка рабочей копии: done", Out.ToString(), StringComparison.Ordinal);
     }
 }
@@ -404,11 +404,11 @@ public sealed class RunCommandsTests : CommandTests
         Assert.Contains(Path.GetFileNameWithoutExtension(WorktreeCommands.Powershell() ?? string.Empty).ToLowerInvariant(),
             new[] { "pwsh", "powershell" });
         // a failed cmdlet without a program code is 1, not 0
-        Assert.Equal(1, Py.Int(RunQuiet([@"Get-Item -LiteralPath 'Z:\no\such\aiflow-file' -ErrorAction Continue"]).Result["code"]));
+        Assert.Equal(1, JsonRead.Int(RunQuiet([@"Get-Item -LiteralPath 'Z:\no\such\aiflow-file' -ErrorAction Continue"]).Result["code"]));
         // a successful program after a failed one in the same line: the result is the last one's
         Assert.Empty(RunQuiet(["cmd /c exit 5; cmd /c exit 0"]).Result);
         // a failed program and a successful cmdlet after it: the code of the program, not a success
-        Assert.Equal(5, Py.Int(RunQuiet(["cmd /c exit 5; Write-Output ok"]).Result["code"]));
+        Assert.Equal(5, JsonRead.Int(RunQuiet(["cmd /c exit 5; Write-Output ok"]).Result["code"]));
     }
 
     [SkippableFact]
@@ -449,8 +449,8 @@ public sealed class RunCommandsTests : CommandTests
         try
         {
             var (res, log) = RunIn(dir.FullName, "if (");
-            Assert.Equal("failed", Py.Str(res["status"]));
-            Assert.NotEqual(0, Py.Int(res["code"]));
+            Assert.Equal("failed", JsonRead.Str(res["status"]));
+            Assert.NotEqual(0, JsonRead.Int(res["code"]));
             Assert.Contains("cmd.exe", log, StringComparison.Ordinal);
             Assert.True(log.Trim().Split('\n').Length > 1, log); // the note and the error text of cmd
         }
@@ -505,15 +505,15 @@ public sealed class AfterMergeCommandTests : CommandTests
     private string ResultPath => Path.Combine(Root, ".aiflow", "t1", "after_merge.json");
 
     private void Config(params string[] cmds) =>
-        PyJson.Write(Path.Combine(Root, ".aiflow", "config.json"),
+        AiflowJson.Write(Path.Combine(Root, ".aiflow", "config.json"),
             new JsonObject { ["after_merge"] = new JsonArray([.. cmds.Select(c => JsonValue.Create(c))]) });
 
     private void Merged(JsonArray scripts) =>
-        PyJson.Write(Path.Combine(Root, ".aiflow", "t1", "task.json"),
+        AiflowJson.Write(Path.Combine(Root, ".aiflow", "t1", "task.json"),
             new JsonObject { ["id"] = "t1", ["state"] = "merged", ["after_merge"] = new JsonObject { ["scripts"] = scripts.DeepClone() } });
 
     private static List<(string?, long?)> Rows(JsonObject res) =>
-        [.. ((JsonArray)res["scripts"]!).Select(s => (Py.AsString(s!["status"]), Py.Int(s["code"])))];
+        [.. ((JsonArray)res["scripts"]!).Select(s => (JsonRead.AsString(s!["status"]), JsonRead.Int(s["code"])))];
 
     [Fact]
     public void RunsInTheProjectWithTheTaskInEnv()
@@ -526,12 +526,12 @@ public sealed class AfterMergeCommandTests : CommandTests
         Assert.Equal(0, WorktreeCommands.AfterMerge("t1", 0, Root, Out));
         var text = File.ReadAllText(output);
         Assert.StartsWith("t1", text, StringComparison.Ordinal);
-        Assert.True(PyPath.Same(text[2..].Trim(), Root), text);
-        Assert.Equal("done", Py.Str(Json(ResultPath)["status"]));
+        Assert.True(RealPath.Same(text[2..].Trim(), Root), text);
+        Assert.Equal("done", JsonRead.Str(Json(ResultPath)["status"]));
         Config("exit 3");
         Assert.Equal(1, WorktreeCommands.AfterMerge("t1", 0, Root, Out));
         var res = Json(ResultPath);
-        Assert.Equal(("failed", "exit 3", 3L), (Py.Str(res["status"]), Py.Str(res["command"]), Py.Int(res["code"])));
+        Assert.Equal(("failed", "exit 3", 3L), (JsonRead.Str(res["status"]), JsonRead.Str(res["command"]), JsonRead.Int(res["code"])));
     }
 
     [Fact]
@@ -548,13 +548,13 @@ public sealed class AfterMergeCommandTests : CommandTests
         Config(ok, fix, ok);
         scripts[1]!["cmd"] = fix;
         Merged(scripts);
-        var at0 = Py.Str(scripts[0]!["at"]);
+        var at0 = JsonRead.Str(scripts[0]!["at"]);
         Thread.Sleep(1100); // a new run has a later time, in seconds
         Assert.Equal(0, WorktreeCommands.AfterMerge("t1", 1, Root, Out));
         var res = Json(ResultPath);
-        Assert.Equal("done", Py.Str(res["status"]));
-        Assert.Equal(["ok", "ok", "ok"], ((JsonArray)res["scripts"]!).Select(s => Py.Str(s!["status"])));
-        Assert.Equal(at0, Py.Str(res["scripts"]![0]!["at"])); // the script before N did not run
+        Assert.Equal("done", JsonRead.Str(res["status"]));
+        Assert.Equal(["ok", "ok", "ok"], ((JsonArray)res["scripts"]!).Select(s => JsonRead.Str(s!["status"])));
+        Assert.Equal(at0, JsonRead.Str(res["scripts"]![0]!["at"])); // the script before N did not run
     }
 
     [Fact]
@@ -568,7 +568,7 @@ public sealed class AfterMergeCommandTests : CommandTests
         Assert.Contains("second", second, StringComparison.Ordinal);
         Assert.Contains("err", second, StringComparison.Ordinal);
         var res = Json(ResultPath);
-        Assert.All((JsonArray)res["scripts"]!, s => Assert.True(Py.Truthy(s!["started"])));
+        Assert.All((JsonArray)res["scripts"]!, s => Assert.True(JsonRead.Truthy(s!["started"])));
         File.WriteAllText(Path.Combine(logs, "0.log"), "kept");
         Merged((JsonArray)res["scripts"]!);
         Assert.Equal(0, WorktreeCommands.AfterMerge("t1", 1, Root, Out));
@@ -592,14 +592,14 @@ public sealed class AfterMergeCommandTests : CommandTests
         Merged(Prior());
         Assert.Equal(0, WorktreeCommands.AfterMerge("t1", 1, Root, Out));
         var res = Json(ResultPath);
-        Assert.Equal("done", Py.Str(res["status"]));
+        Assert.Equal("done", JsonRead.Str(res["status"]));
         Assert.Equal([("ok", "A0"), ("ok", null), ("ok", "A2")],
-            ((JsonArray)res["scripts"]!).Select(s => (Py.Str(s!["status"]), Py.Str(s["at"]) is "A0" or "A2" ? Py.Str(s["at"]) : null)));
+            ((JsonArray)res["scripts"]!).Select(s => (JsonRead.Str(s!["status"]), JsonRead.Str(s["at"]) is "A0" or "A2" ? JsonRead.Str(s["at"]) : null)));
         // the same rule in a rerun from the panel
         var (why, am) = Core.AfterMerge.AfterMergeRerun(
             new JsonObject { ["state"] = "merged", ["after_merge"] = new JsonObject { ["status"] = "failed", ["scripts"] = Prior() } },
             [ok, ok, bad], JsonValue.Create(1));
         Assert.Equal(string.Empty, why);
-        Assert.Equal(["ok", "wait", "ok"], ((JsonArray)am["scripts"]!).Select(s => Py.Str(s!["status"])));
+        Assert.Equal(["ok", "wait", "ok"], ((JsonArray)am["scripts"]!).Select(s => JsonRead.Str(s!["status"])));
     }
 }

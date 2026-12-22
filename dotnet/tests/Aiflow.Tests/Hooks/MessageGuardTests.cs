@@ -18,7 +18,7 @@ public sealed class MessageGuardTests : HookCase
     {
         _claude = Path.Combine(Tmp, "claude-config");
         Environment.SetEnvironmentVariable("CLAUDE_CONFIG_DIR", _claude);
-        PyJson.Write(Path.Combine(_claude, "sessions", "1.json"),
+        AiflowJson.Write(Path.Combine(_claude, "sessions", "1.json"),
             new JsonObject { ["sessionId"] = HomeSession, ["messagingSocketPath"] = Socket });
     }
 
@@ -46,8 +46,8 @@ public sealed class MessageGuardTests : HookCase
         Guard([]);
         var transcript = Path.Combine(Tmp, "transcripts", SessionId + ".jsonl");
         var agents = Path.Combine(Tmp, "transcripts", SessionId, "subagents");
-        PyJson.Write(Path.Combine(agents, "agent-a0000000000000000.meta.json"), new JsonObject { ["name"] = "reviewer" });
-        PyJson.Write(Path.Combine(agents, "agent-agent_7.meta.json"), new JsonObject());
+        AiflowJson.Write(Path.Combine(agents, "agent-a0000000000000000.meta.json"), new JsonObject { ["name"] = "reviewer" });
+        AiflowJson.Write(Path.Combine(agents, "agent-agent_7.meta.json"), new JsonObject());
 
         Assert.Null(Send(to, new JsonObject { ["transcript_path"] = transcript }));
     }
@@ -87,8 +87,8 @@ public sealed class MessageGuardTests : HookCase
     {
         Assert.True(Refused("aiflow", new JsonObject { ["agent_type"] = "aiflow:worker" }));
         var project = Path.Combine(Tmp, "webshop");
-        PyJson.Write(Path.Combine(project, ".aiflow", "config.json"), new JsonObject());
-        PyJson.Write(Path.Combine(project, ".aiflow", "orchestrator_chat.json"),
+        AiflowJson.Write(Path.Combine(project, ".aiflow", "config.json"), new JsonObject());
+        AiflowJson.Write(Path.Combine(project, ".aiflow", "orchestrator_chat.json"),
             new JsonObject { ["session_id"] = SessionId });
         Assert.True(Refused("aiflow", new JsonObject { ["cwd"] = project }));
     }
@@ -107,7 +107,7 @@ public sealed class MessageGuardTests : HookCase
         base.Dispose();
     }
 
-    private void Mark() => PyJson.Write(Path.Combine(Home, HomeCoordinator.MarkFile),
+    private void Mark() => AiflowJson.Write(Path.Combine(Home, HomeCoordinator.MarkFile),
         new JsonObject { ["sid"] = HomeSid, ["session_id"] = HomeSession });
 
     private static JsonObject Payload(JsonNode to, JsonObject? extra)
@@ -129,5 +129,5 @@ public sealed class MessageGuardTests : HookCase
     private JsonObject? Send(string to, JsonObject? extra = null) => Hook("message-guard", Payload(to, extra));
 
     private bool Refused(string to, JsonObject? extra = null) =>
-        Send(to, extra) is { } answer && Py.AsString(Specific(answer)["permissionDecision"]) == "deny";
+        Send(to, extra) is { } answer && JsonRead.AsString(Specific(answer)["permissionDecision"]) == "deny";
 }

@@ -44,7 +44,7 @@ public static partial class Ci
         int total = 0, passed = 0, failed = 0, pending = 0;
         foreach (var c in (rollup ?? []).OfType<JsonObject>())
         {
-            var v = Text(Py.Or(c["conclusion"], c["state"])).ToUpperInvariant();
+            var v = Text(JsonRead.Or(c["conclusion"], c["state"])).ToUpperInvariant();
             if (v == "SKIPPED")
             {
                 continue;
@@ -82,7 +82,7 @@ public static partial class Ci
     public static JsonObject Job(JsonObject c)
     {
         var ctx = c.ContainsKey("context") && !c.ContainsKey("name");
-        var name = ctx ? Py.Str(c["context"]) : Text(c["name"]);
+        var name = ctx ? JsonRead.Str(c["context"]) : Text(c["name"]);
         string status;
         if (ctx)
         {
@@ -94,15 +94,15 @@ public static partial class Ci
         else
         {
             var done = Text(c["conclusion"]);
-            status = (done.Length > 0 ? done : Text(Py.Or(c["status"], "queued"))).ToLowerInvariant();
+            status = (done.Length > 0 ? done : Text(JsonRead.Or(c["status"], "queued"))).ToLowerInvariant();
         }
 
-        var url = Text(Py.Or(c["detailsUrl"], c["targetUrl"]));
-        var runId = Py.Truthy(c["runId"]) ? c["runId"] : null;
-        long? run = runId is not null ? Py.Int(runId) : null;
+        var url = Text(JsonRead.Or(c["detailsUrl"], c["targetUrl"]));
+        var runId = JsonRead.Truthy(c["runId"]) ? c["runId"] : null;
+        long? run = runId is not null ? JsonRead.Int(runId) : null;
         if (runId is null && RunUrlRegex().Match(url) is { Success: true } m)
         {
-            run = Py.Int(m.Groups[1].Value);
+            run = JsonRead.Int(m.Groups[1].Value);
         }
 
         var flow = Text(c["workflowFile"]).Replace('\\', '/');
@@ -112,7 +112,7 @@ public static partial class Ci
             flow = Text(c["workflowName"]);
         }
 
-        var note = Text(Py.Or(c["title"], c["description"]));
+        var note = Text(JsonRead.Or(c["title"], c["description"]));
         return new JsonObject
         {
             ["name"] = name,
@@ -120,8 +120,8 @@ public static partial class Ci
             ["workflow"] = flow,
             ["event"] = Text(c["event"]).ToLowerInvariant(),
             ["run_id"] = run,
-            ["started_at"] = Py.Or(Py.Or(c["startedAt"], c["createdAt"]), null)?.DeepClone(),
-            ["completed_at"] = Py.Or(c["completedAt"], null)?.DeepClone(),
+            ["started_at"] = JsonRead.Or(JsonRead.Or(c["startedAt"], c["createdAt"]), null)?.DeepClone(),
+            ["completed_at"] = JsonRead.Or(c["completedAt"], null)?.DeepClone(),
             ["url"] = url,
             ["note"] = note == name ? string.Empty : (note.Length > 300 ? note[..300] : note),
         };
@@ -131,7 +131,7 @@ public static partial class Ci
     public static JsonObject Checks(JsonArray? rollup, string? sha = null, string? url = null)
     {
         var jobs = (rollup ?? []).OfType<JsonObject>().Select(Job).ToList();
-        var starts = Py.Sorted(jobs.Where(j => Py.Truthy(j["started_at"])).Select(j => Py.Str(j["started_at"])));
+        var starts = TextTools.Sorted(jobs.Where(j => JsonRead.Truthy(j["started_at"])).Select(j => JsonRead.Str(j["started_at"])));
         return new JsonObject
         {
             ["sha"] = sha,
@@ -157,20 +157,20 @@ public static partial class Ci
         var flows = new List<JsonObject>();
         foreach (var r in list)
         {
-            var done = Py.AsString(r["status"]) == "completed";
-            var state = !done ? "run" : Py.AsString(r["conclusion"]) is { } c && BaseFail.Contains(c) ? "fail" : "ok";
+            var done = JsonRead.AsString(r["status"]) == "completed";
+            var state = !done ? "run" : JsonRead.AsString(r["conclusion"]) is { } c && BaseFail.Contains(c) ? "fail" : "ok";
             flows.Add(new JsonObject
             {
                 ["name"] = Text(r["workflowName"]),
                 ["state"] = state,
                 ["url"] = Text(r["url"]),
-                ["at"] = Py.Or(r["createdAt"], null)?.DeepClone(),
+                ["at"] = JsonRead.Or(r["createdAt"], null)?.DeepClone(),
             });
         }
 
-        var overall = flows.Any(f => Py.AsString(f["state"]) == "fail") ? "fail"
-            : flows.Any(f => Py.AsString(f["state"]) == "run") ? "run" : "ok";
-        var deciding = flows.FirstOrDefault(f => Py.AsString(f["state"]) == overall);
+        var overall = flows.Any(f => JsonRead.AsString(f["state"]) == "fail") ? "fail"
+            : flows.Any(f => JsonRead.AsString(f["state"]) == "run") ? "run" : "ok";
+        var deciding = flows.FirstOrDefault(f => JsonRead.AsString(f["state"]) == overall);
         var newest = list[0];
         foreach (var r in list.Skip(1))
         {
@@ -181,7 +181,7 @@ public static partial class Ci
             }
         }
 
-        var url = deciding is not null && overall != "ok" ? Py.Str(deciding["url"]) : Text(newest["url"]);
+        var url = deciding is not null && overall != "ok" ? JsonRead.Str(deciding["url"]) : Text(newest["url"]);
         return new JsonObject
         {
             ["branch"] = branch,
@@ -196,17 +196,17 @@ public static partial class Ci
     /// <summary><c>ci_text</c>: "прошло 3 из 4, упало 1"; empty without checks.</summary>
     public static string CiText(JsonObject? ci)
     {
-        if (ci is null || ci.Count == 0 || !Py.Truthy(ci["total"]))
+        if (ci is null || ci.Count == 0 || !JsonRead.Truthy(ci["total"]))
         {
             return string.Empty;
         }
 
-        var passed = Py.Str(ci["passed"]);
-        var total = Py.Str(ci["total"]);
+        var passed = JsonRead.Str(ci["passed"]);
+        var total = JsonRead.Str(ci["total"]);
         var text = Lang.L($"прошло {passed} из {total}", $"{passed} of {total} passed");
-        if (Py.Truthy(ci["failed"]))
+        if (JsonRead.Truthy(ci["failed"]))
         {
-            var failed = Py.Str(ci["failed"]);
+            var failed = JsonRead.Str(ci["failed"]);
             text += Lang.L($", упало {failed}", $", {failed} failed");
         }
 
@@ -218,5 +218,5 @@ public static partial class Ci
     public static partial Regex RunUrlRegex();
 
     // str(x or "")
-    private static string Text(JsonNode? node) => Py.Truthy(node) ? Py.Str(node) : string.Empty;
+    private static string Text(JsonNode? node) => JsonRead.Truthy(node) ? JsonRead.Str(node) : string.Empty;
 }

@@ -280,10 +280,10 @@ public sealed class ProjectOptionsTests : IDisposable
     public void UpdateConfig_writes_only_the_given_keys_and_reset_removes_them()
     {
         var path = Path.Combine(_p.Root, ".aiflow", "config.json");
-        var user = (JsonObject)PyJson.Read(path)!;
+        var user = (JsonObject)AiflowJson.Read(path)!;
         user["custom_key"] = "keep";
         user["worker_effort"] = "high";
-        PyJson.Write(path, user);
+        AiflowJson.Write(path, user);
 
         _p.Store.UpdateConfig(new Dictionary<string, JsonNode?>
         {
@@ -292,7 +292,7 @@ public sealed class ProjectOptionsTests : IDisposable
             ["labels.retry"] = "again",
         }, ["base_fix"]);
 
-        var file = (JsonObject)PyJson.Read(path)!;
+        var file = (JsonObject)AiflowJson.Read(path)!;
         Assert.Equal("keep", (string)file["custom_key"]!);
         Assert.Equal(7, (int)file["max_rounds"]!);
         Assert.False(file.ContainsKey("base_fix"));
@@ -301,7 +301,7 @@ public sealed class ProjectOptionsTests : IDisposable
         Assert.Equal("again", (string)file["labels"]!["retry"]!);
 
         _p.Store.UpdateConfig(new Dictionary<string, JsonNode?>(), ["labels.retry", "labels.approved", "labels.needs_human"]);
-        Assert.False(((JsonObject)PyJson.Read(path)!).ContainsKey("labels"));
+        Assert.False(((JsonObject)AiflowJson.Read(path)!).ContainsKey("labels"));
         Assert.Equal("retry", (string)_p.Store.Config()["labels"]!["retry"]!);
     }
 }

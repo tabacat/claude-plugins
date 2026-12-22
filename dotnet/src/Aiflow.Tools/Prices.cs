@@ -47,7 +47,7 @@ public static class Prices
             table[model] = price;
         }
 
-        var config = PyJson.Read(Path.Combine(AiflowPaths.Home(), "config.json")) as JsonObject;
+        var config = AiflowJson.Read(Path.Combine(AiflowPaths.Home(), "config.json")) as JsonObject;
         if (config?["prices"] is not JsonObject user)
         {
             return table;
@@ -84,12 +84,12 @@ public static class Prices
             table[model] = size;
         }
 
-        if (PyJson.Read(Path.Combine(AiflowPaths.Home(), "config.json")) is JsonObject { } config
+        if (AiflowJson.Read(Path.Combine(AiflowPaths.Home(), "config.json")) is JsonObject { } config
             && config["context_windows"] is JsonObject user)
         {
             foreach (var (model, v) in user)
             {
-                if (Py.Int(v) is { } n && n > 0)
+                if (JsonRead.Int(v) is { } n && n > 0)
                 {
                     table[model] = n;
                 }
@@ -151,7 +151,7 @@ public static class Prices
     /// </summary>
     public static double? RunCost(JsonObject run, string model, IReadOnlyDictionary<string, Price> table)
     {
-        if (Py.Truthy(run["cost"]) && (Float(run["cost"]) ?? 0) > 0)
+        if (JsonRead.Truthy(run["cost"]) && (Float(run["cost"]) ?? 0) > 0)
         {
             return Float(run["cost"]);
         }
@@ -220,5 +220,5 @@ public static class Prices
     }
 
     /// <summary><c>float(x)</c> of a JSON value: numbers, bools and number strings; null when Python raises.</summary>
-    internal static double? Float(JsonNode? node) => Py.Float(node);
+    internal static double? Float(JsonNode? node) => JsonRead.Float(node);
 }

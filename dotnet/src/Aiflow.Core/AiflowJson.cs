@@ -16,7 +16,7 @@ namespace Aiflow.Core;
 /// </list>
 /// Python writes text files in text mode: on Windows every <c>\n</c> becomes <c>\r\n</c> on disk (<see cref="TextMode"/>).
 /// </summary>
-public static partial class PyJson
+public static partial class AiflowJson
 {
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
@@ -180,22 +180,22 @@ public static partial class PyJson
                 return raw == "-0" ? "0" : raw;
             }
 
-            return FloatRepr(e.TryGetDouble(out var parsed) ? parsed : double.Parse(raw, CultureInfo.InvariantCulture));
+            return FloatText(e.TryGetDouble(out var parsed) ? parsed : double.Parse(raw, CultureInfo.InvariantCulture));
         }
 
         if (v.TryGetValue<double>(out var d))
         {
-            return FloatRepr(d);
+            return FloatText(d);
         }
 
         if (v.TryGetValue<float>(out var f))
         {
-            return FloatRepr(f);
+            return FloatText(f);
         }
 
         if (v.TryGetValue<decimal>(out var m))
         {
-            return FloatRepr((double)m);
+            return FloatText((double)m);
         }
 
         return v.ToJsonString();
@@ -205,7 +205,7 @@ public static partial class PyJson
     /// <c>repr(float)</c> as <c>json.dumps</c> writes it: the shortest digits that read back the same; exponent form
     /// below 1e-4 and from 1e16 (<c>1e-05</c>, <c>1e+16</c>), else <c>1.0</c>, <c>0.0001</c>; <c>NaN</c>, <c>Infinity</c>.
     /// </summary>
-    public static string FloatRepr(double d)
+    public static string FloatText(double d)
     {
         if (double.IsNaN(d))
         {

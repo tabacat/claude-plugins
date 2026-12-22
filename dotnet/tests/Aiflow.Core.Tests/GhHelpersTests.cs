@@ -16,7 +16,7 @@ public sealed class AccountTests : IDisposable
         _root = Path.Combine(_tmp, "repo");
         _wt = Path.Combine(_root, ".claude", "worktrees", "task", "src");
         Directory.CreateDirectory(_wt);
-        PyJson.Write(Config, new JsonObject { ["gh_account"] = "anon-cat" });
+        AiflowJson.Write(Config, new JsonObject { ["gh_account"] = "anon-cat" });
         Environment.SetEnvironmentVariable("AIFLOW_LANG", "ru");
         Lang.Forget();
     }
@@ -50,7 +50,7 @@ public sealed class AccountTests : IDisposable
     public void BadLoginIsIgnored()
     {
         // the login goes into a shell command (CLAUDE_ENV_FILE): letters, digits and hyphens only
-        PyJson.Write(Config, new JsonObject { ["gh_account"] = "x; rm -rf /" });
+        AiflowJson.Write(Config, new JsonObject { ["gh_account"] = "x; rm -rf /" });
         Assert.Equal(string.Empty, GhAccount.For(_root));
     }
 
@@ -66,7 +66,7 @@ public sealed class AccountTests : IDisposable
     {
         var none = NoToken();
         Assert.Equal((none, string.Empty), GhAccount.Env(["git", "push"], _root, none, Tok));
-        PyJson.Write(Config, new JsonObject { ["gh_account"] = string.Empty });
+        AiflowJson.Write(Config, new JsonObject { ["gh_account"] = string.Empty });
         Assert.Equal((none, string.Empty), GhAccount.Env(["gh", "pr", "list"], _root, none, Tok));
     }
 
@@ -258,7 +258,7 @@ public sealed class PickTests : IDisposable
     {
         var mine = Path.Combine(_tmp, "my-opencode.exe");
         File.WriteAllText(mine, string.Empty);
-        PyJson.Write(Path.Combine(_tmp, "home", "config.json"), new JsonObject { ["opencode"] = mine });
+        AiflowJson.Write(Path.Combine(_tmp, "home", "config.json"), new JsonObject { ["opencode"] = mine });
         if (OperatingSystem.IsWindows())
         {
             Desktop();

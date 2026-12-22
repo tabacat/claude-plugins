@@ -28,23 +28,23 @@ public static class HolderStart
     };
 
     /// <summary>The claim in the record is <paramref name="id"/>.</summary>
-    public static bool Is(JsonObject record, string id) => Py.AsString((record["starting"] as JsonObject)?["id"]) == id;
+    public static bool Is(JsonObject record, string id) => JsonRead.AsString((record["starting"] as JsonObject)?["id"]) == id;
 
     /// <summary>The process of the claim, dead or alive; null without a claim.</summary>
-    public static long? Pid(JsonObject record) => Py.Int((record["starting"] as JsonObject)?["pid"]);
+    public static long? Pid(JsonObject record) => JsonRead.Int((record["starting"] as JsonObject)?["pid"]);
 
     /// <summary>A start is in progress: its process lives and it is not too old.</summary>
     public static bool Valid(JsonObject record, Func<long, bool> alive) =>
         Pid(record) is { } pid && (pid == Environment.ProcessId || alive(pid))
-        && Time.AgeMinutes(Py.AsString(record["starting"]!["at"])) < LimitMinutes;
+        && Time.AgeMinutes(JsonRead.AsString(record["starting"]!["at"])) < LimitMinutes;
 
     /// <summary>The messages the agent has not accepted, the oldest first.</summary>
     public static List<PendingMessage> Pending(JsonObject record)
     {
         var messages = (record["pending"] as JsonArray ?? []).OfType<JsonObject>()
-            .Select(m => new PendingMessage(Py.Str(m["id"]), Py.Str(m["text"]), Py.AsString(m["source"]) ?? "queue"));
-        return Py.AsString(record["pending_prompt"]) is { Length: > 0 } old
-            ? [new PendingMessage("pending_prompt", old, Py.AsString(record["pending_source"]) ?? "queue"), .. messages]
+            .Select(m => new PendingMessage(JsonRead.Str(m["id"]), JsonRead.Str(m["text"]), JsonRead.AsString(m["source"]) ?? "queue"));
+        return JsonRead.AsString(record["pending_prompt"]) is { Length: > 0 } old
+            ? [new PendingMessage("pending_prompt", old, JsonRead.AsString(record["pending_source"]) ?? "queue"), .. messages]
             : [.. messages];
     }
 

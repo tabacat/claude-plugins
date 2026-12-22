@@ -39,7 +39,7 @@ public sealed class NodeFilesFromEarlierInstallTests : NodeClientCase
         Assert.Equal(nid, NodeIdentity.KeyId());
         var (code, data) = NodeHttp.Request("POST", stub.Origin, "/node/v1/challenge", new JsonObject { ["node_id"] = nid });
         Assert.Equal(200, code);
-        var challenge = Py.Str(data!["challenge"]);
+        var challenge = JsonRead.Str(data!["challenge"]);
         (code, data) = NodeHttp.Request("POST", stub.Origin, "/node/v1/token", new JsonObject
         {
             ["node_id"] = nid,
@@ -48,12 +48,12 @@ public sealed class NodeFilesFromEarlierInstallTests : NodeClientCase
         });
 
         Assert.Equal(200, code);
-        Assert.True(Py.Truthy(data!["token"]));
+        Assert.True(JsonRead.Truthy(data!["token"]));
         Assert.Equal(1, stub.TokensIssued);
 
         var s = NodeCli.Status();
         Assert.Equal((nid, stub.Origin, "old-box", "approved", 1772265600000L),
-            (Py.Str(s["node_id"]), Py.Str(s["origin"]), Py.Str(s["name"]), Py.Str(s["status"]), Py.Int(s["seq"])));
+            (JsonRead.Str(s["node_id"]), JsonRead.Str(s["origin"]), JsonRead.Str(s["name"]), JsonRead.Str(s["status"]), JsonRead.Int(s["seq"])));
         using var stdout = new StringWriter();
         Assert.Equal(0, NodeCli.Run("status", null, null, false, false, stdout, TextWriter.Null, Clock));
         Assert.Contains($"сервер {stub.Origin}: подключена\n", stdout.ToString(), StringComparison.Ordinal);

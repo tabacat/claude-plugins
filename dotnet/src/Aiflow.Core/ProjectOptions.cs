@@ -323,7 +323,7 @@ public static partial class ProjectOptions
 
     /// <summary>The built-in tool of the row of a model or effort option (<c>claude</c> for the session roles).</summary>
     public static string DefaultTool(ProjectOption option) =>
-        Py.Str(Py.Or(Get(Settings.DefaultConfig(), option.ToolKey), JsonValue.Create(CliTools.CliCatalog.Claude)));
+        JsonRead.Str(JsonRead.Or(Get(Settings.DefaultConfig(), option.ToolKey), JsonValue.Create(CliTools.CliCatalog.Claude)));
 
     /// <summary>
     /// Checks a new value of <paramref name="option"/>: the error text, or null and the value to write (text trimmed,
@@ -418,7 +418,7 @@ public static partial class ProjectOptions
                 return null;
 
             case OptionKind.Effort:
-                var effort = value is JsonValue ev && ev.GetValueKind() == JsonValueKind.String ? Py.Str(value).Trim().ToLowerInvariant() : null;
+                var effort = value is JsonValue ev && ev.GetValueKind() == JsonValueKind.String ? JsonRead.Str(value).Trim().ToLowerInvariant() : null;
                 if (effort is null)
                 {
                     return Lang.L("нужна строка", "a string is needed");
@@ -508,7 +508,7 @@ public static partial class ProjectOptions
             return Lang.L("нужна строка", "a string is needed");
         }
 
-        line = Py.Str(value).Trim();
+        line = JsonRead.Str(value).Trim();
         if (line.Contains('\n', StringComparison.Ordinal) || line.Contains('\r', StringComparison.Ordinal))
         {
             return Lang.L("только одна строка", "one line only");

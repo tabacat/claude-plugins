@@ -170,7 +170,7 @@ public sealed class StatsTests : ViewCase
     }
 
     private void Review(string tid, int round) =>
-        PyJson.Write(Path.Combine(Store.Runs, tid, "review.json"), new JsonObject { ["round"] = round, ["status"] = "approved" });
+        AiflowJson.Write(Path.Combine(Store.Runs, tid, "review.json"), new JsonObject { ["round"] = round, ["status"] = "approved" });
 
 }
 

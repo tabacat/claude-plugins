@@ -90,7 +90,7 @@ public static class HookCommand
         answer = AgentCliHooks.Answer(cli, answer);
         if (answer is not null)
         {
-            stdout.Write(PyJson.Line(answer));
+            stdout.Write(AiflowJson.Line(answer));
             stdout.Flush();
         }
 

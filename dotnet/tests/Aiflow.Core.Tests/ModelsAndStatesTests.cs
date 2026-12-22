@@ -215,5 +215,5 @@ public sealed class ModelsAndStatesTests
     }
 
     private static (string?, string?) Strings((JsonNode? Model, JsonNode? Effort) choice) =>
-        (Py.AsString(choice.Model), Py.AsString(choice.Effort));
+        (JsonRead.AsString(choice.Model), JsonRead.AsString(choice.Effort));
 }

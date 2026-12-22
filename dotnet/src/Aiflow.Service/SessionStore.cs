@@ -107,7 +107,7 @@ public sealed class SessionStore : IDisposable
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
             {
-                var models = PyJson.TryParse(reader.GetString(2), out var node) ? node as JsonObject : null;
+                var models = AiflowJson.TryParse(reader.GetString(2), out var node) ? node as JsonObject : null;
                 MeterTotals? totals = models is { Count: > 0 }
                     ? new MeterTotals(models, reader.IsDBNull(3) ? null : reader.GetString(3), reader.GetInt64(4), reader.GetInt64(5))
                     : null;

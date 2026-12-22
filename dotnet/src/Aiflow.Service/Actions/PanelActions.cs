@@ -67,7 +67,7 @@ public sealed partial class PanelActions
             ["probe_project"] = (_, b, _) => a.ProbeProject(b),
             ["add_project"] = (_, b, _) => a.AddProject(b),
             ["open_session"] = (s, b, _) => a.OpenSession(s!, b),
-            ["open_orchestrator"] = (s, b, _) => Py.Truthy(b["home"]) ? a.OpenHomeCoordinator(b) : a.OpenOrchestrator(s!, b),
+            ["open_orchestrator"] = (s, b, _) => JsonRead.Truthy(b["home"]) ? a.OpenHomeCoordinator(b) : a.OpenOrchestrator(s!, b),
             ["home_trusted"] = (_, _, _) => (200, new JsonObject { ["trusted"] = ClaudeTrust.Accepted(AiflowPaths.Home()) }),
             ["open_reviewer"] = (s, b, _) => a.OpenReviewer(s!, b),
             ["allow_paths"] = (s, b, _) => a.AllowPaths(s!, b),
@@ -122,5 +122,5 @@ public sealed partial class PanelActions
 
     /// <summary>The task is there and not finished.</summary>
     private static bool Open(Store store, string tid) =>
-        store.Task(tid) is { } t && !TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty);
+        store.Task(tid) is { } t && !TaskStates.Terminal.Contains(JsonRead.AsString(t["state"]) ?? string.Empty);
 }

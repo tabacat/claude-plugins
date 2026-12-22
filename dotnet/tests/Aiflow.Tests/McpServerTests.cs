@@ -66,7 +66,7 @@ public sealed class McpServerTests : CliCase
     [InlineData("[1]", 14)]
     public void DaysFollowPythonRules(string days, int expected)
     {
-        var args = new JsonObject { ["days"] = PyJson.Parse(days) };
+        var args = new JsonObject { ["days"] = AiflowJson.Parse(days) };
         var data = (JsonObject)Server.CallTool("aiflow_usage", args)["structuredContent"]!;
         Assert.Equal(expected, data["days"]!.GetValue<int>());
     }
@@ -345,7 +345,7 @@ public sealed class McpServerTests : CliCase
         Assert.Equal("{\"jsonrpc\": \"2.0\", \"id\": 7, \"result\": {}}", lines[0]);
         Assert.Equal("{\"jsonrpc\": \"2.0\", \"id\": null, \"error\": {\"code\": -32700, \"message\": \"parse error\"}}", lines[1]);
         Assert.Equal(lines[1], lines[2]);
-        Assert.Equal(-32601, ((JsonObject)PyJson.Parse(lines[3])!)["error"]!["code"]!.GetValue<int>());
+        Assert.Equal(-32601, ((JsonObject)AiflowJson.Parse(lines[3])!)["error"]!["code"]!.GetValue<int>());
         Assert.Equal(string.Empty, lines[4]);
     }
 

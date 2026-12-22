@@ -16,11 +16,11 @@ internal static class PreconditionsStep
     public static RoundState Run(RoundSetup setup)
     {
         var r = setup.Runner;
-        var login = r.GhRun(["api", "user", "--jq", ".login"]).Stdout.Trim(Reviewer.PyWhitespace);
+        var login = r.GhRun(["api", "user", "--jq", ".login"]).Stdout.Trim(Reviewer.Whitespace);
         var view = r.GhJson("pr", "view", setup.PrText, "--json",
                 "state,title,body,comments,headRefOid,author,autoMergeRequest") as JsonObject
             ?? throw new ReviewError("'NoneType' object has no attribute 'get'");
-        if (Py.AsString(view["state"]) != "OPEN")
+        if (JsonRead.AsString(view["state"]) != "OPEN")
         {
             setup.Outcome.Finish("already_closed", data: new JsonObject { ["state"] = view["state"]?.DeepClone() });
         }
@@ -31,7 +31,7 @@ internal static class PreconditionsStep
             setup.Outcome.Error(AutoMergeStaysOn());
         }
 
-        if (setup.Identity == "bot" && Py.AsString((Py.Or(view["author"], null) as JsonObject)?["login"]) == login)
+        if (setup.Identity == "bot" && JsonRead.AsString((JsonRead.Or(view["author"], null) as JsonObject)?["login"]) == login)
         {
             setup.Outcome.Error(Lang.L("PR создан ботом — бот не может его одобрить. "
                 + "Создавайте PR своим аккаунтом или переключите review_identity на self",
@@ -42,7 +42,7 @@ internal static class PreconditionsStep
         setup.EndIfPaused();
 
         var input = setup.ReadInput(login, view);
-        var (diff, files, local, exact) = MergeHelpers.PrDiff(r, setup.Pr, setup.BaseBranch, Py.AsString(view["headRefOid"]));
+        var (diff, files, local, exact) = MergeHelpers.PrDiff(r, setup.Pr, setup.BaseBranch, JsonRead.AsString(view["headRefOid"]));
         var changes = new RoundChanges(diff, files, local, MergeHelpers.DiffLines(diff), setup.Seams.PatchId(r, exact));
         return new RoundState(setup, login, view, input, changes, EarlierApproval(setup, changes.PatchId));
     }
@@ -57,7 +57,7 @@ internal static class PreconditionsStep
         }
 
         var record = ReviewApproval.Read(file);
-        var lastAmendment = Amendments.Active(setup.FreshTask() ?? []).Select(a => Py.Int(a["n"]) ?? long.MaxValue).DefaultIfEmpty(0).Max();
+        var lastAmendment = Amendments.Active(setup.FreshTask() ?? []).Select(a => JsonRead.Int(a["n"]) ?? long.MaxValue).DefaultIfEmpty(0).Max();
         if (record is not null && record.Covers(patchId, lastAmendment))
         {
             return record;

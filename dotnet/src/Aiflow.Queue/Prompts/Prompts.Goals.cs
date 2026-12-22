@@ -12,18 +12,18 @@ public static partial class Prompts
     /// </summary>
     public static string GoalNote(Store store, JsonObject t, JsonObject cfg, string role)
     {
-        if (!Py.Truthy(t["goal"]))
+        if (!JsonRead.Truthy(t["goal"]))
         {
             return string.Empty;
         }
 
-        var goalId = Py.Str(t["goal"]);
+        var goalId = JsonRead.Str(t["goal"]);
         var goal = store.Task(goalId) ?? [];
-        var head = $"This task is a step of the goal {goalId} ({StrOr(goal["title"])}), round {Py.Str(Py.Or(t["goal_round"], 1))}. "
+        var head = $"This task is a step of the goal {goalId} ({StrOr(goal["title"])}), round {JsonRead.Str(JsonRead.Or(t["goal_round"], 1))}. "
             + "The goal runs unattended: nobody answers questions until the morning, so do not wait for a human. ";
         if (role == "planner")
         {
-            var auto = !cfg.TryGetPropertyValue("goal_auto_approve", out var value) || Py.Truthy(value);
+            var auto = !cfg.TryGetPropertyValue("goal_auto_approve", out var value) || JsonRead.Truthy(value);
             return head
                 + (auto ? "aiflow approves the plan by itself as soon as it has no Open questions: " : string.Empty)
                 + "decide every question yourself — take the option you would recommend and record it in \"Options "
@@ -39,9 +39,9 @@ public static partial class Prompts
     /// <summary><c>goal_prompt</c>: a task of kind <c>goal</c>: its session leads it in rounds of queued tasks.</summary>
     public static string GoalPrompt(Store store, JsonObject t, JsonObject cfg)
     {
-        var gid = Py.Str(t["id"]);
+        var gid = JsonRead.Str(t["id"]);
         var rounds = Goals.Rounds(t, cfg);
-        var bb = Py.Str(cfg["base_branch"]);
+        var bb = JsonRead.Str(cfg["base_branch"]);
         return WithSearchRule(
             $"aiflow goal {gid}: {Get(t, "title")}\n"
             + TaskText(store, t) + UserMessageNote(t)
@@ -79,25 +79,25 @@ public static partial class Prompts
     /// <summary><c>goal_round_prompt</c>: a round of the goal is finished: the result of its tasks and what to do next.</summary>
     public static string GoalRoundPrompt(Store store, JsonObject t, JsonObject cfg, IReadOnlyList<JsonObject> children)
     {
-        var gid = Py.Str(t["id"]);
-        var n = Py.Int(Py.Or(t["goal_round"], 0)) ?? 0;
+        var gid = JsonRead.Str(t["id"]);
+        var n = JsonRead.Int(JsonRead.Or(t["goal_round"], 0)) ?? 0;
         var rows = new List<string>();
         foreach (var c in children)
         {
             var st = c["state"];
-            var line = $"- {Py.Str(c["id"])} ({StrOr(c["title"])}): {Py.Str(st)}";
-            if (Py.Truthy(c["pr"]))
+            var line = $"- {JsonRead.Str(c["id"])} ({StrOr(c["title"])}): {JsonRead.Str(st)}";
+            if (JsonRead.Truthy(c["pr"]))
             {
-                line += $", PR #{Py.Str(c["pr"])}";
+                line += $", PR #{JsonRead.Str(c["pr"])}";
             }
 
-            if (Py.AsString(st) == "needs_human")
+            if (JsonRead.AsString(st) == "needs_human")
             {
-                line += $" — stopped: {Py.Str(Py.Or(c["human_reason"], "needs a human"))}";
+                line += $" — stopped: {JsonRead.Str(JsonRead.Or(c["human_reason"], "needs a human"))}";
             }
-            else if (Py.AsString(st) == "done")
+            else if (JsonRead.AsString(st) == "done")
             {
-                var history = Py.Or(c["history"], null) as JsonArray;
+                var history = JsonRead.Or(c["history"], null) as JsonArray;
                 var last = history is { Count: > 0 } ? history[^1] as JsonObject : null;
                 line += $" — {StrOr(last?["note"])}";
             }
@@ -107,7 +107,7 @@ public static partial class Prompts
 
         var notes = Path.Combine(store.Runs, gid, "goal-notes.md");
         var left = Goals.Rounds(t, cfg) - n;
-        var bb = Py.Str(cfg["base_branch"]);
+        var bb = JsonRead.Str(cfg["base_branch"]);
         return $"Round {n} of the goal {gid} is finished. Its tasks:\n" + (rows.Count > 0 ? string.Join("\n", rows) : "- (none)") + "\n"
             + (File.Exists(notes) ? $"Your goal notes from the last report: {notes}.\n" : string.Empty)
             + "A task that needs a human will not get one tonight. Decide for each: cancel it (aiflow cancel <id>) and "

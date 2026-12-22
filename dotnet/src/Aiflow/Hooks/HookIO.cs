@@ -12,10 +12,10 @@ internal static class HookIO
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     /// <summary>
-    /// <c>json.loads(path.read_text(encoding="utf-8"))</c> once, without the retries of <see cref="PyJson.Read"/>: a hook
+    /// <c>json.loads(path.read_text(encoding="utf-8"))</c> once, without the retries of <see cref="AiflowJson.Read"/>: a hook
     /// answers at once. Throws on a missing or unreadable file, bytes that are not UTF-8, a BOM, bad JSON.
     /// </summary>
-    public static JsonNode? ReadJson(string path) => ParseText(StrictUtf8.GetString(PyJson.ReadShared(path)));
+    public static JsonNode? ReadJson(string path) => ParseText(StrictUtf8.GetString(AiflowJson.ReadShared(path)));
 
     /// <summary><c>json.loads</c> of text: a leading BOM is an error, as in Python.</summary>
     public static JsonNode? ParseText(string text)
@@ -25,7 +25,7 @@ internal static class HookIO
             throw new JsonException("Unexpected UTF-8 BOM");
         }
 
-        return PyJson.Parse(text);
+        return AiflowJson.Parse(text);
     }
 
     /// <summary>Strict UTF-8 text of bytes (<see cref="DecoderFallbackException"/> on bad bytes).</summary>
@@ -38,7 +38,7 @@ internal static class HookIO
     public static string StrOr(JsonObject? obj, string key, string fallback = "")
     {
         var v = Get(obj, key);
-        return Py.Truthy(v) ? Py.Str(v) : fallback;
+        return JsonRead.Truthy(v) ? JsonRead.Str(v) : fallback;
     }
 
     /// <summary><c>str.isspace</c> of one character.</summary>

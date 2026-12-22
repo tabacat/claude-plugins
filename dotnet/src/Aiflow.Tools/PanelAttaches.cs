@@ -18,7 +18,7 @@ public static class PanelAttaches
 
     /// <summary>Writes the consoles (session, root pid) atomically.</summary>
     public static void Write(string path, IEnumerable<(string Sid, long Pid)> consoles) =>
-        PyJson.Write(path, new JsonObject
+        AiflowJson.Write(path, new JsonObject
         {
             ["attach"] = new JsonArray([.. consoles.Select(c => (JsonNode?)new JsonObject { ["sid"] = c.Sid, ["pid"] = c.Pid })]),
         });
@@ -34,7 +34,7 @@ public static class PanelAttaches
         JsonNode? data;
         try
         {
-            data = PyJson.Read(path);
+            data = AiflowJson.Read(path);
         }
 #pragma warning disable CA1031 // an unreadable registry is no registry: every attach counts as external
         catch (Exception)
@@ -45,7 +45,7 @@ public static class PanelAttaches
 
         foreach (var e in (data as JsonObject)?["attach"] as JsonArray ?? [])
         {
-            if (e is JsonObject o && Py.AsString(o["sid"]) == sid && Py.Int(o["pid"]) is { } pid && alive(pid))
+            if (e is JsonObject o && JsonRead.AsString(o["sid"]) == sid && JsonRead.Int(o["pid"]) is { } pid && alive(pid))
             {
                 pids.Add(pid);
             }

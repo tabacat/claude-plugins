@@ -33,13 +33,13 @@ public static class ReviewRound
     /// <summary><c>load_token</c> without the error: the token of the bot or empty.</summary>
     public static string ReadBotToken()
     {
-        var token = (Environment.GetEnvironmentVariable("REVIEW_BOT_TOKEN") ?? string.Empty).Trim(Reviewer.PyWhitespace);
+        var token = (Environment.GetEnvironmentVariable("REVIEW_BOT_TOKEN") ?? string.Empty).Trim(Reviewer.Whitespace);
         if (token.Length == 0)
         {
             var f = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "ai-review", "token");
             if (File.Exists(f))
             {
-                token = File.ReadAllText(f, Encoding.UTF8).Trim(Reviewer.PyWhitespace);
+                token = File.ReadAllText(f, Encoding.UTF8).Trim(Reviewer.Whitespace);
             }
         }
 

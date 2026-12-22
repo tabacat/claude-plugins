@@ -66,7 +66,7 @@ public static partial class HostedSessions
 
         try
         {
-            return PyJson.Read(RecordPath(sid, home)) as JsonObject;
+            return AiflowJson.Read(RecordPath(sid, home)) as JsonObject;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -77,7 +77,7 @@ public static partial class HostedSessions
     public static void Write(JsonObject record, string? home = null)
     {
         Directory.CreateDirectory(Dir(home));
-        PyJson.Write(RecordPath(Py.Str(record["sid"]), home), record);
+        AiflowJson.Write(RecordPath(JsonRead.Str(record["sid"]), home), record);
     }
 
     /// <summary>How long a change waits for the lock of the record.</summary>
@@ -241,8 +241,8 @@ public static partial class HostedSessions
     /// </summary>
     public static JsonObject Entry(JsonObject record)
     {
-        var status = Py.AsString(record["status"]) ?? Idle;
-        var crashed = Py.Truthy(record[CrashedMark]);
+        var status = JsonRead.AsString(record["status"]) ?? Idle;
+        var crashed = JsonRead.Truthy(record[CrashedMark]);
         var entry = new JsonObject
         {
             ["id"] = record["sid"]?.DeepClone(),
@@ -263,11 +263,11 @@ public static partial class HostedSessions
                 _ => "done",
             },
         };
-        if (status is Running or Waiting && Py.Int(record["pid"]) is { } pid)
+        if (status is Running or Waiting && JsonRead.Int(record["pid"]) is { } pid)
         {
             entry["pid"] = pid;
         }
-        else if (status is Idle or Failed && !crashed && Py.Int(record["pid"]) is { } last)
+        else if (status is Idle or Failed && !crashed && JsonRead.Int(record["pid"]) is { } last)
         {
             entry["pid"] = last; // a live session for the queue: it waits for its next turn
         }
@@ -275,16 +275,16 @@ public static partial class HostedSessions
         if (status == Waiting && record["waiting_for"] is JsonObject waiting)
         {
             // what the session asks, as Claude Code's `waitingFor`
-            var options = (waiting["options"] as JsonArray ?? []).Select(o => Py.Str(o)).Where(o => o.Length > 0).ToList();
-            entry["waitingFor"] = Py.Str(waiting["text"]) + (options.Count > 0 ? " [" + string.Join(" / ", options) + "]" : string.Empty);
+            var options = (waiting["options"] as JsonArray ?? []).Select(o => JsonRead.Str(o)).Where(o => o.Length > 0).ToList();
+            entry["waitingFor"] = JsonRead.Str(waiting["text"]) + (options.Count > 0 ? " [" + string.Join(" / ", options) + "]" : string.Empty);
         }
 
-        if (status == Failed && Py.Truthy(record["error"]))
+        if (status == Failed && JsonRead.Truthy(record["error"]))
         {
             entry["error"] = record["error"]!.DeepClone();
         }
 
-        if (Py.Truthy(record["model"]))
+        if (JsonRead.Truthy(record["model"]))
         {
             entry["model"] = record["model"]!.DeepClone();
         }
@@ -481,7 +481,7 @@ public static partial class HostedSessions
     // usage in our kinds (input without the cached part)
     private static IEnumerable<(int N, string Model, string? At, JsonObject Usage)> TurnUsages(string sid)
     {
-        var model = Py.AsString(Read(sid)?["model"]) ?? "default";
+        var model = JsonRead.AsString(Read(sid)?["model"]) ?? "default";
         var reader = Reader(sid);
         var unified = Unified(sid);
         string? at = null;
@@ -492,13 +492,13 @@ public static partial class HostedSessions
             // a unified log can begin with the lines of the CLI of an older session (MixedEvents): those are read below
             if (unified && MixedEvents.Unified(e))
             {
-                switch (Py.AsString(e["kind"]))
+                switch (JsonRead.AsString(e["kind"]))
                 {
                     case "turn_start":
-                        n = (int)(Py.Int(e["turn"]) ?? n + 1);
-                        at = Py.AsString(e["at"]);
+                        n = (int)(JsonRead.Int(e["turn"]) ?? n + 1);
+                        at = JsonRead.AsString(e["at"]);
                         steps = null;
-                        if (Py.AsString(e["model"]) is { Length: > 0 } m)
+                        if (JsonRead.AsString(e["model"]) is { Length: > 0 } m)
                         {
                             model = m;
                         }
@@ -524,12 +524,12 @@ public static partial class HostedSessions
                 continue;
             }
 
-            if (Py.AsString(e["aiflow"]) == "turn")
+            if (JsonRead.AsString(e["aiflow"]) == "turn")
             {
                 n++;
                 reader.NewTurn(); // a turn that ended without its last step leaves no usage to the next one
-                at = Py.AsString(e["prompt_at"]);
-                if (Py.AsString(e["model"]) is { Length: > 0 } m)
+                at = JsonRead.AsString(e["prompt_at"]);
+                if (JsonRead.AsString(e["model"]) is { Length: > 0 } m)
                 {
                     model = m;
                 }
@@ -582,7 +582,7 @@ public static partial class HostedSessions
         foreach (var e in Logged(sid, null))
         {
             // a unified log can begin with the lines of the CLI of an older session (MixedEvents)
-            var turn = MixedEvents.Unified(e) ? Py.AsString(e["kind"]) == "turn_start" : Py.AsString(e["aiflow"]) == "turn";
+            var turn = MixedEvents.Unified(e) ? JsonRead.AsString(e["kind"]) == "turn_start" : JsonRead.AsString(e["aiflow"]) == "turn";
             Take(reader.Feed(e), turn ? e : null);
         }
 

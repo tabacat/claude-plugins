@@ -107,13 +107,13 @@ public sealed partial class ServiceHost : IEventSink
     {
         var home = ServiceClient.Home();
         var old = Path.Combine(home, "agentation.json");
-        if ((PyJson.Read(old) as JsonObject)?["seen"] is not JsonObject keys || keys.Count == 0)
+        if ((AiflowJson.Read(old) as JsonObject)?["seen"] is not JsonObject keys || keys.Count == 0)
         {
             return;
         }
 
         var file = Path.Combine(home, "events-seen.json");
-        var data = PyJson.Read(file) as JsonObject ?? [];
+        var data = AiflowJson.Read(file) as JsonObject ?? [];
         var seen = new JsonObject();
         foreach (var (key, value) in keys)
         {
@@ -126,7 +126,7 @@ public sealed partial class ServiceHost : IEventSink
         }
 
         data["seen"] = seen;
-        PyJson.Write(file, data);
+        AiflowJson.Write(file, data);
         File.Delete(old);
     }
 
@@ -139,12 +139,12 @@ public sealed partial class ServiceHost : IEventSink
         var cfg = ServiceClient.GlobalConfig();
         if (cfg["sources"] is JsonArray list)
         {
-            return [.. list.OfType<JsonObject>().Where(x => Py.Truthy(x["type"]))];
+            return [.. list.OfType<JsonObject>().Where(x => JsonRead.Truthy(x["type"]))];
         }
 
         if (cfg.ContainsKey("agentation_url"))
         {
-            return Py.Truthy(cfg["agentation_url"])
+            return JsonRead.Truthy(cfg["agentation_url"])
                 ? [new JsonObject { ["type"] = "agentation", ["url"] = cfg["agentation_url"]!.DeepClone() }]
                 : [];
         }
@@ -199,7 +199,7 @@ public sealed partial class ServiceHost : IEventSink
         MigrateSeen();
         foreach (var cfg in SourcesConfig())
         {
-            var type = Py.Str(cfg["type"]);
+            var type = JsonRead.Str(cfg["type"]);
             if (!Seams.Sources.TryGetValue(type, out var source))
             {
                 LogLine($"источник событий '{type}' неизвестен");

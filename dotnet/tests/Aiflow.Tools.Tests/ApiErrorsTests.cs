@@ -68,7 +68,7 @@ public sealed class ApiErrorsTests : IDisposable
         Write("s2", Turn("user", "go"), Error("unknown", null, "API Error: Connection error."));
         Assert.Null(ApiErrors.LimitError("s2"));
         Assert.Equal("""{"text": "API Error: Connection error.", "at": "2026-12-14T15:00:00+00:00"}""",
-            PyJson.Line(ApiErrors.TransientApiError("s2")));
+            AiflowJson.Line(ApiErrors.TransientApiError("s2")));
 
         Write("s3", Error("invalid_request", 500, "bad gateway"));
         Assert.NotNull(ApiErrors.TransientApiError("s3"));
@@ -76,7 +76,7 @@ public sealed class ApiErrorsTests : IDisposable
         Write("s4", Error("invalid_request", 400, "prompt is too long"));
         Assert.Null(ApiErrors.TransientApiError("s4"));
         Assert.Equal("""{"error": "invalid_request", "status": 400, "text": "prompt is too long", "at": "2026-12-14T15:00:00+00:00"}""",
-            PyJson.Line(ApiErrors.LastApiError("s4")));
+            AiflowJson.Line(ApiErrors.LastApiError("s4")));
     }
 
     [Fact]
@@ -91,14 +91,14 @@ public sealed class ApiErrorsTests : IDisposable
 
     private void Write(string sid, params string[] lines) => _env.Transcript(sid + ".jsonl", string.Join("\n", lines) + "\n");
 
-    private static string Turn(string who, string text) => PyJson.Line(new JsonObject
+    private static string Turn(string who, string text) => AiflowJson.Line(new JsonObject
     {
         ["type"] = who,
         ["timestamp"] = "2026-12-14T14:59:00Z",
         ["message"] = new JsonObject { ["role"] = who, ["content"] = text },
     });
 
-    private static string Error(string error, int? status, string text) => PyJson.Line(new JsonObject
+    private static string Error(string error, int? status, string text) => AiflowJson.Line(new JsonObject
     {
         ["type"] = "assistant",
         ["timestamp"] = "2026-12-14T15:00:00.000Z",

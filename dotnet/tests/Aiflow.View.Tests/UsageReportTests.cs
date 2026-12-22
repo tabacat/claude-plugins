@@ -77,7 +77,7 @@ public sealed class UsageReportTests : ViewCase
     {
         Add("a");
         Directory.CreateDirectory(Path.Combine(Store.Runs, "a"));
-        PyJson.Write(Path.Combine(Store.Runs, "a", "reviewer.json"), J($$$"""
+        AiflowJson.Write(Path.Combine(Store.Runs, "a", "reviewer.json"), J($$$"""
             {"runs": [
               {"at": "{{{At(0, 2)}}}", "model": "deepseek-v4", "steps": 7, "input": 100, "output": 10, "cache_read": 50, "cache_write": 5, "cost": 0.25},
               {"at": "{{{At(0, 5)}}}", "model": "deepseek-v4", "steps": 3, "input": 1, "output": 1, "cache_read": 0, "cache_write": 0, "cost": 0.5},
@@ -95,7 +95,7 @@ public sealed class UsageReportTests : ViewCase
     {
         Add("a");
         Directory.CreateDirectory(Path.Combine(Store.Runs, "a"));
-        PyJson.Write(Path.Combine(Store.Runs, "a", "reviewer.json"), J($$$"""
+        AiflowJson.Write(Path.Combine(Store.Runs, "a", "reviewer.json"), J($$$"""
             {"runs": [{"at": "{{{At(0, 2)}}}", "model": "opencode-go/deepseek-v4.1-flash", "steps": 1, "input": 1000000, "output": 1000000, "cache_read": 0, "cache_write": 0, "cost": 0.0}]}
             """));
         Assert.Equal(0.75, Single(Build("week"))["cost"]!.GetValue<double>(), 6);

@@ -31,18 +31,18 @@ public sealed class SessionCache(ServiceSeams seams) : ISessionCache
 
     private static string RepoUrlsPath() => Path.Combine(ServiceClient.Home(), "repo_urls.json");
 
-    private static JsonObject RepoUrls() => PyJson.Read(RepoUrlsPath()) as JsonObject ?? [];
+    private static JsonObject RepoUrls() => AiflowJson.Read(RepoUrlsPath()) as JsonObject ?? [];
 
     private static void SaveRepoUrl(string root, string url)
     {
         lock (RepoUrlsGate)
         {
             var data = RepoUrls();
-            if (!Py.Truthy(data[root]) || Py.Str(data[root]) != url)
+            if (!JsonRead.Truthy(data[root]) || JsonRead.Str(data[root]) != url)
             {
                 data[root] = url;
                 Directory.CreateDirectory(ServiceClient.Home());
-                PyJson.Write(RepoUrlsPath(), data);
+                AiflowJson.Write(RepoUrlsPath(), data);
             }
         }
     }
@@ -60,8 +60,8 @@ public sealed class SessionCache(ServiceSeams seams) : ISessionCache
         {
             _seams = seams;
             _root = root;
-            var known = RepoUrls()[PyPath.Pure(root)];
-            _repoUrl = Py.Truthy(known) ? Py.Str(known) : null;
+            var known = RepoUrls()[RealPath.Pure(root)];
+            _repoUrl = JsonRead.Truthy(known) ? JsonRead.Str(known) : null;
         }
 
         /// <summary>The sessions known now.</summary>
@@ -148,7 +148,7 @@ public sealed class SessionCache(ServiceSeams seams) : ISessionCache
                     if (url.Length > 0)
                     {
                         _repoUrl = url;
-                        SaveRepoUrl(PyPath.Pure(_root), url);
+                        SaveRepoUrl(RealPath.Pure(_root), url);
                     }
                 }
             }

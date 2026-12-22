@@ -4,7 +4,7 @@ using System.Text;
 namespace Aiflow.Args;
 
 /// <summary>Python's <c>int(text)</c> and <c>float(text)</c> for argument types: null where Python raises <c>ValueError</c>.</summary>
-internal static class PyNumbers
+internal static class ArgNumbers
 {
     /// <summary>
     /// <c>int(text)</c>: spaces around, an optional sign, decimal digits (any script) with single underscores between

@@ -28,7 +28,7 @@ internal sealed class PlanReviewFixture : IDisposable
     public List<string> Comments { get; } = [];
 
     /// <summary>What the fake reviewer returns, or throws.</summary>
-    public object Answer { get; set; } = PyJson.Parse("""{"summary": "ок", "findings": []}""")!;
+    public object Answer { get; set; } = AiflowJson.Parse("""{"summary": "ок", "findings": []}""")!;
 
     /// <summary>The calls of the reviewer: the brief and the model.</summary>
     public List<(string Brief, string Model, double Idle)> Calls { get; } = [];
@@ -61,7 +61,7 @@ internal sealed class PlanReviewFixture : IDisposable
     {
         var stdout = new StringWriter();
         var code = PlanReview.Main(["--pr", "1"], stdout, new StringWriter(), Seams());
-        return (code, (JsonObject)PyJson.Parse(stdout.ToString())!, stdout.ToString());
+        return (code, (JsonObject)AiflowJson.Parse(stdout.ToString())!, stdout.ToString());
     }
 
     public void Dispose() => P.Dispose();
@@ -71,7 +71,7 @@ internal sealed class PlanReviewFixture : IDisposable
         var a = cmd.Skip(1).ToList();
         if (a.Take(2).SequenceEqual(["pr", "view"]))
         {
-            return new ProcessResult(cmd, 0, PyJson.Line(Pr), string.Empty);
+            return new ProcessResult(cmd, 0, AiflowJson.Line(Pr), string.Empty);
         }
 
         if (a.Take(2).SequenceEqual(["pr", "comment"]))
@@ -100,9 +100,9 @@ public sealed class PlanReviewMainTests : RussianTests
     public void CleanPlan()
     {
         var (code, res, _) = _f.Run();
-        Assert.Equal((0, "ok", "[]"), (code, Py.Str(res["status"]), PyJson.Line(res["findings"])));
-        Assert.Equal("ok", Py.Str(PyJson.Read(_f.P.Store.PlanReviewPath("a"))!["status"]));
-        Assert.Equal([Py.Str(_f.P.Store.Config()["base_branch"])], _f.Bases);
+        Assert.Equal((0, "ok", "[]"), (code, JsonRead.Str(res["status"]), AiflowJson.Line(res["findings"])));
+        Assert.Equal("ok", JsonRead.Str(AiflowJson.Read(_f.P.Store.PlanReviewPath("a"))!["status"]));
+        Assert.Equal([JsonRead.Str(_f.P.Store.Config()["base_branch"])], _f.Bases);
         var brief = _f.Calls[0].Brief;
         Assert.Contains("сделать экспорт в CSV", brief, StringComparison.Ordinal); // the reviewer checks the plan against it
         Assert.Contains("- b: Импорт", brief, StringComparison.Ordinal); // the tasks in work, for overlaps
@@ -116,10 +116,10 @@ public sealed class PlanReviewMainTests : RussianTests
     {
         var design = Directory.CreateDirectory(Path.Combine(_f.P.Tmp, "design")).FullName;
         var path = Path.Combine(_f.P.Root, ".aiflow", "config.json");
-        var cfg = PyJson.Read(path) as JsonObject ?? [];
+        var cfg = AiflowJson.Read(path) as JsonObject ?? [];
         cfg["folders"] = new JsonArray(
             new JsonObject { ["path"] = design, ["label"] = "UI", ["description"] = "mockups", ["roles"] = new JsonArray("reviewer") });
-        PyJson.Write(path, cfg);
+        AiflowJson.Write(path, cfg);
 
         var (code, _, _) = _f.Run();
         Assert.Equal(0, code);
@@ -130,15 +130,15 @@ public sealed class PlanReviewMainTests : RussianTests
     [Fact]
     public void FindingsAreWrittenAndPosted()
     {
-        _f.Answer = PyJson.Parse("""
+        _f.Answer = AiflowJson.Parse("""
             {"summary": "есть ошибка", "findings": [
               {"severity": "blocking", "section": "Files", "text": "нет src/x.py"},
               {"severity": "странное", "text": "без раздела"}, {"severity": "nit", "text": "  "}, "мусор"]}
             """)!;
         var (code, res, _) = _f.Run();
-        Assert.Equal((0, "findings"), (code, Py.Str(res["status"])));
-        var saved = (JsonArray)PyJson.Read(_f.P.Store.PlanReviewPath("a"))!["findings"]!;
-        Assert.Equal(["blocking", "blocking"], saved.Select(f => Py.Str(f!["severity"]))); // an unknown severity is blocking
+        Assert.Equal((0, "findings"), (code, JsonRead.Str(res["status"])));
+        var saved = (JsonArray)AiflowJson.Read(_f.P.Store.PlanReviewPath("a"))!["findings"]!;
+        Assert.Equal(["blocking", "blocking"], saved.Select(f => JsonRead.Str(f!["severity"]))); // an unknown severity is blocking
         Assert.Contains("1. [blocking] (Files) нет src/x.py", _f.Comments[0], StringComparison.Ordinal);
         Assert.Contains("findings: 2", _f.Comments[0], StringComparison.Ordinal);
     }
@@ -158,8 +158,8 @@ public sealed class PlanReviewMainTests : RussianTests
     {
         _f.Answer = new ReviewError("ревьюер не вернул валидный JSON");
         var (code, res, _) = _f.Run();
-        Assert.Equal((1, "error"), (code, Py.Str(res["status"])));
-        Assert.Contains("валидный JSON", Py.Str(PyJson.Read(_f.P.Store.PlanReviewPath("a"))!["message"]), StringComparison.Ordinal);
+        Assert.Equal((1, "error"), (code, JsonRead.Str(res["status"])));
+        Assert.Contains("валидный JSON", JsonRead.Str(AiflowJson.Read(_f.P.Store.PlanReviewPath("a"))!["message"]), StringComparison.Ordinal);
         Assert.Empty(_f.Comments);
     }
 
@@ -168,7 +168,7 @@ public sealed class PlanReviewMainTests : RussianTests
     {
         _f.Pr["state"] = "CLOSED";
         var (_, res, _) = _f.Run();
-        Assert.Equal("error", Py.Str(res["status"]));
+        Assert.Equal("error", JsonRead.Str(res["status"]));
         Assert.Empty(_f.Calls);
     }
 

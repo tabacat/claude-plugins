@@ -101,7 +101,7 @@ public static class DemoFixture
 
     /// <summary>The keys of the projects of <paramref name="scenario"/>.</summary>
     public static HashSet<string> ProjectKeys(string scenario, DateTimeOffset now) =>
-        Projects(scenario, now).OfType<JsonObject>().Select(p => Py.Str(p["key"])).ToHashSet(StringComparer.Ordinal);
+        Projects(scenario, now).OfType<JsonObject>().Select(p => JsonRead.Str(p["key"])).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>
     /// The answer of <c>/api/state</c> of <paramref name="scenario"/> at <paramref name="now"/>; <paramref name="groups"/>
@@ -110,7 +110,7 @@ public static class DemoFixture
     public static JsonObject State(string scenario, DateTimeOffset now, IReadOnlyList<ProjectGroup>? groups = null)
     {
         var projects = Projects(scenario, now);
-        var keys = projects.OfType<JsonObject>().Select(p => Py.Str(p["key"])).ToHashSet(StringComparer.Ordinal);
+        var keys = projects.OfType<JsonObject>().Select(p => JsonRead.Str(p["key"])).ToHashSet(StringComparer.Ordinal);
         return new JsonObject
         {
             ["version"] = BuildInfo.Version,
@@ -291,7 +291,7 @@ public static class DemoFixture
         var built = new List<(string Key, string Name, JsonObject Built)>();
         foreach (var proj in projects)
         {
-            var key = Py.Str(proj["key"]);
+            var key = JsonRead.Str(proj["key"]);
             if (project.Length > 0 && key != project)
             {
                 continue;
@@ -301,9 +301,9 @@ public static class DemoFixture
             var i = 0;
             foreach (var t in (proj["tasks"] as JsonArray ?? []).OfType<JsonObject>())
             {
-                var id = Py.Str(t["id"]);
-                var state = Py.Str(t["state"]);
-                if (state is "new" || Py.Str(t["kind"]) == "goal")
+                var id = JsonRead.Str(t["id"]);
+                var state = JsonRead.Str(t["state"]);
+                if (state is "new" || JsonRead.Str(t["kind"]) == "goal")
                 {
                     continue;
                 }
@@ -311,7 +311,7 @@ public static class DemoFixture
                 var seed = id.Sum(c => c) % 37;
                 var opus = i++ % 3 == 0;
                 rows.Add(UsageRow(id, id, "task", opus ? "claude-opus-5-5" : "claude-sonnet-5-5", seed, scale, opus ? 5 : 1));
-                if (Py.Float(t["rounds"]) > 0 || state is "in_review" or "merged" or "ready" or "needs_human")
+                if (JsonRead.Float(t["rounds"]) > 0 || state is "in_review" or "merged" or "ready" or "needs_human")
                 {
                     rows.Add(UsageRow(id, Lang.L($"{id} · ревью", $"{id} · review"), "reviewer", "deepseek-v4 · opencode", seed / 2, scale * 0.6, 0.1));
                 }
@@ -322,11 +322,11 @@ public static class DemoFixture
                 rows.Add(UsageRow(null, Lang.L("координатор", "coordinator"), "coordinator", "claude-sonnet-5-5", 5, scale * 0.4, 1));
             }
 
-            built.Add((key, Py.Str(proj["name"]), new JsonObject { ["tasks"] = rows, ["unpriced"] = new JsonArray() }));
+            built.Add((key, JsonRead.Str(proj["name"]), new JsonObject { ["tasks"] = rows, ["unpriced"] = new JsonArray() }));
         }
 
         return UsageReport.Report(p, UsageReport.Since(p, now, TimeZoneInfo.Local),
-            projects.Select(x => (Py.Str(x["key"]), Py.Str(x["name"]))), built);
+            projects.Select(x => (JsonRead.Str(x["key"]), JsonRead.Str(x["name"]))), built);
     }
 
     /// <summary>The answer of <c>/api/settings</c>: the settings form of any project.</summary>
@@ -374,7 +374,7 @@ public static class DemoFixture
             user[key] = value?.DeepClone();
         }
 
-        foreach (var key in (request?["reset"] as JsonArray ?? []).Select(Py.AsString).OfType<string>())
+        foreach (var key in (request?["reset"] as JsonArray ?? []).Select(JsonRead.AsString).OfType<string>())
         {
             user.Remove(key);
         }
@@ -411,7 +411,7 @@ public static class DemoFixture
             }
         }
 
-        foreach (var key in (request?["reset"] as JsonArray ?? []).Select(Py.AsString).OfType<string>())
+        foreach (var key in (request?["reset"] as JsonArray ?? []).Select(JsonRead.AsString).OfType<string>())
         {
             service.Remove(key);
         }
@@ -471,12 +471,12 @@ public static class DemoFixture
         var paused = false;
         foreach (var p in Projects(scenario, now).OfType<JsonObject>())
         {
-            var key = Py.Str(p["key"]);
+            var key = JsonRead.Str(p["key"]);
             names.Add(new JsonObject { ["key"] = key, ["name"] = p["name"]?.DeepClone() });
             paused = paused || p["paused"] is JsonObject;
             foreach (var t in (p["tasks"] as JsonArray ?? []).OfType<JsonObject>())
             {
-                if (Py.Truthy(t["needs"]))
+                if (JsonRead.Truthy(t["needs"]))
                 {
                     waiting.Add(new JsonObject
                     {
@@ -487,7 +487,7 @@ public static class DemoFixture
                         ["needs"] = t["needs"]?.DeepClone(),
                     });
                 }
-                else if (!TaskStates.Terminal.Contains(Py.Str(t["state"])))
+                else if (!TaskStates.Terminal.Contains(JsonRead.Str(t["state"])))
                 {
                     active++;
                 }
@@ -508,7 +508,7 @@ public static class DemoFixture
     {
         days = Math.Clamp(days, 1, 365);
         var projects = Projects(scenario, now);
-        var keys = projects.OfType<JsonObject>().Select(p => Py.Str(p["key"])).ToList();
+        var keys = projects.OfType<JsonObject>().Select(p => JsonRead.Str(p["key"])).ToList();
         var share = !string.IsNullOrEmpty(project) && keys.Contains(project)
             ? DemoShare(project) / keys.Sum(DemoShare)
             : 1.0;
@@ -546,21 +546,21 @@ public static class DemoFixture
             return Opened(HomeTerminal, "coordinator", "c-home");
         }
 
-        var t = ConsoleTasks(now).FirstOrDefault(x => Py.Str(x["id"]) == task);
+        var t = ConsoleTasks(now).FirstOrDefault(x => JsonRead.Str(x["id"]) == task);
         if (t is null)
         {
             return null;
         }
 
         var items = (t["session_steps"]?["items"] as JsonArray ?? []).OfType<JsonObject>().ToList();
-        var current = t["session"]?["id"] is { } id ? Py.Str(id) : null;
+        var current = t["session"]?["id"] is { } id ? JsonRead.Str(id) : null;
         if (items.Count == 0 && current is null)
         {
             return Opened(null, "none", null);
         }
 
         var review = action == "open_reviewer";
-        var picked = sid is { Length: > 0 } ? sid : current ?? Py.Str(items[^1]["sid"]);
+        var picked = sid is { Length: > 0 } ? sid : current ?? JsonRead.Str(items[^1]["sid"]);
         if (!review && picked == ChatSid)
         {
             // the session in the holder: the chat, no terminal
@@ -995,9 +995,9 @@ public static class DemoFixture
         }
 
         // the merged tasks of the past rounds keep their sessions: the All steps window opens them in the console
-        foreach (var merged in tasks.OfType<JsonObject>().Where(x => Py.Str(x["state"]) == "merged"))
+        foreach (var merged in tasks.OfType<JsonObject>().Where(x => JsonRead.Str(x["state"]) == "merged"))
         {
-            PastSessions(merged, now, (int)(now - DateTimeOffset.Parse(Py.Str(merged["state_at"]), System.Globalization.CultureInfo.InvariantCulture)).TotalMinutes);
+            PastSessions(merged, now, (int)(now - DateTimeOffset.Parse(JsonRead.Str(merged["state_at"]), System.Globalization.CultureInfo.InvariantCulture)).TotalMinutes);
         }
 
         GoalRounds(now, goal, tasks, view switch
@@ -1211,7 +1211,7 @@ public static class DemoFixture
     private static JsonArray ConsoleBoard(DateTimeOffset now)
     {
         var tasks = ConsoleTasks(now);
-        var goal = tasks.First(t => Py.Str(t["kind"]) == "goal");
+        var goal = tasks.First(t => JsonRead.Str(t["kind"]) == "goal");
         var shop = new JsonArray([.. tasks.Where(t => t != goal).Select(t => (JsonNode?)t)]);
         return
         [
@@ -1310,7 +1310,7 @@ public static class DemoFixture
     private static JsonObject ConsoleTask(JsonObject t, DateTimeOffset now, string? role, string? state,
         params (string Key, string Kind, string Role, int Step, int? Round, string? Half, string Label, string State, int Ago)[] steps)
     {
-        var id = Py.Str(t["id"]);
+        var id = JsonRead.Str(t["id"]);
         var items = new JsonArray();
         var sessions = new JsonArray();
         var n = 0;
@@ -1481,12 +1481,12 @@ public static class DemoFixture
                 ["at"] = t["state_at"]?.DeepClone(),
                 ["kind"] = "state",
                 ["task"] = t["id"]?.DeepClone(),
-                ["text"] = $"{Py.Str(t["id"])}: {Py.Str(t["label"])}",
+                ["text"] = $"{JsonRead.Str(t["id"])}: {JsonRead.Str(t["label"])}",
             });
         }
 
         // older events (yesterday and before), so that the panel groups the list by day and every colour shows up
-        var first = tasks.OfType<JsonObject>().Select(t => Py.Str(t["id"])).FirstOrDefault();
+        var first = tasks.OfType<JsonObject>().Select(t => JsonRead.Str(t["id"])).FirstOrDefault();
         // anchored to the local calendar (the panel groups by the local day), and varied per project by the task id
         if (first is not null)
         {
@@ -1510,7 +1510,7 @@ public static class DemoFixture
             events.Add(new JsonObject { ["at"] = Time.Iso(midnight.AddDays(-3).AddHours(older.Item2).ToOffset(now.Offset)), ["kind"] = older.Item1, ["task"] = null, ["text"] = older.Item3 });
         }
 
-        return new JsonArray([.. events.OrderByDescending(e => Py.Str(e!["at"]), StringComparer.Ordinal).Select(e => e!.DeepClone())]);
+        return new JsonArray([.. events.OrderByDescending(e => JsonRead.Str(e!["at"]), StringComparer.Ordinal).Select(e => e!.DeepClone())]);
     }
 
     // a task row with every key of ViewState.TaskRow; the scenario fills what differs
@@ -1620,8 +1620,8 @@ public static class DemoFixture
         var minutes = 1500;
         foreach (var e in ((JsonArray)info["log"]!).OfType<JsonObject>())
         {
-            var round = Py.Int(e["round"]);
-            var of = rows.Where(t => Py.Int(t["goal_round"]) == round).Select(t => Py.Str(t["state"])).ToList();
+            var round = JsonRead.Int(e["round"]);
+            var of = rows.Where(t => JsonRead.Int(t["goal_round"]) == round).Select(t => JsonRead.Str(t["state"])).ToList();
             var merged = of.Count(s => s is "merged" or "done");
             var human = of.Count(s => s == "needs_human");
             var running = of.Count(s => !TaskStates.Terminal.Contains(s) && s != "needs_human");
@@ -1854,7 +1854,7 @@ public static class DemoFixture
     {
         foreach (var p in projects.OfType<JsonObject>())
         {
-            p["stats"] = Py.Str(p["key"]) switch
+            p["stats"] = JsonRead.Str(p["key"]) switch
             {
                 "shop-api" => StatsOf(38, 31, 3, 4, 14, [("asks", 7), ("ci", 5), ("paths", 4), ("silent", 3)], 1.9, 9.4, 26, 14.2, 512),
                 "mobile-app" => StatsOf(27, 22, 2, 3, 8, [("asks", 5), ("denied", 3), ("rounds", 2)], 1.6, 11.2, 31, 16.8, 437),

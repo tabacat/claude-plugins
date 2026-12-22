@@ -34,7 +34,7 @@ public sealed class ReviewerTests : RussianTests
         Assert.Equal([9457L, 194L, 1892L, 5L, 2L],
             new[] { "input", "output", "cache_read", "cache_write", "steps" }.Select(k => (long)u[k]!));
         Assert.Equal(0.002, (double)u["cost"]!, 9);
-        Assert.Equal("ок", Py.Str(Reviewer.ExtractJson(Reviewer.EventsText(Probe.Events()))!["summary"]));
+        Assert.Equal("ок", JsonRead.Str(Reviewer.ExtractJson(Reviewer.EventsText(Probe.Events()))!["summary"]));
         Assert.StartsWith("{", Reviewer.EventsText([Probe.Text("черновик"), .. Probe.Slice(1)]), StringComparison.Ordinal);
         Assert.Equal("читает Import.cs", Reviewer.ToolNote(Probe.Events()[1]["part"] as JsonObject));
         Assert.Equal("выполняет gh pr diff 7", Reviewer.ToolNote(Json("""{"tool": "bash", "state": {"input": {"command": "gh pr diff 7"}}}""")));
@@ -76,9 +76,9 @@ public sealed class ReviewerTests : RussianTests
         var permission = Reviewer.Permission(folders.Dirs);
         var outside = permission["external_directory"]!.AsObject();
         var slashed = design.Replace('\\', '/');
-        Assert.Equal("allow", Py.Str(outside[slashed]));
-        Assert.Equal("allow", Py.Str(outside[slashed + "/**"]));
-        Assert.Equal("deny", Py.Str(permission["edit"])); // it still only reads
+        Assert.Equal("allow", JsonRead.Str(outside[slashed]));
+        Assert.Equal("allow", JsonRead.Str(outside[slashed + "/**"]));
+        Assert.Equal("deny", JsonRead.Str(permission["edit"])); // it still only reads
         Assert.False(Reviewer.Permission().ContainsKey("external_directory"));
     }
 
@@ -90,28 +90,28 @@ public sealed class ReviewerTests : RussianTests
         var ctx = Context();
         ctx.Folders = [design];
         var data = Hosted(fake, 1, "m/x", "brief", ctx: ctx);
-        Assert.Equal("ок", Py.Str(data["summary"]));
+        Assert.Equal("ок", JsonRead.Str(data["summary"]));
 
         var turn = fake.Turns[0];
-        var sid = Py.Str(turn["sid"]);
-        Assert.StartsWith("Review pull request #7, round 1 of 5", Py.Str(turn["prompt"]), StringComparison.Ordinal);
-        Assert.EndsWith("\n\nbrief", Py.Str(turn["prompt"]), StringComparison.Ordinal); // the brief goes in the same message
+        var sid = JsonRead.Str(turn["sid"]);
+        Assert.StartsWith("Review pull request #7, round 1 of 5", JsonRead.Str(turn["prompt"]), StringComparison.Ordinal);
+        Assert.EndsWith("\n\nbrief", JsonRead.Str(turn["prompt"]), StringComparison.Ordinal); // the brief goes in the same message
         var launch = turn["launch"]!.AsObject();
-        Assert.Equal(("aiflow-reviewer", "m/x"), (Py.Str(launch["agent"]), Py.Str(launch["model"])));
-        var config = (JsonObject)PyJson.Parse(File.ReadAllText(Py.Str(launch["env"]!["OPENCODE_CONFIG"])))!;
+        Assert.Equal(("aiflow-reviewer", "m/x"), (JsonRead.Str(launch["agent"]), JsonRead.Str(launch["model"])));
+        var config = (JsonObject)AiflowJson.Parse(File.ReadAllText(JsonRead.Str(launch["env"]!["OPENCODE_CONFIG"])))!;
         var agent = config["agent"]!["aiflow-reviewer"]!.AsObject();
-        Assert.Equal("deny", Py.Str(agent["permission"]!["edit"])); // it only reads
+        Assert.Equal("deny", JsonRead.Str(agent["permission"]!["edit"])); // it only reads
         var outside = agent["permission"]!["external_directory"]!.AsObject();
         var slashed = design.Replace('\\', '/');
-        Assert.Equal("allow", Py.Str(outside[slashed]));
-        Assert.Equal("allow", Py.Str(outside[slashed + "/**"]));
-        Assert.StartsWith("{file:", Py.Str(agent["prompt"]), StringComparison.Ordinal);
+        Assert.Equal("allow", JsonRead.Str(outside[slashed]));
+        Assert.Equal("allow", JsonRead.Str(outside[slashed + "/**"]));
+        Assert.StartsWith("{file:", JsonRead.Str(agent["prompt"]), StringComparison.Ordinal);
 
         // the record is the reviewer's: a fixed launch, its role, never a session of a task
         var record = HostedSessions.Read(sid, _p.Home)!;
-        Assert.True(Py.Truthy(record["launch_fixed"]));
-        Assert.Equal("reviewer", Py.Str(record["role"]));
-        Assert.DoesNotContain(fake.Cli.Sessions(), s => s.Key == sid || Py.AsString(s.Value["sid"]) == sid);
+        Assert.True(JsonRead.Truthy(record["launch_fixed"]));
+        Assert.Equal("reviewer", JsonRead.Str(record["role"]));
+        Assert.DoesNotContain(fake.Cli.Sessions(), s => s.Key == sid || JsonRead.AsString(s.Value["sid"]) == sid);
         Assert.Equal(sid, ctx.ReviewerHostedSid);
     }
 
@@ -123,10 +123,10 @@ public sealed class ReviewerTests : RussianTests
         var ctx = Context();
         Reviewer.CallReviewer(new FakeRunner(_p.Tmp), ctx, 7, 1, 1, string.Empty, "brief", Tmp(), plan: true,
             templates: FakeOpencode.Templates, hosted: fake.Seams, sleep: _ => { });
-        var sid = Py.Str(fake.Turns[0]["sid"]);
-        Assert.Equal("aiflow-plan-reviewer", Py.Str(fake.Turns[0]["launch"]!["agent"]));
-        Assert.Equal("plan_reviewer", Py.Str(HostedSessions.Read(sid, _p.Home)!["role"]));
-        Assert.Equal("plan", Py.Str(Usage.ReviewerRuns(_p.Store, "a")[0]["kind"]));
+        var sid = JsonRead.Str(fake.Turns[0]["sid"]);
+        Assert.Equal("aiflow-plan-reviewer", JsonRead.Str(fake.Turns[0]["launch"]!["agent"]));
+        Assert.Equal("plan_reviewer", JsonRead.Str(HostedSessions.Read(sid, _p.Home)!["role"]));
+        Assert.Equal("plan", JsonRead.Str(Usage.ReviewerRuns(_p.Store, "a")[0]["kind"]));
     }
 
     [Fact]
@@ -136,7 +136,7 @@ public sealed class ReviewerTests : RussianTests
         var cmd = FakeOpencode.Command(_p.Tmp, ["out not json", .. FakeOpencode.Out(Probe.Events())]);
         var result = ReviewerProcess.StreamEvents(cmd, null, _p.Tmp, "brief", 60, 30, seen.Add);
         Assert.Equal(0, result.Code);
-        Assert.Equal(Probe.Events().Select(e => Py.Str(e["type"])), result.Events.Select(e => Py.Str(e["type"])));
+        Assert.Equal(Probe.Events().Select(e => JsonRead.Str(e["type"])), result.Events.Select(e => JsonRead.Str(e["type"])));
         Assert.Equal(Probe.Events().Count, seen.Count);
         Assert.Equal("not json", result.Other);
     }
@@ -176,22 +176,22 @@ public sealed class ReviewerTests : RussianTests
         var phases = new List<(string? Phase, JsonObject Detail)>();
         ctx.OnPhase = (phase, detail) => phases.Add((phase, (JsonObject)detail.DeepClone()));
         var data = Hosted(fake, 1, "opencode-go/deepseek", "brief", ctx: ctx);
-        Assert.Equal("ок", Py.Str(data["summary"]));
+        Assert.Equal("ок", JsonRead.Str(data["summary"]));
 
-        var sid = Py.Str(fake.Turns[0]["sid"]);
+        var sid = JsonRead.Str(fake.Turns[0]["sid"]);
         var runs = Usage.ReviewerRuns(_p.Store, "a");
         Assert.Single(runs);
         // two steps: input without the cached part (600 + 400), output with the reasoning (150 + 100 + 50)
         Assert.Equal(("ses_" + sid, sid, 1L, "opencode-go/deepseek", 1000L, 300L, 200L, 2L),
-            (Py.Str(runs[0]["session"]), Py.Str(runs[0]["hosted_sid"]), (long)runs[0]["round"]!, Py.Str(runs[0]["model"]),
+            (JsonRead.Str(runs[0]["session"]), JsonRead.Str(runs[0]["hosted_sid"]), (long)runs[0]["round"]!, JsonRead.Str(runs[0]["model"]),
                 (long)runs[0]["input"]!, (long)runs[0]["output"]!, (long)runs[0]["cache_read"]!, (long)runs[0]["steps"]!));
         Assert.Equal("ses_" + sid, ctx.ReviewerSession);
         var last = phases[^1].Detail;
         Assert.Equal(("reviewer", sid, 2L, "выполняет git status"),
-            (phases[^1].Phase, Py.Str(last["hosted_sid"]), (long)last["steps"]!, Py.Str(last["doing"])));
-        Assert.Equal("close", Py.Str(fake.Channel[^1]["cmd"]));
+            (phases[^1].Phase, JsonRead.Str(last["hosted_sid"]), (long)last["steps"]!, JsonRead.Str(last["doing"])));
+        Assert.Equal("close", JsonRead.Str(fake.Channel[^1]["cmd"]));
         Assert.Empty(fake.Live);
-        Assert.Equal("reviewer", Py.Str(Usage.ReviewerUsage(_p.Store, "a")!["role"]));
+        Assert.Equal("reviewer", JsonRead.Str(Usage.ReviewerUsage(_p.Store, "a")!["role"]));
     }
 
     [Fact]
@@ -201,15 +201,15 @@ public sealed class ReviewerTests : RussianTests
         var fake = Fake();
         fake.Replies.Enqueue(string.Empty);
         var data = Hosted(fake, 1, "m/x", "brief");
-        Assert.Equal("ок", Py.Str(data["summary"]));
+        Assert.Equal("ок", JsonRead.Str(data["summary"]));
         Assert.Equal(2, fake.Turns.Count);
-        Assert.Equal(Py.Str(fake.Turns[0]["sid"]), Py.Str(fake.Turns[1]["sid"]));
-        var second = Py.Str(fake.Turns[1]["prompt"]);
+        Assert.Equal(JsonRead.Str(fake.Turns[0]["sid"]), JsonRead.Str(fake.Turns[1]["sid"]));
+        var second = JsonRead.Str(fake.Turns[1]["prompt"]);
         Assert.DoesNotContain("brief", second, StringComparison.Ordinal); // the brief is in the session already
         Assert.Contains("Do not start the review again", second, StringComparison.Ordinal);
         Assert.Contains("rejected", second, StringComparison.Ordinal);
         var runs = Usage.ReviewerRuns(_p.Store, "a");
-        Assert.Equal([false, true], runs.Select(x => Py.Truthy(x["repair"]))); // the repair's usage is recorded too
+        Assert.Equal([false, true], runs.Select(x => JsonRead.Truthy(x["repair"]))); // the repair's usage is recorded too
     }
 
     [Fact]
@@ -218,18 +218,18 @@ public sealed class ReviewerTests : RussianTests
         // each round went in a new session and read the PR from the start: 58 steps, then 52
         var fake = Fake();
         Hosted(fake, 1, "m/x", "full brief");
-        var first = Py.Str(fake.Turns[0]["sid"]);
+        var first = JsonRead.Str(fake.Turns[0]["sid"]);
 
         var data = Hosted(fake, 2, "m/y", "full brief", (first, "what changed"));
-        Assert.Equal("ок", Py.Str(data["summary"]));
+        Assert.Equal("ок", JsonRead.Str(data["summary"]));
         Assert.Equal(2, fake.Turns.Count);
-        Assert.Equal(first, Py.Str(fake.Turns[1]["sid"]));
-        var prompt = Py.Str(fake.Turns[1]["prompt"]);
+        Assert.Equal(first, JsonRead.Str(fake.Turns[1]["sid"]));
+        var prompt = JsonRead.Str(fake.Turns[1]["prompt"]);
         Assert.StartsWith("Continue the review of pull request #7: round 2 of 5", prompt, StringComparison.Ordinal);
         Assert.EndsWith("what changed", prompt, StringComparison.Ordinal);
         Assert.DoesNotContain("full brief", prompt, StringComparison.Ordinal); // the full brief does not go to its own session
-        Assert.Equal("m/y", Py.Str(fake.Turns[1]["launch"]!["model"])); // the launch is made again for this round
-        Assert.True(Py.Truthy(Usage.ReviewerRuns(_p.Store, "a")[^1]["resumed"]));
+        Assert.Equal("m/y", JsonRead.Str(fake.Turns[1]["launch"]!["model"])); // the launch is made again for this round
+        Assert.True(JsonRead.Truthy(Usage.ReviewerRuns(_p.Store, "a")[^1]["resumed"]));
         // the second round made no files of a session that never was
         var jobs = Path.GetDirectoryName(HostedSessions.JobDir(first, _p.Home))!;
         Assert.Equal([HostedSessions.JobDir(first, _p.Home)], Directory.GetDirectories(jobs, "*.job"));
@@ -242,7 +242,7 @@ public sealed class ReviewerTests : RussianTests
     {
         var fake = Fake();
         Hosted(fake, 1, "m/x", "full brief");
-        var first = Py.Str(fake.Turns[0]["sid"]);
+        var first = JsonRead.Str(fake.Turns[0]["sid"]);
         fake.Live.Add(4321);
         HostedSessions.Update(first, r =>
         {
@@ -257,9 +257,9 @@ public sealed class ReviewerTests : RussianTests
 
         Hosted(fake, 2, "m/y", "full brief", (first, "what changed"));
 
-        Assert.Equal((2, first), (fake.Turns.Count, Py.Str(fake.Turns[1]["sid"])));
-        Assert.DoesNotContain("of the last round", Py.Str(fake.Turns[1]["prompt"]), StringComparison.Ordinal);
-        Assert.Equal("m/y", Py.Str(fake.Turns[1]["launch"]!["model"]));
+        Assert.Equal((2, first), (fake.Turns.Count, JsonRead.Str(fake.Turns[1]["sid"])));
+        Assert.DoesNotContain("of the last round", JsonRead.Str(fake.Turns[1]["prompt"]), StringComparison.Ordinal);
+        Assert.Equal("m/y", JsonRead.Str(fake.Turns[1]["launch"]!["model"]));
         Assert.Equal(starting, fake.Killed.Contains(4321));
     }
 
@@ -268,16 +268,16 @@ public sealed class ReviewerTests : RussianTests
     {
         var fake = Fake();
         Hosted(fake, 1, "m/x", "full brief");
-        var first = Py.Str(fake.Turns[0]["sid"]);
+        var first = JsonRead.Str(fake.Turns[0]["sid"]);
         var gate = new FileLock(HostedSessions.RecordPath(first, _p.Home) + ".lock");
         Assert.True(gate.Acquire());
 
         var data = Hosted(fake, 2, "m/x", "full brief", (first, "what changed"));
 
         gate.Release();
-        Assert.Equal("ок", Py.Str(data["summary"]));
-        Assert.NotEqual(first, Py.Str(fake.Turns[1]["sid"]));
-        Assert.EndsWith("full brief", Py.Str(fake.Turns[1]["prompt"]), StringComparison.Ordinal);
+        Assert.Equal("ок", JsonRead.Str(data["summary"]));
+        Assert.NotEqual(first, JsonRead.Str(fake.Turns[1]["sid"]));
+        Assert.EndsWith("full brief", JsonRead.Str(fake.Turns[1]["prompt"]), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -293,11 +293,11 @@ public sealed class ReviewerTests : RussianTests
             Reviewer.CallReviewer(new FakeRunner(_p.Tmp), ctx, 7, rnd, 5, "m/x", "brief", tmp, resume: resume,
                 templates: FakeOpencode.Templates, hosted: fake.Seams, sleep: _ => { });
             Directory.Delete(tmp, true); // as the round does at its end
-            var path = Py.Str(fake.Turns[^1]["launch"]!["env"]!["OPENCODE_CONFIG"]);
-            var job = HostedSessions.JobDir(Py.Str(fake.Turns[^1]["sid"]), _p.Home);
+            var path = JsonRead.Str(fake.Turns[^1]["launch"]!["env"]!["OPENCODE_CONFIG"]);
+            var job = HostedSessions.JobDir(JsonRead.Str(fake.Turns[^1]["sid"]), _p.Home);
             Assert.Equal(job, Path.GetDirectoryName(path));
             Assert.True(File.Exists(Path.Combine(job, "aiflow-reviewer.md")));
-            var config = (JsonObject)PyJson.Read(path)!;
+            var config = (JsonObject)AiflowJson.Read(path)!;
             Assert.False(config.ContainsKey("permission")); // the config of a normal session allows edit and bash
             return config["agent"]!["aiflow-reviewer"]!["permission"]!["external_directory"]!.AsObject();
         }
@@ -305,8 +305,8 @@ public sealed class ReviewerTests : RussianTests
         var first = Round(1, before, null);
         Assert.True(first.ContainsKey(before.Replace('\\', '/')));
 
-        var second = Round(2, after, (Py.Str(fake.Turns[0]["sid"]), "what changed"));
-        Assert.Equal(Py.Str(fake.Turns[0]["sid"]), Py.Str(fake.Turns[1]["sid"]));
+        var second = Round(2, after, (JsonRead.Str(fake.Turns[0]["sid"]), "what changed"));
+        Assert.Equal(JsonRead.Str(fake.Turns[0]["sid"]), JsonRead.Str(fake.Turns[1]["sid"]));
         Assert.True(second.ContainsKey(after.Replace('\\', '/')));
         Assert.False(second.ContainsKey(before.Replace('\\', '/')));
     }
@@ -324,13 +324,13 @@ public sealed class ReviewerTests : RussianTests
             stream: (_, _, _, _, _, _, _, _) => throw new InvalidOperationException("a one-shot run"),
             templates: FakeOpencode.Templates, sleep: _ => { }, holder: cli);
 
-        Assert.Equal("ок", Py.Str(data["summary"]));
+        Assert.Equal("ок", JsonRead.Str(data["summary"]));
         Assert.Equal(2, fake.Turns.Count); // the reply in text, then the repair in the same session
-        var sid = Py.Str(fake.Turns[0]["sid"]);
+        var sid = JsonRead.Str(fake.Turns[0]["sid"]);
         Assert.Equal(cli.Tool, HostedSessions.ToolOf(sid));
-        Assert.Equal((sid, "aiflow-reviewer"), (Py.Str(fake.Turns[1]["sid"]), Py.Str(fake.Turns[1]["launch"]!["agent"])));
-        Assert.Equal(cli.Tool, Py.Str(HostedSessions.Read(sid, _p.Home)!["tool"]));
-        Assert.All(Usage.ReviewerRuns(_p.Store, "a"), run => Assert.Equal(sid, Py.Str(run["hosted_sid"])));
+        Assert.Equal((sid, "aiflow-reviewer"), (JsonRead.Str(fake.Turns[1]["sid"]), JsonRead.Str(fake.Turns[1]["launch"]!["agent"])));
+        Assert.Equal(cli.Tool, JsonRead.Str(HostedSessions.Read(sid, _p.Home)!["tool"]));
+        Assert.All(Usage.ReviewerRuns(_p.Store, "a"), run => Assert.Equal(sid, JsonRead.Str(run["hosted_sid"])));
     }
 
     [Fact]
@@ -346,13 +346,13 @@ public sealed class ReviewerTests : RussianTests
             stream: (_, _, _, _, _, _, _, _) => throw new InvalidOperationException("a one-shot run"),
             templates: FakeOpencode.Templates, hosted: fake.Seams, sleep: _ => { });
 
-        Assert.Equal("ок", Py.Str(data["summary"]));
+        Assert.Equal("ок", JsonRead.Str(data["summary"]));
         Assert.Equal(2, fake.Turns.Count); // the reply in text, then the repair in the same session
-        Assert.Equal(Py.Str(fake.Turns[0]["sid"]), Py.Str(fake.Turns[1]["sid"]));
-        Assert.Equal(("acp", tool), (Py.Str(fake.Turns[0]["launch"]!["harness"]), Py.Str(fake.Turns[0]["launch"]!["dialect"])));
+        Assert.Equal(JsonRead.Str(fake.Turns[0]["sid"]), JsonRead.Str(fake.Turns[1]["sid"]));
+        Assert.Equal(("acp", tool), (JsonRead.Str(fake.Turns[0]["launch"]!["harness"]), JsonRead.Str(fake.Turns[0]["launch"]!["dialect"])));
         // the holder would send words with a rejection to the agent as one more turn
-        var answer = Assert.Single(fake.Channel, c => Py.AsString(c["cmd"]) == "answer");
-        Assert.Equal(("reject", null), (Py.AsString(answer["reply"]), Py.AsString(answer["text"])));
+        var answer = Assert.Single(fake.Channel, c => JsonRead.AsString(c["cmd"]) == "answer");
+        Assert.Equal(("reject", null), (JsonRead.AsString(answer["reply"]), JsonRead.AsString(answer["text"])));
     }
 
     // a call of the Claude Code reviewer; a one-shot run is an error
@@ -370,16 +370,16 @@ public sealed class ReviewerTests : RussianTests
     {
         var fake = new FakeAgentCli(CliCatalog.Claude, _p.Root, home: _p.Home) { Reply = Verdict };
 
-        Assert.Equal("ок", Py.Str(Claude(fake, 1)["summary"]));
-        var sid = Py.Str(fake.Turns[0]["sid"]);
+        Assert.Equal("ок", JsonRead.Str(Claude(fake, 1)["summary"]));
+        var sid = JsonRead.Str(fake.Turns[0]["sid"]);
         Assert.Equal(CliCatalog.Claude, HostedSessions.ToolOf(sid));
-        Assert.Equal("claude", Py.Str(fake.Turns[0]["launch"]!["harness"]));
-        Assert.EndsWith("full brief", Py.Str(fake.Turns[0]["prompt"]), StringComparison.Ordinal);
+        Assert.Equal("claude", JsonRead.Str(fake.Turns[0]["launch"]!["harness"]));
+        Assert.EndsWith("full brief", JsonRead.Str(fake.Turns[0]["prompt"]), StringComparison.Ordinal);
 
-        Assert.Equal("ок", Py.Str(Claude(fake, 2, resume: (sid, "what changed"))["summary"]));
-        Assert.Equal((2, sid), (fake.Turns.Count, Py.Str(fake.Turns[1]["sid"])));
-        Assert.DoesNotContain("full brief", Py.Str(fake.Turns[1]["prompt"]), StringComparison.Ordinal);
-        Assert.All(Usage.ReviewerRuns(_p.Store, "a"), run => Assert.Equal((sid, 2L), (Py.Str(run["hosted_sid"]), (long)run["steps"]!)));
+        Assert.Equal("ок", JsonRead.Str(Claude(fake, 2, resume: (sid, "what changed"))["summary"]));
+        Assert.Equal((2, sid), (fake.Turns.Count, JsonRead.Str(fake.Turns[1]["sid"])));
+        Assert.DoesNotContain("full brief", JsonRead.Str(fake.Turns[1]["prompt"]), StringComparison.Ordinal);
+        Assert.All(Usage.ReviewerRuns(_p.Store, "a"), run => Assert.Equal((sid, 2L), (JsonRead.Str(run["hosted_sid"]), (long)run["steps"]!)));
         Assert.True(HostedSessions.Chat(sid, _p.Home)); // the panel shows it as a chat
     }
 
@@ -388,11 +388,11 @@ public sealed class ReviewerTests : RussianTests
     {
         var fake = new FakeAgentCli(CliCatalog.Claude, _p.Root, home: _p.Home) { Reply = Verdict };
 
-        Assert.Equal("ок", Py.Str(Claude(fake, 2, resume: ("claude-0000abcd", "what changed"))["summary"]));
+        Assert.Equal("ок", JsonRead.Str(Claude(fake, 2, resume: ("claude-0000abcd", "what changed"))["summary"]));
 
         var turn = Assert.Single(fake.Turns);
-        Assert.NotEqual("claude-0000abcd", Py.Str(turn["sid"]));
-        Assert.EndsWith("full brief", Py.Str(turn["prompt"]), StringComparison.Ordinal);
+        Assert.NotEqual("claude-0000abcd", JsonRead.Str(turn["sid"]));
+        Assert.EndsWith("full brief", JsonRead.Str(turn["prompt"]), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -400,9 +400,9 @@ public sealed class ReviewerTests : RussianTests
     {
         var fake = new FakeAgentCli(CliCatalog.Claude, _p.Root, home: _p.Home) { Reply = """{"summary": "ок", "findings": []}""" };
 
-        Assert.Equal("ок", Py.Str(Claude(fake, 1, plan: true)["summary"]));
+        Assert.Equal("ок", JsonRead.Str(Claude(fake, 1, plan: true)["summary"]));
 
-        Assert.Equal("plan_reviewer", Py.Str(HostedSessions.Read(Py.Str(Assert.Single(fake.Turns)["sid"]), _p.Home)!["role"]));
+        Assert.Equal("plan_reviewer", JsonRead.Str(HostedSessions.Read(JsonRead.Str(Assert.Single(fake.Turns)["sid"]), _p.Home)!["role"]));
     }
 
     [Theory]
@@ -441,7 +441,7 @@ public sealed class ReviewerTests : RussianTests
             },
             templates: FakeOpencode.Templates, sleep: _ => { }, holder: cli);
 
-        Assert.Equal(("ок", 1), (Py.Str(data["summary"]), calls));
+        Assert.Equal(("ок", 1), (JsonRead.Str(data["summary"]), calls));
         Assert.Empty(fake.Turns);
     }
 
@@ -466,10 +466,10 @@ public sealed class ReviewerTests : RussianTests
         var fake = Fake();
         var gone = HostedSessions.NewSid(CliCatalog.Opencode);
         var data = Hosted(fake, 2, "m/x", "full brief", (gone, "what changed"));
-        Assert.Equal("ок", Py.Str(data["summary"]));
+        Assert.Equal("ок", JsonRead.Str(data["summary"]));
         Assert.Single(fake.Turns);
-        Assert.NotEqual(gone, Py.Str(fake.Turns[0]["sid"]));
-        Assert.EndsWith("full brief", Py.Str(fake.Turns[0]["prompt"]), StringComparison.Ordinal);
+        Assert.NotEqual(gone, JsonRead.Str(fake.Turns[0]["sid"]));
+        Assert.EndsWith("full brief", JsonRead.Str(fake.Turns[0]["prompt"]), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -477,12 +477,12 @@ public sealed class ReviewerTests : RussianTests
     {
         var fake = Fake();
         Hosted(fake, 1, "m/x", "full brief");
-        var first = Py.Str(fake.Turns[0]["sid"]);
+        var first = JsonRead.Str(fake.Turns[0]["sid"]);
         HostedSessions.Update(first, r => r["cwd"] = Path.GetDirectoryName(_p.Tmp), _p.Home);
 
         Hosted(fake, 2, "m/x", "full brief", (first, "what changed"));
-        Assert.NotEqual(first, Py.Str(fake.Turns[^1]["sid"]));
-        Assert.EndsWith("full brief", Py.Str(fake.Turns[^1]["prompt"]), StringComparison.Ordinal);
+        Assert.NotEqual(first, JsonRead.Str(fake.Turns[^1]["sid"]));
+        Assert.EndsWith("full brief", JsonRead.Str(fake.Turns[^1]["prompt"]), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -491,7 +491,7 @@ public sealed class ReviewerTests : RussianTests
         // the continuation was silent for 5 minutes, the review failed, and each retry continued the same session
         var fake = Fake();
         Hosted(fake, 1, "m/x", "full brief");
-        var first = Py.Str(fake.Turns[0]["sid"]);
+        var first = JsonRead.Str(fake.Turns[0]["sid"]);
         fake.RunTurns = false; // the holder of the continuation is up and says nothing
 
         var clock = Clock();
@@ -500,13 +500,13 @@ public sealed class ReviewerTests : RussianTests
             clock.Now += TimeSpan.FromMinutes(1);
             fake.RunTurns = true; // the next session answers
         });
-        Assert.Equal("ок", Py.Str(data["summary"]));
+        Assert.Equal("ок", JsonRead.Str(data["summary"]));
         Assert.Equal(3, fake.Turns.Count);
-        Assert.NotEqual(first, Py.Str(fake.Turns[2]["sid"]));
-        Assert.EndsWith("full brief", Py.Str(fake.Turns[2]["prompt"]), StringComparison.Ordinal);
-        Assert.Contains(fake.Channel, c => Py.AsString(c["cmd"]) == "interrupt");
+        Assert.NotEqual(first, JsonRead.Str(fake.Turns[2]["sid"]));
+        Assert.EndsWith("full brief", JsonRead.Str(fake.Turns[2]["prompt"]), StringComparison.Ordinal);
+        Assert.Contains(fake.Channel, c => JsonRead.AsString(c["cmd"]) == "interrupt");
         Assert.NotEmpty(fake.Killed);
-        Assert.Equal(HostedSessions.Stopped, Py.Str(HostedSessions.Read(first, _p.Home)!["status"]));
+        Assert.Equal(HostedSessions.Stopped, JsonRead.Str(HostedSessions.Read(first, _p.Home)!["status"]));
     }
 
     [Fact]
@@ -545,9 +545,9 @@ public sealed class ReviewerTests : RussianTests
         var fake = Fake();
         fake.AskNext = kind;
         var data = Hosted(fake, 1, "m/x", "brief");
-        Assert.Equal("ок", Py.Str(data["summary"]));
-        var answer = Assert.Single(fake.Channel, c => Py.AsString(c["cmd"]) == "answer");
-        Assert.Equal((reply, text), (Py.Str(answer["reply"]), Py.Str(answer["text"])));
+        Assert.Equal("ок", JsonRead.Str(data["summary"]));
+        var answer = Assert.Single(fake.Channel, c => JsonRead.AsString(c["cmd"]) == "answer");
+        Assert.Equal((reply, text), (JsonRead.Str(answer["reply"]), JsonRead.Str(answer["text"])));
     }
 
     [Fact]
@@ -608,8 +608,8 @@ public sealed class ReviewerTests : RussianTests
     {
         var fake = Fake();
         fake.Replies.Enqueue("Замечаний нет, всё хорошо.");
-        Assert.Equal("[]", PyJson.Line(Hosted(fake, 1, "m/x", "brief")["comments"]));
-        Assert.Contains("not one JSON object", Py.Str(fake.Turns[1]["prompt"]), StringComparison.Ordinal);
+        Assert.Equal("[]", AiflowJson.Line(Hosted(fake, 1, "m/x", "brief")["comments"]));
+        Assert.Contains("not one JSON object", JsonRead.Str(fake.Turns[1]["prompt"]), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -621,7 +621,7 @@ public sealed class ReviewerTests : RussianTests
         Assert.Contains("не вернул валидный JSON", e.Message, StringComparison.Ordinal);
         Assert.Equal(2 * Reviewer.ParseAttempts, fake.Turns.Count);
         // a turn and its repair in each session, a new session for each attempt
-        Assert.Equal(Reviewer.ParseAttempts, fake.Turns.Select(t => Py.Str(t["sid"])).Distinct().Count());
+        Assert.Equal(Reviewer.ParseAttempts, fake.Turns.Select(t => JsonRead.Str(t["sid"])).Distinct().Count());
     }
 
     [Fact]
@@ -631,9 +631,9 @@ public sealed class ReviewerTests : RussianTests
         var reply = Json("""{"summary": "s", "findings": [{"severity": "must", "file": "a.sh", "line": 3, "issue": "сломано"}]}""");
         var (verdict, comments, _) = ReviewPublish.Normalize(Reviewer.CoerceReply(reply, "comments")!, false);
         Assert.Equal("changes", verdict);
-        Assert.Equal("""[{"severity": "blocking", "file": "a.sh", "line": 3, "text": "сломано"}]""", PyJson.Line(new JsonArray([.. comments])));
+        Assert.Equal("""[{"severity": "blocking", "file": "a.sh", "line": 3, "text": "сломано"}]""", AiflowJson.Line(new JsonArray([.. comments])));
         var plan = Reviewer.CoerceReply(Json("""{"comments": [{"severity": "advice", "message": "уточнить"}]}"""), "findings")!;
-        Assert.Equal("уточнить", Py.Str(PlanReview.NormalizePlan(plan).Findings[0]["text"]));
+        Assert.Equal("уточнить", JsonRead.Str(PlanReview.NormalizePlan(plan).Findings[0]["text"]));
     }
 
     // test_review.py Pieces
@@ -641,7 +641,7 @@ public sealed class ReviewerTests : RussianTests
     public void UnknownSeverityIsBlocking()
     {
         var (verdict, cs, _) = ReviewPublish.Normalize(Json("""{"comments": [{"severity": "wat", "text": "x"}]}"""), false);
-        Assert.Equal(("changes", "blocking"), (verdict, Py.Str(cs[0]["severity"])));
+        Assert.Equal(("changes", "blocking"), (verdict, JsonRead.Str(cs[0]["severity"])));
         Assert.Equal("changes", ReviewPublish.Normalize(Json("""{"comments": []}"""), true).Verdict); // a big diff without the confirmation that it was read
         Assert.Equal("approve", ReviewPublish.Normalize(Json("""{"comments": [], "diff_fully_read": true}"""), true).Verdict);
     }
@@ -661,14 +661,14 @@ public sealed class ReviewerTests : RussianTests
         var reply = Reviewer.CoerceReply(Json($$"""{"comments": [{{item}}]}"""), "comments")!;
         var (verdict, comments, _) = ReviewPublish.Normalize(reply, false);
         var c = Assert.Single(comments);
-        Assert.Equal(("changes", "blocking", text), (verdict, Py.Str(c["severity"]), Py.Str(c["text"])));
+        Assert.Equal(("changes", "blocking", text), (verdict, JsonRead.Str(c["severity"]), JsonRead.Str(c["text"])));
     }
 
     [Fact]
     public void LongUnreadableFindingIsShortened()
     {
         var reply = Json($$"""{"comments": ["{{new string('x', 5000)}}"]}""");
-        Assert.Equal(ReviewPublish.RawFindingChars, Py.Str(ReviewPublish.Normalize(reply, false).Comments[0]["text"]).Length);
+        Assert.Equal(ReviewPublish.RawFindingChars, JsonRead.Str(ReviewPublish.Normalize(reply, false).Comments[0]["text"]).Length);
     }
 
     [Fact]
@@ -683,7 +683,7 @@ public sealed class ReviewerTests : RussianTests
     {
         var reply = Reviewer.CoerceReply(
             Json("""{"comments": [{"text": "one"}], "findings": [{"text": "one"}], "issues": [{"issue": "two"}]}"""), "comments")!;
-        Assert.Equal(["one", "two"], ReviewPublish.Normalize(reply, false).Comments.Select(c => Py.Str(c["text"])));
+        Assert.Equal(["one", "two"], ReviewPublish.Normalize(reply, false).Comments.Select(c => JsonRead.Str(c["text"])));
         Assert.NotNull(Reviewer.CoerceReply(Json("""{"comments": [], "problems": null}"""), "comments"));
         Assert.Null(Reviewer.CoerceReply(Json("""{"comments": [], "problems": "the build is broken"}"""), "comments"));
     }
@@ -694,7 +694,7 @@ public sealed class ReviewerTests : RussianTests
         Assert.Null(Reviewer.CoerceReply(Json("""{"summary": "всё хорошо"}"""), "comments"));
         Assert.Null(Reviewer.CoerceReply(Json("""{"comments": "нет"}"""), "comments"));
         Assert.Null(Reviewer.CoerceReply(null, "comments"));
-        Assert.Equal("""{"comments": []}""", PyJson.Line(Reviewer.CoerceReply(Json("""{"comments": []}"""), "comments")));
+        Assert.Equal("""{"comments": []}""", AiflowJson.Line(Reviewer.CoerceReply(Json("""{"comments": []}"""), "comments")));
     }
 
     // test_opencode2.py Events
@@ -761,7 +761,7 @@ public sealed class ReviewerTests : RussianTests
 
         Reviewer.CallReviewer(r, ctx, 7, 1, 5, "m/x", "brief", Tmp(), templates: FakeOpencode.Templates, hosted: fake.Seams, sleep: _ => { });
 
-        var job = HostedSessions.JobDir(Py.Str(fake.Turns[0]["sid"]), _p.Home);
+        var job = HostedSessions.JobDir(JsonRead.Str(fake.Turns[0]["sid"]), _p.Home);
         Assert.Equal("Own rules\n", File.ReadAllText(Path.Combine(job, "aiflow-reviewer.md")));
     }
 
@@ -769,14 +769,14 @@ public sealed class ReviewerTests : RussianTests
     [Fact]
     public void ReviewerGhActsAsTheProjectAccount()
     {
-        PyJson.Write(Path.Combine(_p.Root, ".aiflow", "config.json"), new JsonObject { ["gh_account"] = "anon-cat" });
+        AiflowJson.Write(Path.Combine(_p.Root, ".aiflow", "config.json"), new JsonObject { ["gh_account"] = "anon-cat" });
         Assert.Equal("tok-anon-cat", ReviewerEnv()["GH_TOKEN"]);
     }
 
     [Fact]
     public void ReviewerGhWithoutAnAccountIsUntouched()
     {
-        PyJson.Write(Path.Combine(_p.Root, ".aiflow", "config.json"), new JsonObject());
+        AiflowJson.Write(Path.Combine(_p.Root, ".aiflow", "config.json"), new JsonObject());
         Assert.False(ReviewerEnv().ContainsKey("GH_TOKEN"));
     }
 
@@ -795,7 +795,7 @@ public sealed class ReviewerTests : RussianTests
         }
     }
 
-    private static JsonObject Json(string text) => (JsonObject)PyJson.Parse(text)!;
+    private static JsonObject Json(string text) => (JsonObject)AiflowJson.Parse(text)!;
 
     private const string Verdict = """{"summary": "ок", "comments": []}""";
 

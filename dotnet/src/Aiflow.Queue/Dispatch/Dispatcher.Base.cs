@@ -93,8 +93,8 @@ public partial class Dispatcher
     public void CheckRunners()
     {
         var q = Q;
-        var paused = (Py.Or(q["pauses"], null) as JsonObject)?.ContainsKey("runners_offline") ?? false;
-        if (!paused && !Py.Truthy(q["runners_offline_since"]) && AgeMinutes(q["runners_checked_at"]) < RunnersCheckMinutes)
+        var paused = (JsonRead.Or(q["pauses"], null) as JsonObject)?.ContainsKey("runners_offline") ?? false;
+        if (!paused && !JsonRead.Truthy(q["runners_offline_since"]) && AgeMinutes(q["runners_checked_at"]) < RunnersCheckMinutes)
         {
             return;
         }
@@ -140,8 +140,8 @@ public partial class Dispatcher
     {
         var q = Q;
         var branch = BaseBranch;
-        var cur = Py.Or(q["base_ci"], null) as JsonObject;
-        if (cur is not null && Py.AsString(cur["branch"]) != branch)
+        var cur = JsonRead.Or(q["base_ci"], null) as JsonObject;
+        if (cur is not null && JsonRead.AsString(cur["branch"]) != branch)
         {
             // the base branch was renamed: the old value is not about it
             q.Remove("base_ci");
@@ -149,8 +149,8 @@ public partial class Dispatcher
             cur = null;
         }
 
-        var watch = Py.Truthy(Cfg["watch_integration"]);
-        if (!watch && !(cur is not null && Py.AsString(cur["state"]) == "run")
+        var watch = JsonRead.Truthy(Cfg["watch_integration"]);
+        if (!watch && !(cur is not null && JsonRead.AsString(cur["state"]) == "run")
             && AgeMinutes(q["base_ci_read_at"]) < BaseCiMinutes)
         {
             return;
@@ -203,18 +203,18 @@ public partial class Dispatcher
             return;
         }
 
-        var id = Py.Str(last["id"]);
-        var pr = Py.Str(last["pr"]);
-        var cur = Py.Or(q["cd"], null) as JsonObject;
-        var same = cur is not null && Py.AsString(cur["task"]) == id && Py.Str(cur["pr"]) == pr;
+        var id = JsonRead.Str(last["id"]);
+        var pr = JsonRead.Str(last["pr"]);
+        var cur = JsonRead.Or(q["cd"], null) as JsonObject;
+        var same = cur is not null && JsonRead.AsString(cur["task"]) == id && JsonRead.Str(cur["pr"]) == pr;
         if (same)
         {
-            var state = Py.AsString(cur!["state"]);
+            var state = JsonRead.AsString(cur!["state"]);
             var due = state switch
             {
                 "fail" => AgeMinutes(cur["at"]) >= 10,
                 "ok" => false,
-                _ => !Py.Truthy(cur["settled"]) && AgeMinutes(cur["at"]) >= 1,
+                _ => !JsonRead.Truthy(cur["settled"]) && AgeMinutes(cur["at"]) >= 1,
             };
             if (!due)
             {
@@ -245,7 +245,7 @@ public partial class Dispatcher
         }
 
         q.Remove("cd_tried_at");
-        var waits = !Cfg.ContainsKey("wait_workflows") || Py.Truthy(Cfg["wait_workflows"]);
+        var waits = !Cfg.ContainsKey("wait_workflows") || JsonRead.Truthy(Cfg["wait_workflows"]);
         var (st, settled) = c.Runs == 0 && !waits
             ? ("none", c.State != "wait")
             : c.State switch
@@ -272,14 +272,14 @@ public partial class Dispatcher
         var bestAt = string.Empty;
         foreach (var t in Tasks)
         {
-            if (Py.AsString(t["state"]) != "merged" || !Py.Truthy(t["pr"]))
+            if (JsonRead.AsString(t["state"]) != "merged" || !JsonRead.Truthy(t["pr"]))
             {
                 continue;
             }
 
-            var at = (Py.Or(t["history"], null) as JsonArray ?? [])
-                .OfType<JsonObject>().Where(h => Py.AsString(h["to"]) == "merged")
-                .Select(h => Py.AsString(h["at"]) ?? string.Empty).DefaultIfEmpty(Py.AsString(t["state_at"]) ?? string.Empty).Max()!;
+            var at = (JsonRead.Or(t["history"], null) as JsonArray ?? [])
+                .OfType<JsonObject>().Where(h => JsonRead.AsString(h["to"]) == "merged")
+                .Select(h => JsonRead.AsString(h["at"]) ?? string.Empty).DefaultIfEmpty(JsonRead.AsString(t["state_at"]) ?? string.Empty).Max()!;
             if (best is null || string.CompareOrdinal(at, bestAt) >= 0)
             {
                 best = t;
@@ -297,28 +297,28 @@ public partial class Dispatcher
     /// </summary>
     public void CheckIntegration(JsonObject? r)
     {
-        if (r is null || Py.AsString(r["status"]) != "completed")
+        if (r is null || JsonRead.AsString(r["status"]) != "completed")
         {
             return;
         }
 
         var @base = BaseBranch;
-        if (Py.AsString(r["conclusion"]) is "failure" or "timed_out" or "startup_failure")
+        if (JsonRead.AsString(r["conclusion"]) is "failure" or "timed_out" or "startup_failure")
         {
             var mode = TaskStates.BaseFixMode(Cfg);
             var sha = RunSha(r);
-            var url = Py.AsString(Py.Or(r["url"], null)) ?? string.Empty;
+            var url = JsonRead.AsString(JsonRead.Or(r["url"], null)) ?? string.Empty;
             Q["base_red"] = new JsonObject { ["sha"] = sha, ["url"] = url };
 
             // the build URL is a spare key: the decision could be made when the commit was not recorded yet
-            var ok = Py.AsString((Py.Or(Q["base_red_ok"], null) as JsonObject)?["sha"]);
+            var ok = JsonRead.AsString((JsonRead.Or(Q["base_red_ok"], null) as JsonObject)?["sha"]);
             if (ok is not null && (ok == sha || ok == (url.Length > 0 ? url : sha)))
             {
                 return; // the user continued review and merge on top of this red build (accept_red)
             }
 
             Q.Remove("base_red_ok"); // another commit is red: the former "continue" is not about it
-            var fixing = mode != "off" || Py.Truthy((Py.Or(Q["base_fix"], null) as JsonObject)?["wanted"]);
+            var fixing = mode != "off" || JsonRead.Truthy((JsonRead.Or(Q["base_fix"], null) as JsonObject)?["wanted"]);
             var fix = fixing ? BaseFixFor(r) : [];
             if (fixing)
             {
@@ -340,7 +340,7 @@ public partial class Dispatcher
                     ". I rerun the failed jobs, and if they fail again, I ask you what to do"),
                 _ => string.Empty,
             };
-            if (mode != "off" && Py.AsString(fix["infra_kind"]) == "network" && !Py.Truthy(fix["wanted"]) && !FixTaskBusy(fix))
+            if (mode != "off" && JsonRead.AsString(fix["infra_kind"]) == "network" && !JsonRead.Truthy(fix["wanted"]) && !FixTaskBusy(fix))
             {
                 var every = IntText(BaseInfra.Minutes(Cfg));
                 how = Lang.L($". Это сбой сети GitHub: перезапускаю упавшие задания раз в {every} мин, пока сборка не пройдёт",
@@ -365,7 +365,7 @@ public partial class Dispatcher
                 Q.Remove(key);
             }
 
-            if (Py.AsString(r["conclusion"]) == "success")
+            if (JsonRead.AsString(r["conclusion"]) == "success")
             {
                 CiInfraRecord.Forget(Store.Root); // every job passed: the count of reruns without a runner starts over
             }
@@ -376,12 +376,12 @@ public partial class Dispatcher
     }
 
     // str(r.get("headSha") or r.get("url") or "")
-    private static string RunSha(JsonObject r) => Py.Str(Py.Or(r["headSha"], Py.Or(r["url"], string.Empty)));
+    private static string RunSha(JsonObject r) => JsonRead.Str(JsonRead.Or(r["headSha"], JsonRead.Or(r["url"], string.Empty)));
 
     // r.get(key, "") in an f-string: "" without the key, the value as Python prints it otherwise
     private static string Get(JsonObject r, string key) => r.ContainsKey(key) ? PyText(r[key]) : string.Empty;
 
-    private static string PyText(JsonNode? v) => v is null ? "None" : Py.Str(v);
+    private static string PyText(JsonNode? v) => v is null ? "None" : JsonRead.Str(v);
 
     // x == n of Python for a JSON value and an int: only a number equals a number
     private static bool SameNumber(JsonNode? x, long n) =>

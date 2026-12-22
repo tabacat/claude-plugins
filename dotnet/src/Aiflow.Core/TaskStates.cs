@@ -137,17 +137,17 @@ public static partial class TaskStates
     /// </summary>
     public static string BaseFixMode(JsonObject? cfg)
     {
-        var v = Py.Str(Py.Or(cfg?["base_fix"], JsonValue.Create("off"))).ToLowerInvariant();
+        var v = JsonRead.Str(JsonRead.Or(cfg?["base_fix"], JsonValue.Create("off"))).ToLowerInvariant();
         return v is "auto" or "off" ? v : "ask";
     }
 
     /// <summary><c>queue_pauses</c>: reasons that stop the whole queue.</summary>
     public static List<string> QueuePauses(JsonObject? pauses) =>
-        Py.Sorted(Keys(pauses).Where(r => !ReviewPauses.Contains(r)));
+        TextTools.Sorted(Keys(pauses).Where(r => !ReviewPauses.Contains(r)));
 
     /// <summary><c>kept_pauses</c>: reasons that "resume" does not lift.</summary>
     public static List<string> KeptPauses(JsonObject? pauses) =>
-        Py.Sorted(Keys(pauses).Where(r => !ManualPauses.Contains(r)));
+        TextTools.Sorted(Keys(pauses).Where(r => !ManualPauses.Contains(r)));
 
     /// <summary>
     /// <c>blocking_pauses</c>: why review and merge of this task wait. A red base branch does not hold the task that
@@ -155,8 +155,8 @@ public static partial class TaskStates
     /// </summary>
     public static List<string> BlockingPauses(JsonObject? pauses, JsonObject? task = null)
     {
-        var reasons = Py.Sorted(Keys(pauses));
-        if (task is not null && Py.Truthy(task["base_fix"]))
+        var reasons = TextTools.Sorted(Keys(pauses));
+        if (task is not null && JsonRead.Truthy(task["base_fix"]))
         {
             reasons.Remove("integration_red");
         }
@@ -184,7 +184,7 @@ public static partial class TaskStates
             var kept = new SortedSet<int> { 0 };
             foreach (var s in stations)
             {
-                kept.Add((int)(Py.Int(s) ?? throw new FormatException($"stations: {Py.Str(s)}")));
+                kept.Add((int)(JsonRead.Int(s) ?? throw new FormatException($"stations: {JsonRead.Str(s)}")));
             }
 
             return kept;
@@ -196,7 +196,7 @@ public static partial class TaskStates
         {
             foreach (var key in new[] { "from", "to" })
             {
-                if (Py.AsString(h[key]) is { } state && Station.TryGetValue(state, out var station) && state != "done")
+                if (JsonRead.AsString(h[key]) is { } state && Station.TryGetValue(state, out var station) && state != "done")
                 {
                     visited.Add(station);
                 }
@@ -232,13 +232,13 @@ public static partial class TaskStates
         for (var i = 0; i < hist.Count; i++)
         {
             var h = hist[i].Entry;
-            if (Py.Truthy(h["to"]))
+            if (JsonRead.Truthy(h["to"]))
             {
-                var to = Py.AsString(h["to"]);
+                var to = JsonRead.AsString(h["to"]);
                 human = to == "needs_human";
-                state = human ? Py.AsString(h["from"]) : to;
+                state = human ? JsonRead.AsString(h["from"]) : to;
             }
-            else if (Py.AsString(h["event"]) == "created")
+            else if (JsonRead.AsString(h["event"]) == "created")
             {
                 state = "new";
                 human = false;
@@ -282,17 +282,17 @@ public static partial class TaskStates
     }
 
     /// <summary><c>is_interactive</c>: the worker works with the user in its session and waits for them.</summary>
-    public static bool IsInteractive(JsonObject t) => Py.Truthy(t["interactive"]) || Py.AsString(t["kind"]) == "session";
+    public static bool IsInteractive(JsonObject t) => JsonRead.Truthy(t["interactive"]) || JsonRead.AsString(t["kind"]) == "session";
 
     /// <summary><c>holds_no_slot</c>: the task waits for a person and holds no concurrency slot.</summary>
     public static bool HoldsNoSlot(JsonObject t) =>
-        Py.AsString(t["kind"]) == "session"
-        || (Py.Truthy(t["interactive"]) && Py.AsString(t["state"]) is "approved" or "in_progress");
+        JsonRead.AsString(t["kind"]) == "session"
+        || (JsonRead.Truthy(t["interactive"]) && JsonRead.AsString(t["state"]) is "approved" or "in_progress");
 
     /// <summary><c>is_direct</c>: a task without a plan, the worker does it at once.</summary>
-    public static bool IsDirect(JsonObject t) => Py.Truthy(t["direct"]) || Py.AsString(t["complexity"]) == "trivial";
+    public static bool IsDirect(JsonObject t) => JsonRead.Truthy(t["direct"]) || JsonRead.AsString(t["complexity"]) == "trivial";
 
-    private static string? HistoryAt(JsonObject h) => Py.Truthy(h["at"]) ? Py.Str(h["at"]) : null;
+    private static string? HistoryAt(JsonObject h) => JsonRead.Truthy(h["at"]) ? JsonRead.Str(h["at"]) : null;
 
     private static IEnumerable<string> Keys(JsonObject? o) => o is null ? [] : o.Select(p => p.Key);
 }

@@ -35,9 +35,9 @@ public sealed partial class CodexCli(string root, HostedSeams? seams = null) : H
     protected override JsonObject LaunchOf(JsonObject record)
     {
         var program = Program() ?? throw new AiflowError(Lang.L("codex не найден", "codex is not found"));
-        var cwd = Py.Str(record["cwd"]);
+        var cwd = JsonRead.Str(record["cwd"]);
         var version = Version(program, cwd);
-        var effort = Effort(Py.AsString(record["effort"]));
+        var effort = Effort(JsonRead.AsString(record["effort"]));
         var thread = Thread(record);
         return new JsonObject
         {
@@ -45,7 +45,7 @@ public sealed partial class CodexCli(string root, HostedSeams? seams = null) : H
             ["serve_argv"] = Strings([.. program, "app-server"]),
             ["cwd"] = cwd,
             ["env"] = TurnEnv(record),
-            ["model"] = Py.AsString(record["model"]) is { Length: > 0 } model ? model : null,
+            ["model"] = JsonRead.AsString(record["model"]) is { Length: > 0 } model ? model : null,
             ["effort"] = effort,
             ["major"] = Major(version),
             ["version"] = version,
@@ -63,8 +63,8 @@ public sealed partial class CodexCli(string root, HostedSeams? seams = null) : H
     /// </summary>
     public JsonObject Thread(JsonObject record)
     {
-        var sid = Py.Str(record["sid"]);
-        var full = Py.AsString(record["mode"]) == "bypassPermissions";
+        var sid = JsonRead.Str(record["sid"]);
+        var full = JsonRead.AsString(record["mode"]) == "bypassPermissions";
         var config = new JsonObject();
         if (!full)
         {
@@ -72,7 +72,7 @@ public sealed partial class CodexCli(string root, HostedSeams? seams = null) : H
             config["sandbox_workspace_write.writable_roots"] = Strings(Dirs(record).Prepend(HostedSessions.JobDir(sid, Home)));
         }
 
-        if (Py.Int(record["window"]) is { } window and > 0)
+        if (JsonRead.Int(record["window"]) is { } window and > 0)
         {
             config["model_auto_compact_token_limit"] = window;
         }
@@ -86,17 +86,17 @@ public sealed partial class CodexCli(string root, HostedSeams? seams = null) : H
 
         var thread = new JsonObject
         {
-            ["cwd"] = Py.Str(record["cwd"]),
+            ["cwd"] = JsonRead.Str(record["cwd"]),
             ["sandbox"] = full ? "danger-full-access" : "workspace-write",
             ["approvalPolicy"] = full ? "never" : "on-request",
             ["config"] = config,
         };
-        if (Py.AsString(record["model"]) is { Length: > 0 } model)
+        if (JsonRead.AsString(record["model"]) is { Length: > 0 } model)
         {
             thread["model"] = model;
         }
 
-        if (Py.AsString(record["instructions"]) is { Length: > 0 } instructions)
+        if (JsonRead.AsString(record["instructions"]) is { Length: > 0 } instructions)
         {
             thread["developerInstructions"] = instructions;
         }

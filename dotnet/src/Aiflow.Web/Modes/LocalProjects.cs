@@ -79,7 +79,7 @@ public sealed class LocalProjects(Func<IEnumerable<string>> roots, TimeProvider 
     /// </summary>
     public JsonObject ProjectState(string key, Store store)
     {
-        var root = PyPath.Pure(store.Root);
+        var root = RealPath.Pure(store.Root);
         var baseKeys = new JsonObject { ["key"] = key, ["name"] = Path.GetFileName(root), ["root"] = root };
         if (!store.Initialized)
         {

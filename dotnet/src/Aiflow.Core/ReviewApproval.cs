@@ -16,9 +16,9 @@ public sealed record ReviewApproval(string? PatchId, long? Round, string? Head, 
 {
     /// <summary>The record, or null when there is no file or it holds no JSON object.</summary>
     public static ReviewApproval? Read(string path) =>
-        PyJson.Read(path) is JsonObject o
-            ? new ReviewApproval(Py.AsString(o["patch_id"]), Py.Int(o["round"]), Py.AsString(o["head"]), Py.AsString(o["at"]),
-                Py.Int(o["amendments"]) ?? 0)
+        AiflowJson.Read(path) is JsonObject o
+            ? new ReviewApproval(JsonRead.AsString(o["patch_id"]), JsonRead.Int(o["round"]), JsonRead.AsString(o["head"]), JsonRead.AsString(o["at"]),
+                JsonRead.Int(o["amendments"]) ?? 0)
             : null;
 
     /// <summary>Deletes the record; no file is not an error.</summary>
@@ -30,7 +30,7 @@ public sealed record ReviewApproval(string? PatchId, long? Round, string? Head, 
         }
     }
 
-    public void Write(string path) => PyJson.Write(path, new JsonObject
+    public void Write(string path) => AiflowJson.Write(path, new JsonObject
     {
         ["patch_id"] = PatchId ?? string.Empty,
         ["round"] = Round,
@@ -40,7 +40,7 @@ public sealed record ReviewApproval(string? PatchId, long? Round, string? Head, 
     });
 
     /// <summary>The record is for the commit <paramref name="head"/>. A record without a commit is for none.</summary>
-    public bool IsFor(JsonNode? head) => !string.IsNullOrEmpty(Head) && Head == Py.AsString(head);
+    public bool IsFor(JsonNode? head) => !string.IsNullOrEmpty(Head) && Head == JsonRead.AsString(head);
 
     /// <summary>
     /// The record covers the diff <paramref name="patchId"/> and the amendments up to <paramref name="lastAmendment"/>.

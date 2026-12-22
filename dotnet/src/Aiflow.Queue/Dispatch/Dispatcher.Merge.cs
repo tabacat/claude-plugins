@@ -20,7 +20,7 @@ public partial class Dispatcher
         ReleaseLock(t);
         SetState(t, "merged");
         t["pr_state"] = "merged";
-        if (Py.Truthy(t["pr"]) && !LinesKnown(t))
+        if (JsonRead.Truthy(t["pr"]) && !LinesKnown(t))
         {
             var pr = Gh.Seen(PrNumber(t));
             if (pr is null || pr["additions"] is null)
@@ -38,8 +38,8 @@ public partial class Dispatcher
             RecordLines(t, pr);
         }
 
-        var cmds = (Py.Or(Cfg["after_merge"], null) as JsonArray ?? [])
-            .Select(Py.Str)
+        var cmds = (JsonRead.Or(Cfg["after_merge"], null) as JsonArray ?? [])
+            .Select(JsonRead.Str)
             .Where(c => c.Trim().Length > 0)
             .ToList();
         if (cmds.Count > 0)
@@ -59,9 +59,9 @@ public partial class Dispatcher
             };
         }
 
-        var id = Py.Str(t["id"]);
-        Emit(t, "merged", Lang.L($"{id}: смержено в {BaseBranch} — PR #{Py.Str(t["pr"])}",
-            $"{id}: merged into {BaseBranch} — PR #{Py.Str(t["pr"])}"), key: "merged");
+        var id = JsonRead.Str(t["id"]);
+        Emit(t, "merged", Lang.L($"{id}: смержено в {BaseBranch} — PR #{JsonRead.Str(t["pr"])}",
+            $"{id}: merged into {BaseBranch} — PR #{JsonRead.Str(t["pr"])}"), key: "merged");
         AdvMerged(t);
     }
 
@@ -73,27 +73,27 @@ public partial class Dispatcher
     {
         foreach (var t in tasks)
         {
-            if (!Py.Truthy(t["pr"]) || TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty))
+            if (!JsonRead.Truthy(t["pr"]) || TaskStates.Terminal.Contains(JsonRead.AsString(t["state"]) ?? string.Empty))
             {
                 continue;
             }
 
             var pr = Gh.Seen(PrNumber(t));
-            if (!Py.Truthy(pr))
+            if (!JsonRead.Truthy(pr))
             {
                 continue;
             }
 
-            var raw = Py.AsString(pr!["state"]);
+            var raw = JsonRead.AsString(pr!["state"]);
             var state = raw switch
             {
                 "MERGED" => "merged",
                 "CLOSED" => "closed",
-                "OPEN" => Py.Truthy(pr["isDraft"]) ? "draft" : "open",
+                "OPEN" => JsonRead.Truthy(pr["isDraft"]) ? "draft" : "open",
                 _ => null,
             };
             var changed = RecordLines(t, pr);
-            if (state is not null && Py.AsString(t["pr_state"]) != state)
+            if (state is not null && JsonRead.AsString(t["pr_state"]) != state)
             {
                 t["pr_state"] = state;
                 changed = true;
@@ -109,8 +109,8 @@ public partial class Dispatcher
     /// <summary><c>lines_known</c>: the task has the lines of its current PR: the numbers, or a mark that there are none.</summary>
     public static bool LinesKnown(JsonObject t)
     {
-        var pl = Py.Or(t["pr_lines"], null) as JsonObject ?? [];
-        return JsonNode.DeepEquals(pl["pr"], t["pr"]) && (pl.ContainsKey("additions") || Py.Truthy(pl["none"]));
+        var pl = JsonRead.Or(t["pr_lines"], null) as JsonObject ?? [];
+        return JsonNode.DeepEquals(pl["pr"], t["pr"]) && (pl.ContainsKey("additions") || JsonRead.Truthy(pl["none"]));
     }
 
     /// <summary>
@@ -119,20 +119,20 @@ public partial class Dispatcher
     /// </summary>
     public static bool RecordLines(JsonObject t, JsonObject? pr)
     {
-        if (!Py.Truthy(pr) || Py.AsString(pr!["state"]) != "MERGED" || !Py.Truthy(t["pr"]))
+        if (!JsonRead.Truthy(pr) || JsonRead.AsString(pr!["state"]) != "MERGED" || !JsonRead.Truthy(t["pr"]))
         {
             return false;
         }
 
         var (add, dele, at) = (pr["additions"], pr["deletions"], pr["mergedAt"]);
-        if (!IsPyInt(add) || !IsPyInt(dele) || !Py.Truthy(at))
+        if (!IsPyInt(add) || !IsPyInt(dele) || !JsonRead.Truthy(at))
         {
             return false;
         }
 
         var fresh = new JsonObject
         {
-            ["pr"] = Py.Int(t["pr"]),
+            ["pr"] = JsonRead.Int(t["pr"]),
             ["additions"] = add!.DeepClone(),
             ["deletions"] = dele!.DeepClone(),
             ["merged_at"] = at!.DeepClone(),
@@ -156,14 +156,14 @@ public partial class Dispatcher
         var todo = new List<JsonObject>();
         foreach (var t in tasks)
         {
-            if (!TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty) || !Py.Truthy(t["pr"])
+            if (!TaskStates.Terminal.Contains(JsonRead.AsString(t["state"]) ?? string.Empty) || !JsonRead.Truthy(t["pr"])
                 || LinesKnown(t))
             {
                 continue;
             }
 
-            var pl = Py.Or(t["pr_lines"], null) as JsonObject ?? [];
-            if (JsonNode.DeepEquals(pl["pr"], t["pr"]) && Py.Truthy(pl["open"]) && AgeMinutes(pl["at"]) < 60)
+            var pl = JsonRead.Or(t["pr_lines"], null) as JsonObject ?? [];
+            if (JsonNode.DeepEquals(pl["pr"], t["pr"]) && JsonRead.Truthy(pl["open"]) && AgeMinutes(pl["at"]) < 60)
             {
                 continue;
             }
@@ -192,14 +192,14 @@ public partial class Dispatcher
                 {
                     t["pr_lines"] = new JsonObject { ["pr"] = n, ["none"] = "not_found", ["at"] = Iso() };
                 }
-                else if (Py.AsString(pr["state"]) == "MERGED")
+                else if (JsonRead.AsString(pr["state"]) == "MERGED")
                 {
                     if (!RecordLines(t, pr))
                     {
                         continue;
                     }
                 }
-                else if (Py.AsString(pr["state"]) == "CLOSED")
+                else if (JsonRead.AsString(pr["state"]) == "CLOSED")
                 {
                     t["pr_lines"] = new JsonObject { ["pr"] = n, ["none"] = "closed", ["at"] = Iso() };
                 }
@@ -221,7 +221,7 @@ public partial class Dispatcher
     /// </summary>
     public bool CheckGithub(bool force = false)
     {
-        var paused = (Py.Or(Q["pauses"], null) as JsonObject)?.ContainsKey("github_outage") ?? false;
+        var paused = (JsonRead.Or(Q["pauses"], null) as JsonObject)?.ContainsKey("github_outage") ?? false;
         if (!(paused || force))
         {
             return false;
@@ -261,8 +261,8 @@ public partial class Dispatcher
                 "GitHub works again: review and merge continue"));
             foreach (var t in Tasks)
             {
-                var last = (Py.Or(t["history"], null) as JsonArray)?[^1] as JsonObject;
-                if (Py.AsString(t["state"]) == "needs_human" && Py.AsString(last?["code"]) == "noci")
+                var last = (JsonRead.Or(t["history"], null) as JsonArray)?[^1] as JsonObject;
+                if (JsonRead.AsString(t["state"]) == "needs_human" && JsonRead.AsString(last?["code"]) == "noci")
                 {
                     t["retry_requested"] = true;
                     Store.SaveTask(t);
@@ -276,5 +276,5 @@ public partial class Dispatcher
     // isinstance(x, int) of a JSON value: a number without a fraction or an exponent
     private static bool IsPyInt(JsonNode? x) =>
         x is JsonValue v && v.GetValueKind() == JsonValueKind.Number
-        && long.TryParse(PyJson.NumberText(v), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out _);
+        && long.TryParse(AiflowJson.NumberText(v), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out _);
 }

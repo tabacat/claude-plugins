@@ -684,9 +684,9 @@ public sealed partial class ArgParser
         switch (action.Type)
         {
             case ArgType.Int:
-                return PyNumbers.Int(s) ?? throw new ArgumentError(action, $"invalid int value: {Repr(s)}");
+                return ArgNumbers.Int(s) ?? throw new ArgumentError(action, $"invalid int value: {Repr(s)}");
             case ArgType.Float:
-                return PyNumbers.Float(s) ?? throw new ArgumentError(action, $"invalid float value: {Repr(s)}");
+                return ArgNumbers.Float(s) ?? throw new ArgumentError(action, $"invalid float value: {Repr(s)}");
             default:
                 return s;
         }

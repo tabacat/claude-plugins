@@ -7,7 +7,7 @@ namespace Aiflow.Service.Tests;
 /// <summary><c>get_default_config</c> and <c>set_default_config</c>: the defaults for all projects in the service file.</summary>
 public sealed class DefaultConfigActionsTests : PanelCase
 {
-    private static JsonObject ServiceFile() => (JsonObject)PyJson.Read(GlobalSettings.ConfigPath())!;
+    private static JsonObject ServiceFile() => (JsonObject)AiflowJson.Read(GlobalSettings.ConfigPath())!;
 
     private static Dictionary<string, JsonNode?> Options(JsonObject body) =>
         body["options"]!.AsArray().ToDictionary(o => (string)o!["key"]!, o => o);
@@ -23,7 +23,7 @@ public sealed class DefaultConfigActionsTests : PanelCase
         var (status, body) = Run("get_default_config");
 
         Assert.Equal(200, status);
-        Assert.Equal(("~/.aiflow/config.json", "defaults"), (Py.AsString(body["file"]), Py.AsString(body["mode"])));
+        Assert.Equal(("~/.aiflow/config.json", "defaults"), (JsonRead.AsString(body["file"]), JsonRead.AsString(body["mode"])));
         var options = Options(body);
         Assert.DoesNotContain(options.Keys, ProjectOptions.IsProjectOnly);
         Assert.Equal((9, 5, true), ((int)options["max_rounds"]!["value"]!, (int)options["max_rounds"]!["default"]!,
@@ -42,8 +42,8 @@ public sealed class DefaultConfigActionsTests : PanelCase
 
         Assert.Equal(200, status);
         var file = ServiceFile();
-        Assert.Equal(("en", "terminal", 7, "sonnet"), (Py.AsString(file["lang"]), Py.AsString(file["session_open"]),
-            (int)file["max_rounds"]!, Py.AsString(file["worker_model"]!["trivial"])));
+        Assert.Equal(("en", "terminal", 7, "sonnet"), (JsonRead.AsString(file["lang"]), JsonRead.AsString(file["session_open"]),
+            (int)file["max_rounds"]!, JsonRead.AsString(file["worker_model"]!["trivial"])));
         Assert.False(file.ContainsKey("base_fix"));
         Assert.True((bool)Options(body)["max_rounds"]!["is_set"]!);
         Assert.Equal(project, File.ReadAllText(Path.Combine(Root, ".aiflow", "config.json"))); // project files never change
@@ -64,7 +64,7 @@ public sealed class DefaultConfigActionsTests : PanelCase
     [Fact]
     public void The_role_rows_of_the_defaults_are_checked_against_the_tool_they_will_have()
     {
-        static string? Field(JsonObject body, string key) => Py.AsString(body["fields"]?[key]);
+        static string? Field(JsonObject body, string key) => JsonRead.AsString(body["fields"]?[key]);
 
         var (status, body) = Set(new JsonObject { ["reviewer_tool"] = "nope" });
         Assert.Equal(400, status);
@@ -104,7 +104,7 @@ public sealed class DefaultConfigActionsTests : PanelCase
         Assert.Contains("effort", Field(body, "reviewer_effort"));
 
         Assert.Equal(200, Set(new JsonObject { ["reviewer_tool"] = "codex", ["reviewer_model"] = "gpt-5", ["reviewer_effort"] = "xhigh" }).Status);
-        Assert.Equal(("codex", "xhigh"), (Py.AsString(ServiceFile()["reviewer_tool"]), Py.AsString(ServiceFile()["reviewer_effort"])));
+        Assert.Equal(("codex", "xhigh"), (JsonRead.AsString(ServiceFile()["reviewer_tool"]), JsonRead.AsString(ServiceFile()["reviewer_effort"])));
 
         // the reset of the tool brings back OpenCode: the effort that stays is checked against it
         (status, body) = Set([], ["reviewer_tool"]);
@@ -116,7 +116,7 @@ public sealed class DefaultConfigActionsTests : PanelCase
         (status, body) = Set([], ["reviewer_tool", "reviewer_model", "reviewer_effort"]);
         Assert.Equal(400, status);
         Assert.Contains("opencode не подключён", Field(body, "reviewer_tool"));
-        Assert.Equal("codex", Py.AsString(ServiceFile()["reviewer_tool"]));
+        Assert.Equal("codex", JsonRead.AsString(ServiceFile()["reviewer_tool"]));
 
         OpencodeFound = true;
         Assert.Equal(200, Set([], ["reviewer_tool", "reviewer_model", "reviewer_effort"]).Status);

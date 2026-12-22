@@ -96,14 +96,14 @@ public static partial class MergeHelpers
         var text = r.GhRun(["api", $"repos/{r.Repo}/pulls/{number}/files", "--paginate",
             "--jq", ".[] | {filename, previous_filename, status}"]).Stdout;
         var files = new List<string>();
-        foreach (var line in text.Split('\n').Where(x => x.Trim(Reviewer.PyWhitespace).Length > 0))
+        foreach (var line in text.Split('\n').Where(x => x.Trim(Reviewer.Whitespace).Length > 0))
         {
-            if (PyJson.Parse(line) is not JsonObject f || Py.AsString(f["filename"]) is not { Length: > 0 } name)
+            if (AiflowJson.Parse(line) is not JsonObject f || JsonRead.AsString(f["filename"]) is not { Length: > 0 } name)
             {
                 throw NoFiles();
             }
 
-            if (Py.AsString(f["previous_filename"]) is { Length: > 0 } old && Py.AsString(f["status"]) != "copied")
+            if (JsonRead.AsString(f["previous_filename"]) is { Length: > 0 } old && JsonRead.AsString(f["status"]) != "copied")
             {
                 files.Add(old);
             }
@@ -150,7 +150,7 @@ public static partial class MergeHelpers
         var result = new Dictionary<string, HashSet<int>>();
         HashSet<int>? cur = null;
         var newLine = 0;
-        foreach (var line in Py.SplitLines(diff))
+        foreach (var line in TextTools.SplitLines(diff))
         {
             if (line.StartsWith("+++ ", StringComparison.Ordinal))
             {
@@ -200,7 +200,7 @@ public static partial class MergeHelpers
             return "changes";
         }
 
-        if (verdict == "changes" && !comments.Any(c => Py.AsString(c["severity"]) == "blocking")
+        if (verdict == "changes" && !comments.Any(c => JsonRead.AsString(c["severity"]) == "blocking")
             && round > Math.Min(Math.Max(0, nitRounds), maxRounds - 1))
         {
             return "approve";
@@ -216,9 +216,9 @@ public static partial class MergeHelpers
     public static int BumpStreak(string root, string tid, string status, string key = "")
     {
         var path = StreakPath(root, tid);
-        var st = PyJson.Read(path) as JsonObject ?? [];
-        var n = Py.AsString(st["status"]) == status && Py.AsString(st["key"]) == key ? (int)(Py.Int(st["n"]) ?? 0) + 1 : 1;
-        PyJson.Write(path, new JsonObject { ["status"] = status, ["key"] = key, ["n"] = n });
+        var st = AiflowJson.Read(path) as JsonObject ?? [];
+        var n = JsonRead.AsString(st["status"]) == status && JsonRead.AsString(st["key"]) == key ? (int)(JsonRead.Int(st["n"]) ?? 0) + 1 : 1;
+        AiflowJson.Write(path, new JsonObject { ["status"] = status, ["key"] = key, ["n"] = n });
         return n;
     }
 
@@ -250,7 +250,7 @@ public static partial class MergeHelpers
         }
 
         var view = r.GhRun(["pr", "view", number, "--json", "autoMergeRequest"], check: false);
-        return view.ExitCode == 0 && PyJson.TryParse(view.Stdout, out var data) && data is JsonObject o
+        return view.ExitCode == 0 && AiflowJson.TryParse(view.Stdout, out var data) && data is JsonObject o
             && o.ContainsKey("autoMergeRequest") && o["autoMergeRequest"] is null;
     }
 
@@ -259,7 +259,7 @@ public static partial class MergeHelpers
 
     private static bool Conflicting(IReviewRunner r, string number) =>
         (r.GhJson("pr", "view", number, "--json", "mergeable") as JsonObject)?["mergeable"] is JsonValue v
-        && Py.AsString(v) == "CONFLICTING";
+        && JsonRead.AsString(v) == "CONFLICTING";
 
     [GeneratedRegex(@"^@@ -[0-9]+(?:,[0-9]+)? \+([0-9]+)(?:,[0-9]+)? @@", RegexOptions.CultureInvariant)]
     private static partial Regex HunkHeader();
