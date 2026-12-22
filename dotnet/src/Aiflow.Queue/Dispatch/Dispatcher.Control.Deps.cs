@@ -257,7 +257,7 @@ public partial class Dispatcher
                         info["write_roots"] = new JsonArray([.. writeRoots.Select(r => (JsonNode?)r)]);
                     }
 
-                    // the launch window: the statusline shows it as the limit of the context
+                    // the launch window: the limit of the context
                     if (Py.Int(entry?["window"]) is { } window && window > 0)
                     {
                         info["window"] = window;

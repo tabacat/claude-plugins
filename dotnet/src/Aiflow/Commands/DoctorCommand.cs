@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Aiflow.Core;
+using Aiflow.Tools.Sessions;
 using static Aiflow.Core.Lang;
 
 namespace Aiflow.Commands;
@@ -187,10 +188,12 @@ public static class DoctorCommand
 
         if (seams.Which("claude") is not null)
         {
-            var p = Call(seams, ["claude", "agents", "--json", "--cwd", root], root, 60);
-            var ok = p.ExitCode == 0 && p.Stdout.Trim().StartsWith('[');
-            res.Add(Check("agent view (claude agents --json)", ok,
-                L("claude update; agent view ещё не раскатан?", "claude update; is agent view not rolled out yet?")));
+            const string min = ClaudeHolderCli.MinVersion;
+            var p = Call(seams, ["claude", "--version"], root, 60);
+            var version = p.ExitCode == 0 ? ClaudeHolderCli.VersionOf(p.Stdout) : null;
+            res.Add(Check(L($"Claude Code {min} или новее", $"Claude Code {min} or newer"), version >= Version.Parse(min),
+                (version is null ? L("claude --version не ответил", "claude --version did not answer") : L($"найден {version}", $"found {version}"))
+                + "; claude update"));
         }
 
         if (store.Initialized)

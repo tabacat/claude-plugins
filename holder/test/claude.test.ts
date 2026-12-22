@@ -418,7 +418,8 @@ test("after a turn the log has what fills the context, by the ids of the CLI", a
   });
 });
 
-test("the windows of the usage limits stay in the record, as percent", async () => {
+test("the windows of the usage limits stay in the record, as percent and with their time", async () => {
+  const from = Date.now();
   const r = await play((cli) => {
     cli.init();
     cli.send({
@@ -429,6 +430,9 @@ test("the windows of the usage limits stay in the record, as percent", async () 
   });
   await until(() => r.record().adapter_state?.rate_limits !== undefined);
   expect(r.record().adapter_state?.rate_limits).toEqual({ five_hour: { percent: 15.5, resets_at: 1797919200 } });
+  const at = Date.parse(String(r.record().adapter_state?.rate_limits_at)); // the service takes the newest of all sessions
+  expect(at).toBeGreaterThanOrEqual(from);
+  expect(at).toBeLessThanOrEqual(Date.now());
 });
 
 // --- compaction ---

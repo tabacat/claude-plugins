@@ -26,12 +26,6 @@ public static class HookCommand
             return 0;
         }
 
-        if (name == "statusline")
-        {
-            // not a JSON hook: it prints the text of the user's statusline
-            return StatuslineHook.Run(stdin, stdout, seams);
-        }
-
         // `--cli <tool>`: a hook of another CLI; `--plugin`: a hook of the aiflow plugin of that CLI, for manual work.
         // An aiflow session of that CLI has its own hooks per launch (AIFLOW_SESSION is set): the plugin hook steps
         // aside, so a prompt is not recorded and an amendment not delivered twice. A CLI without an adapter of its
@@ -112,6 +106,8 @@ public static class HookCommand
     {
         "search-guard" => Empty(Path.Combine(home, "guard")),
         "inbox" => Empty(Path.Combine(home, "inbox")),
+        // only the sessions of an older version still call it; the limits come from the holder
+        "statusline" => true,
         _ => false,
     };
 

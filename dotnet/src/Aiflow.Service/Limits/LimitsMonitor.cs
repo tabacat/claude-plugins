@@ -2,12 +2,13 @@ using System.Globalization;
 using System.Text.Json.Nodes;
 using Aiflow.Core;
 using Aiflow.Server.Panel;
+using Aiflow.Tools.Sessions;
 using static Aiflow.Core.Lang;
 
 namespace Aiflow.Service.Limits;
 
 /// <summary>
-/// The usage limits of the service: the Claude snapshot of the statusline hook (re-read when its file changes), the
+/// The usage limits of the service: the Claude windows that the holder sessions saw (<see cref="ClaudeSnapshot"/>), the
 /// Claude usage endpoint (<see cref="ClaudeUsage"/>, with <c>claude_usage_poll</c> on) and the opencode Go usage. Both
 /// fetches run beside the loop, each in its own slot: at most every 5 min, at once on a refresh (opencode also after a
 /// key change), never two of one kind at a time. The Claude value shown is merged per window from the poll and the
@@ -27,6 +28,7 @@ public sealed class LimitsMonitor : IPanelLimits
     public static readonly TimeSpan SameWindow = TimeSpan.FromSeconds(60);
 
     private readonly object _lock = new();
+    private readonly object _takeLock = new();
     private readonly HashSet<string> _told = new(StringComparer.Ordinal);
     private readonly ServiceSeams _seams;
     private readonly string _home;
@@ -85,6 +87,7 @@ public sealed class LimitsMonitor : IPanelLimits
     /// <summary>One round: the snapshot, the due fetches, the notifications and the pause.</summary>
     public void Tick()
     {
+        TakeSnapshot();
         Fetch(force: false);
         var settings = GlobalSettings.Read(_home);
         Poll(settings, force: false, inline: false);
@@ -97,6 +100,7 @@ public sealed class LimitsMonitor : IPanelLimits
     /// </summary>
     public JsonObject Refresh()
     {
+        TakeSnapshot();
         if (GlobalSettings.ReadKey(_home) is { } key && Begin(force: true, out var generation))
         {
             Finish(key, generation);
@@ -105,6 +109,22 @@ public sealed class LimitsMonitor : IPanelLimits
         var settings = GlobalSettings.Read(_home);
         Poll(settings, force: true, inline: true);
         return Compute(settings);
+    }
+
+    // the windows that the sessions wrote since the last round go into the file that Compute reads
+    private void TakeSnapshot()
+    {
+        try
+        {
+            lock (_takeLock)
+            {
+                ClaudeSnapshot.Take(_home, HostedSessions.All(_home));
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _log($"лимиты Claude: снимок не записан ({e.GetType().Name})");
+        }
     }
 
     // the Claude poll when it is on, due and allowed: beside the loop, or on this thread
@@ -322,7 +342,7 @@ public sealed class LimitsMonitor : IPanelLimits
     }
 
     /// <summary>
-    /// The Claude provider of the statusline snapshot and the last poll, window by window (<see cref="Choose"/>). The
+    /// The Claude provider of the snapshot and the last poll, window by window (<see cref="Choose"/>). The
     /// source is <c>claude_api</c> when a poll window is shown; then the status and reason are those of the last poll
     /// (an error keeps its last windows). Else they are the snapshot's, except that no snapshot yet shows why the poll
     /// gave none.
