@@ -7,15 +7,15 @@ using static Aiflow.View.ViewNodes;
 namespace Aiflow.View;
 
 /// <summary>
-/// The queue state for the panel and <c>aiflow status</c> (<c>build_state</c> of <c>aiflow_view.py</c>). The data is a
-/// <see cref="JsonObject"/> with the Python keys, in the Python order; an integer stays an integer, a float a float.
+/// The queue state for the panel and <c>aiflow status</c>. The data is a <see cref="JsonObject"/> with the keys in a
+/// fixed order; an integer stays an integer, a float a float.
 /// </summary>
 public static partial class ViewState
 {
     /// <summary>
-    /// <c>build_state</c>: the state of the queue and of each task. <paramref name="sessions"/>: the live sessions of
-    /// Claude Code by id (<c>{state, waitingFor}</c>); <paramref name="links"/>: the panel of the running service
-    /// (default: read on this machine); <paramref name="version"/>: the build shown (default <see cref="BuildInfo.Current"/>).
+    /// The state of the queue and of each task. <paramref name="sessions"/>: the live sessions of Claude Code by id
+    /// (<c>{state, waitingFor}</c>); <paramref name="links"/>: the panel of the running service (default: read on
+    /// this machine); <paramref name="version"/>: the build shown (default <see cref="BuildInfo.Current"/>).
     /// <paramref name="cache"/>: the long-lived cache of the panel (<see cref="StateCache"/>); null: every file is read.
     /// The result is the same with and without it.
     /// </summary>
@@ -645,7 +645,7 @@ public static partial class ViewState
         return st is not null && TaskStates.StageLabel.TryGetValue(st, out var label) ? label : st;
     }
 
-    // {f: t[f] for f in MODEL_FIELDS if t.get(f)}
+    // the model fields that are set in the task
     private static JsonObject Models(JsonObject t)
     {
         var output = new JsonObject();
