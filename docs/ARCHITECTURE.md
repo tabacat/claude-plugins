@@ -70,8 +70,9 @@
   (`Queue/Review/Reviewer.Hosted.cs`, `OpencodeCli.ReviewerLaunch`): права только на чтение, вопрос или запрос прав
   получает ответ очереди, после вердикта держатель закрывается; следующий раунд продолжает ту же сессию по
   `hosted_sid` из `reviewer.json`. Консоль ревьюера — `aiflow session-events <sid> --follow`. Ревьюер и проверка плана могут идти и на
-  другом агентском CLI (`claude`, `codex`, `qwen`, `cursor`, свой): один неинтерактивный запуск только
-  для чтения на раунд (`Queue/Review/OneShotCommand.cs`, `Reviewer.OneShot.cs`; Codex — через
+  другом агентском CLI. `qwen` и `cursor` — такая же сессия держателя (`QwenCli.ReviewerLaunch` с
+  `--approval-mode plan`, `CursorCli.ReviewerLaunch` без `--force` и правил); `claude`, `codex` и свой CLI — один
+  неинтерактивный запуск только для чтения на раунд (`Queue/Review/OneShotCommand.cs`, `Reviewer.OneShot.cs`; Codex — через
   `aiflow-holder once` с `codex app-server`, песочница `read-only`). Antigravity CLI ревьюером быть не
   может (флаг `Reviews` каталога). Тесты настоящие CLI не запускают.
 - `codex`, `qwen`, `agy` (Antigravity CLI), `opencode`, `cursor-agent` (Cursor CLI) и свои CLI с командой
@@ -79,10 +80,11 @@
   `*_tool: codex|qwen|antigravity|opencode|cursor|custom-…`. Сессию ведёт сам aiflow (`Aiflow.Tools/Sessions/`:
   `SessionClis`, `HostedSessions`, `HostedCli` и `CodexCli`/`QwenCli`/`AntigravityCli`/`OpencodeCli`/`CursorCli`/
   `CustomSessionCli`, чтение логов — `HostedEvents`, `HostedEventReaders`, `HostedTurn`; ход —
-  `aiflow agent-host <sid>`), запись сессии помнит свой CLI. opencode, Codex и Antigravity CLI идут иначе: сессию
+  `aiflow agent-host <sid>`), запись сессии помнит свой CLI. Все, кроме своих CLI, идут иначе: сессию
   держит отдельная программа `aiflow-holder` (`holder/`, TypeScript на Bun, по одной на сессию, `HolderCli`; адаптер
-  выбирает `launch.harness`). Она поднимает свой `opencode serve` (HTTP), `codex app-server` (JSON-RPC на stdio) или
-  процесс `agy --input-format stream-json --output-format stream-json` (`holder/src/antigravity.ts`), пишет
+  выбирает `launch.harness`). Она поднимает свой `opencode serve` (HTTP), `codex app-server` (JSON-RPC на stdio), либо
+  говорит по Agent Client Protocol с `qwen --acp`, `cursor-agent acp` и `agy acp` (`holder/src/acp.ts`, диалекты
+  `acp-qwen.ts`, `acp-cursor.ts` и `acp-antigravity.ts`), пишет
   единый лог событий `aiflow-events/1` (схема — `dotnet/protocol/session-events/`) и статус
   записи, принимает команды по каналу `aiflow-holder-<sid>` (сообщение, ответ на вопрос, прерывание, порог сжатия) и
   переживает перезапуск сервиса. Держатель сам сжимает контекст сессии: после хода, чей `usage.context` дошёл до
@@ -91,13 +93,14 @@
   (`session_window`, `window_source: "session"`) пробуждение не перезаписывает. Codex, кроме того, сам сжимает историю
   посреди хода на `model_auto_compact_token_limit` (порог записи на момент запуска держателя). Состав контекста —
   событие `context`, только то, что сообщил CLI; окно «Контекст» чата (`js/chat-context.js`) считает долю от порога, а
-  не от окна модели. Antigravity CLI сжать контекст по команде не умеет: порог для него не задаётся
+  не от окна модели. Antigravity CLI, Cursor CLI и Qwen Code сжать контекст по команде не умеют: порог для них не задаётся
   (`compact: false`). Так же, если версия CLI ответила, что не знает маршрута сжатия: держатель помнит её в
   `compact_missing` и пробует снова только после обновления CLI. Простаивающую сессию держатель закрывает (`session_idle_minutes`). Панель читает лог через
   `GET /api/session/<sid>/history` и `…/events` (SSE), команды шлёт действиями `session_*`: вкладка консоли такой
   сессии — чат (`Panel/web/js/chat.js`, `css/chat.css`) вместо xterm; `open_session` отвечает `kind: "chat"`, строки
   шагов держателя несут `chat: true`. Консоль CLI —
-  `aiflow session-events <sid> --follow`. Поправка к работающей сессии уходит в неё сообщением; agy сообщение
-  посреди хода не берёт (`HolderCli.SteersMidTurn`), и ему поправку отдаёт хук входящих. Хуки —
+  `aiflow session-events <sid> --follow`. Поправка к работающей сессии уходит в неё сообщением; Qwen Code
+  и Cursor CLI сообщение посреди хода не берут (`HolderCli.SteersMidTurn`): поправку отдаёт хук входящих (у Cursor
+  хуков нет — она приходит со следующим ходом). Хуки —
   `aiflow hook <имя> --cli <tool>` (`Hooks/AgentCliHooks.cs`); у opencode, Cursor CLI и своих CLI хуков нет. Свой CLI без команды продолжения ролям с
   сессией недоступен. Gemini CLI убран из каталога: сохранённое `gemini` — неизвестный CLI.

@@ -6,7 +6,7 @@ using Aiflow.Tools.Sessions;
 namespace Aiflow.Queue.Tests.Dispatch;
 
 /// <summary>
-/// The session roles on Qwen Code and Antigravity CLI (in a holder): the queue launches and wakes them through their CLI.
+/// The session roles on the CLIs whose sessions run in a holder: the queue launches and wakes them through their CLI.
 /// </summary>
 public sealed class AgentCliSessionTests : ProjectCase
 {
@@ -67,17 +67,16 @@ public sealed class AgentCliSessionTests : ProjectCase
         });
         Tick();
 
-        // a new holder on the same conversation: the amendment is its first message, without the rules again
+        // a new holder on the same conversation: the amendment is its first message
         Assert.Equal(2, Agy.Turns.Count);
         Assert.NotNull(Agy.Turns[^1]["launch"]);
         Assert.Contains("ещё", Py.Str(Agy.Turns[^1]["prompt"]));
-        Assert.DoesNotContain("<aiflow-instructions>", Py.Str(Agy.Turns[^1]["prompt"]));
         Assert.Equal($"ses_{sid}", Py.AsString(HostedSessions.Read(sid)!["thread_id"]));
         Assert.Empty(Claude.Launched);
     }
 
     [Fact]
-    public void An_amendment_to_a_working_antigravity_session_goes_to_the_inbox_hook_not_the_channel()
+    public void An_amendment_to_a_working_antigravity_session_goes_into_it_at_once_and_one_time()
     {
         Agy.KeepHolder = true;
         SetConfig(new JsonObject { ["worker_tool"] = "antigravity" });
@@ -91,14 +90,35 @@ public sealed class AgentCliSessionTests : ProjectCase
             ["amendments"] = new JsonArray(new JsonObject { ["n"] = 1, ["text"] = "ещё", ["at"] = Ago(0), ["source"] = "cli" }),
         });
         Tick();
+        Tick();
 
-        // agy would take a channel message only after its turn: the hook delivers it mid-turn
-        Assert.Empty(Agy.Channel);
-        var (inbox, _) = AiflowPaths.InboxDirs();
-        var file = (JsonObject)PyJson.Read(Path.Combine(inbox, $"{sid}.json"))!;
-        Assert.Contains("ещё", Py.Str(file["text"]));
-        Assert.Null(Amendments.Active(Task("live")).Single()["delivered_at"]);
-        Assert.Single(Agy.Turns);
+        var sent = Assert.Single(Agy.Channel);
+        Assert.Equal(("send", "queue"), (Py.Str(sent["cmd"]), Py.Str(sent["source"])));
+        Assert.Contains("ещё", Py.Str(sent["text"]));
+        Assert.False(File.Exists(Path.Combine(AiflowPaths.InboxDirs().Item1, $"{sid}.json"))); // the hook has nothing to repeat
+        Assert.Single(Agy.Turns, t => t["launch"] is not null); // no second holder
+    }
+
+    [Fact]
+    public void An_ask_of_an_antigravity_worker_blocks_its_entry_until_the_answer()
+    {
+        Agy.KeepHolder = true;
+        Agy.AskNext = "permission";
+        SetConfig(new JsonObject { ["worker_tool"] = "antigravity" });
+        Add("live", new JsonObject { ["kind"] = "session" });
+        Tick();
+        var sid = Py.Str(Entry("live", "worker")["id"]);
+        Agy.Finish(sid); // the turn runs up to the ask
+
+        Assert.Contains("needs_input", Kinds(Tick()));
+        Assert.Equal("blocked", Py.AsString(Agy.Cli.Sessions()[sid]["state"]));
+        Assert.Single(Agy.Turns); // nobody wakes a session that waits for the user
+
+        Assert.True(((HolderCli)Agy.Cli).Answer(sid, "a1", JsonValue.Create("once"), null).Ok);
+        Tick();
+
+        Assert.Equal(HostedSessions.Idle, Py.AsString(HostedSessions.Read(sid)!["status"]));
+        Assert.Equal("done", Py.AsString(Agy.Cli.Sessions()[sid]["state"]));
     }
 
     [Fact]
@@ -118,8 +138,7 @@ public sealed class AgentCliSessionTests : ProjectCase
         Tick();
 
         Assert.Equal(2, Qwen.Turns.Count);
-        var argv = ((JsonArray)Qwen.Turns[^1]["argv"]!).Select(a => Py.Str(a)).ToList();
-        Assert.Equal($"thread-{sid}", argv[argv.IndexOf("--resume") + 1]);
+        Assert.Equal($"ses_{sid}", Py.AsString(HostedSessions.Read(sid)!["thread_id"]));
         Assert.Contains("ещё", Py.Str(Qwen.Turns[^1]["prompt"]));
         Assert.Empty(Claude.Launched);
     }
@@ -173,8 +192,8 @@ public sealed class AgentCliSessionTests : ProjectCase
         dispatcher.Tick();
 
         Assert.Equal(2, cursor.Turns.Count);
-        var argv = ((JsonArray)cursor.Turns[^1]["argv"]!).Select(a => Py.Str(a)).ToList();
-        Assert.Equal($"chat-{wsid}", argv[argv.IndexOf("--resume") + 1]);
+        Assert.Contains("ещё", Py.Str(cursor.Turns[^1]["prompt"]));
+        Assert.Equal($"ses_{wsid}", Py.AsString(HostedSessions.Read(wsid)!["thread_id"]));
         Assert.Empty(Claude.Launched);
     }
 

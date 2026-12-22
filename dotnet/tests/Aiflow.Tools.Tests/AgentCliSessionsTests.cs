@@ -4,7 +4,7 @@ using Aiflow.Tools.Sessions;
 
 namespace Aiflow.Tools.Tests;
 
-/// <summary>The sessions aiflow hosts for Qwen Code and Antigravity CLI (in a fake holder), with fake programs.</summary>
+/// <summary>The sessions of Qwen Code and Antigravity CLI in a fake holder.</summary>
 [Collection(ProcessStateCollection.Name)]
 public sealed class AgentCliSessionsTests : IDisposable
 {
@@ -27,7 +27,7 @@ public sealed class AgentCliSessionsTests : IDisposable
         [.. argv.Select((a, i) => (a, i)).Where(x => x.i > 0 && argv[x.i - 1] == flag).Select(x => x.a)];
 
     [Fact]
-    public void A_qwen_turn_runs_headless_with_the_session_settings_and_the_next_one_resumes()
+    public void A_qwen_session_runs_over_acp_with_the_session_settings_and_the_next_message_opens_it_again()
     {
         var qwen = new FakeAgentCli(CliCatalog.Qwen, _root);
         var shared = Path.Combine(_env.Dir, "shared");
@@ -37,23 +37,28 @@ public sealed class AgentCliSessionsTests : IDisposable
             Name = "worker: a",
             Prompt = "do it",
             Model = "qwen3-coder-plus",
+            Mode = "acceptEdits",
             Dirs = [shared],
         });
 
         Assert.Equal(string.Empty, output);
         Assert.StartsWith("qwen-", sid);
         var first = Assert.Single(qwen.Turns);
-        var argv = Argv(first);
-        Assert.Equal(["/fake/bin/qwen", "-p", "do it", "--output-format", "stream-json", "--approval-mode", "yolo"], argv[..7]);
+        var launch = (JsonObject)first["launch"]!;
+        Assert.Equal(("acp", "qwen", _root),
+            (Py.AsString(launch["harness"]), Py.AsString(launch["dialect"]), Py.AsString(launch["cwd"])));
+        var argv = Serve(first);
+        Assert.Equal(["/fake/bin/qwen", "--acp", "--approval-mode", "auto-edit"], argv[..4]);
         Assert.Equal("qwen3-coder-plus", After(argv, "-m"));
-        Assert.DoesNotContain("--resume", argv);
+        Assert.Equal("do it", Py.AsString(first["prompt"])); // the rules are QWEN.md, not words before the message
+        Assert.Null(launch["preface"]);
         var folders = After(argv, "--include-directories").Split(',');
         Assert.Equal([HostedSessions.JobDir(sid!), shared], folders);
 
         // the settings and the rules are files of the session, named by the environment
-        var settingsPath = Py.Str(first["env"]![QwenCli.SettingsVariable]);
+        var settingsPath = Py.Str(launch["env"]![QwenCli.SettingsVariable]);
         Assert.Equal(Path.Combine(HostedSessions.JobDir(sid!), "settings.json"), settingsPath);
-        Assert.Equal(sid, Py.Str(first["env"]!["AIFLOW_SESSION"]));
+        Assert.Equal(sid, Py.Str(launch["env"]!["AIFLOW_SESSION"]));
         var settings = (JsonObject)PyJson.Read(settingsPath)!;
         Assert.True((bool)settings["context"]!["loadFromIncludeDirectories"]!);
         Assert.False((bool)settings["security"]!["folderTrust"]!["enabled"]!);
@@ -67,17 +72,53 @@ public sealed class AgentCliSessionsTests : IDisposable
         Assert.Contains("run_shell_command", rules);
 
         var record = HostedSessions.Read(sid!)!;
-        Assert.Equal((HostedSessions.Idle, $"thread-{sid}"), (Py.AsString(record["status"]), Py.AsString(record["thread_id"])));
+        Assert.Equal((HostedSessions.Idle, $"ses_{sid}"), (Py.AsString(record["status"]), Py.AsString(record["thread_id"])));
         Assert.Equal("done", HostedSessions.LastWords(sid!));
 
         qwen.Cli.Resume(sid!, "next", new LaunchSpec());
-        var second = Argv(qwen.Turns[^1]);
-        Assert.Equal("next", After(second, "-p"));
-        Assert.Equal($"thread-{sid}", After(second, "--resume"));
+        Assert.Equal(2, qwen.Turns.Count);
+        Assert.Equal("next", Py.AsString(qwen.Turns[^1]["prompt"]));
+        Assert.Equal($"ses_{sid}", Py.AsString(HostedSessions.Read(sid!)!["thread_id"]));
 
-        var command = qwen.Cli.Interactive(sid!)!;
-        Assert.Equal(["/fake/bin/qwen", "--approval-mode", "yolo", "--resume", $"thread-{sid}"], command.Take(5));
-        Assert.DoesNotContain("-p", command);
+        // no TUI: the console of the session is its event log; a message waits for the end of the turn
+        Assert.Null(qwen.Cli.Interactive(sid!));
+        Assert.False(((HolderCli)qwen.Cli).SteersMidTurn);
+    }
+
+    [Theory]
+    [InlineData("bypassPermissions", "yolo")]
+    [InlineData("acceptEdits", "auto-edit")]
+    [InlineData("default", "default")]
+    [InlineData("plan", "plan")]
+    public void The_mode_of_the_session_is_the_approval_mode_of_qwen(string mode, string approval)
+    {
+        var qwen = new FakeAgentCli(CliCatalog.Qwen, _root);
+        qwen.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go", Mode = mode });
+
+        Assert.Equal(approval, After(Serve(qwen.Turns[^1]), "--approval-mode"));
+    }
+
+    [Fact]
+    public void The_qwen_reviewer_only_reads_and_gets_no_aiflow_hooks_or_server()
+    {
+        var qwen = new FakeAgentCli(CliCatalog.Qwen, _root);
+        var own = Path.Combine(_env.Dir, "own-settings.json");
+        PyJson.Write(own, new JsonObject { ["model"] = new JsonObject { ["name"] = "mine" } });
+        var sid = HostedSessions.NewSid(CliCatalog.Qwen);
+
+        var launch = ((HolderCli)qwen.Cli).ReviewerLaunch(new ReviewerSpec(sid, "reviewer", "RULES", ["/design"], "qwen3", string.Empty,
+            new Dictionary<string, string> { ["GH_TOKEN"] = "t" }, _root,
+            new Dictionary<string, string> { [QwenCli.SettingsVariable] = own }))!;
+
+        var argv = ((JsonArray)launch["serve_argv"]!).Select(a => Py.Str(a)).ToList();
+        Assert.Equal(["/fake/bin/qwen", "--acp", "--approval-mode", "plan", "-m", "qwen3"], argv[..6]);
+        var job = HostedSessions.JobDir(sid);
+        Assert.Equal([job, "/design"], After(argv, "--include-directories").Split(','));
+        Assert.Equal("t", Py.AsString(launch["env"]!["GH_TOKEN"]));
+        Assert.Equal("RULES", File.ReadAllText(Path.Combine(job, "QWEN.md")));
+        var settings = (JsonObject)PyJson.Read(Py.Str(launch["env"]![QwenCli.SettingsVariable]))!;
+        Assert.Equal("mine", Py.Str(settings["model"]!["name"])); // the user's own settings stay
+        Assert.DoesNotContain("aiflow", PyJson.Line(settings));
     }
 
     [Fact]
@@ -115,7 +156,7 @@ public sealed class AgentCliSessionsTests : IDisposable
     private static List<string> Serve(JsonObject turn) => [.. ((JsonArray)turn["launch"]!["serve_argv"]!).Select(a => Py.Str(a))];
 
     [Fact]
-    public void An_antigravity_session_runs_in_a_holder_with_the_rules_in_its_first_message_and_resumes_the_conversation()
+    public void An_antigravity_session_runs_over_acp_with_the_rules_before_its_first_prompt_and_the_next_message_opens_it_again()
     {
         var agy = new FakeAgentCli(CliCatalog.Antigravity, _root);
         var shared = Path.Combine(_env.Dir, "shared");
@@ -134,71 +175,57 @@ public sealed class AgentCliSessionsTests : IDisposable
         var first = Assert.Single(agy.Turns);
         Assert.Equal((FakeAgentCli.HolderExe, sid), (Argv(first)[0], Argv(first)[^1]));
         var launch = (JsonObject)first["launch"]!;
-        Assert.Equal((AntigravityCli.Harness, 30L), (Py.AsString(launch["harness"]), Py.Int(launch["idle_minutes"])));
+        Assert.Equal(("acp", AntigravityCli.Dialect, 30L),
+            (Py.AsString(launch["harness"]), Py.AsString(launch["dialect"]), Py.Int(launch["idle_minutes"])));
         var argv = Serve(first);
-        Assert.Equal(["/fake/bin/agy", "--input-format", "stream-json", "--output-format", "stream-json"], argv[..5]);
-        Assert.DoesNotContain("-p", argv);
-        Assert.DoesNotContain("--conversation", argv); // the holder adds it for a known thread
-        Assert.Equal(("gemini-3-pro", "xhigh"), (After(argv, "--model"), After(argv, "--effort")));
-        Assert.Contains("--dangerously-skip-permissions", argv);
+        Assert.Equal(["/fake/bin/agy", "acp"], argv[..2]);
         Assert.Equal([HostedSessions.JobDir(sid!), shared], AllAfter(argv, "--add-dir"));
-        var settings = (JsonObject)PyJson.Read(After(argv, "--settings"))!;
-        Assert.Equal([_root], settings["trustedWorkspaces"]!.AsArray().Select(p => Py.Str(p)));
+        // settings of the ACP session, not words of the command line
+        Assert.Equal(("gemini-3-pro", "xhigh"), (Py.AsString(launch["model"]), Py.AsString(launch["effort"])));
         Assert.Equal(sid, Py.Str(launch["env"]!["AIFLOW_SESSION"]));
 
-        // the rules open the first message of the conversation
-        var prompt = Py.Str(first["prompt"]);
-        Assert.StartsWith("<aiflow-instructions>", prompt);
-        Assert.Contains("Antigravity CLI", prompt);
-        Assert.EndsWith("</aiflow-instructions>\n\ndo it", prompt);
+        // the holder puts the rules before the first prompt of a new conversation; the message stays as the user wrote it
+        Assert.Equal("do it", Py.AsString(first["prompt"]));
+        var preface = Py.Str(launch["preface"]);
+        Assert.StartsWith("<aiflow-instructions>", preface);
+        Assert.Contains("Antigravity CLI", preface);
+        Assert.EndsWith("</aiflow-instructions>\n\n", preface);
 
         var record = HostedSessions.Read(sid!)!;
         Assert.Equal((HostedSessions.Idle, $"ses_{sid}"), (Py.AsString(record["status"]), Py.AsString(record["thread_id"])));
         Assert.Equal((HolderCli.Runner, HolderEvents.Format), (Py.AsString(record["runner"]), Py.AsString(record["format"])));
         Assert.Equal("done", HostedSessions.LastWords(sid!));
 
-        // the holder closed: the next message starts a new one on the same thread, without the rules again
+        // the holder closed: the next message starts a new one on the same thread, the effort it does not know left out
         agy.Cli.Resume(sid!, "next", new LaunchSpec { Effort = "minimal" });
         Assert.Equal(2, agy.Turns.Count);
         Assert.Equal("next", Py.AsString(agy.Turns[^1]["prompt"]));
-        Assert.DoesNotContain("--effort", Serve(agy.Turns[^1])); // not a level of Antigravity
+        Assert.Null(agy.Turns[^1]["launch"]!["effort"]); // not a level of Antigravity
         Assert.Equal($"ses_{sid}", Py.AsString(HostedSessions.Read(sid!)!["thread_id"]));
 
         // no TUI: the console of the session is its event log
         Assert.Null(agy.Cli.Interactive(sid!));
-        Assert.False(((HolderCli)agy.Cli).SteersMidTurn);
-    }
-
-    [Fact]
-    public void A_message_from_the_panel_to_a_new_antigravity_session_also_opens_with_the_rules()
-    {
-        var agy = new FakeAgentCli(CliCatalog.Antigravity, _root) { RunTurns = false };
-        var (sid, _) = agy.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" });
-        Assert.StartsWith("<aiflow-instructions>", Py.Str(agy.Turns[^1]["prompt"]));
-
-        // the holder ended before the agent named its conversation: the next holder starts a new one with the rules
-        agy.Live.Clear();
-        HostedSessions.Update(sid!, r => r["holder"] = null);
-        Assert.Equal((sid, string.Empty), ((HolderCli)agy.Cli).Send(sid!, "from the panel", "panel"));
-        var prompt = Py.Str(agy.Turns[^1]["prompt"]);
-        Assert.StartsWith("<aiflow-instructions>", prompt);
-        Assert.EndsWith("from the panel", prompt);
-        Assert.Equal("panel", Py.AsString(HostedSessions.Read(sid!)!["pending_source"]));
-    }
-
-    [Fact]
-    public void The_plan_mode_runs_as_the_plan_mode_of_antigravity()
-    {
-        var agy = new FakeAgentCli(CliCatalog.Antigravity, _root);
-        agy.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go", Mode = "plan" });
-
-        var argv = Serve(agy.Turns[^1]);
-        Assert.Equal("plan", After(argv, "--mode"));
-        Assert.DoesNotContain("--dangerously-skip-permissions", argv);
+        Assert.True(((HolderCli)agy.Cli).SteersMidTurn);
     }
 
     [Theory]
-    [InlineData("agy 1.1.0", "too old")]
+    [InlineData("bypassPermissions", null)]
+    [InlineData("acceptEdits", "accept-edits")]
+    [InlineData("plan", "plan")]
+    [InlineData("default", "default")]
+    [InlineData("something new", "default")]
+    public void The_mode_of_the_session_selects_what_antigravity_asks(string mode, string? expected)
+    {
+        var agy = new FakeAgentCli(CliCatalog.Antigravity, _root);
+        agy.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go", Mode = mode });
+
+        var launch = agy.Turns[^1]["launch"]!;
+        Assert.Equal(expected, Py.AsString(launch["mode"]));
+        Assert.Equal(expected is null, Serve(agy.Turns[^1]).Contains("--dangerously-skip-permissions"));
+    }
+
+    [Theory]
+    [InlineData("agy 1.5.30", "too old")]
     [InlineData("agy version unknown", "could not tell the version")]
     public void An_antigravity_older_than_the_minimum_is_a_launch_error(string version, string error)
     {
@@ -212,14 +239,14 @@ public sealed class AgentCliSessionsTests : IDisposable
     }
 
     [Fact]
-    public void An_antigravity_without_stream_json_input_is_a_launch_error()
+    public void An_antigravity_without_the_acp_command_is_a_launch_error()
     {
-        var agy = new FakeAgentCli(CliCatalog.Antigravity, _root) { AgyVersion = "1.1.1", AgyHelp = "  -p, --prompt string" };
+        var agy = new FakeAgentCli(CliCatalog.Antigravity, _root) { AgyVersion = "1.5.31", AgyHelp = "  -p, --prompt string" };
 
         var (sid, output) = agy.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" });
 
         Assert.Null(sid);
-        Assert.Contains("no --input-format stream-json", output);
+        Assert.Contains("no acp command", output);
         Assert.Empty(agy.Turns);
     }
 
@@ -229,11 +256,10 @@ public sealed class AgentCliSessionsTests : IDisposable
         var agy = new FakeAgentCli(CliCatalog.Antigravity, _root);
         var (sid, _) = agy.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go", System = new string('r', AntigravityCli.InlineRules) });
 
-        var prompt = Py.Str(agy.Turns[^1]["prompt"]);
+        var preface = Py.Str(agy.Turns[^1]["launch"]!["preface"]);
         var file = ((AntigravityCli)agy.Cli).RulesPath(sid!);
-        Assert.DoesNotContain("<aiflow-instructions>", prompt);
-        Assert.Contains(file, prompt);
-        Assert.EndsWith("go", prompt);
+        Assert.DoesNotContain("<aiflow-instructions>", preface);
+        Assert.Contains(file, preface);
         Assert.Contains(new string('r', AntigravityCli.InlineRules), File.ReadAllText(file));
     }
 
@@ -300,7 +326,8 @@ public sealed class AgentCliSessionsTests : IDisposable
 
         var record = HostedSessions.Read(sid)!;
         Assert.True(HolderEvents.IsFormat(record));
-        Assert.Equal("next", Py.Str(agy.Turns[^1]["prompt"])); // the thread is known: no rules before the message
+        Assert.Equal("next", Py.Str(agy.Turns[^1]["prompt"]));
+        Assert.Equal("conv-1", Py.AsString(record["thread_id"])); // the holder resumes this conversation
         Assert.Equal("и это готово", HostedSessions.LastWords(sid));
         var (messages, _) = Transcripts.Messages(sid);
         Assert.Equal(
@@ -318,52 +345,46 @@ public sealed class AgentCliSessionsTests : IDisposable
     }
 
     [Fact]
-    public void A_holder_opened_without_a_message_gives_the_rules_with_the_first_message_of_the_thread()
+    public void A_session_of_the_stream_json_holder_stays_readable_and_goes_on_over_acp()
     {
-        var agy = new FakeAgentCli(CliCatalog.Antigravity, _root) { RunTurns = false, KeepHolder = true };
+        var agy = new FakeAgentCli(CliCatalog.Antigravity, _root) { Reply = "old words" };
         var (sid, _) = agy.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" });
-        agy.Live.Clear();
-        HostedSessions.Update(sid!, r => r["holder"] = null);
-        var cli = (HolderCli)agy.Cli;
+        HostedSessions.Update(sid!, r =>
+        {
+            r["thread_id"] = "conv-1";
+            r["launch"] = new JsonObject { ["harness"] = "antigravity", ["serve_argv"] = new JsonArray("agy", "--input-format", "stream-json") };
+        });
+        Assert.Equal("old words", HostedSessions.LastWords(sid!));
 
-        Assert.Equal((sid, string.Empty), cli.Continue(sid!));
-        HostedSessions.Update(sid!, r => r["thread_id"] = "conv-new"); // agy names its conversation in init, before a message
-        Assert.Equal((sid, string.Empty), cli.Send(sid!, "from the panel", "panel"));
-        var first = Py.Str(agy.Channel[^1]["text"]);
-        Assert.StartsWith("<aiflow-instructions>", first);
-        Assert.EndsWith("from the panel", first);
+        agy.Reply = "new words";
+        Assert.Equal((sid, string.Empty), agy.Cli.Resume(sid!, "next", new LaunchSpec()));
 
-        Assert.Equal((sid, string.Empty), cli.Send(sid!, "and more", "panel"));
-        Assert.Equal("and more", Py.Str(agy.Channel[^1]["text"]));
+        Assert.Equal("acp", Py.AsString(agy.Turns[^1]["launch"]!["harness"]));
+        Assert.Equal("conv-1", Py.AsString(HostedSessions.Read(sid!)!["thread_id"]));
+        var words = Transcripts.Messages(sid!).Item1.Where(m => Py.Str(m["who"]) == "assistant").Select(m => Py.Str(m["text"]));
+        Assert.Equal(["old words", "new words"], words);
     }
 
     [Fact]
-    public void A_holder_that_closed_before_its_first_message_leaves_the_rules_to_the_next_holder()
+    public void A_conversation_an_older_aiflow_left_without_a_message_starts_again_with_the_rules()
     {
-        var agy = new FakeAgentCli(CliCatalog.Antigravity, _root) { RunTurns = false, KeepHolder = true };
+        var agy = new FakeAgentCli(CliCatalog.Antigravity, _root) { RunTurns = false };
         var (sid, _) = agy.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" });
-        var cli = (HolderCli)agy.Cli;
-        void Close()
+        agy.Live.Clear();
+        HostedSessions.Update(sid!, r =>
         {
-            agy.Live.Clear();
-            HostedSessions.Update(sid!, r => r["holder"] = null);
-        }
+            r["holder"] = null;
+            r["thread_id"] = "conv-empty";
+            r["first_message_due"] = true;
+        });
 
-        Close();
-        cli.Continue(sid!);
-        HostedSessions.Update(sid!, r => r["thread_id"] = "conv-new"); // from init, before any message
-        Close();
-        cli.Continue(sid!); // opened and closed again without a message
-        Close();
+        Assert.Equal((sid, string.Empty), ((HolderCli)agy.Cli).Send(sid!, "from the panel", "panel"));
 
-        Assert.Equal((sid, string.Empty), cli.Send(sid!, "from the panel", "panel"));
-        var first = Py.Str(agy.Turns[^1]["prompt"]);
-        Assert.StartsWith("<aiflow-instructions>", first);
-        Assert.EndsWith("from the panel", first);
-
-        Close();
-        Assert.Equal((sid, string.Empty), cli.Send(sid!, "and more", "panel"));
-        Assert.Equal("and more", Py.Str(agy.Turns[^1]["prompt"]));
+        // without a thread the holder opens a new conversation and puts the rules before its first prompt
+        var record = HostedSessions.Read(sid!)!;
+        Assert.Null(record["thread_id"]);
+        Assert.False(record.ContainsKey("first_message_due"));
+        Assert.StartsWith("<aiflow-instructions>", Py.Str(record["launch"]!["preface"]));
     }
 
     // a session of agent-host: no format in the record, the log has the lines of agy -p
@@ -381,16 +402,15 @@ public sealed class AgentCliSessionsTests : IDisposable
         });
         JsonObject Step(int step, JsonObject extra)
         {
-            extra["type"] = "step_update";
             extra["conversation_id"] = "conv-1";
             extra["step_index"] = step;
-            return extra;
+            return new JsonObject { ["event"] = "step_update", ["step_update"] = extra };
         }
 
         File.WriteAllLines(HostedSessions.EventLog(sid), new[]
         {
             new JsonObject { ["aiflow"] = "turn", ["model"] = "gemini-3-pro", ["prompt_at"] = "2026-01-01T00:00:00Z", ["prompt"] = "do it" },
-            new JsonObject { ["type"] = "init" },
+            new JsonObject { ["event"] = "init", ["conversation_id"] = "conv-1", ["init"] = new JsonObject { ["cwd"] = _root } },
             Step(0, new JsonObject
             {
                 ["tool_info"] = new JsonObject { ["name"] = "run_command", ["parameters"] = new JsonObject { ["CommandLine"] = "git status" } },
@@ -400,15 +420,18 @@ public sealed class AgentCliSessionsTests : IDisposable
             Step(1, new JsonObject { ["text_delta"] = "всё сделано" }),
             new JsonObject
             {
-                ["type"] = "result",
-                ["conversation_id"] = "conv-1",
-                ["status"] = "SUCCESS",
-                ["usage"] = new JsonObject
+                ["event"] = "result",
+                ["result"] = new JsonObject
                 {
-                    ["input_tokens"] = 1200,
-                    ["cache_read_tokens"] = 200,
-                    ["output_tokens"] = 250,
-                    ["thinking_tokens"] = 50,
+                    ["conversation_id"] = "conv-1",
+                    ["status"] = "SUCCESS",
+                    ["usage"] = new JsonObject
+                    {
+                        ["input_tokens"] = 1200,
+                        ["cache_read_tokens"] = 200,
+                        ["output_tokens"] = 250,
+                        ["thinking_tokens"] = 50,
+                    },
                 },
             },
         }.Select(PyJson.Line));
@@ -416,17 +439,84 @@ public sealed class AgentCliSessionsTests : IDisposable
     }
 
     [Fact]
-    public void The_qwen_conversation_has_the_tools_and_the_answer()
+    public void An_older_qwen_session_goes_on_in_the_holder_and_keeps_its_old_turns()
     {
-        var qwen = new FakeAgentCli(CliCatalog.Qwen, _root);
-        var (sid, _) = qwen.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "do it", Model = "qwen3-coder-plus" });
-
-        var (messages, _) = Transcripts.Messages(sid!);
-
-        Assert.Equal([("user", "do it"), ("tool", "Bash: git status"), ("assistant", "done")],
-            messages.Select(m => (Py.Str(m["who"]), Py.Str(m["text"]))));
-        var row = (JsonObject)HostedSessions.Totals(sid!)!.Models["qwen3-coder-plus"]!;
+        const string sid = "qwen-0badc0de";
+        HostedSessions.Write(new JsonObject
+        {
+            ["sid"] = sid,
+            ["tool"] = CliCatalog.Qwen,
+            ["cwd"] = _root,
+            ["model"] = "qwen3-coder-plus",
+            ["status"] = HostedSessions.Idle,
+            ["thread_id"] = "chat-1",
+        });
+        File.WriteAllLines(HostedSessions.EventLog(sid), new[]
+        {
+            new JsonObject { ["aiflow"] = "turn", ["model"] = "qwen3-coder-plus", ["prompt_at"] = "2026-01-01T00:00:00Z", ["prompt"] = "do it" },
+            new JsonObject { ["type"] = "system", ["subtype"] = "init", ["session_id"] = "chat-1" },
+            new JsonObject
+            {
+                ["type"] = "assistant",
+                ["session_id"] = "chat-1",
+                ["message"] = new JsonObject
+                {
+                    ["content"] = new JsonArray(
+                        new JsonObject
+                        {
+                            ["type"] = "tool_use",
+                            ["name"] = "run_shell_command",
+                            ["input"] = new JsonObject { ["command"] = "git status" },
+                        },
+                        new JsonObject { ["type"] = "text", ["text"] = "old answer" }),
+                },
+            },
+            new JsonObject
+            {
+                ["type"] = "result",
+                ["subtype"] = "success",
+                ["is_error"] = false,
+                ["session_id"] = "chat-1",
+                ["usage"] = new JsonObject { ["input_tokens"] = 1200, ["cache_read_input_tokens"] = 200, ["output_tokens"] = 300 },
+            },
+        }.Select(PyJson.Line));
+        var row = (JsonObject)HostedSessions.Totals(sid)!.Models["qwen3-coder-plus"]!;
         Assert.Equal((1000L, 200L, 300L), (Py.Int(row["input"]), Py.Int(row["cache_read"]), Py.Int(row["output"])));
+
+        var qwen = new FakeAgentCli(CliCatalog.Qwen, _root);
+        Assert.Equal((sid, string.Empty), qwen.Cli.Resume(sid, "next", new LaunchSpec()));
+
+        Assert.True(HolderEvents.IsFormat(HostedSessions.Read(sid)));
+        var (messages, _) = Transcripts.Messages(sid);
+        Assert.Equal(
+            [("user", "do it"), ("tool", "Bash: git status"), ("assistant", "old answer"),
+                ("user", "next"), ("tool", "Bash: git status"), ("assistant", "done")],
+            messages.Select(m => (Py.Str(m["who"]), Py.Str(m["text"]))));
+    }
+
+    [Fact]
+    public void The_tools_of_an_acp_agent_show_as_commands_and_changed_files()
+    {
+        JsonObject Tool(string name, JsonObject input) => new()
+        {
+            ["v"] = 1,
+            ["kind"] = "tool",
+            ["id"] = name,
+            ["name"] = name,
+            ["title"] = "the title",
+            ["status"] = "done",
+            ["input"] = input,
+        };
+
+        var lines = new HolderEvents().Lines(
+        [
+            Tool("execute", new JsonObject { ["command"] = "git status" }),
+            Tool("execute", []),
+            Tool("edit", new JsonObject { ["path"] = "src/A.cs" }),
+            new JsonObject { ["v"] = 1, ["kind"] = "plan", ["id"] = "plan", ["entries"] = new JsonArray() },
+        ]).Select(l => l.Show).ToList();
+
+        Assert.Equal(["$ git status", "$ the title", "✎ src/A.cs"], lines);
     }
 
     [Fact]
@@ -435,10 +525,15 @@ public sealed class AgentCliSessionsTests : IDisposable
         var reader = HostedEvents.For(CliCatalog.Antigravity);
         JsonObject Step(int step, JsonObject extra)
         {
-            extra["type"] = "step_update";
             extra["step_index"] = step;
-            return extra;
+            return new JsonObject { ["event"] = "step_update", ["step_update"] = extra };
         }
+
+        JsonObject Canceled() => new()
+        {
+            ["event"] = "result",
+            ["result"] = new JsonObject { ["conversation_id"] = "conv-1", ["status"] = "CANCELED" },
+        };
 
         var lines = reader.Lines(
         [
@@ -449,14 +544,17 @@ public sealed class AgentCliSessionsTests : IDisposable
                 ["tool_info"] = new JsonObject { ["name"] = "edit_file", ["parameters"] = new JsonObject { ["Path"] = "src/A.cs" } },
                 ["state"] = "DONE",
             }),
-            Step(1, new JsonObject { ["tool_info"] = new JsonObject { ["name"] = "run_command" }, ["state"] = "RUNNING" }),
+            Step(1, new JsonObject { ["tool_info"] = new JsonObject { ["name"] = "run_command" }, ["state"] = "ACTIVE" }),
             Step(2, new JsonObject { ["text_delta"] = "правлю" }),
-            new JsonObject { ["type"] = "result", ["status"] = "CANCELLED" },
+            Canceled(),
         ]).ToList();
 
-        Assert.Equal([("assistant", "смотрю файлы"), ("tool", "✎ src/A.cs"), ("assistant", "правлю"), ("error", "! turn cancelled")],
+        Assert.Equal([("assistant", "смотрю файлы"), ("tool", "✎ src/A.cs"), ("assistant", "правлю"), ("error", "! turn canceled")],
             lines.Select(l => (l.Who, l.Show)));
-        Assert.Equal("turn cancelled", reader.Signal(new JsonObject { ["type"] = "result", ["status"] = "CANCELLED" }).Failure);
+        var end = reader.Signal(Canceled());
+        Assert.Equal(("conv-1", "turn canceled"), (end.Thread, end.Failure));
+        var init = new JsonObject { ["event"] = "init", ["conversation_id"] = "conv-2", ["init"] = new JsonObject() };
+        Assert.Equal(new TurnSignal("conv-2"), reader.Signal(init));
 
         var qwen = HostedEvents.For(CliCatalog.Qwen);
         var signal = qwen.Signal(new JsonObject { ["type"] = "result", ["is_error"] = true, ["session_id"] = "s", ["result"] = "quota" });

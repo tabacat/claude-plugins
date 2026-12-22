@@ -134,10 +134,16 @@ export function lines(handler: (line: string) => void): (chunk: Buffer | string)
 }
 
 /**
- * Starts an agent server that speaks JSON-RPC on its stdin and stdout (`codex app-server`): the server is ready as soon
- * as it runs; its stderr is kept as the tail of the exit message.
+ * Starts an agent that speaks JSON lines on its stdin and stdout; the caller puts its protocol on `wire`. The agent is
+ * ready as soon as it runs; its stderr is kept as the tail of the exit message. `onClosed` is called with the reason
+ * when nothing can be sent to it any more.
  */
-export function startStdio(argv: string[], cwd: string, env: Record<string, string> | undefined): Server {
+export function startLines(
+  argv: string[],
+  cwd: string,
+  env: Record<string, string> | undefined,
+  onClosed: (error: Error) => void = () => {},
+): Server & { wire: Wire } {
   if (!argv.length) {
     throw new Error("launch.serve_argv is empty");
   }
@@ -152,6 +158,8 @@ export function startStdio(argv: string[], cwd: string, env: Record<string, stri
     tail = (tail + chunk.toString("utf8")).slice(-8000);
   });
   const handlers: ((line: string) => void)[] = [];
+  // the stream decodes: a chunk can end in the middle of a character
+  child.stdout?.setEncoding("utf8");
   child.stdout?.on(
     "data",
     lines((line) => {
@@ -160,24 +168,32 @@ export function startStdio(argv: string[], cwd: string, env: Record<string, stri
       }
     }),
   );
-  const rpc = new JsonRpc({
+  const wire: Wire = {
     write: (line) => {
       child.stdin?.write(line);
     },
     onLine: (h) => handlers.push(h),
-  });
-  child.stdin?.on("error", (e) => rpc.close(e));
+  };
+  child.stdin?.on("error", (e) => onClosed(e));
   const exited = new Promise<{ code: number | null; tail: string }>((resolve) => {
     child.on("exit", (code) => {
       const last = tail.trim().split("\n").slice(-20).join("\n");
-      rpc.close(new Error(`the server exited (code ${code})${last ? `: ${last.slice(-500)}` : ""}`));
+      onClosed(new Error(`the server exited (code ${code})${last ? `: ${last.slice(-500)}` : ""}`));
       resolve({ code, tail: last });
     });
     child.on("error", (e) => {
       tail += `\n${String(e)}`;
-      rpc.close(e);
+      onClosed(e);
       resolve({ code: -1, tail: tail.trim() });
     });
   });
-  return { url: "", password: null, pid: child.pid ?? 0, exited, kill: () => killTree(child.pid ?? 0), rpc };
+  return { url: "", password: null, pid: child.pid ?? 0, exited, kill: () => killTree(child.pid ?? 0), wire };
+}
+
+/** Starts an agent server that speaks JSON-RPC on its stdin and stdout (`codex app-server`). */
+export function startStdio(argv: string[], cwd: string, env: Record<string, string> | undefined): Server {
+  let rpc: JsonRpc | null = null;
+  const server = startLines(argv, cwd, env, (e) => rpc?.close(e));
+  rpc = new JsonRpc(server.wire);
+  return { ...server, rpc };
 }

@@ -316,9 +316,10 @@ public sealed class QwenEvents : HostedEvents
 
 /// <summary>
 /// The events of <c>agy -p … --output-format stream-json</c> in the logs of the sessions of an older aiflow (a session
-/// of agy runs in the holder now and its log is <see cref="HolderEvents"/>): <c>init</c>, <c>step_update</c> (the
-/// <c>conversation_id</c>, a <c>text_delta</c> chunk of the message of its step, a <c>tool_info</c> with the name, the
-/// parameters and the error of a tool), <c>result</c> (<c>status</c> <c>SUCCESS</c> or a failure with
+/// of agy runs in the holder now and its log is <see cref="HolderEvents"/>). The name of an event is in <c>event</c>, its
+/// data in the object of the same name: <c>init</c> (its <c>conversation_id</c> is beside that object, the other events
+/// have it inside), <c>step_update</c> (a <c>text_delta</c> chunk of the message of its step, a <c>tool_info</c> with the
+/// name, the parameters and the error of a tool), <c>result</c> (<c>status</c> <c>SUCCESS</c> or a failure with
 /// <c>error</c>, <c>usage</c>). The chunks of one step are one message, closed by any other event.
 /// </summary>
 public sealed class AntigravityEvents : HostedEvents
@@ -328,18 +329,20 @@ public sealed class AntigravityEvents : HostedEvents
 
     public override TurnSignal Signal(JsonObject e)
     {
-        var thread = Py.AsString(e["conversation_id"]) is { Length: > 0 } c ? c : null;
-        if (Py.AsString(e["type"]) != "result")
+        var (name, data) = Open(e);
+        var thread = First(e, "conversation_id") ?? First(data, "conversation_id");
+        if (name != "result")
         {
             return new TurnSignal(thread);
         }
 
-        return Py.AsString(e["status"]) == "SUCCESS" ? new TurnSignal(thread, Completed: true) : new TurnSignal(thread, Failure: Failure(e));
+        return Py.AsString(data["status"]) == "SUCCESS" ? new TurnSignal(thread, Completed: true) : new TurnSignal(thread, Failure: Failure(data));
     }
 
     public override JsonObject? Usage(JsonObject e)
     {
-        if (Py.AsString(e["type"]) != "result" || e["usage"] is not JsonObject u)
+        var (name, data) = Open(e);
+        if (name != "result" || data["usage"] is not JsonObject u)
         {
             return null;
         }
@@ -358,9 +361,9 @@ public sealed class AntigravityEvents : HostedEvents
 
     protected override IEnumerable<HostedLine> Read(JsonObject e)
     {
-        var type = Py.AsString(e["type"]);
-        var step = Py.Str(Py.Or(e["step_index"], JsonValue.Create(string.Empty)));
-        if (type == "step_update" && Py.AsString(e["text_delta"]) is { Length: > 0 } delta && (_step is null || _step == step))
+        var (type, data) = Open(e);
+        var step = Py.Str(Py.Or(data["step_index"], JsonValue.Create(string.Empty)));
+        if (type == "step_update" && Py.AsString(data["text_delta"]) is { Length: > 0 } delta && (_step is null || _step == step))
         {
             _step = step;
             _text.Append(delta);
@@ -368,15 +371,15 @@ public sealed class AntigravityEvents : HostedEvents
         }
 
         var lines = Flush().ToList();
-        if (type == "step_update" && Py.AsString(e["text_delta"]) is { Length: > 0 } next)
+        if (type == "step_update" && Py.AsString(data["text_delta"]) is { Length: > 0 } next)
         {
             _step = step; // a chunk of another step: the message before it is closed
             _text.Append(next);
         }
 
-        if (type == "step_update" && e["tool_info"] is JsonObject tool && Py.AsString(e["state"]) is null or "DONE")
+        if (type == "step_update" && data["tool_info"] is JsonObject tool && Py.AsString(data["state"]) is null or "DONE")
         {
-            var name = First(tool, "name") ?? Py.AsString(e["tool_name"]) ?? "tool";
+            var name = First(tool, "name") ?? Py.AsString(data["tool_name"]) ?? "tool";
             var args = tool["parameters"] as JsonObject ?? [];
             lines.Add(ToolCall(
                 name is "run_command" ? First(args, "CommandLine", "command_line", "command") ?? string.Empty : null,
@@ -384,14 +387,21 @@ public sealed class AntigravityEvents : HostedEvents
                 name, args, ErrorText(tool["error"])));
         }
 
-        if (type == "result" && Py.AsString(e["status"]) != "SUCCESS")
+        if (type == "result" && Py.AsString(data["status"]) != "SUCCESS")
         {
-            lines.Add(new HostedLine("error", "! " + Failure(e), null));
+            lines.Add(new HostedLine("error", "! " + Failure(data), null));
         }
 
         return lines;
     }
 
-    private static string Failure(JsonObject e) =>
-        ErrorText(e["error"]) ?? (Py.AsString(e["status"]) is { Length: > 0 } s ? "turn " + s.ToLowerInvariant() : "turn failed");
+    // the name of the event and its data
+    private static (string? Name, JsonObject Data) Open(JsonObject e)
+    {
+        var name = Py.AsString(e["event"]);
+        return (name, name is null ? [] : e[name] as JsonObject ?? []);
+    }
+
+    private static string Failure(JsonObject result) =>
+        ErrorText(result["error"]) ?? (Py.AsString(result["status"]) is { Length: > 0 } s ? "turn " + s.ToLowerInvariant() : "turn failed");
 }

@@ -1,6 +1,6 @@
 import type { ContextEvent, Event, Question } from "./events";
 import type { Launch } from "./record";
-import type { JsonRpc } from "./stdio";
+import type { JsonRpc, Wire } from "./stdio";
 
 /** A question or a permission that the agent waits on. */
 export interface Ask {
@@ -29,25 +29,18 @@ export interface Sink {
   reconnecting(error: string): void;
   /** The number of the current turn of the log (ids of parts that must not collide across turns use it). */
   readonly turn: number;
-  /** The agent named the id of its conversation later than `open` (a new conversation of a stdio agent). */
-  thread(id: string): void;
   /** State of the adapter to keep across holder restarts; merged into `adapter_state` of the record. */
   state(patch: Record<string, unknown>): void;
   /** A message that `send` queued went to the agent now: it is logged and starts a turn. */
   delivered(text: string, source: Source): void;
-  /** The agent's process changed (a respawn): its pid. */
-  process(pid: number): void;
 }
 
 export type Source = "queue" | "panel" | "answer";
 
 /** One agent server, one session in it. The same interface for every harness version. */
 export interface Adapter {
-  /**
-   * Opens the session `threadId`, or creates a new one; returns its id, or null when the agent names it later
-   * (`Sink.thread`).
-   */
-  open(threadId: string | null): Promise<string | null>;
+  /** Opens the session `threadId`, or creates a new one; returns its id. */
+  open(threadId: string | null): Promise<string>;
   /** Starts reading events into the sink; reconnects and re-reads the session after a drop. */
   watch(sink: Sink): void;
   /**
@@ -66,10 +59,8 @@ export interface Adapter {
   compact?(): Promise<{ after?: number }>;
   /** What fills the context now; null when this server does not tell. */
   contextUsage?(): Promise<ContextEvent | null>;
-  /** Stops watching; an adapter that owns the agent's process ends it. */
+  /** Stops watching. */
   close(): Promise<void>;
-  /** An adapter that starts the agent itself gives the holder this handle of it (no `startServer`). */
-  readonly server?: Server;
 }
 
 /** A running agent server: where it listens (HTTP) or its JSON-RPC connection (stdio), and how to stop it. */
@@ -82,13 +73,12 @@ export interface Server {
   kill(): void;
   /** The JSON-RPC connection of a server that speaks on its stdin and stdout (codex app-server). */
   rpc?: JsonRpc;
+  /** The lines of an agent on stdio, for an adapter that puts its own protocol on them (ACP). */
+  wire?: Wire;
 }
 
-/**
- * Makes the adapter of a launch: `server` is the started server of an HTTP harness, null for a harness whose adapter
- * starts the agent itself; `state` is `adapter_state` of the record.
- */
-export type AdapterFactory = (launch: Launch, server: Server | null, state: Record<string, unknown>) => Adapter;
+/** Makes the adapter of a launch for its started server; `state` is `adapter_state` of the record. */
+export type AdapterFactory = (launch: Launch, server: Server, state: Record<string, unknown>) => Adapter;
 
 /** A JSON client of the agent's server with basic auth. */
 export class Http {

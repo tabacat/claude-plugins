@@ -1,6 +1,9 @@
 import { randomBytes } from "node:crypto";
+import { Acp, type AcpDialect } from "./acp";
+import { antigravity } from "./acp-antigravity";
+import { cursor } from "./acp-cursor";
+import { qwen } from "./acp-qwen";
 import type { Adapter, Ask, Server, Sink, Source } from "./adapter";
-import { Antigravity } from "./antigravity";
 import { Channel, ChannelProtocol, type Command, type Reply, channelPath } from "./channel";
 import { Codex } from "./codex";
 import { type Event, EventLog } from "./events";
@@ -8,14 +11,14 @@ import { Opencode1 } from "./opencode1";
 import { Opencode2 } from "./opencode2";
 import { agentVersion, harnessOf, type Launch, type RecordStore, type SessionRecord } from "./record";
 import { startServer } from "./server";
-import { startStdio } from "./stdio";
+import { startLines, startStdio } from "./stdio";
 
 /** What the holder needs from the world; tests put fakes in. */
 export interface HolderDeps {
-  /** Starts the agent's server for this launch; null for a harness whose adapter starts the agent itself. */
-  startServer(launch: Launch): Promise<Server | null>;
+  /** Starts the agent's server for this launch. */
+  startServer(launch: Launch): Promise<Server>;
   /** The adapter for the harness and its version; `state` is `adapter_state` of the record. */
-  adapter(launch: Launch, server: Server | null, state: Record<string, unknown>): Adapter;
+  adapter(launch: Launch, server: Server, state: Record<string, unknown>): Adapter;
   /** The channel address. */
   channelPath(sid: string): string;
   /** Called once when the holder has ended. */
@@ -23,26 +26,30 @@ export interface HolderDeps {
 }
 
 function unknownHarness(launch: Launch): Error {
-  return new Error(`the harness "${launch.harness}" is not supported by this aiflow-holder (supported: opencode, codex, antigravity)`);
+  return new Error(`the harness "${launch.harness}" is not supported by this aiflow-holder (supported: opencode, codex, acp)`);
+}
+
+const AcpDialects: Record<string, () => AcpDialect> = { antigravity, cursor, qwen };
+
+function acpDialect(launch: Launch): AcpDialect {
+  const make = AcpDialects[launch.dialect ?? ""];
+  if (!make) {
+    throw new Error(`the ACP dialect "${launch.dialect}" is not supported by this aiflow-holder (supported: ${Object.keys(AcpDialects).join(", ")})`);
+  }
+  return make();
 }
 
 /** The adapter for `launch.harness` and `launch.major`; an unknown harness or major is a clear launch error. */
-export function adapterFor(launch: Launch, server: Server | null, state: Record<string, unknown> = {}): Adapter {
-  const harness = harnessOf(launch);
-  switch (harness) {
-    case "antigravity":
-      return new Antigravity(launch, state);
+export function adapterFor(launch: Launch, server: Server, state: Record<string, unknown> = {}): Adapter {
+  switch (harnessOf(launch)) {
     case "codex":
+      return new Codex(launch, server);
+    case "acp":
+      return new Acp(launch, server, acpDialect(launch), state);
     case "opencode":
       break;
     default:
       throw unknownHarness(launch);
-  }
-  if (!server) {
-    throw new Error(`${harness} needs its server`);
-  }
-  if (harness === "codex") {
-    return new Codex(launch, server);
   }
   switch (launch.major) {
     case 2:
@@ -54,15 +61,16 @@ export function adapterFor(launch: Launch, server: Server | null, state: Record<
   }
 }
 
-/** Starts the agent's server: codex app-server speaks on stdio, opencode serves HTTP; the antigravity adapter starts agy itself. */
-export async function serverFor(launch: Launch): Promise<Server | null> {
+/** Starts the agent's server: codex app-server and the ACP agents speak on stdio, opencode serves HTTP. */
+export async function serverFor(launch: Launch): Promise<Server> {
   switch (harnessOf(launch)) {
     case "codex":
       return startStdio(launch.serve_argv, launch.cwd, launch.env);
+    case "acp":
+      acpDialect(launch); // an unknown dialect starts nothing
+      return startLines(launch.serve_argv, launch.cwd, launch.env);
     case "opencode":
       return startServer(launch.serve_argv, launch.cwd, launch.env, (launch.major ?? 0) >= 2);
-    case "antigravity":
-      return null;
     default:
       throw unknownHarness(launch);
   }
@@ -75,7 +83,8 @@ function agentName(launch: Launch | null): string {
   }
   const harness = harnessOf(launch);
   const version = launch.version?.trim();
-  return `${harness === "antigravity" ? "agy" : `the ${harness} server`}${version ? ` (${version})` : ""}`;
+  const name = harness === "acp" ? (AcpDialects[launch.dialect ?? ""]?.().name ?? "the agent") : `the ${harness} server`;
+  return `${name}${version ? ` (${version})` : ""}`;
 }
 
 export const defaultDeps: HolderDeps = {
@@ -133,13 +142,8 @@ export async function runOnce(
   let adapter: Adapter;
   let running: Server;
   try {
-    server = await deps.startServer(launch);
-    adapter = deps.adapter(launch, server, {});
-    server = server ?? adapter.server ?? null;
-    if (!server) {
-      throw new Error("the adapter started no agent");
-    }
-    running = server;
+    running = server = await deps.startServer(launch);
+    adapter = deps.adapter(launch, running, {});
     await adapter.open(null);
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
@@ -171,10 +175,8 @@ export async function runOnce(
       reconnecting: (error) => process.stderr.write(`event stream: ${error}; reconnecting\n`),
       turn: log.turn,
       // one turn, no record: nothing to keep
-      thread: () => {},
       state: () => {},
       delivered: () => {},
-      process: () => {},
     });
     void running.exited.then(({ code, tail }) => resolve({ reason: "error", error: exitText(launch, code, tail) }));
   });
@@ -187,9 +189,7 @@ export async function runOnce(
   }
   write({ kind: "turn_end", reason: end.reason, ...(end.error ? { error: end.error } : {}) });
   await adapter.close().catch((e) => process.stderr.write(`close: ${String(e)}\n`));
-  if (!adapter.server) {
-    running.kill(); // an adapter that owns the agent's process has ended it in close
-  }
+  running.kill();
   const error = end.reason === "error" ? (end.error ?? "the turn failed") : end.reason === "interrupted" ? "the turn was interrupted" : null;
   return { text: last, error };
 }
@@ -243,14 +243,9 @@ export class Holder implements Sink {
     }
     this.launch = launch;
     try {
-      const started = await this.deps.startServer(launch);
-      this.server = started;
-      this.adapter = this.deps.adapter(launch, started, { ...(record.adapter_state ?? {}) });
-      this.server = started ?? this.adapter.server ?? null;
-      if (!this.server) {
-        throw new Error("the adapter started no agent");
-      }
-      const thread = (await this.adapter.open(record.thread_id ?? null)) ?? record.thread_id ?? null;
+      this.server = await this.deps.startServer(launch);
+      this.adapter = this.deps.adapter(launch, this.server, { ...(record.adapter_state ?? {}) });
+      const thread = await this.adapter.open(record.thread_id ?? null);
       const version = agentVersion(launch);
       this.canCompact = this.adapter.compact !== undefined && record.compact_missing !== version;
       const token = randomBytes(24).toString("base64url");
@@ -423,7 +418,10 @@ export class Holder implements Sink {
     const why = this.interrupting && reason !== "error" ? "interrupted" : reason;
     this.inTurn = false;
     this.interrupting = false;
-    this.pendingAsk = null;
+    if (this.pendingAsk) {
+      this.write({ kind: "answer", ask_id: this.pendingAsk.id, reply: "cancel" }); // nobody waits for it any more
+      this.pendingAsk = null;
+    }
     this.write({ kind: "turn_end", reason: why, ...(error ? { error } : {}) });
     if (why === "stop" && !this.ending && this.overThreshold()) {
       void this.compact(this.lastContext);
@@ -487,12 +485,6 @@ export class Holder implements Sink {
     return this.log.turn;
   }
 
-  thread(id: string): void {
-    void this.save((r) => {
-      r.thread_id = id;
-    });
-  }
-
   state(patch: Record<string, unknown>): void {
     void this.save((r) => {
       r.adapter_state = { ...(r.adapter_state ?? {}), ...patch };
@@ -505,15 +497,6 @@ export class Holder implements Sink {
       this.beginTurn();
     }
     this.write({ kind: "user", text, source });
-  }
-
-  process(pid: number): void {
-    if (this.ending) {
-      return;
-    }
-    void this.save((r) => {
-      r.server_pid = pid;
-    });
   }
 
   // --- internals ---
@@ -708,12 +691,11 @@ export class Holder implements Sink {
     this.write({ kind: "system", code: "holder_end", text: why });
     this.channel?.close();
     try {
-      // an adapter that owns the agent's process ends it here (agy: stdin closed, then a kill after a wait)
       await this.adapter?.close();
     } catch (e) {
       process.stderr.write(`close: ${String(e)}\n`);
     }
-    if (!serverGone && !this.adapter?.server) {
+    if (!serverGone) {
       this.server?.kill();
     }
     await this.save((r) => {

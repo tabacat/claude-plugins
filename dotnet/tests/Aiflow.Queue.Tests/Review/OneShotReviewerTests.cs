@@ -61,12 +61,6 @@ public sealed class OneShotReviewerTests : RussianTests
         var missing = Assert.Throws<ReviewError>(() =>
             OneShotCommand.Build(Tool("codex"), Prompt, string.Empty, "/tmp/p.md", "/h", "/w", _ => (null, "no holder")));
         Assert.Equal("no holder", missing.Message);
-
-        var cursor = OneShotCommand.Build(Tool("cursor"), Prompt, string.Empty, "/tmp/p.md");
-        Assert.Equal(["/bin/cursor", "-p", "--output-format", "text"], cursor.Argv.Take(4));
-        Assert.Contains("/tmp/p.md", cursor.Argv[^1], StringComparison.Ordinal);
-        Assert.DoesNotContain("--force", cursor.Argv);
-        Assert.Equal((string.Empty, true), (cursor.Stdin, cursor.UsesFile));
     }
 
     [Fact]

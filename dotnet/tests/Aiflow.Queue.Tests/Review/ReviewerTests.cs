@@ -288,6 +288,29 @@ public sealed class ReviewerTests : RussianTests
         Assert.All(Usage.ReviewerRuns(_p.Store, "a"), run => Assert.Equal(sid, Py.Str(run["hosted_sid"])));
     }
 
+    [Theory]
+    [InlineData(CliCatalog.Qwen)]
+    [InlineData(CliCatalog.Cursor)]
+    public void AcpReviewerRunsInAHolderAndARejectedCommandAddsNoMessage(string tool)
+    {
+        var fake = new FakeAgentCli(tool, _p.Root, home: _p.Home) { Reply = Verdict, AskNext = "permission" };
+        fake.Replies.Enqueue("I looked, it is fine.");
+        var ctx = Context();
+        ctx.Tool = new ReviewerTool(tool, tool, "/fake/bin/" + tool, string.Empty, null);
+
+        var data = Reviewer.CallReviewer(new FakeRunner(_p.Tmp), ctx, 7, 1, 5, "m", "brief", Tmp(),
+            stream: (_, _, _, _, _, _, _, _) => throw new InvalidOperationException("a one-shot run"),
+            templates: FakeOpencode.Templates, hosted: fake.Seams, sleep: _ => { });
+
+        Assert.Equal("ок", Py.Str(data["summary"]));
+        Assert.Equal(2, fake.Turns.Count); // the reply in text, then the repair in the same session
+        Assert.Equal(Py.Str(fake.Turns[0]["sid"]), Py.Str(fake.Turns[1]["sid"]));
+        Assert.Equal(("acp", tool), (Py.Str(fake.Turns[0]["launch"]!["harness"]), Py.Str(fake.Turns[0]["launch"]!["dialect"])));
+        // the holder would send words with a rejection to the agent as one more turn
+        var answer = Assert.Single(fake.Channel, c => Py.AsString(c["cmd"]) == "answer");
+        Assert.Equal(("reject", null), (Py.AsString(answer["reply"]), Py.AsString(answer["text"])));
+    }
+
     [Fact]
     public void HolderCliWithoutAReviewerLaunchRunsOneShot()
     {

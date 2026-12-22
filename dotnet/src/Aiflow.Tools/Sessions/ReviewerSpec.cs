@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+
 namespace Aiflow.Tools.Sessions;
 
 /// <summary>
@@ -22,4 +24,7 @@ public sealed record ReviewerSpec(string Sid, string Name, string Instructions, 
 {
     /// <summary>The agent of the reviewer.</summary>
     public string Agent => "aiflow-" + Name;
+
+    /// <summary><see cref="Env"/> as the <c>env</c> of a launch.</summary>
+    public JsonObject EnvObject() => new(Env.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value)));
 }

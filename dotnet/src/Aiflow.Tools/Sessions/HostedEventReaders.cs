@@ -298,8 +298,9 @@ public sealed class HolderEvents : HostedEvents
                 var name = Py.AsString(e["name"]) ?? "tool";
                 var input = e["input"] as JsonObject ?? [];
                 var error = Py.AsString(e["status"]) == "error" ? Py.AsString(e["output"]) ?? "error" : null;
+                // `execute`: a command of an agent on the Agent Client Protocol; without the command its title says it
                 return [ToolCall(
-                    name is "bash" or "shell" ? First(input, "command") ?? string.Empty : null,
+                    name is "bash" or "shell" or "execute" ? First(input, "command") ?? Py.AsString(e["title"]) ?? string.Empty : null,
                     name is "write" or "edit" or "patch" or "apply_patch" ? First(input, "filePath", "file_path", "path") : null,
                     name, input, error)];
             case "ask":
