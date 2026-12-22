@@ -341,7 +341,7 @@ public static partial class ViewState
             // the planner's open questions from the plan: the panel shows them instead of the "Approve plan" button
             ["questions"] = st == "plan_review" ? C(Py.Or(t["plan_questions"], new JsonArray())) : new JsonArray(),
             // the plan is approved, the queue pass has not moved the task on yet: the panel hides "Approve plan"
-            ["plan_approved"] = st == "plan_review" && Py.Truthy(t["plan_approved"]),
+            ["plan_approved"] = st == "plan_review" && TaskApproval.Of(t).Plan,
             ["asks_paths"] = wanted.Count > 0 || (Py.Truthy(t["path_asked"]) && !terminal)
                 || (st == "needs_human" && ProtectedPaths.PathAskRegex().IsMatch(reason) && !ProtectedPaths.DeniedRegex().IsMatch(reason)),
         };
@@ -472,7 +472,8 @@ public static partial class ViewState
         bool reported)
     {
         var curState = Py.AsString(cur["state"]);
-        if (st == "plan_review" && Py.Truthy(t["approve_hold"]))
+        var approval = TaskApproval.Of(t);
+        if (st == "plan_review" && approval.PlanHeldSince is not null)
         {
             return null; // approved: waits until the planner finishes the rework
         }
@@ -482,7 +483,7 @@ public static partial class ViewState
             return null;
         }
 
-        if (st == "plan_review" && !Py.Truthy(t["plan_approved"]) && unplanned.Count > 0)
+        if (st == "plan_review" && !approval.Plan && unplanned.Count > 0)
         {
             // the user's amendment is not in the plan yet: nothing to approve. The user waits here only when the planner
             // does not work and the amendment does not reach it
@@ -497,7 +498,7 @@ public static partial class ViewState
             return null;
         }
 
-        if (st == "plan_review" && !Py.Truthy(t["plan_approved"]))
+        if (st == "plan_review" && !approval.Plan)
         {
             var needs = Lang.L("обсудить и одобрить план", "discuss and approve the plan");
             if (Py.Truthy(t["plan_questions"]))

@@ -211,7 +211,7 @@ public partial class Dispatcher
             var e = Cur(t, role);
             if (TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty) || e is null || e.Count == 0
                 || !JsonNode.DeepEquals(e["id"], ls["sid"]) || SState(e) == "working"
-                || (role == "worker" && Py.Truthy(t["approved_sha"])))
+                || (role == "worker" && TaskApproval.Of(t).Reviewed))
             {
                 // the task moved on, the session is awake already, or its PR is approved and only waits for the merge
                 t.Remove("limit_stopped");

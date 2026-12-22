@@ -28,7 +28,7 @@ public partial class Dispatcher
         // An approved PR that was not merged in time: GitHub can still merge it, so new input of people goes to a round
         // here too, as from the stage in_review.
         var input = false;
-        if (Py.Truthy(t["approved_sha"]))
+        if (TaskApproval.Of(t).Reviewed)
         {
             ScanComments(t);
             input = ReviewedAfterApproval(t, pr) || Amendments.Active(t).Any(a => !Py.Truthy(a["delivered_at"]));
@@ -277,7 +277,7 @@ public partial class Dispatcher
         {
             SetState(t, "new", Lang.L("повтор", "retry"));
         }
-        else if (Py.Truthy(t["plan_approved"]) || TaskStates.IsDirect(t) || Py.AsString(t["route"]) == "self")
+        else if (TaskApproval.Of(t).Plan || TaskStates.IsDirect(t) || Py.AsString(t["route"]) == "self")
         {
             if (Py.AsString(t["route"]) == "self")
             {
