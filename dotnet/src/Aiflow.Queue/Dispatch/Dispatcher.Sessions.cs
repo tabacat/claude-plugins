@@ -203,7 +203,7 @@ public partial class Dispatcher
             Mode = Py.AsString(Cfg["permission_mode"]),
             Window = window,
             WindowDefault = window,
-            WindowSetting = role + "_context",
+            WindowSetting = WindowSetting(t, role),
             Dirs = folders.Dirs.Count > 0 ? folders.Dirs : null,
         };
         IAgentCli? cli = null;
@@ -245,6 +245,10 @@ public partial class Dispatcher
 
         return true;
     }
+
+    // the project setting the window of the session comes from; empty when the task names its own size
+    private static string WindowSetting(JsonObject t, string role) =>
+        Py.Truthy(t[$"{role}_context"]) ? string.Empty : role + "_context";
 
     // Claude Code was not started in an untrusted folder: the queue waits for the user
     private void PauseUntrusted(string output)
@@ -434,7 +438,7 @@ public partial class Dispatcher
             Effort = Py.AsString(effort),
             Window = window,
             WindowDefault = window,
-            WindowSetting = role + "_context",
+            WindowSetting = WindowSetting(t, role),
             Name = Py.AsString(Py.Or(entry["name"], null)) ?? defaultName,
             Dirs = dirs.Count > 0 ? dirs : null,
         });

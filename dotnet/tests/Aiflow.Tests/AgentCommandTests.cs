@@ -151,6 +151,22 @@ public sealed class AgentCommandTests : CliCase
     }
 
     [Fact]
+    public void TheContextWindowOfATaskGoesToItsSessionAndDefaultRemovesIt()
+    {
+        Store.Command(new JsonObject { ["cmd"] = "pause" });
+        Tick();
+        Add("a");
+        var (code, stdout, _) = Run("model", "a", "--planner-context", "200k", "--worker-context", "1M");
+        Assert.Equal(0, code);
+        Assert.Equal("a: planner_context = 200000, worker_context = 1000000\n", stdout);
+        Run("model", "a", "--worker-context", "default");
+        Assert.False(Task("a").ContainsKey("worker_context"));
+        Store.Command(new JsonObject { ["cmd"] = "resume" });
+        Tick();
+        Assert.Equal(200000, Py.Int(Claude.Launched[^1]["window"]));
+    }
+
+    [Fact]
     public void SettingAModelForARunningPlannerWarns()
     {
         // Models.test_setting_a_model_for_a_running_planner_warns of test_dispatcher.py
@@ -170,8 +186,10 @@ public sealed class AgentCommandTests : CliCase
         // Models.test_bad_values_are_rejected of test_dispatcher.py: the set_models part
         Add("a");
         Assert.Contains("укажите", Assert.Throws<AiflowError>(() => ModelCommand.SetModels(Store, "a", [])).Message);
-        Assert.Equal("aiflow: укажите, что менять: --planner, --planner-effort, --worker или --worker-effort\n", Run("model", "a").Err);
+        Assert.Equal("aiflow: укажите, что менять: --planner, --planner-effort, --planner-context, --worker, "
+                     + "--worker-effort или --worker-context\n", Run("model", "a").Err);
         Assert.Contains("effort", Run("model", "a", "--worker-effort", "huge").Err);
+        Assert.Contains("worker_context", Run("model", "a", "--worker-context", "50k").Err);
         Patch("a", new JsonObject { ["state"] = "merged" });
         Assert.Contains("завершена", Assert.Throws<AiflowError>(() => ModelCommand.SetModels(Store, "a", [("planner_model", "fable")])).Message);
     }

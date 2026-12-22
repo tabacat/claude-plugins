@@ -64,6 +64,21 @@ public sealed class CodexSessionTests : ProjectCase
     }
 
     [Fact]
+    public void The_record_of_a_session_names_no_setting_for_the_window_of_the_task()
+    {
+        SetConfig(new JsonObject { ["planner_tool"] = "codex", ["worker_tool"] = "codex", ["planner_context"] = 300000, ["worker_context"] = 250000 });
+        Add("a", new JsonObject { ["planner_context"] = "200000" });
+        Add("live", new JsonObject { ["kind"] = "session", ["worker_context"] = "150000" });
+        Tick();
+
+        foreach (var (task, role, window) in new[] { ("a", "planner", 200000L), ("live", "worker", 150000L) })
+        {
+            var record = HostedSessions.Read(Py.Str(Entry(task, role)["id"]))!;
+            Assert.Equal((window, window, string.Empty), (Py.Int(record["window"]), Py.Int(record["window_default"]), Py.Str(record["window_setting"])));
+        }
+    }
+
+    [Fact]
     public void A_worker_on_codex_works_in_the_task_worktree_that_aiflow_creates()
     {
         SetConfig(new JsonObject { ["worker_tool"] = "codex" });

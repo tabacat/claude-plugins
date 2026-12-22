@@ -102,8 +102,13 @@ its own part.
    and holds discussions), `"worker_model"` and `"worker_effort"` for the session that implements.
    A model is `fable`, `opus`, `sonnet`, `haiku` or a full id. An effort is `low`, `medium`,
    `high`, `xhigh` or `max`. Without such a request, do not set these fields and do not select a model.
-   Example: `{"id": "search", "text": "…", "planner_model": "fable"}`.
-   For a task that is already in the queue, use `aiflow model <id> --planner fable`.
+   If the user directly named the size of the model's context window ("200k context", "контекст 1M"),
+   put it into `"planner_context"` or `"worker_context"` (both, if the user did not say for which session):
+   a number of tokens (`400000`) or with `k` or `m` (`200k`, `1M`), from 100000 to 1000000. Without such a
+   request, do not set these fields. 1M works only with a model that has a 1M window (for Opus 4.6 and
+   Sonnet 4.6 the name with `[1m]`).
+   Example: `{"id": "search", "text": "…", "planner_model": "fable", "worker_context": "1M"}`.
+   For a task that is already in the queue, use `aiflow model <id> --planner fable --worker-context 200k`.
 7. Put the task into the queue with one command. For two or more tasks in one call, add
    `--separate`: without it the command refuses, because one message is one task (step 3).
    ```

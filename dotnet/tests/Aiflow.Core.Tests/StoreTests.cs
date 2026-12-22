@@ -324,7 +324,8 @@ public sealed class StoreTests : IDisposable
         Assert.Equal(
             "{\"id\": \"fix-1\", \"title\": \"fix-1\", \"text\": \"do it\", \"complexity\": null, \"kind\": \"session\", "
             + "\"items\": 3, \"direct\": true, \"interactive\": true, \"depends_on\": [\"a\", \"b\"], \"ui\": null, "
-            + "\"planner_model\": null, \"planner_effort\": null, \"worker_model\": null, \"worker_effort\": \"high\", "
+            + "\"planner_model\": null, \"planner_effort\": null, \"planner_context\": null, "
+            + "\"worker_model\": null, \"worker_effort\": \"high\", \"worker_context\": null, "
             + "\"allowed_protected_paths\": [], \"state\": \"new\", \"pr\": null, "
             + "\"sessions\": {\"planner\": [], \"worker\": []}, \"usage\": {}, "
             + "\"created_at\": \"2026-12-13T12:00:00+00:00\", \"state_at\": \"2026-12-13T12:00:00+00:00\", "
