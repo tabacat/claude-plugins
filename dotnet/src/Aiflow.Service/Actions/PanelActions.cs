@@ -480,6 +480,11 @@ public sealed partial class PanelActions
             }
 
             sid = Py.Str(entry["id"]);
+            if (HostedSessions.ToolOf(sid) is not null)
+            {
+                return OpenHostedSession(store, body, tid, t, sid, moved); // aiflow hosts it: no resume of Claude Code
+            }
+
             conversation = SessionTabs.ResumeId(t, sid);
             if (conversation is null && !IsAlive(entry))
             {
@@ -497,8 +502,11 @@ public sealed partial class PanelActions
             var last = t is null ? null : SessionTabs.TaskSession(t);
             if (t is not null && last is null && InPanel(body))
             {
-                // the tab waits for the session: the page calls again once the state shows one
-                return Ok(new JsonObject { ["terminal"] = null, ["kind"] = "none" });
+                // the tab waits for the session: the page calls again once the state shows one. The first session of a
+                // task is the planner's: when its CLI runs in the holder the tab is an empty chat already
+                return Ok(NextInHolder(store, t, "planner")
+                    ? new JsonObject { ["kind"] = "chat", ["sid"] = null, ["task"] = tid, ["role"] = "planner" }
+                    : new JsonObject { ["terminal"] = null, ["kind"] = "none" });
             }
 
             if (t is null || last is null)
@@ -559,7 +567,13 @@ public sealed partial class PanelActions
     private (int, JsonObject) OpenHostedSession(Store store, JsonObject body, string tid, JsonObject t, string sid, JsonObject moved)
     {
         JsonObject answer;
-        if (InPanel(body))
+        if (InPanel(body) && HostedSessions.Chat(sid, _c.HostedSeams?.Home))
+        {
+            // a session in the holder: the panel shows it as a chat over the session routes, no terminal; an ended one
+            // too (its history and «continue»), nothing is started
+            answer = new JsonObject { ["kind"] = "chat", ["sid"] = sid, ["task"] = tid, ["role"] = RoleOf(t, sid) };
+        }
+        else if (InPanel(body))
         {
             var info = Terminals().Open(new TerminalRequest("attach", PanelLinks.ProjectKey(store.Root), tid, sid,
                 HostedCwd(sid, store.Root), _c.Tabs.HostedCommand(sid))
@@ -581,6 +595,25 @@ public sealed partial class PanelActions
         }
 
         return Ok(answer);
+    }
+
+    // the role of a session of the task: the list it is in (a self-executed task has the planner session in both)
+    private static string RoleOf(JsonObject t, string sid) =>
+        ((string[])["planner", "worker"]).FirstOrDefault(r =>
+            ((t["sessions"] as JsonObject)?[r] as JsonArray)?.OfType<JsonObject>().Any(e => Py.AsString(e["id"]) == sid) == true)
+        ?? "worker";
+
+    // whether the CLI the queue chooses for the role of the task runs in the holder
+    private bool NextInHolder(Store store, JsonObject t, string role)
+    {
+        try
+        {
+            return SessionClis.HostedFor(Models.ToolChoice(store.Config(), t, role), store.Root, _c.HostedSeams) is HolderCli;
+        }
+        catch (AiflowError)
+        {
+            return false;
+        }
     }
 
     private static string HostedCwd(string sid, string fallback) =>
@@ -648,6 +681,16 @@ public sealed partial class PanelActions
         }
 
         var hosted = HostedSessions.ToolOf(sid) is not null;
+        if (hosted && HostedSessions.Chat(sid, home))
+        {
+            foreach (var trust in TrustTerminals(terminals))
+            {
+                terminals.Kill(trust.Id);
+            }
+
+            return Ok(new JsonObject { ["kind"] = "chat", ["sid"] = sid, ["role"] = "coordinator", ["started"] = started });
+        }
+
         var info = terminals.Open(new TerminalRequest("coordinator", HomeProject, null, sid, home,
             hosted ? _c.Tabs.HostedCommand(sid) : _c.Tabs.PanelCommand(sid, resume: false))
         {
@@ -679,6 +722,11 @@ public sealed partial class PanelActions
     {
         var (sid, started) = Coordinator.Open(store, SessionClis.Of(_c.Seams.Claude(store.Root), store.Root));
         var hosted = HostedSessions.ToolOf(sid) is not null;
+        if (InPanel(body) && hosted && HostedSessions.Chat(sid, _c.HostedSeams?.Home))
+        {
+            return Ok(new JsonObject { ["kind"] = "chat", ["sid"] = sid, ["role"] = "coordinator", ["started"] = started });
+        }
+
         if (InPanel(body))
         {
             // a new chat has a new sid and so a new terminal; the one of the old chat ends when its attach sees the stop

@@ -1,0 +1,98 @@
+/* Чат сессии в держателе (HANDOFF: «Чат», «Вопрос сессии», «Поле ввода»): светлая лента вместо тёмного терминала,
+   пузырь человека справа, текст модели под шапкой роли, свёрнутые карточки инструментов, карточка вопроса, поле ввода.
+   Только токены base.css: тёмная тема меняет их сама. */
+.clog.chat { background: var(--bg); color: var(--ink); }
+.chat { position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0; }
+.chat[hidden] { display: none; }
+.chfeed { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 18px 8px; display: flex; flex-direction: column; gap: 10px; font-size: 13.5px; line-height: 1.55; }
+.chempty { margin: auto; color: var(--muted); font-size: 13px; }
+.chuser { display: flex; justify-content: flex-end; }
+.chbub { max-width: 82%; background: var(--tip-bg); color: var(--tip-ink); border-radius: 14px 14px 4px 14px; padding: 8px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chrole { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12.5px; }
+.chav { width: 22px; height: 22px; border-radius: 50%; font-size: 11.5px; font-weight: 650; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+/* цвет аватара — по роли, как у ролей в остальной панели */
+.chav.planner { background: var(--goal); color: var(--on-goal); }
+.chav.worker { background: var(--run); color: var(--on-run); }
+.chav.reviewer { background: var(--ok-fill); color: var(--ok-text); }
+.chav.coordinator { background: var(--wait-fill); color: var(--wait-text); }
+.chrn { font-weight: 600; color: var(--ink); }
+.chmeta { color: var(--muted); }
+.chtext { padding-left: 30px; overflow-wrap: anywhere; }
+.chtext p { margin: 0 0 6px; }
+.chtext ul, .chtext ol { margin: 0 0 6px; padding-left: 20px; }
+.chtext code { font: 12.5px/1.4 "JetBrains Mono", var(--mono); background: var(--surface-2); border-radius: 4px; padding: 0 4px; }
+.chtext pre { margin: 0 0 6px; background: var(--surface-2); border-radius: 6px; padding: 8px 10px; overflow-x: auto; }
+.chtext pre code { background: transparent; padding: 0; }
+/* карточка инструмента: вызов и результат вместе, раскрывается щелчком */
+.chtool { margin-left: 30px; background: var(--surface); border-radius: 8px; box-shadow: 0 0 0 1px var(--line-strong); overflow: hidden; }
+.chtool.err { box-shadow: 0 0 0 1px var(--fail-line); }
+.chth { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 10px; border: 0; border-radius: 0; background: transparent;
+  font-size: 12.5px; font-weight: 400; line-height: normal; color: var(--ink); text-align: left; }
+.chth:hover { background: var(--soft-hover); }
+.chchev { display: inline-flex; color: var(--muted); transition: transform .12s; }
+.chchev svg { width: 12px; height: 12px; display: block; }
+.chtool.open .chchev { transform: rotate(90deg); }
+.chtn { font-weight: 600; flex: none; }
+.chta { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px/1.4 "JetBrains Mono", var(--mono); color: var(--ink-2); }
+.chts { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: 12px/1.4 "JetBrains Mono", var(--mono); }
+.chadd { color: var(--ok-text); } .chdel { color: var(--fail-text); }
+.chtb { border-top: 1px solid var(--line); max-height: 420px; overflow: auto; }
+.chout, .chdiff { margin: 0; padding: 8px 10px; font: 12px/1.45 "JetBrains Mono", var(--mono); white-space: pre; color: var(--ink); }
+.chdiff span { display: inline-block; min-width: 100%; }
+.chdiff .a { color: var(--ok-text); background: var(--ok-fill); } .chdiff .r { color: var(--fail-text); background: var(--fail-fill); } .chdiff .h { color: var(--muted); }
+.chdp { padding: 6px 10px 0; font: 600 12px/1.4 "JetBrains Mono", var(--mono); color: var(--ink-2); }
+.chnone { padding: 8px 10px; color: var(--muted); font-size: 12.5px; }
+.chall { margin: 6px 10px 0; min-height: 24px; padding: 0 8px; font-size: 12px; }
+/* системная пилюля между строками */
+.chpill { display: flex; justify-content: center; }
+.chpill span { background: var(--surface-2); color: var(--ink-2); border-radius: 999px; padding: 3px 12px; font-size: 12px; }
+.chpill.sys span { background: var(--goal-fill); color: var(--goal-text); }
+.chpill.err span { background: var(--fail-fill); color: var(--fail-text); }
+/* вопрос сессии */
+.chask { margin-left: 30px; background: var(--surface); border-radius: 10px; box-shadow: 0 0 0 1.5px var(--wait-ring); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.chask.done { box-shadow: 0 0 0 1px var(--line-strong); }
+.chaskl { align-self: flex-start; background: var(--wait-fill); color: var(--wait-text); border-radius: 4px; padding: 1px 6px; font-size: 11.5px; font-weight: 600; }
+.chask.done .chaskl { background: var(--surface-2); color: var(--muted); }
+.chstep { font-size: 11.5px; color: var(--muted); }
+.chq { font-weight: 600; }
+.chopts { display: flex; flex-direction: column; gap: 4px; }
+.chopt { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+.chown { min-height: 30px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; }
+.chabtns { display: flex; justify-content: flex-end; gap: 6px; }
+.chabtns button { min-height: 28px; padding: 0 12px; font-size: 12.5px; }
+.chans { color: var(--ink-2); }
+/* строка работы: три мигающие точки, что делается и сколько */
+.chwork { display: flex; align-items: center; gap: 8px; padding: 4px 18px 6px 48px; font-size: 12.5px; color: var(--muted); }
+.chwork[hidden] { display: none; }
+.chwtime { font-variant-numeric: tabular-nums; }
+.chdots { display: inline-flex; gap: 3px; flex: none; }
+.chdots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; animation: chdot 1.2s infinite ease-in-out; }
+.chdots i:nth-child(2) { animation-delay: .2s; } .chdots i:nth-child(3) { animation-delay: .4s; }
+@keyframes chdot { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .chdots i { animation: none; opacity: .6; } }
+/* поле ввода */
+.chin { margin: 0 14px 6px; background: var(--surface); border-radius: 12px; box-shadow: 0 0 0 1px var(--line-strong); padding: 8px 10px 6px; display: flex; flex-direction: column; gap: 4px; }
+.chin[hidden] { display: none; }
+.chin textarea { border: 0; outline: 0; resize: none; font: inherit; font-size: 13.5px; line-height: 1.5; background: transparent; color: var(--ink); max-height: 160px; min-height: 40px; padding: 0; }
+.chin textarea:disabled { color: var(--muted); }
+.chrow { display: flex; align-items: center; gap: 6px; }
+.chhint { flex: 1; min-width: 0; font-size: 11.5px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chic, .chsend, .chstop { width: 30px; height: 30px; min-height: 0; padding: 0; border-radius: 8px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.chic { border: 0; background: transparent; color: var(--muted); }
+.chic:hover { background: var(--soft-hover); color: var(--ink); }
+.chic svg, .chsend svg { width: 16px; height: 16px; display: block; }
+.chsend { border: 0; background: var(--ink); color: var(--surface); }
+.chsend:disabled { background: var(--line-strong); color: var(--surface); }
+.chstop { border: 1px solid var(--line-strong); background: var(--surface); }
+.chstop[hidden] { display: none; }
+.chstop i { width: 10px; height: 10px; border-radius: 2px; background: var(--ink); }
+.chfiles { display: flex; flex-wrap: wrap; gap: 4px; }
+.chfiles[hidden] { display: none; }
+.chfile { display: inline-flex; align-items: center; gap: 4px; background: var(--surface-2); border-radius: 6px; padding: 2px 4px 2px 8px; font-size: 12px; }
+.chfile button { min-height: 0; width: 18px; height: 18px; padding: 0; border: 0; background: transparent; color: var(--muted); }
+.chin.chlock { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; font-size: 13px; color: var(--muted); }
+.chin.chlock button { min-height: 28px; padding: 0 12px; font-size: 12.5px; }
+.chfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 16px 8px; font-size: 11.5px; color: var(--muted); }
+.chfoot[hidden] { display: none; }
+.chsep { color: var(--faint); }
+.chsid { font-family: "JetBrains Mono", var(--mono); }
