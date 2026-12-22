@@ -36,6 +36,11 @@ public partial class Dispatcher
         var counts = SetDefaultObject(t, "nudged");
         if (Count(counts, role) < 1)
         {
+            if (role == "worker" && !Withdraw(t, keepRecord: true))
+            {
+                return; // its round could enable auto-merge before it ended: the next pass reminds it
+            }
+
             var id = Py.Str(t["id"]);
             var finish = P.ResumeFinish.GetValueOrDefault(state, "Report by your instructions.")
                 .Replace("{id}", id, StringComparison.Ordinal)
@@ -137,7 +142,7 @@ public partial class Dispatcher
             return; // just resumed: the session map can still show the old state
         }
 
-        if (StoppedByLimit(t, role, e))
+        if (StoppedByLimit(t, role, e) || (role == "worker" && !Withdraw(t, keepRecord: true)))
         {
             return;
         }

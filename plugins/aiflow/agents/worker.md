@@ -191,8 +191,9 @@ and go directly to the table.
 | `merge_conflict` | A conflict, or the base branch moved ahead. `git fetch origin`, `git merge origin/<base branch>`, resolve (run the local checks only if there were conflicts), `git push`, run `aiflow review` again. If the changes stay the same, there is no second review: only CI and the merge |
 | `ci_rerun` | CI failed on the runner, not on the code; aiflow reran the jobs. End your turn with one line and change nothing. aiflow wakes you |
 | `paused` | The queue is paused. The review and the merge wait. End your turn with one line and change nothing. aiflow wakes you |
-| `human_input` | Do what the human comments ask. Reply with a comment whose first line is `<!-- ai-review-reply -->`. Run `aiflow review` again |
+| `human_input` | Do what the items of `comments` ask: PR comments, reviews, threads on lines (`file`, `line`) and amendments of people. Run the tests, push. Reply to each item. An item with a `comment_id`: in its thread, `aiflow reply --pr <number> --comment-id <id> --body-file <file>`; a PR comment does not answer a thread. The other items: one PR comment, first line `<!-- ai-review-reply -->`. Run `aiflow review` again |
 | `approved` | Done. End your turn with one line |
+| `blocked` | The AI review approved the PR, but a person's "changes requested" review is in force. Only that person can approve or dismiss it. Stop and end your turn with one line; do not report `blocked` yourself, the round did it |
 | `limit_reached`, `already_closed`, `no_ci`, `error` | Stop and end your turn. Give the open blocking findings and your opinion of the cause (the code, the plan, or a disagreement with the reviewer) |
 
 Before each push that has your code changes, in this turn too, run the scoped check of step 4

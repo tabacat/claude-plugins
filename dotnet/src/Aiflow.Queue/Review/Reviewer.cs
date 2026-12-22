@@ -338,7 +338,9 @@ public static partial class Reviewer
 
     /// <summary>
     /// <c>coerce_reply</c>: the answer in the schema when it differs only in the names of keys: the list under another
-    /// name, the text of a finding in <c>issue</c> or <c>message</c>. An answer without a list is not accepted.
+    /// name, the text of a finding in <c>issue</c> or <c>message</c>. An answer without a list is not accepted. In a code
+    /// review (<c>comments</c>) the findings under every known list name count, and an answer that has text or an object
+    /// where a list belongs is not accepted: a finding must not be lost.
     /// </summary>
     public static JsonObject? CoerceReply(JsonNode? data, string key)
     {
@@ -348,7 +350,32 @@ public static partial class Reviewer
         }
 
         var result = (JsonObject)obj.DeepClone();
-        if (result[key] is not JsonArray)
+        if (key == "comments")
+        {
+            if (ListAliases.Any(k => result[k] is JsonObject { Count: > 0 }
+                || Py.AsString(result[k])?.Trim(PyWhitespace).Length > 0))
+            {
+                return null;
+            }
+
+            var lists = ListAliases.Select(k => result[k]).OfType<JsonArray>().ToList();
+            if (lists.Count == 0)
+            {
+                return null;
+            }
+
+            var all = new List<JsonNode?>();
+            foreach (var item in lists.SelectMany(l => l))
+            {
+                if (!all.Any(x => JsonNode.DeepEquals(x, item)))
+                {
+                    all.Add(item); // the same list under two names is one list
+                }
+            }
+
+            result[key] = new JsonArray([.. all.Select(x => x?.DeepClone())]);
+        }
+        else if (result[key] is not JsonArray)
         {
             var other = ListAliases.FirstOrDefault(k => k != key && result[k] is JsonArray);
             if (other is null)
@@ -363,7 +390,7 @@ public static partial class Reviewer
         foreach (var item in (JsonArray)result[key]!)
         {
             var c = item?.DeepClone();
-            if (c is JsonObject finding && Py.Str(Py.Or(finding["text"], "")).Trim(PyWhitespace).Length == 0)
+            if (c is JsonObject finding && (Py.AsString(finding["text"]) ?? string.Empty).Trim(PyWhitespace).Length == 0)
             {
                 var alt = TextAliases
                     .Select(k => Py.AsString(finding[k]))

@@ -7,6 +7,9 @@ using Aiflow.Core;
 
 namespace Aiflow.Queue.Review;
 
+/// <summary>The verdict of the reviewer on one open thread; <paramref name="CommentId"/> is its first comment.</summary>
+public sealed record ThreadAnswer(long CommentId, string Thread, bool Accepted, string Text);
+
 /// <summary>
 /// The reviews and the code threads of a PR (<c>review.py</c>): the rounds of the bot, the review comments, the state
 /// of the threads, the open threads of earlier rounds and the verdicts the reviewer gives on them.
@@ -37,30 +40,30 @@ public static partial class Threads
     [GeneratedRegex(@"^\s*(not accepted|accepted|не принято|принято)\s*:\s*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex VerdictPrefix();
 
-    /// <summary><c>bot_reviews</c>: the review rounds of <paramref name="login"/> (with <see cref="ReviewTexts.ReviewMarker"/>).</summary>
-    public static List<JsonObject> BotReviews(IReviewRunner r, long pr, string login)
+    /// <summary>Every review of the PR, of all accounts.</summary>
+    public static List<JsonObject> Reviews(IReviewRunner r, long pr)
     {
         var output = r.GhRun(["api", $"repos/{r.Repo}/pulls/{N(pr)}/reviews", "--paginate",
-            "--jq", $".[] | select(.user.login == \"{login}\") | {{id, state, body, submitted_at, commit_id, author_association, html_url}}"]).Stdout;
-        return [.. JsonLines(output).Where(i => Text(i["body"]).Contains(ReviewTexts.ReviewMarker, StringComparison.Ordinal))];
+            "--jq", ".[] | {id, state, body, submitted_at, commit_id, user: .user.login, author_association, html_url}"]).Stdout;
+        return JsonLines(output);
     }
+
+    /// <summary><c>bot_reviews</c>: the review rounds of <paramref name="login"/> (with <see cref="ReviewTexts.ReviewMarker"/>).</summary>
+    public static List<JsonObject> BotReviews(IEnumerable<JsonObject> reviews, string login) =>
+        [.. reviews.Where(i => Comments.Login(i) == login && Text(i["body"]).Contains(ReviewTexts.ReviewMarker, StringComparison.Ordinal))];
 
     /// <summary>
     /// The reviews of outside accounts (<see cref="Comments.Foreign"/> of kind <c>review</c>): login and link, never the
     /// text. The reviews of <paramref name="login"/> and of trusted accounts are left out.
     /// </summary>
-    public static List<JsonObject> ForeignReviews(IReviewRunner r, long pr, string login)
-    {
-        var output = r.GhRun(["api", $"repos/{r.Repo}/pulls/{N(pr)}/reviews", "--paginate",
-            "--jq", $".[] | select(.user.login != \"{login}\") | {{id, author_association, html_url, user: .user.login}}"], check: false).Stdout;
-        return [.. JsonLines(output).Select(x => Comments.Foreign(x, "review", login)).OfType<JsonObject>()];
-    }
+    public static List<JsonObject> ForeignReviews(IEnumerable<JsonObject> reviews, string login) =>
+        [.. reviews.Select(x => Comments.Foreign(x, "review", login)).OfType<JsonObject>()];
 
     /// <summary><c>review_comments</c>: every review comment of the PR.</summary>
     public static List<JsonObject> ReviewComments(IReviewRunner r, long pr)
     {
         var output = r.GhRun(["api", $"repos/{r.Repo}/pulls/{N(pr)}/comments", "--paginate",
-            "--jq", ".[] | {id, in_reply_to_id, path, line, body, created_at, user: .user.login, author_association, html_url}"]).Stdout;
+            "--jq", ".[] | {id, in_reply_to_id, pull_request_review_id, path, line, body, created_at, user: .user.login, author_association, html_url}"]).Stdout;
         return JsonLines(output);
     }
 
@@ -169,11 +172,12 @@ public static partial class Threads
     }
 
     /// <summary>
-    /// <c>answer_threads</c>: replies in each open thread: "Accepted: …" and resolves it, or "Not accepted: …" and leaves
-    /// it open. → the threads that stay open: they block the approval.
+    /// The verdicts for the open threads, nothing is posted: what <see cref="PostAnswers"/> posts, and the threads that
+    /// stay open: they block the approval. A thread of <paramref name="untouched"/> has a comment of a person that the
+    /// reviewer did not see: it gets no verdict and stays open.
     /// </summary>
-    public static List<JsonObject> AnswerThreads(IReviewRunner r, long pr, IReadOnlyList<JsonObject> items,
-        IReadOnlyList<JsonObject> verdicts, string tmp)
+    public static (List<ThreadAnswer> Answers, List<JsonObject> StillOpen) JudgeThreads(IReadOnlyList<JsonObject> items,
+        IReadOnlyList<JsonObject> verdicts, IReadOnlySet<long>? untouched = null)
     {
         var byId = new Dictionary<long, JsonObject>();
         foreach (var v in verdicts)
@@ -181,10 +185,18 @@ public static partial class Threads
             byId[(long)Py.Int(v["comment_id"])!] = v;
         }
 
+        var answers = new List<ThreadAnswer>();
         var stillOpen = new List<JsonObject>();
         foreach (var t in items)
         {
             var cid = Py.Int(t["comment_id"]) ?? throw new ReviewError("invalid comment_id: " + Py.Str(t["comment_id"]));
+            if (untouched?.Contains(cid) == true)
+            {
+                stillOpen.Add(With(t, "reason", Lang.L("человек написал в треде во время ревью: ответьте ему",
+                    "a person wrote in the thread during the review: answer it")));
+                continue;
+            }
+
             if (!byId.TryGetValue(cid, out var v))
             {
                 stillOpen.Add(With(t, "reason", Lang.L("ревьюер не дал вердикт по треду", "the reviewer gave no verdict on the thread")));
@@ -199,21 +211,34 @@ public static partial class Threads
                 text = accepted ? "fixed" : "the finding stands";
             }
 
-            var p = Path.Combine(tmp, $"reply-{N(cid)}.md");
-            File.WriteAllText(p, PyJson.TextMode((accepted ? "Accepted: " : "Not accepted: ") + text), new UTF8Encoding(false));
-            r.GhRun(["api", "--method", "POST", $"repos/{r.Repo}/pulls/{N(pr)}/comments/{N(cid)}/replies", "-F", $"body=@{p}"],
-                check: false);
-            if (accepted)
-            {
-                r.GhRun(["api", "graphql", "-f", $"query={ResolveMutation}", "-F", $"id={Py.Str(t["thread"])}"], check: false);
-            }
-            else
+            answers.Add(new ThreadAnswer(cid, Py.Str(t["thread"]), accepted, text));
+            if (!accepted)
             {
                 stillOpen.Add(With(t, "reason", text));
             }
         }
 
-        return stillOpen;
+        return (answers, stillOpen);
+    }
+
+    /// <summary>
+    /// Replies in each judged thread: "Accepted: …" and resolves it, or "Not accepted: …" and leaves it open. The reply
+    /// has <see cref="ReviewTexts.ReviewMarker"/>: it is neither a request of a person nor an answer to one.
+    /// </summary>
+    public static void PostAnswers(IReviewRunner r, long pr, IReadOnlyList<ThreadAnswer> answers, string tmp)
+    {
+        foreach (var a in answers)
+        {
+            var p = Path.Combine(tmp, $"reply-{N(a.CommentId)}.md");
+            File.WriteAllText(p, PyJson.TextMode(ReviewTexts.ReviewMarker + "\n" + (a.Accepted ? "Accepted: " : "Not accepted: ") + a.Text),
+                new UTF8Encoding(false));
+            r.GhRun(["api", "--method", "POST", $"repos/{r.Repo}/pulls/{N(pr)}/comments/{N(a.CommentId)}/replies", "-F", $"body=@{p}"],
+                check: false);
+            if (a.Accepted)
+            {
+                r.GhRun(["api", "graphql", "-f", $"query={ResolveMutation}", "-F", $"id={a.Thread}"], check: false);
+            }
+        }
     }
 
     /// <summary><c>thread_verdicts</c>: the reviewer's verdicts on the open threads: comment_id, accepted, text.</summary>

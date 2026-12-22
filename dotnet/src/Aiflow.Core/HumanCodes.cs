@@ -68,6 +68,13 @@ public static class HumanCodes
             + "closes on its own."
         },
         {
+            "changes_requested",
+            "Тот, кто запросил изменения, одобряет PR на GitHub или отклоняет своё ревью (Dismiss review). Потом нажмите "
+            + "«Повторить»: PR смержится без второго ревью, если код не менялся.",
+            "The person who requested changes approves the PR on GitHub or dismisses that review. Then press Retry: the PR "
+            + "is merged without a second review if the code stays the same."
+        },
+        {
             "report",
             "Сессия называет не тот PR. «Открыть сессию» и поправьте её; либо «Повторить».",
             "The session names the wrong PR. Open session and correct it; or press Retry."
@@ -152,6 +159,7 @@ public static class HumanCodes
         { "asks", "сессия просит решения", "session asks for a decision" },
         { "stall", "ревью зависло", "review got stuck" },
         { "merge", "одобренный PR не мержится", "approved PR does not merge" },
+        { "changes_requested", "человек запросил изменения в PR", "a person requested changes on the PR" },
         { "report", "отчёт сессии не принят", "session report rejected" },
         { "deps", "сломана зависимость", "dependency broken" },
         { "goal_rounds", "цель прошла все круги", "goal used all its rounds" },

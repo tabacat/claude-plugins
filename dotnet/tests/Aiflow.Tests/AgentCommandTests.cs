@@ -198,9 +198,13 @@ public sealed class AgentCommandTests : CliCase
         Assert.Equal(0, code);
         Assert.Equal("Ответ отправлен в тред 77.\n", stdout);
         var post = Runner.Calls[^1];
-        Assert.Equal(["gh", "api", "--method", "POST", "repos/acme/webshop/pulls/5/comments/77/replies", "-f", "body=fixed: renamed\n"], post.Cmd);
+        Assert.Equal(["gh", "api", "--method", "POST", "repos/acme/webshop/pulls/5/comments/77/replies", "-f", "body=<!-- ai-review-reply -->\nfixed: renamed\n"], post.Cmd);
         Assert.Equal(Tmp, post.Cwd);
         Assert.All(Runner.Calls, c => Assert.Equal(Tmp, c.Cwd));
+        // the marker that is already there is not added again
+        File.WriteAllText(Path.Combine(Tmp, "reply.md"), "<!-- ai-review-reply -->\nfixed\n");
+        Run("reply", "--pr", "5", "--comment-id", "77", "--body-file", "reply.md");
+        Assert.Equal("body=<!-- ai-review-reply -->\nfixed\n", Runner.Calls[^1].Cmd[^1]);
     }
 
     [Fact]

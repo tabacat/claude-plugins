@@ -289,7 +289,7 @@ public sealed class InReviewTests : ProjectCase
     {
         Start();
         ToReady("b", 2, files: ["a.py"]);
-        Report("a", "worker", "approved", 1);
+        Approve("a", 1);
         Claude.FinishTurn(WorkerSid("a"));
         Tick();
         Assert.Equal("in_review", State("a")); // waits for the merge
@@ -311,7 +311,7 @@ public sealed class InReviewTests : ProjectCase
         Start();
         Tick();
         Assert.False(AwaitingMerge());
-        Report("a", "worker", "approved", 1);
+        Approve("a", 1);
         Claude.FinishTurn(WorkerSid("a"));
         Tick();
         Assert.True(AwaitingMerge()); // approved, waits for the merge
@@ -322,7 +322,7 @@ public sealed class InReviewTests : ProjectCase
         Gh.Prs[1]["headRefOid"] = "new-commit";
         Tick();
         Assert.False(AwaitingMerge()); // the reviewer did not approve the new commit yet
-        Report("a", "worker", "approved", 1);
+        Approve("a", 1, "new-commit");
         Tick();
         Assert.True(AwaitingMerge());
     }
@@ -331,7 +331,7 @@ public sealed class InReviewTests : ProjectCase
     public void FailedCiAfterApprovalWakesTheWorkerOnce()
     {
         Start();
-        Report("a", "worker", "approved", 1);
+        Approve("a", 1);
         Claude.FinishTurn(WorkerSid("a"));
         Gh.Prs[1]["statusCheckRollup"] = new JsonArray(new JsonObject { ["name"] = "build", ["conclusion"] = "FAILURE" });
         Tick();
@@ -581,7 +581,7 @@ public sealed class AutoReviewTests : ProjectCase
         Gh.BehindBy = 0;
         Tick();
         FinishReview("approved");
-        Report("a", "worker", "approved", 1);
+        Approve("a", 1);
         Tick();
         var t = Task("a");
         Assert.Equal("sha1", Py.Str(t["approved_sha"]));
@@ -629,7 +629,7 @@ public sealed class AutoReviewTests : ProjectCase
         Assert.Empty(ReviewNews(Tick()));
         // the second visit is led by the worker: its result comes in the same file
         WriteReview("a", new JsonObject { ["at"] = Ago(-0.1), ["pr"] = 1, ["round"] = 2, ["status"] = "approved" });
-        Report("a", "worker", "approved", 1);
+        Approve("a", 1);
         Assert.Equal(["a: ревьюер одобрил PR #1, раунд 2"], ReviewNews(Tick()));
         Assert.DoesNotContain("review", Settings.NotifyKinds);
     }
@@ -796,7 +796,7 @@ public sealed class ReviewStartedByTheWorkerTests : ProjectCase
         Assert.Equal("in_review", State("a"));
         Assert.Equal(["a"], ReviewLocks);
         Assert.Empty(Spawned); // no second review over the running one
-        Report("a", "worker", "approved", 5); // the result of the round is handled now
+        Approve("a", 5); // the result of the round is handled now
         Tick();
         Assert.True(Py.Truthy(Task("a")["approved_sha"]));
     }

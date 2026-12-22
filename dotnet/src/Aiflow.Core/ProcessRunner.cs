@@ -5,7 +5,14 @@ using System.Text;
 namespace Aiflow.Core;
 
 /// <summary>What a finished program gave back (<c>subprocess.CompletedProcess</c>).</summary>
-public sealed record ProcessResult(IReadOnlyList<string> Args, int ExitCode, string Stdout, string Stderr);
+public sealed record ProcessResult(IReadOnlyList<string> Args, int ExitCode, string Stdout, string Stderr)
+{
+    /// <summary>
+    /// The output as the program wrote it: <see cref="Stdout"/> has <c>\n</c> line ends and no bytes that are not UTF-8.
+    /// Null when the program was not started (a fake, a refused call).
+    /// </summary>
+    public byte[]? StdoutBytes { get; init; }
+}
 
 /// <summary>The program ran longer than its time limit; it and its children were killed.</summary>
 public sealed class RunTimeoutException(IReadOnlyList<string> args, double seconds)
@@ -116,7 +123,7 @@ public static class ProcessRunner
 
         using (process)
         {
-            var stdout = process.StandardOutput.ReadToEndAsync();
+            var stdout = ReadBytes(process.StandardOutput.BaseStream);
             var stderr = process.StandardError.ReadToEndAsync();
             try
             {
@@ -140,7 +147,9 @@ public static class ProcessRunner
             }
 
             process.WaitForExit();
-            return new ProcessResult(cmd, process.ExitCode, Text(stdout.Result), Text(stderr.Result));
+            var bytes = stdout.Result;
+            using var reader = new StreamReader(new MemoryStream(bytes), new UTF8Encoding(false));
+            return new ProcessResult(cmd, process.ExitCode, Text(reader.ReadToEnd()), Text(stderr.Result)) { StdoutBytes = bytes };
         }
     }
 
@@ -268,6 +277,13 @@ public static class ProcessRunner
         {
             // already exited, or not ours to kill
         }
+    }
+
+    private static async Task<byte[]> ReadBytes(Stream stream)
+    {
+        using var all = new MemoryStream();
+        await stream.CopyToAsync(all).ConfigureAwait(false);
+        return all.ToArray();
     }
 
     private static bool IsRefused(string program) => Refuse?.Invoke(program) == true;
