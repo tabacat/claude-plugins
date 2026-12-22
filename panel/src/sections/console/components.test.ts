@@ -235,6 +235,36 @@ describe("the chat", () => {
     expect(expanded(/call c/)).toBe("false"); // the card itself is closed, but in view
   });
 
+  test("one click opens the calls of a turn; with more than one run each run stays one line", async () => {
+    const end = () => event({ kind: "turn_end", reason: "stop" });
+    await open(history([event({ kind: "turn_start" }), call("a"), call("b"), event({ kind: "text", text: "done" }), end()], { status: "idle" }));
+    await fireEvent.click(screen.getByRole("button", { name: /^Worked for/ }));
+    expect(screen.getAllByRole("button", { name: /call [ab]/ })).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: /^Ran 2 commands/ })).toBeNull();
+
+    for (const one of [event({ kind: "turn_start" }), call("c"), call("d"), event({ kind: "text", text: "half" }), call("e"), call("f"), end()]) await come(one);
+    await fireEvent.click(screen.getAllByRole("button", { name: /^Worked for/ })[1]!);
+    expect(screen.getAllByRole("button", { name: /^Ran 2 commands/ })).toHaveLength(2);
+  });
+
+  test("a link to a task of this panel opens in the panel, another one in the browser of the system", async () => {
+    const here = `${location.origin}/#open=csv-export&project=shop-api`;
+    await open(history([event({ kind: "text", text: `[csv-export](${here}) and [PR #7](https://example.com/pull/7)` })]));
+    await fireEvent.click(screen.getByRole("link", { name: "csv-export" }));
+    expect(location.hash).toBe("#open=csv-export&project=shop-api");
+    expect(service.actions).toEqual([]);
+    await fireEvent.click(screen.getByRole("link", { name: "PR #7" }));
+    await settle();
+    expect(service.actions).toEqual([{ action: "open_url", value: "https://example.com/pull/7" }]);
+  });
+
+  test("a message that the user has not typed says who it is from", async () => {
+    await open(history([event({ kind: "user", text: "the task", source: "queue" }), event({ kind: "user", text: "my words", source: "panel" })]));
+    expect(screen.getAllByText("Coordinator · the aiflow queue")).toHaveLength(1);
+    expect(screen.getByText("the task").parentElement!.textContent).toContain("Coordinator");
+    expect(screen.getByText("my words").parentElement!.textContent).not.toContain("Coordinator");
+  });
+
   test("a card named by the description of a command shows the command when it opens", async () => {
     await open(history([call("a", { title: "Run the tests", input: { command: "npm test", description: "Run the tests" } })]));
     expect(screen.queryByText("npm test")).toBeNull();

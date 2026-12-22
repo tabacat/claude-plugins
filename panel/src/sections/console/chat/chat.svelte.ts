@@ -8,6 +8,7 @@ import { T } from "../../../lib/lang.svelte.ts";
 import type { Panel } from "../../../lib/panel.svelte.ts";
 import { parseJson } from "../../../lib/storage.ts";
 import type { SessionFile, SessionRequest } from "../../../lib/types.ts";
+import { openLink } from "../links.ts";
 import { readUrl } from "../read-url.ts";
 import { HOME } from "../session.ts";
 import { answerValue, emptyDraft, pick, questionsOf, stepOf, writeOwn, type Draft } from "./answers.ts";
@@ -183,6 +184,10 @@ export class Chat {
   }
 
   // ---------- what the user does ----------
+
+  openLink(href: string): void {
+    openLink(this.#panel, href);
+  }
 
   draftOf(ask: AskEvent): Draft {
     return this.#drafts[ask.id] ?? emptyDraft();

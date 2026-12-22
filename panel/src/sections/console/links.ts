@@ -1,4 +1,4 @@
-// Links that a program prints into a terminal.
+// Links that a program prints into a terminal and an agent writes into a chat.
 import { isSilent } from "../../lib/api.ts";
 import type { Panel } from "../../lib/panel.svelte.ts";
 

@@ -18,6 +18,31 @@
     event.preventDefault();
     void chat.send();
   }
+  /** The field is as high as its text, up to the `max-height`; then it scrolls. */
+  function grow(field: HTMLTextAreaElement) {
+    const fit = () => {
+      field.style.height = "auto";
+      field.style.height = `${field.scrollHeight}px`;
+    };
+    $effect(() => {
+      void chat.text;
+      fit();
+    });
+    // Another width wraps the text in another way; a hidden chat has no width until it shows.
+    let width = 0;
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      if (field.clientWidth === width) return;
+      width = field.clientWidth;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    });
+    observer.observe(field);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }
   function addFiles(event: Event & { currentTarget: HTMLInputElement }) {
     chat.files = [...chat.files, ...(event.currentTarget.files ?? [])];
     event.currentTarget.value = ""; // the same file can be picked again
@@ -50,7 +75,7 @@
       </div>
     {/if}
     <textarea rows="2" disabled={none} {placeholder} aria-label={T("Сообщение в сессию", "Message to the session")} bind:value={chat.text} onkeydown={keydown}
-      onpaste={paste}></textarea>
+      onpaste={paste} {@attach grow}></textarea>
     <div class="row">
       <button type="button" class="square attach" disabled={none} onclick={() => picker?.click()} aria-label={T("Приложить файл", "Attach a file")}
         title={T("Приложить файл", "Attach a file")}><Glyph name="attach" /></button>
@@ -68,11 +93,14 @@
 
 <style>
   .box {
-    margin: 0 14px 6px; background: var(--surface); border-radius: 12px; box-shadow: 0 0 0 1px var(--line-strong); padding: 8px 10px 6px; display: flex;
+    margin: 0 14px 6px; background: var(--surface); box-shadow: 0 0 0 1px var(--line-strong); padding: 8px 10px 6px; display: flex;
     flex-direction: column; gap: 4px;
   }
   .ended { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; font-size: 13px; color: var(--muted); }
-  textarea { border: 0; outline: 0; resize: none; font-size: 13.5px; line-height: 1.5; background: transparent; max-height: 160px; min-height: 40px; padding: 0; }
+  textarea {
+    flex: none; border: 0; border-radius: 0; outline: 0; resize: none; font-size: 13.5px; line-height: 1.5; background: transparent; min-height: 2lh; max-height: 10lh;
+    padding: 0;
+  }
   textarea:disabled { color: var(--muted); }
   .row { display: flex; align-items: center; gap: 6px; }
   .hint { flex: 1; min-width: 0; font-size: 11.5px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

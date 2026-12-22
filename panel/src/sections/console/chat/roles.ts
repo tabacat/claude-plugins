@@ -7,3 +7,10 @@ export const ROLES: Record<string, () => string> = {
   reviewer: () => T("Ревьюер", "Reviewer"),
   coordinator: () => T("Координатор", "Coordinator"),
 };
+
+/**
+ * Who a message that the user has not typed here is from. The queue delivers the tasks and the amendments of the coordinator
+ * and its own messages alike, and the event does not tell them apart. The coordinator and the reviewer hear only the queue.
+ */
+export const senderOf = (role: string): string =>
+  role === "coordinator" || role === "reviewer" ? T("Очередь aiflow", "The aiflow queue") : T("Координатор · очередь aiflow", "Coordinator · the aiflow queue");
