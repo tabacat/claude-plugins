@@ -1,4 +1,7 @@
 import { randomBytes } from "node:crypto";
+import { Acp, type AcpDialect } from "./acp";
+import { cursor } from "./acp-cursor";
+import { qwen } from "./acp-qwen";
 import type { Adapter, Ask, Server, Sink, Source } from "./adapter";
 import { Antigravity } from "./antigravity";
 import { Channel, ChannelProtocol, type Command, type Reply, channelPath } from "./channel";
@@ -8,7 +11,7 @@ import { Opencode1 } from "./opencode1";
 import { Opencode2 } from "./opencode2";
 import { agentVersion, harnessOf, type Launch, type RecordStore, type SessionRecord } from "./record";
 import { startServer } from "./server";
-import { startStdio } from "./stdio";
+import { startLines, startStdio } from "./stdio";
 
 /** What the holder needs from the world; tests put fakes in. */
 export interface HolderDeps {
@@ -23,7 +26,17 @@ export interface HolderDeps {
 }
 
 function unknownHarness(launch: Launch): Error {
-  return new Error(`the harness "${launch.harness}" is not supported by this aiflow-holder (supported: opencode, codex, antigravity)`);
+  return new Error(`the harness "${launch.harness}" is not supported by this aiflow-holder (supported: opencode, codex, antigravity, acp)`);
+}
+
+const AcpDialects: Record<string, () => AcpDialect> = { cursor, qwen };
+
+function acpDialect(launch: Launch): AcpDialect {
+  const make = AcpDialects[launch.dialect ?? ""];
+  if (!make) {
+    throw new Error(`the ACP dialect "${launch.dialect}" is not supported by this aiflow-holder (supported: ${Object.keys(AcpDialects).join(", ")})`);
+  }
+  return make();
 }
 
 /** The adapter for `launch.harness` and `launch.major`; an unknown harness or major is a clear launch error. */
@@ -34,6 +47,7 @@ export function adapterFor(launch: Launch, server: Server | null, state: Record<
       return new Antigravity(launch, state);
     case "codex":
     case "opencode":
+    case "acp":
       break;
     default:
       throw unknownHarness(launch);
@@ -43,6 +57,9 @@ export function adapterFor(launch: Launch, server: Server | null, state: Record<
   }
   if (harness === "codex") {
     return new Codex(launch, server);
+  }
+  if (harness === "acp") {
+    return new Acp(launch, server, acpDialect(launch), state);
   }
   switch (launch.major) {
     case 2:
@@ -54,11 +71,17 @@ export function adapterFor(launch: Launch, server: Server | null, state: Record<
   }
 }
 
-/** Starts the agent's server: codex app-server speaks on stdio, opencode serves HTTP; the antigravity adapter starts agy itself. */
+/**
+ * Starts the agent's server: codex app-server and the ACP agents speak on stdio, opencode serves HTTP; the antigravity
+ * adapter starts agy itself.
+ */
 export async function serverFor(launch: Launch): Promise<Server | null> {
   switch (harnessOf(launch)) {
     case "codex":
       return startStdio(launch.serve_argv, launch.cwd, launch.env);
+    case "acp":
+      acpDialect(launch); // an unknown dialect starts nothing
+      return startLines(launch.serve_argv, launch.cwd, launch.env);
     case "opencode":
       return startServer(launch.serve_argv, launch.cwd, launch.env, (launch.major ?? 0) >= 2);
     case "antigravity":
@@ -75,7 +98,9 @@ function agentName(launch: Launch | null): string {
   }
   const harness = harnessOf(launch);
   const version = launch.version?.trim();
-  return `${harness === "antigravity" ? "agy" : `the ${harness} server`}${version ? ` (${version})` : ""}`;
+  const name =
+    harness === "antigravity" ? "agy" : harness === "acp" ? (AcpDialects[launch.dialect ?? ""]?.().name ?? "the agent") : `the ${harness} server`;
+  return `${name}${version ? ` (${version})` : ""}`;
 }
 
 export const defaultDeps: HolderDeps = {

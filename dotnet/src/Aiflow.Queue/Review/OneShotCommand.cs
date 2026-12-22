@@ -116,8 +116,8 @@ public static class ReviewerTools
 
 /// <summary>
 /// The command line of one non-interactive run of a CLI that only reads and answers with text: the reviewer and the plan
-/// check on any CLI but OpenCode. Every CLI gets the whole prompt through stdin, or through a file when it cannot read
-/// stdin (Cursor CLI, a CLI the user added: <c>{prompt}</c>).
+/// check on a CLI without a reviewer in a holder (<see cref="HolderCli.ReviewerLaunch"/>). Every CLI gets the whole prompt through stdin, or through a file when it cannot read
+/// stdin (a CLI the user added: <c>{prompt}</c>).
 /// </summary>
 public static class OneShotCommand
 {
@@ -168,16 +168,6 @@ public static class OneShotCommand
                 var program = CodexCli.ProgramOf(tool.Exe, name => ProcessRunner.Which(name));
                 var launch = CodexCli.ReviewLaunch(program, model, effort, cwd ?? Directory.GetCurrentDirectory());
                 return new Run([exe, "once", "--launch", launchFile, "--log", log], prompt, false, launch, launchFile);
-            case CliCatalog.Qwen:
-                argv.AddRange(["-p", Instruction]);
-                AddIf(argv, "-m", model);
-                argv.AddRange(["--approval-mode", "plan", "-o", "text"]);
-                return new Run(argv, prompt, false);
-            case CliCatalog.Cursor:
-                argv.AddRange(["-p", "--output-format", "text"]);
-                AddIf(argv, "--model", model);
-                argv.Add($"{Instruction} The full task is in the file {promptFile}: read it first.");
-                return new Run(argv, string.Empty, true);
             default:
                 return new Run([tool.Exe, .. Template(tool.Custom?.Run ?? string.Empty, promptFile, model).Skip(1)], string.Empty, true);
         }

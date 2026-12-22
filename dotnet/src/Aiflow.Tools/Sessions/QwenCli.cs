@@ -5,15 +5,16 @@ using Aiflow.Core.CliTools;
 namespace Aiflow.Tools.Sessions;
 
 /// <summary>
-/// Qwen Code as a session CLI. A turn is <c>qwen -p &lt;prompt&gt; --output-format stream-json --approval-mode yolo</c>
-/// (the next one with <c>--resume &lt;session&gt;</c>); the interactive conversation is <c>qwen --resume &lt;session&gt;</c>
-/// with the same flags and environment. Its settings come from a file of the session, <c>&lt;sid&gt;.job/settings.json</c>,
+/// Qwen Code as a session CLI, in a holder (<see cref="HolderCli"/>, <c>launch.harness</c> <c>acp</c>): the holder runs
+/// <c>qwen --acp --approval-mode &lt;mode&gt;</c> and talks to it over the Agent Client Protocol; a command or a write
+/// that the approval mode does not allow is an ask of the session. Its settings come from a file of the session,
+/// <c>&lt;sid&gt;.job/settings.json</c>,
 /// given as the system settings (<c>QWEN_CODE_SYSTEM_SETTINGS_PATH</c>): the system settings of the machine, if any, with
 /// the aiflow hooks, the aiflow MCP server, the folder marked trusted for this run and the context files of the included
 /// folders loaded. The rules of the agent are <c>&lt;sid&gt;.job/QWEN.md</c>, a context file of the included job folder:
 /// they are added to the CLI's own prompt, the system prompt stays. Nothing goes into the user's home.
 /// </summary>
-public sealed class QwenCli(string root, HostedSeams? seams = null) : HostedCli(root, seams)
+public sealed class QwenCli(string root, HostedSeams? seams = null) : HolderCli(root, seams)
 {
     /// <summary>The variable that names the system settings file of Qwen Code.</summary>
     public const string SettingsVariable = "QWEN_CODE_SYSTEM_SETTINGS_PATH";
@@ -23,38 +24,52 @@ public sealed class QwenCli(string root, HostedSeams? seams = null) : HostedCli(
 
     public override string Tool => CliCatalog.Qwen;
 
-    protected override bool PromptInArgs => true;
+    /// <summary>ACP has no message into a running prompt: the holder sends it after the turn.</summary>
+    public override bool SteersMidTurn => false;
 
     protected override IReadOnlyList<string>? Program() => NpmProgram("qwen", "@qwen-code/qwen-code", "cli.js");
 
-    public override IReadOnlyList<string> TurnArgs(JsonObject record, string prompt)
+    /// <summary>The approval mode of Qwen Code for the mode of an aiflow session, as Claude Code takes it.</summary>
+    public static string ApprovalMode(string? mode) => mode switch
     {
-        List<string> args = ["-p", prompt, "--output-format", "stream-json"];
-        args.AddRange(Common(record));
-        return args;
+        "bypassPermissions" => "yolo",
+        "acceptEdits" => "auto-edit",
+        "plan" => "plan",
+        _ => "default",
+    };
+
+    protected override JsonObject LaunchOf(JsonObject record)
+    {
+        var model = Py.AsString(record["model"]);
+        var argv = Argv(ApprovalMode(Py.AsString(record["mode"])), model, Py.Str(record["sid"]), Dirs(record));
+        return AcpLaunch("qwen", argv, Py.Str(record["cwd"]), TurnEnv(record), model);
     }
 
-    public override IReadOnlyList<string>? InteractiveArgs(JsonObject record) =>
-        Py.AsString(record["thread_id"]) is { Length: > 0 } ? Common(record) : null;
-
-    // the flags of a turn and of the interactive conversation: no approvals, the conversation, the model, the folders
-    private List<string> Common(JsonObject record)
+    /// <summary>
+    /// The reviewer in a holder: the approval mode <c>plan</c> (Qwen Code only reads), its instructions as the
+    /// <c>QWEN.md</c> of the job folder and the settings of the session without the aiflow hooks and MCP server.
+    /// </summary>
+    public override JsonObject? ReviewerLaunch(ReviewerSpec spec)
     {
-        List<string> args = ["--approval-mode", "yolo"];
-        if (Py.AsString(record["thread_id"]) is { Length: > 0 } thread)
+        var argv = Argv("plan", spec.Model, spec.Sid, spec.Folders);
+        var job = HostedSessions.JobDir(spec.Sid, Home);
+        WriteFiles(job, spec.Instructions, Settings(SystemSettings(job, spec.UserEnv?.GetValueOrDefault(SettingsVariable)), null));
+        var env = spec.EnvObject();
+        env[SettingsVariable] = SettingsPath(spec.Sid);
+        return AcpLaunch("qwen", argv, spec.Cwd, env, spec.Model);
+    }
+
+    private List<string> Argv(string approval, string? model, string sid, IEnumerable<string> dirs)
+    {
+        var program = Program() ?? throw new AiflowError(Lang.L("qwen не найден", "qwen is not found"));
+        List<string> argv = [.. program, "--acp", "--approval-mode", approval];
+        if (model is { Length: > 0 })
         {
-            args.AddRange(["--resume", thread]);
+            argv.AddRange(["-m", model]);
         }
 
-        if (Py.AsString(record["model"]) is { Length: > 0 } model)
-        {
-            args.AddRange(["-m", model]);
-        }
-
-        var folders = new List<string> { HostedSessions.JobDir(Py.Str(record["sid"]), Home) };
-        folders.AddRange(Dirs(record));
-        args.AddRange(["--include-directories", string.Join(",", folders)]);
-        return args;
+        argv.AddRange(["--include-directories", string.Join(",", dirs.Prepend(HostedSessions.JobDir(sid, Home)))]);
+        return argv;
     }
 
     public override JsonObject TurnEnv(JsonObject record)
@@ -73,9 +88,16 @@ public sealed class QwenCli(string root, HostedSeams? seams = null) : HostedCli(
     {
         var sid = Py.Str(record["sid"]);
         var job = HostedSessions.JobDir(sid, Home);
+        var system = SystemSettings(job, Environment.GetEnvironmentVariable(SettingsVariable));
+        WriteFiles(job, Py.Str(Py.Or(record["instructions"], JsonValue.Create(string.Empty))), Settings(system, Seams.Aiflow()));
+    }
+
+    // the settings and the rules of a session in its job folder
+    private static void WriteFiles(string job, string instructions, JsonObject settings)
+    {
         Directory.CreateDirectory(job);
-        PyJson.Write(SettingsPath(sid), Settings(SystemSettings(job), Seams.Aiflow()));
-        File.WriteAllText(Path.Combine(job, "QWEN.md"), Py.Str(Py.Or(record["instructions"], JsonValue.Create(string.Empty))));
+        PyJson.Write(Path.Combine(job, "settings.json"), settings);
+        File.WriteAllText(Path.Combine(job, "QWEN.md"), instructions);
     }
 
     /// <summary>
@@ -126,11 +148,11 @@ public sealed class QwenCli(string root, HostedSeams? seams = null) : HostedCli(
         return settings;
     }
 
-    // the system settings the session file replaces: the file the variable names for aiflow itself, else the default
+    // the system settings the session file replaces: the file `own` (the variable of the user's environment), else the default
     // place of the platform; a file of an aiflow session is never taken
-    private static JsonObject? SystemSettings(string job)
+    private static JsonObject? SystemSettings(string job, string? own)
     {
-        var path = Environment.GetEnvironmentVariable(SettingsVariable) is { Length: > 0 } own
+        var path = own is { Length: > 0 }
             && !own.Contains(Path.Combine("sessions", "hosted"), StringComparison.OrdinalIgnoreCase)
             && !own.StartsWith(job, StringComparison.OrdinalIgnoreCase)
             ? own

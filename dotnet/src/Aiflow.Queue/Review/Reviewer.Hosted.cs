@@ -466,7 +466,7 @@ public static partial class Reviewer
         var tool = latest.LastOrDefault(e => Py.AsString(e["kind"]) == "tool");
         var doing = tool is null ? null : ToolNote(new JsonObject
         {
-            ["tool"] = Py.AsString(tool["name"]) is "shell" ? "bash" : tool["name"]?.DeepClone(),
+            ["tool"] = Py.AsString(tool["name"]) is "shell" or "execute" ? "bash" : tool["name"]?.DeepClone(),
             ["state"] = new JsonObject { ["input"] = tool["input"]?.DeepClone() },
         });
         ctx.SetPhase(plan ? "plan_reviewer" : "reviewer", new JsonObject
@@ -497,7 +497,8 @@ public static partial class Reviewer
             }
             else
             {
-                cli.Answer(sid, id, "reject", RejectText);
+                // a CLI that takes no words into a running turn would get them as one more prompt
+                cli.Answer(sid, id, "reject", cli.SteersMidTurn ? RejectText : null);
             }
         }
     }
