@@ -1,0 +1,64 @@
+// Example data and a panel without a backend, for stories and tests.
+import { lang } from "../lib/lang.svelte.ts";
+import { Panel, type PanelOptions } from "../lib/panel.svelte.ts";
+import type { Mode, PanelState } from "../lib/types.ts";
+import board from "./board.ts";
+import noprojects from "./noprojects.ts";
+
+const CAPTURED = { board, noprojects };
+export type FixtureName = keyof typeof CAPTURED;
+
+const NODES = [
+  { id: "n1", name: "office" },
+  { id: "n2", name: "laptop" },
+];
+
+/** A copy whose dates are as far from the present as they were from the moment of the capture. */
+function moveDates<V>(value: V, by: number): V {
+  if (typeof value === "string" && /^\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)$/.test(value)) return new Date(Date.parse(value) + by).toISOString() as V;
+  if (Array.isArray(value)) return value.map((item) => moveDates(item, by)) as V;
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, moveDates(item, by)])) as V;
+  return value;
+}
+
+/** A captured state as if it came now. The demo has no server: its state is the local one without the local parts. */
+export function fixture(name: FixtureName, mode: Mode = "local"): PanelState {
+  const captured = CAPTURED[name];
+  const state = moveDates(captured, Date.now() - Date.parse(captured.now));
+  state.lang = lang();
+  if (mode === "local") return state;
+  delete state.node;
+  delete state.limits;
+  delete state.project_groups;
+  state.projects.forEach((project, index) => {
+    project.node = NODES[index % NODES.length]!;
+    project.key = `${project.node.id}/${project.key}`;
+    delete project.root;
+  });
+  return state;
+}
+
+type Reply = Response | object;
+export type Routes = Record<string, (request: { url: string; body: unknown }) => Reply | Promise<Reply>>;
+
+export const json = (data: unknown, status = 200): Response => new Response(JSON.stringify(data), { status });
+
+/** `fetch` that answers from `routes` ("GET /api/state"), with 404 for the rest. /api/wait stays silent by default. */
+export function fakeTransport(routes: Routes): typeof fetch {
+  return async (input, init) => {
+    const url = String(input);
+    const route = `${init?.method ?? "GET"} ${url.split("?")[0]}`;
+    const reply = routes[route];
+    if (reply) {
+      const answer = await reply({ url, body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined });
+      return answer instanceof Response ? answer : json(answer);
+    }
+    if (route === "GET /api/wait")
+      return new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(new DOMException("stopped", "AbortError")), { once: true }));
+    return json({ error: `no route ${route}` }, 404);
+  };
+}
+
+export function fakePanel(routes: Routes, options: Partial<PanelOptions> = {}): Panel {
+  return new Panel({ mode: "local", token: "token", reload: () => undefined, transport: fakeTransport(routes), ...options });
+}

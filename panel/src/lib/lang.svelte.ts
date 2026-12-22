@@ -6,7 +6,7 @@ const LOCALES: Record<Lang, string> = { ru: "ru-RU", en: "en-GB" };
 
 let current = $state<Lang>("ru");
 
-export const toLang = (value: unknown): Lang => (value === "en" ? "en" : "ru");
+export const toLang = (value: unknown): Lang => (value === "ru" ? "ru" : "en");
 
 export const lang = (): Lang => current;
 export const locale = (): string => LOCALES[current];
