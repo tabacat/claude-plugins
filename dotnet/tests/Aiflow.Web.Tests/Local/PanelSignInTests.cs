@@ -83,11 +83,23 @@ public sealed partial class PanelSignInTests() : LocalCase("en")
         Assert.False(new PanelSignIn("another-token", clock, used).TryUse(code, 8765));
         Assert.True(signIn.TryUse(code, 8765));
         Assert.False(signIn.TryUse(code, 8765));
+        Assert.False(new PanelSignIn(Token, clock, used).TryUse(code, 8765)); // the next panel of the process on this port
 
         clock.Pass(PanelSignIn.Lifetime - TimeSpan.FromSeconds(1));
         Assert.True(signIn.TryUse(signIn.Code(8765), 8765));
         clock.Pass(TimeSpan.FromSeconds(2));
         Assert.False(signIn.TryUse(late, 8765));
+    }
+
+    [Fact]
+    public void The_panels_of_a_process_share_the_used_codes_by_default()
+    {
+        PanelSignIn first = new(Token), second = new(Token);
+        var code = first.Code(8765);
+
+        Assert.True(first.TryUse(code, 8765));
+        Assert.False(second.TryUse(code, 8765));
+        Assert.True(second.TryUse(first.Code(8765), 8765));
     }
 
     [Fact]
