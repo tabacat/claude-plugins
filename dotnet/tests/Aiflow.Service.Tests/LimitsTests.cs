@@ -229,8 +229,11 @@ public sealed class ClaudeSnapshotTests : ServiceCase
     // a record as the holder of Claude writes it; without a time: the adapter of an older version
     private static JsonObject Record(DateTimeOffset? at, params (string Key, double Percent, long Reset)[] windows)
     {
-        var state = new JsonObject { ["rate_limits"] = new JsonObject(windows.Select(w => KeyValuePair.Create(w.Key,
-            (JsonNode?)new JsonObject { ["percent"] = w.Percent, ["resets_at"] = w.Reset }))) };
+        var state = new JsonObject
+        {
+            ["rate_limits"] = new JsonObject(windows.Select(w => KeyValuePair.Create(w.Key,
+            (JsonNode?)new JsonObject { ["percent"] = w.Percent, ["resets_at"] = w.Reset })))
+        };
         if (at is { } t)
         {
             state["rate_limits_at"] = t.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture);
