@@ -56,12 +56,15 @@ public partial class Dispatcher
         Unlink(tmp);
     }
 
-    /// <summary><c>scan_comments</c>: the human's comments in the PR after the implementation started are amendments.</summary>
+    /// <summary>
+    /// <c>scan_comments</c>: the human's comments in the PR after the implementation started are amendments. An approved
+    /// PR has an implementation in every state of the task, also when the task never had a plan.
+    /// </summary>
     public void ScanComments(JsonObject t)
     {
         var st = Py.AsString(t["state"]);
         if (!Py.Truthy(t["pr"]) || !(TaskStates.WorkerStages.Contains(st ?? string.Empty) || st == "approved"
-                || Py.Truthy(t["plan_approved"])))
+                || Py.Truthy(t["plan_approved"]) || Py.Truthy(t["approved_sha"])))
         {
             return;
         }

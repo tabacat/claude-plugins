@@ -301,6 +301,43 @@ public sealed class ApprovalTests : ProjectCase
     }
 
     [Fact]
+    public void CommentOnAnApprovedPrOfATaskWithoutAPlanGoesToWork()
+    {
+        Approved();
+        Patch("a", new JsonObject { ["approved_at"] = Ago(61), ["direct"] = true, ["plan_approved"] = null });
+        Tick();
+        Assert.Equal("needs_human", State("a"));
+        ((JsonArray)Gh.Prs[1]["comments"]!).Add(new JsonObject
+        {
+            ["author"] = new JsonObject { ["login"] = "someone" },
+            ["authorAssociation"] = "COLLABORATOR",
+            ["body"] = "please rename it",
+            ["createdAt"] = Ago(-1),
+        });
+        Tick();
+        Tick();
+        Assert.Equal("please rename it", Py.Str(Assert.Single((JsonArray)Task("a")["amendments"]!)!["text"]));
+        Assert.NotEqual("needs_human", State("a"));
+        Assert.False(HasApproval);
+        Assert.NotEqual(0, Gh.DisableAutoCalls);
+        Assert.NotEmpty(Claude.Resumed);
+    }
+
+    [Fact]
+    public void AllowedPathsAreToldAgainAfterAFailedWake()
+    {
+        Approved();
+        Claude.FailResume = true;
+        Happens("paths");
+        Tick();
+        Assert.True(Task("a").ContainsKey("paths_to_tell"));
+        Claude.FailResume = false;
+        Tick();
+        Assert.Contains(Claude.Resumed, r => Py.Str(r["prompt"]).Contains("ci.yml", StringComparison.Ordinal));
+        Assert.False(Task("a").ContainsKey("paths_to_tell"));
+    }
+
+    [Fact]
     public void SessionContinuedByTheUserWithdrawsTheApproval()
     {
         ApprovedAndNotMergedInTime();

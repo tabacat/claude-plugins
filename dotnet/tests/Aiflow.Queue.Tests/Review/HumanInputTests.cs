@@ -89,6 +89,26 @@ public sealed class HumanInputTests
     }
 
     [Fact]
+    public void StatesOfTheThreadsAreAskedOnceAndOnlyForAnOpenThread()
+    {
+        var asked = 0;
+        List<JsonObject> Ask() => ReviewTexts.HumanInput(new(_comments, _threads, _reviews, () =>
+        {
+            asked++;
+            return _states;
+        }), null, null, "review-bot");
+
+        Thread(5, null, 1, "why so?");
+        Thread(6, 5, 2, ReviewTexts.ReplyMarker + "\nbecause", "worker");
+        Assert.Empty(Ask());
+        Assert.Equal(0, asked);
+        Thread(7, null, 3, "and this?");
+        Thread(8, null, 4, "and that?");
+        Assert.Equal(2, Ask().Count);
+        Assert.Equal(1, asked);
+    }
+
+    [Fact]
     public void ThreadIsOpenUntilAReplyInItOrUntilItIsResolved()
     {
         Thread(5, null, 1, "why so?");

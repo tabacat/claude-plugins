@@ -608,6 +608,9 @@ public sealed class ReviewerTests : RussianTests
     [InlineData("""{"severity": "nit", "file": "a.sh", "what": "broken"}""", """{"severity": "nit", "file": "a.sh", "what": "broken"}""")]
     [InlineData("""{"severity": "nit", "text": null}""", """{"severity": "nit", "text": null}""")]
     [InlineData("""{"severity": "nit", "message": {"en": "broken"}}""", """{"severity": "nit", "message": {"en": "broken"}}""")]
+    [InlineData("""{"severity": "nit", "text": {"en": "broken"}}""", """{"severity": "nit", "text": {"en": "broken"}}""")]
+    [InlineData("""{"severity": "nit", "text": ["broken"]}""", """{"severity": "nit", "text": ["broken"]}""")]
+    [InlineData("""{"severity": "nit", "text": true}""", """{"severity": "nit", "text": true}""")]
     public void FindingThatCannotBeReadIsBlocking(string item, string text)
     {
         var reply = Reviewer.CoerceReply(Json($$"""{"comments": [{{item}}]}"""), "comments")!;

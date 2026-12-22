@@ -40,7 +40,7 @@ public static class ReviewPublish
                 continue;
             }
 
-            var text = Text(c?["text"]).Trim(Reviewer.PyWhitespace);
+            var text = (Py.AsString(c?["text"]) ?? string.Empty).Trim(Reviewer.PyWhitespace); // only a string is a text
             var sev = "blocking";
             if (text.Length > 0)
             {

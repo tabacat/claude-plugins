@@ -390,7 +390,7 @@ public static partial class Reviewer
         foreach (var item in (JsonArray)result[key]!)
         {
             var c = item?.DeepClone();
-            if (c is JsonObject finding && Py.Str(Py.Or(finding["text"], "")).Trim(PyWhitespace).Length == 0)
+            if (c is JsonObject finding && (Py.AsString(finding["text"]) ?? string.Empty).Trim(PyWhitespace).Length == 0)
             {
                 var alt = TextAliases
                     .Select(k => Py.AsString(finding[k]))

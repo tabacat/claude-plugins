@@ -556,14 +556,14 @@ public partial class Dispatcher
             return false; // the next pass tells it
         }
 
-        t.Remove(TaskKeys.PathsToTell);
-        t.Remove("waits");
         if (!Wake(t, role, $"The user allowed these protected paths for task {Py.Str(t["id"])}: "
             + string.Join(", ", paths.Select(Py.Str)) + ". You can change them now. Continue the work.", why: "paths"))
         {
-            return false;
+            return false; // the next pass tells it
         }
 
+        t.Remove(TaskKeys.PathsToTell);
+        t.Remove("waits");
         Touch(t, role);
         return true;
     }

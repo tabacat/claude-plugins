@@ -112,6 +112,7 @@ public static partial class ReviewTexts
             Add(rv, rv["submitted_at"]);
         }
 
+        IReadOnlyDictionary<long, (string Thread, bool Resolved)>? states = null; // one request for all threads
         foreach (var (top, comments) in ThreadGroups(input))
         {
             var last = comments.FindLastIndex(c => IsReply(c.Comment) && Comments.IsTrustedAuthor(c.Comment, reviewLogin));
@@ -122,7 +123,8 @@ public static partial class ReviewTexts
             }
 
             // a thread that is not in the answer about the states counts as open
-            if (input.States().TryGetValue(top, out var state) && state.Resolved)
+            states ??= input.States();
+            if (states.TryGetValue(top, out var state) && state.Resolved)
             {
                 open = seen?.Resolved.Contains(top) == true ? [.. open.Where(c => !seen.Read.Contains(Id(c.Comment)))] : [];
             }
