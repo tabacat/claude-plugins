@@ -1,19 +1,21 @@
 <script lang="ts">
   /** The text over an element, without the delay of the system one. Shown by the `tip` attachment. */
-  let { text, anchor }: { text: string; anchor: HTMLElement } = $props();
+  let { text, anchor, start = false }: { text: string; anchor: HTMLElement; start?: boolean } = $props();
   let width = $state(0);
   let height = $state(0);
   const GAP = 6;
   const EDGE = 8;
   const at = $derived.by(() => {
     const box = anchor.getBoundingClientRect();
-    const left = Math.max(EDGE, Math.min(innerWidth - width - EDGE, box.left + box.width / 2 - width / 2));
+    const left = Math.max(EDGE, Math.min(innerWidth - width - EDGE, start ? box.left : box.left + box.width / 2 - width / 2));
     const above = box.top - GAP - height;
     return { left, top: above < EDGE ? box.bottom + GAP : above };
   });
 </script>
 
-<div role="tooltip" style:left="{at.left}px" style:top="{at.top}px" bind:offsetWidth={width} bind:offsetHeight={height}>{text}</div>
+{#if text}
+  <div role="tooltip" style:left="{at.left}px" style:top="{at.top}px" bind:offsetWidth={width} bind:offsetHeight={height}>{text}</div>
+{/if}
 
 <style>
   div {

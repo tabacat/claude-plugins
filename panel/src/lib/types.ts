@@ -20,7 +20,8 @@ export interface NodeLink {
   origin?: string;
   state?: string;
   status?: string;
-  error?: string | null;
+  /** The last request failed: `state` has the text. */
+  error?: boolean;
   /** Of the key of this computer: the owner of the server compares it. */
   fingerprint?: string | null;
 }
@@ -85,7 +86,7 @@ export interface Project {
   error?: string | null;
   sessions_loading?: boolean;
   /** On the server: the node of the project. */
-  node?: { id: string; name?: string | null } | null;
+  node?: ProjectNode | null;
   version?: string;
   lang?: string;
   repo?: string | null;
@@ -108,6 +109,14 @@ export interface Project {
   now?: string;
   stats?: Stats | null;
   folders?: ProjectFolder[];
+}
+
+export interface ProjectNode {
+  id: string;
+  name?: string | null;
+  online?: boolean;
+  last_seen?: string | null;
+  plugin_version?: string | null;
 }
 
 export interface BaseCi {
@@ -159,8 +168,8 @@ export interface ProjectFolder {
 }
 
 export type TaskState =
-  | "new" | "planning" | "plan_check" | "plan_review" | "approved" | "in_progress" | "ready" | "in_review" | "goal_waiting"
-  | "needs_human" | "merged" | "done" | "answered" | "cancelled";
+  | "new" | "planning" | "plan_check" | "plan_review" | "discussing" | "approved" | "in_progress" | "ready" | "in_review"
+  | "goal_working" | "goal_waiting" | "needs_human" | "merged" | "done" | "answered" | "cancelled";
 
 export interface Task {
   id: string;
@@ -333,14 +342,22 @@ export interface ActionRequest {
   action: string;
   project?: string;
   id?: string;
-  value?: string;
+  value?: string | number | boolean | object;
   /** From a notification: the queue does it on its next pass, and until then it can be undone. */
   later?: boolean;
   sid?: string;
-  /** The session opens in a console of the panel, not in a window of the system. */
-  target?: "panel";
+  /** `open_session`: the terminal of the system, not the console of the panel. */
+  external?: boolean;
   /** `open_orchestrator`: the shared coordinator, not one of a project. */
   home?: boolean;
+  /** `project_groups`: what to do and with which project. */
+  op?: "join" | "leave" | "rename" | "collapse";
+  key?: string;
+  /** `project_groups`: where to, a group id or a project key. A session: "panel" opens it in a console of the panel, not in a window of the system. */
+  target?: string;
+  /** `rerun_script`: which script of the step. */
+  hook?: string;
+  index?: number;
 }
 
 /** An action of one section: its other fields have their types there. */
@@ -388,6 +405,8 @@ export interface ActionResult {
   trusted?: boolean;
   warnings?: string[];
   cancelled?: string[];
+  /** `project_groups`: all the groups after the change. */
+  project_groups?: ProjectGroup[];
 }
 
 /** GET /api/commands/{id}: an action that the server gave to a node. */

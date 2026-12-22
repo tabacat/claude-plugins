@@ -222,6 +222,22 @@ describe("the server of this computer", () => {
     expect(actions("node_leave")).toHaveLength(1);
   });
 
+  const link = () => screen.getByText("https://hub.example.com").closest(".node")!;
+
+  test("a failed connection of an approved computer is marked and says why; the form stays away, Disconnect is there", async () => {
+    await open({}, { state: linked({ status: "approved", state: "connected: error: connection refused", error: true }) });
+    expect(link().classList.contains("failed")).toBe(true);
+    expect(link().textContent).toContain("connected: error: connection refused");
+    expect(address()).toBeNull();
+    expect(button("Disconnect")).toBeTruthy();
+  });
+
+  test.each([{ status: "approved", error: false, failed: false }, { status: "pending", error: false, failed: false }, { status: "revoked", error: false, failed: true }])(
+    "$status without an error: marked as failed is $failed", async ({ failed, ...node }) => {
+      await open({}, { state: linked(node) });
+      expect(link().classList.contains("failed")).toBe(failed);
+    });
+
   test.each([{ status: "revoked" }, { status: "not_joined" }] as Partial<NodeLink>[])("$status: the form is there again", async (node) => {
     await open({}, { state: linked(node) });
     expect(address()).toBeTruthy();

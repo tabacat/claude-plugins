@@ -2,7 +2,7 @@ import type { Attachment } from "svelte/attachments";
 import { on } from "svelte/events";
 
 const FOCUSABLE = "a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex='0']";
-const FIRST = "textarea, input:not([type=checkbox]), select, [data-submit]";
+const FIRST = "textarea, input:not([type=checkbox]), select, [data-submit]:not(:disabled)";
 
 /** The open windows, the last one is on top. */
 const open: HTMLElement[] = [];

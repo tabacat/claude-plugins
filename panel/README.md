@@ -95,13 +95,19 @@ Good to know:
 - The server refuses the settings actions of a computer (`get_tools`, `get_machine_settings`, `check_update` and others). A section asks for them only
   when `panel.server` is false.
 - The project settings have no list of options in the panel: the service sends the sections, the texts and the defaults.
-- `src/sections/NotPorted.svelte` and `not-ported.ts` mark what is missing. The last section task deletes them.
 
 ## Stories
 
 `*.stories.svelte` with `defineMeta` from `@storybook/svelte-vite`. The toolbar has the theme, the language and the mode. A story of a section makes its
 panel with `fakePanel` and `fixture` from `src/fixtures`: see `src/frame/FrameStage.svelte`,
-and `src/sections/console/stories` for terminals and chats with ready output.
+and `src/sections/console/stories` for terminals and chats with ready output. The name of a story is plain text in the
+file: Storybook does not find stories made in an `{#each}`.
+
+`fixture` has `board`, `console`, `noprojects`, `rows` (every kind of row) and `goal`, `goalhuman`, `goalout`, `goaldeciding`, `goalreached` (a goal in
+each state). For the server it leaves out the local parts and gives the projects to two nodes. When one task or project is enough, make it
+with `src/sections/board/testing.ts`.
+
+`src/sections/board/stories/BoardStage.svelte` is the stage of the board: the whole page, or only the part that the story gives as `children`.
 
 One section without the frame: `src/fixtures/SectionStory.svelte` in a story, `openSection` from `src/fixtures/testing.ts` in a test.
 `answer("usage")` gives a captured answer with its dates moved to now, `settingsRoutes` the actions of the settings, and `src/fixtures/server.ts` has
