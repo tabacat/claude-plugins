@@ -51,12 +51,12 @@ public abstract class NodeClientCase : ServiceCase
 
     protected static void SetEnv(string name, string value) => Environment.SetEnvironmentVariable(name, value);
 
-    /// <summary>A client over the projects and the actions of the panel without the service.</summary>
-    protected NodeClient Client(bool start = true)
+    /// <summary>A client over the projects and the actions of the panel without the service, or over <paramref name="run"/>.</summary>
+    protected NodeClient Client(bool start = true, Func<JsonObject, string, (int Status, JsonObject Body)>? run = null)
     {
         var projects = new LocalProjects(() => Roots, TimeProvider.System);
         var actions = PanelHost.ActionsOf(projects, null, null, Seams);
-        var client = new NodeClient(projects.Stores, actions.Run, projects.ProjectState, TimeProvider.System, line =>
+        var client = new NodeClient(projects.Stores, run ?? actions.Run, projects.ProjectState, TimeProvider.System, line =>
         {
             lock (Logged)
             {
@@ -287,12 +287,12 @@ public sealed class NodeCommandTests : NodeClientCase
 {
     private NodeServerStub _stub = null!;
 
-    private async Task<NodeServerStub> Server()
+    private async Task<NodeServerStub> Server(Func<JsonObject, string, (int Status, JsonObject Body)>? run = null)
     {
         _stub = await NodeServerStub.StartAsync();
         _stub.EnrollStatus = "approved";
         Join(_stub);
-        Client();
+        Client(run: run);
         return _stub;
     }
 
@@ -360,6 +360,82 @@ public sealed class NodeCommandTests : NodeClientCase
         Assert.Equal(["add-a-dark-theme"], Store.Tasks().Select(t => Py.Str(t["id"])));
         var seen = (JsonObject)PyJson.Read(NodeFiles.FileOf("seen.json"))!;
         Assert.Equal(Py.Str(cmd["id"]), Py.Str(seen["results"]!.AsArray().Last()![0]));
+    }
+
+    /// <summary>A second project of the service, inside the folder of the project of the case.</summary>
+    private string Nested()
+    {
+        var nested = Path.Combine(Root, "packages", "shared-lib");
+        Directory.CreateDirectory(nested);
+        Roots.Add(nested);
+        return nested;
+    }
+
+    [Fact]
+    public async Task Results_leave_the_machine_without_paths_and_left_out_keys()
+    {
+        var nested = Nested();
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        await using var stub = await Server((body, _) => Py.Str(body["action"]) switch
+        {
+            "ok" => (200, new JsonObject
+            {
+                ["file"] = Path.Combine(nested, "a.cs"),
+                ["list"] = new JsonArray(new JsonObject { ["note"] = $"see {Root}/b.cs and {home}/c.log", ["test_command"] = "make", ["count"] = 3 }),
+                ["token"] = "t",
+            }),
+            "refuse" => (400, new JsonObject
+            {
+                ["error"] = $"no folder {nested.Replace('\\', '/')}/x",
+                ["fields"] = new JsonObject { ["folders"] = $"{Root} is not empty" },
+            }),
+            _ => throw new IOException($"cannot open '{Path.Combine(home, "x.json")}'"),
+        });
+
+        foreach (var action in new[] { "ok", "refuse", "throw" })
+        {
+            Command(new JsonObject { ["project"] = Key, ["action"] = action });
+        }
+
+        var sep = Path.DirectorySeparatorChar;
+        Assert.True(JsonNode.DeepEquals(new JsonObject
+        {
+            ["ok"] = true,
+            ["data"] = new JsonObject
+            {
+                ["file"] = $"<project>{sep}a.cs",
+                ["list"] = new JsonArray(new JsonObject { ["note"] = "see <project>/b.cs and ~/c.log", ["count"] = 3 }),
+            },
+            ["error"] = null,
+        }, Result(1)), Result(1).ToJsonString());
+        Assert.True(JsonNode.DeepEquals(new JsonObject
+        {
+            ["ok"] = false,
+            ["data"] = new JsonObject { ["error"] = "no folder <project>/x", ["fields"] = new JsonObject { ["folders"] = "<project> is not empty" } },
+            ["error"] = "no folder <project>/x",
+        }, Result(2)), Result(2).ToJsonString());
+        Assert.Equal($"cannot open '~{sep}x.json'", Py.Str(Result(3)["error"]));
+    }
+
+    [Fact]
+    public async Task A_stored_result_is_cleaned_when_it_is_sent_again()
+    {
+        var nested = Nested();
+        Directory.CreateDirectory(NodeFiles.Dir());
+        PyJson.Write(NodeFiles.FileOf("seen.json"), new JsonObject
+        {
+            ["results"] = new JsonArray(new JsonArray("c1", new JsonObject
+            {
+                ["ok"] = true,
+                ["data"] = new JsonObject { ["path"] = nested + "/a", ["root"] = Root },
+                ["error"] = null,
+            })),
+        });
+        await using var stub = await Server((_, _) => throw new InvalidOperationException("the command ran again"));
+
+        Command(new JsonObject { ["id"] = "c1", ["project"] = Key, ["action"] = "pause" });
+
+        Assert.Equal("""{"path":"<project>/a"}""", Result()["data"]!.ToJsonString(new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
     }
 
     [Fact]

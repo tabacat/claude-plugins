@@ -82,7 +82,7 @@ public static partial class MergeHelpers
         }
 
         var git = ProcessRunner.Which("git") ?? "git";
-        r.Run([git, "fetch", "-q", "origin", baseBranch, $"refs/pull/{number}/head"], r.PlainEnv, check: false, timeout: 300);
+        r.Run([git, "fetch", "-q", "origin", BranchName.FullRef(baseBranch), $"refs/pull/{number}/head"], r.PlainEnv, check: false, timeout: 300);
         var span = $"origin/{baseBranch}...{(string.IsNullOrEmpty(head) ? "HEAD" : head)}";
         var local = r.Run([git, "diff", span], r.PlainEnv, timeout: 300);
         // without the pairing of renames both paths are in the list; -z gives the names as they are, not quoted

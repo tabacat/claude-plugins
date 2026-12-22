@@ -1,7 +1,7 @@
 // The chat of a session in the holder (format aiflow-events/1): the console tab of such a session shows it instead of
 // the xterm terminal. The feed is built from /api/session/{sid}/history, then follows /api/session/{sid}/events (SSE).
 // A line with a known id replaces its earlier line. The service decides chat or terminal (open_* answers kind "chat").
-import { $, T, TOKEN, api, esc, postAction, toast, toastErr } from "./core.js";
+import { $, T, TOKEN, api, esc, finite, postAction, toast, toastErr } from "./core.js";
 import { ROLE_NAME } from "./dialogs.js";
 import { closeContext, contextButton, contextClick, contextState, isContextClick, kTok, paintContext } from "./chat-context.js";
 
@@ -186,7 +186,7 @@ function toolArg(e) {
 function toolCard(ch, e) {
   const id = e.id, open = ch.open.has(id);
   const diff = Array.isArray(e.diff) ? e.diff : [];
-  const added = diff.reduce((n, d) => n + (d.added || 0), 0), removed = diff.reduce((n, d) => n + (d.removed || 0), 0);
+  const added = diff.reduce((n, d) => n + finite(d.added), 0), removed = diff.reduce((n, d) => n + finite(d.removed), 0);
   const first = String(e.output || "").split("\n").find(l => l.trim()) || "";
   const side = diff.length ? `<span class="chadd">+${added}</span> <span class="chdel">−${removed}</span>` : esc(first);
   let body = "";
@@ -397,7 +397,7 @@ function paintFoot(c) {
   const ch = c.chat, box = ch.el.querySelector(".chfoot");
   let cost = 0, tokens = 0, model = null, effort = null;
   for (const e of ch.events.values()) {
-    if (e.kind === "usage") { cost += e.cost || 0; tokens += (e.input || 0) + (e.output || 0); }
+    if (e.kind === "usage") { cost += finite(e.cost); tokens += finite(e.input) + finite(e.output); }
     else if (e.kind === "turn_start") { model = e.model; effort = e.effort; }
   }
   const s = ch.status || {};

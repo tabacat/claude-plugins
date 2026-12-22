@@ -1,7 +1,7 @@
 // The «Статистика» tab in the layout of the v2.4 mockup: period, tiles, charts by day, time by stage, projects, day table.
 // main.js calls initStats(); tabs.js calls loadDaily() when the tab opens and on every render while it is open.
 import { S } from "./state.js";
-import { $, LOC, T, api, esc, pname } from "./core.js";
+import { $, LOC, T, api, esc, finite, pname } from "./core.js";
 import { cacheHit, hitText, num } from "./actions.js";
 import { setHTML } from "./render.js";
 
@@ -61,7 +61,7 @@ export async function loadDaily(force) {
   if (S.tab === "stats" && daily.key !== dKey()) loadDaily();  // период или проект сменили, пока шла загрузка
 }
 
-const sumOf = o => Object.values(o || {}).reduce((a, b) => a + (b || 0), 0);
+const sumOf = o => Object.values(o || {}).reduce((a, b) => a + finite(b), 0);
 const dateOf = d => new Date(d + "T12:00:00");
 const noDot = s => s.replace(/\.$/, "");
 function dayLong(d) { return dateOf(d).toLocaleDateString(LOC(), { weekday: "short", day: "numeric", month: "long" }); }
@@ -78,7 +78,7 @@ function usd(v) { return v >= 1000 ? "$" + compact(v) : v >= 100 ? "$" + v.toFix
 const dec = v => T(v.toFixed(1).replace(".", ","), v.toFixed(1));
 // часы как в макете: меньше часа — минуты, иначе часы с одним знаком, без дней
 function hrs(h) {
-  if (h == null) return "—";
+  if (!Number.isFinite(h)) return "—";
   return h < 1 ? Math.round(h * 60) + T(" мин", " min") : dec(h) + T(" ч", " h");
 }
 
@@ -148,7 +148,7 @@ function stagesCard(projects) {
   const by = {};
   for (const p of projects) for (const st of (p.stats && p.stats.stages) || []) {
     const a = by[st.state] || (by[st.state] = { w: 0, sum: 0 });
-    a.w += st.tasks || 0; a.sum += (st.median || 0) * (st.tasks || 0);
+    a.w += finite(st.tasks); a.sum += finite(st.median) * finite(st.tasks);
   }
   const head = `<div class="dch"><h2>${T("Где задачи проводят время", "Where tasks spend their time")}</h2>`
     + `<span class="dsub dr">${T("медиана на задачу · за 30 дней", "median per task · last 30 days")}</span></div>`;
@@ -174,7 +174,7 @@ function stagesCard(projects) {
 // таблица «По проектам» из p.stats (задачи за 30 дней)
 function projectsTable(projects) {
   // как в макете: проекты с большим числом задач сверху
-  const list = projects.filter(p => p.stats && p.stats.tasks).sort((a, b) => b.stats.tasks - a.stats.tasks);
+  const list = projects.filter(p => p.stats && finite(p.stats.tasks)).sort((a, b) => b.stats.tasks - a.stats.tasks);
   if (!list.length) return "";
   const th = (ru, en, tipRu, tipEn) => `<th${tipRu ? ` title="${esc(T(tipRu, tipEn))}"` : ""}>${T(ru, en)}</th>`;
   const head = `<tr>${th("Проект", "Project")}${th("Задач", "Tasks")}${th("Выполнено", "Done")}${th("Снято", "Cancelled")}${th("Идут", "Running")}`
@@ -183,16 +183,16 @@ function projectsTable(projects) {
     + th("Раунды ревью", "Review rounds", "Раундов ревью до одобрения в среднем", "Review rounds before approval on average")
     + th("Цена задачи", "Task cost", "Медиана цены выполненной задачи", "The median cost of a done task") + th("Всего", "Total") + `</tr>`;
   const body = list.map(p => {
-    const s = p.stats, h = s.human || {}, asked = h.tasks || 0, hr = s.hours || {}, c = s.cost || {}, rd = s.rounds || {};
+    const s = p.stats, h = s.human || {}, asked = finite(h.tasks), hr = s.hours || {}, c = s.cost || {}, rd = s.rounds || {};
     const pct = Math.floor(asked * 100 / s.tasks);
     const why = asked ? T(`Всего ${h.times} раз: `, `${h.times} times in all: `) + (h.codes || []).map(x => `${x.n} — ${x.label}`).join(" · ") : T("ни разу", "never");
-    const total = c.total || 0;
-    return `<tr><td class="pk">${esc(pname(p))}</td><td>${s.tasks}</td><td>${s.finished}</td>`
-      + `<td class="${s.cancelled ? "bad" : "none"}">${s.cancelled || "—"}</td><td>${s.active}</td>`
+    const total = finite(c.total), gone = finite(s.cancelled);
+    return `<tr><td class="pk">${esc(pname(p))}</td><td>${s.tasks}</td><td>${finite(s.finished)}</td>`
+      + `<td class="${gone ? "bad" : "none"}">${gone || "—"}</td><td>${finite(s.active)}</td>`
       + `<td title="${esc(why)}"${asked / s.tasks > 0.3 ? ' class="warn"' : ""}>${asked ? T(`${asked} из ${s.tasks} · ${pct}%`, `${asked} of ${s.tasks} · ${pct}%`) : "—"}</td>`
       + `<td>${hr.tasks ? esc(`${hrs(hr.median)} (${hrs(hr.p90)})`) : "—"}</td>`
-      + `<td>${rd.average != null ? dec(rd.average) : "—"}</td>`
-      + `<td>${c.median != null ? "$" + Number(c.median).toFixed(2) : "—"}</td>`
+      + `<td>${Number.isFinite(rd.average) ? dec(rd.average) : "—"}</td>`
+      + `<td>${Number.isFinite(c.median) ? "$" + c.median.toFixed(2) : "—"}</td>`
       + `<td class="tot">${"$" + (total >= 100 ? total.toFixed(0) : total.toFixed(2))}</td></tr>`;
   }).join("");
   return `<h2 id="dprojsttl">${T("По проектам", "By project")} <span>${T("· задачи за 30 дней", "· tasks of the last 30 days")}</span></h2>`
@@ -216,15 +216,15 @@ export function renderDaily() {
   const rows = (d && d.rows) || [];
   const cost = rows.reduce((s, r) => s + sumOf(r.cost), 0);
   const toks = rows.reduce((s, r) => s + sumOf(r.tokens), 0);
-  const made = rows.reduce((s, r) => s + (r.created || 0), 0), done = rows.reduce((s, r) => s + (r.finished || 0), 0);
-  const gone = rows.reduce((s, r) => s + (r.cancelled || 0), 0);
+  const made = rows.reduce((s, r) => s + finite(r.created), 0), done = rows.reduce((s, r) => s + finite(r.finished), 0);
+  const gone = rows.reduce((s, r) => s + finite(r.cancelled), 0);
   const active = rows.filter(r => sumOf(r.cost) > 0).length;
   const cacheOver = key => {
     const sum = { input: 0, cache_read: 0, cache_write: 0 };
-    for (const r of rows) for (const k in sum) sum[k] += (r[key] && r[key][k]) || 0;
+    for (const r of rows) for (const k in sum) sum[k] += finite(r[key] && r[key][k]);
     return sum;
   };
-  const linesOf = r => r.lines || { added: 0, deleted: 0, prs: 0 };
+  const linesOf = r => { const l = r.lines || {}; return { added: finite(l.added), deleted: finite(l.deleted), prs: finite(l.prs) }; };
   const added = rows.reduce((s, r) => s + linesOf(r).added, 0), deleted = rows.reduce((s, r) => s + linesOf(r).deleted, 0);
   const merges = rows.reduce((s, r) => s + linesOf(r).prs, 0);
   const tile = (lbl, val, sub, cls, tip) => `<div class="dtile"${tip ? ` title="${esc(tip)}"` : ""}><span class="lbl">${esc(lbl)}</span>`
@@ -246,16 +246,16 @@ export function renderDaily() {
       T("Из смерженных PR задач", "From the merged PRs of tasks")),
   ].join(""));
   const periodNote = T(`последние ${days} дней`, `last ${days} days`);
-  const tasks = chart("tasks", rows, { title: T("Задачи по дням", "Tasks by day"), note: periodNote, series: TASK_SERIES, get: (r, k) => r[k] || 0,
+  const tasks = chart("tasks", rows, { title: T("Задачи по дням", "Tasks by day"), note: periodNote, series: TASK_SERIES, get: (r, k) => finite(r[k]),
     stacked: false, fmt: v => String(v || 0), short: String, h: 170, empty: true, legendRight: true });
   const row3 = [
-    chart("cost", rows, { title: T("Цена по дням", "Cost by day"), note: "$", series: ROLES, get: (r, k) => (r.cost || {})[k] || 0,
+    chart("cost", rows, { title: T("Цена по дням", "Cost by day"), note: "$", series: ROLES, get: (r, k) => finite((r.cost || {})[k]),
       stacked: true, fmt: v => usd(v || 0), short: v => "$" + compact(v) }),
-    chart("tokens", rows, { title: T("Токены по дням", "Tokens by day"), series: ROLES, get: (r, k) => (r.tokens || {})[k] || 0,
+    chart("tokens", rows, { title: T("Токены по дням", "Tokens by day"), series: ROLES, get: (r, k) => finite((r.tokens || {})[k]),
       stacked: true, fmt: v => compact(v || 0), short: compact }),
     // среднее на задачу: токены закончившихся в этот день задач / их число; без закончившихся столбика нет
     chart("tpt", rows, { title: T("Токены на задачу", "Tokens per task"), note: T("закончившиеся в этот день", "finished that day"),
-      series: ROLES.filter(s => s[0] !== "coordinator"), get: (r, k) => r.finished > 0 ? ((r.finished_tokens || {})[k] || 0) / r.finished : 0,
+      series: ROLES.filter(s => s[0] !== "coordinator"), get: (r, k) => finite(r.finished) > 0 ? finite((r.finished_tokens || {})[k]) / r.finished : 0,
       stacked: true, fmt: v => compact(v || 0), short: compact,
       extra: r => [String(r.finished || 0), T("задач закончено", "tasks finished"), null, ""] }),
   ];
@@ -264,7 +264,7 @@ export function renderDaily() {
     chart("cache", rows, { title: T("Попадание в кэш по дням", "Cache hit rate by day"), note: "%", series: CACHE_SERIES, get: (r, k) => cacheHit(r[k]),
       stacked: false, max: 100, fmt: v => v == null ? "—" : Math.round(v) + "%", short: v => String(Math.round(v)), legendRight: true }),
     chart("lines", rows, { title: T("Строки кода по дням", "Lines of code by day"), note: T("в смерженных PR", "in merged PRs"), series: LINE_SERIES,
-      get: (r, k) => linesOf(r)[k] || 0, stacked: false, fmt: v => num(v || 0), short: compact, legendRight: true }),
+      get: (r, k) => linesOf(r)[k], stacked: false, fmt: v => num(v || 0), short: compact, legendRight: true }),
   ];
   const chartsHtml = `<div class="drow d32">${tasks}${stagesCard(shown)}</div>`
     + `<div class="drow d3">${row3.join("")}</div><div class="drow d2">${row2.join("")}</div>`;
@@ -279,8 +279,8 @@ export function renderDaily() {
   const head = [T("День", "Day"), ...TASK_SERIES.map(s => s[2]()), ...ROLES.map(s => s[2]() + ", $"), T("Цена, $", "Cost, $"), T("Токены", "Tokens"), T("Кэш, %", "Cache hit %"),
     T("Кэш Claude, %", "Claude cache hit %"), T("Кэш ревьюера, %", "Reviewer cache hit %"), T("Строк +", "Lines +"), T("Строк −", "Lines −")];
   setHTML($("dtable"), `<table class="st sm"><thead><tr>${head.map(h => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>`
-    + rows.slice().reverse().map(r => `<tr><td>${esc(dayLong(r.date))}</td>${TASK_SERIES.map(s => `<td>${r[s[0]] || 0}</td>`).join("")}`
-      + ROLES.map(s => `<td>${((r.cost || {})[s[0]] || 0).toFixed(2)}</td>`).join("")
+    + rows.slice().reverse().map(r => `<tr><td>${esc(dayLong(r.date))}</td>${TASK_SERIES.map(s => `<td>${finite(r[s[0]])}</td>`).join("")}`
+      + ROLES.map(s => `<td>${finite((r.cost || {})[s[0]]).toFixed(2)}</td>`).join("")
       + `<td><b>${sumOf(r.cost).toFixed(2)}</b></td><td>${num(sumOf(r.tokens))}</td><td>${hitText(r.cache)}</td>${CACHE_SERIES.map(s => `<td>${hitText(r[s[0]])}</td>`).join("")}`
       + `<td>${num(linesOf(r).added)}</td><td>${num(linesOf(r).deleted)}</td></tr>`).join("") + `</tbody></table>`);
   const note = T("Цена — оценка по тарифам API Anthropic для сессий Claude и цена от самого opencode для ревьюера; на подписке вы платите не за токены. "

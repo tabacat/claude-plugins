@@ -175,6 +175,42 @@ public sealed class LocalActionsTests() : LocalCase("en"), IDisposable
         Assert.Equal((project.Root, Remote), (Assert.Single(_calls).Store!.Root, Assert.Single(_calls).Origin));
     }
 
+    [Theory]
+    [InlineData("\"..\"")]
+    [InlineData("\".\"")]
+    [InlineData("\"../a\"")]
+    [InlineData("\"a/b\"")]
+    [InlineData("\"a\\\\b\"")]
+    [InlineData("\"c:a\"")]
+    [InlineData("\"a\\nb\"")]
+    [InlineData("5")]
+    [InlineData("[\"a\"]")]
+    public void Remote_call_with_an_id_that_is_not_one_name_does_not_run(string id)
+    {
+        var key = PanelLinks.ProjectKey(AddProject().Root);
+
+        AssertError(Actions("retry").Run(Body($$"""{"action": "retry", "project": "{{key}}", "id": {{id}}}"""), "remote:bob"),
+            400, "bad_command");
+
+        Assert.Empty(_calls);
+    }
+
+    [Theory]
+    [InlineData("\"add-a-theme\"")]
+    [InlineData("\"Old_task.v2\"")]
+    [InlineData("\"a-task-with-a-name-that-is-longer-than-the-forty-eight-characters-of-today\"")]
+    [InlineData("null")]
+    [InlineData("\"\"")]
+    public void Remote_call_with_the_id_of_an_older_task_or_without_one_runs(string id)
+    {
+        var key = PanelLinks.ProjectKey(AddProject().Root);
+
+        var reply = Actions("retry").Run(Body($$"""{"action": "retry", "project": "{{key}}", "id": {{id}}}"""), "remote:bob");
+
+        Assert.Equal(200, reply.Status);
+        Assert.Single(_calls);
+    }
+
     [Fact]
     public void Remote_call_is_refused_for_a_closed_or_uninitialized_project()
     {

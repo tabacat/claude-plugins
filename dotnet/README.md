@@ -205,10 +205,11 @@ Every node request carries `X-Aiflow-Protocol: 1`; without it, or with another v
   expired or revoked token gets `401 {"error":"invalid_token"}` with `WWW-Authenticate: Bearer`.
   The server stores only SHA-256 of tokens; revoking a node deletes all its tokens at once.
 - Rate limits (fixed window of one minute, `429 rate_limited` with `Retry-After`): per client IP —
-  challenge 30, enroll 10, token 20; per `node_id` — challenge 6, enroll 3, token 6. Bodies are capped at 16 KB.
+  challenge 30, enroll 10, token 20; per `node_id` and client IP together — challenge 6, enroll 3, token 6. Bodies
+  are capped at 16 KB.
 - A background service deletes expired tokens and pending requests older than 24 hours every 5 minutes.
 - Audit actions: `node.enroll`, `node.enroll_expired`, `node.approve`, `node.revoke`, `node.auth_failed`,
-  `node.rate_limited` (once per limit and window).
+  `node.rate_limited` (once per limit, node, client IP and window).
 - Every authenticated node request updates the node's `last_seen` (at most once per 10 s).
 
 ### Snapshots
@@ -233,7 +234,10 @@ at once when a user issues a command for the node. One answer has at most 20 com
   delivered.
 - The node answers `POST /node/v1/commands/{id}/result` (body ≤ 1 MB): `ok: true` → `done`, `ok: false` →
   `failed` (`error: "expired"` → `expired`). The first result wins; a result for an expired command is only
-  written to the audit log.
+  written to the audit log. The node cleans the result (`data` and `error`) directly before it sends it, with the
+  rules of the snapshot: the folders of its projects become `<project>`, the home folder `~`, tokens and commands of
+  the machine are left out.
+- `task`, when given, is one task folder name; another value gets `bad_command` from the node.
 - Commands live in memory signals of one process: run one server instance.
 - The cleanup service expires overdue commands and deletes final commands older than 7 days.
 
@@ -409,8 +413,12 @@ not on a plain `http://` local run.
 
 - Sign-in: OIDC authorization code with PKCE (`S256`), callback `/signin-oidc`. Claims come from the ID token and the
   userinfo endpoint; tokens are not stored. The session is the cookie `__Host-aiflow` (`HttpOnly`, `Secure`,
-  `SameSite=Lax`), 12 hours with sliding renewal. Group membership is read at sign-in only: a user removed from the
-  group in Authelia keeps access until the session ends.
+  `SameSite=Lax`). It lasts 30 days from the sign-in, also after the browser is closed, and then ends whatever the
+  activity: the next sign-in reads the groups again. Group membership is read at sign-in only: a user removed from
+  the group in Authelia keeps access until the session ends, at most 30 days. A change of `Oidc__AllowedGroups`
+  applies at once to every session.
+- To end all sessions at once: stop the hub, delete the folder `<DataDir>/keys` (`/data/keys` in the image) and start
+  the hub again. Every user signs in once more; nodes are not affected.
 - Access: policy `user` — signed in and at least one group from `Oidc__AllowedGroups`. On `/api/*` without a session:
   `401 {"error":"unauthorized"}` (no redirect); without an allowed group: `403 {"error":"forbidden"}`. Pages without a
   session redirect to Authelia; without a group they answer `403`.
@@ -428,9 +436,16 @@ not on a plain `http://` local run.
 | `GET /api/nodes` | `{"nodes": [{"id", "fingerprint", "name", "status", "created_at", "approved_at", "approved_by", "last_seen", "online", "plugin_version"}]}`; `fingerprint` = first 20 characters of `id` in groups of 4. Order: pending, approved, revoked, then name. Expired pending requests are not listed. |
 | `POST /api/nodes/{id}/approve` · `/revoke` · `/rename` `{"name"}` | `200` with the node. `404 not_found` (unknown or expired); `409 conflict` (approve: not pending; revoke: already revoked); rename: name trimmed, 1–64 characters, no control characters, else `400 bad_request`. A revoked node's tokens are deleted at once. Audit: `node.approve`, `node.revoke` (`{node_id, name}`), `node.rename` (`{node_id, from, to}`) with the user and IP. |
 | `GET /api/state` | `{"version", "lang", "service": true, "now", "projects": [...]}`: the projects of every approved node with a snapshot, `key` = `<node_id>/<project_key>`, each with `node: {"id", "name", "online", "last_seen", "plugin_version", "snapshot_at"}`; `online` = seen within 90 s. An offline node keeps its last snapshot. |
-| `POST /api/action` `{"project": "<node_id>/<key>", "action", "id", "value", "later"}` | Only the actions `tick, pause, resume, retry, approve, undo, cancel, hold, unhold, amend, after, set_description, set_explorer, set_reviewer_model, enqueue, get_settings` (the remote actions of the registry that the node protocol v1 carries); others: `400 local_only`. `enqueue` needs `value.title` and `value.text`. Unknown node or project: `404 unknown_project`. Waits up to 15 s for the node: `200` with the node's data, `400 {"error": "<node error>"}`, or `202 {"queued": true, "command": "<id>"}`. Body ≤ 64 KB. |
+| `POST /api/action` `{"project": "<node_id>/<key>", "action", "id", "value", "later"}` | Only the actions `tick, pause, resume, retry, approve, undo, cancel, cancel_preview, hold, unhold, amend, after, set_description, set_explorer, set_reviewer_model, enqueue, get_settings, get_project_config, set_project_config, goal_rounds` (the remote actions of the registry that the node protocol v1 carries); others: `400 local_only`. `enqueue` needs `value.title` and `value.text`. Unknown node or project: `404 unknown_project`. Waits up to 15 s for the node: `200` with the node's data, `400 {"error": "<node error>"}`, or `202 {"queued": true, "command": "<id>"}`. Body ≤ 64 KB. |
 | `GET /api/commands/{id}` | `{"id", "status", "project", "action", "task", "created_at", "expires_at", "delivered_at", "issued_by", "result"}`; `result` is `{"ok", "data", "error"}` or `null`. |
 | `GET /api/settings?project=<node_id>/<key>` | `get_settings` through the node, answered like `POST /api/action`. `test_command` and `worktree_setup` are always removed. |
+
+Some options of a project are changed only on its machine, in the local panel or in `.aiflow/config.json`. They are the
+commands that run there and the rules of approval and merge: `protected_paths`, `plan_check`, `goal_auto_approve`,
+`review_identity`, `nit_rounds`, `max_diff_chars`, `review_shared_files`, `require_ci`, `ci_appear_minutes`,
+`watch_integration`, `wait_workflows`, `labels.*`, `base_branch`, `gh_account`, `permission_mode`. `get_project_config`
+does not send them to the hub. A `set_project_config` that sets or resets one of them is refused by the node as a whole:
+`400` with the option in `fields`, and nothing is written.
 
 Errors of the user API: `{"error": "<code>", "message": "<text>"}`.
 

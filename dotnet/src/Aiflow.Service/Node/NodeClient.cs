@@ -476,7 +476,9 @@ public sealed class NodeClient : INodeClient
             Remember(id, result);
         }
 
-        var (code, data) = Authed(ident, "POST", $"/node/v1/commands/{id}/result", result.DeepClone());
+        // cleaned here, not in Execute: a result stored by an earlier version goes out by the same rule
+        var clean = RemoteState.Sanitize(result, _stores().Select(s => s.Value.Root));
+        var (code, data) = Authed(ident, "POST", $"/node/v1/commands/{id}/result", clean);
         if (code is not (200 or 202 or 204))
         {
             throw new AiflowError(NodeHttp.ErrorText(code, data));

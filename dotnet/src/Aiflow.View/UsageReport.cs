@@ -69,14 +69,15 @@ public static class UsageReport
 
         void Session(Dictionary<string, Acc> byModel, string? sessionId, Func<string, Acc> make)
         {
-            foreach (var (mid, (model, usage, at)) in Transcripts.SessionMessages(sessionId, logsSince, clock))
+            foreach (var (mid, message) in Transcripts.SessionMessages(sessionId, logsSince, clock))
             {
-                if (!Inside(at) || !seen.Add(mid))
+                if (!Inside(message.At) || !seen.Add(mid))
                 {
                     continue;
                 }
 
-                var u = Transcripts.MessageUsage(usage);
+                var model = message.Model;
+                var u = message.Usage();
                 var cost = Prices.UsageCost(model, u, prices);
                 if (cost is null)
                 {

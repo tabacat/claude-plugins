@@ -34,7 +34,14 @@ public static partial class RemoteState
     /// (null: this user's).
     /// </summary>
     public static JsonNode? Sanitize(JsonNode? value, string? root = null, string? home = null) =>
-        Clean(value, PathRules(root, home ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
+        Sanitize(value, root is null ? [] : new[] { root }, home);
+
+    /// <summary>
+    /// The same for a value that can name several projects (the result of a command): each of <paramref name="roots"/> →
+    /// <c>&lt;project&gt;</c>, the longest path first, so that a project inside the folder of another one is replaced whole.
+    /// </summary>
+    public static JsonNode? Sanitize(JsonNode? value, IEnumerable<string> roots, string? home = null) =>
+        Clean(value, PathRules(roots, home ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
 
     /// <summary>
     /// <c>remote_projects</c>: the projects the server sees, cleaned: all but the initialized ones with
@@ -75,10 +82,10 @@ public static partial class RemoteState
     public static string Zulu(DateTimeOffset t) => t.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
 
     /// <summary><c>_path_re</c>: the replacements of the paths, the longest first; case-insensitive on Windows.</summary>
-    private static List<(Regex Rx, string Replacement)> PathRules(string? root, string home)
+    private static List<(Regex Rx, string Replacement)> PathRules(IEnumerable<string> roots, string home)
     {
         var pairs = new List<(string Text, string Replacement)>();
-        if (root is not null)
+        foreach (var root in roots)
         {
             pairs.Add((root, "<project>"));
             pairs.Add((root.Replace('\\', '/'), "<project>"));

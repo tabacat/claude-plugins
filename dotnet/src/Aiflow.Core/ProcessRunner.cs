@@ -43,9 +43,12 @@ public static class ProcessRunner
     /// </summary>
     public static Func<string, bool>? Refuse { get; set; }
 
+    /// <summary>How long a program that ended may keep its output open (a background child holds it) before the call returns.</summary>
+    private static readonly TimeSpan OutputGrace = TimeSpan.FromSeconds(5);
+
     /// <summary>
-    /// <c>run_tree</c>: runs <paramref name="cmd"/> and waits; past <paramref name="timeoutSeconds"/> the whole
-    /// process tree is killed and <see cref="RunTimeoutException"/> is thrown. A program that is not found throws
+    /// <c>run_tree</c>: runs <paramref name="cmd"/> and waits; past <paramref name="timeoutSeconds"/> (the input counts
+    /// too) the whole process tree is killed and <see cref="RunTimeoutException"/> is thrown. A program that is not found throws
     /// <see cref="FileNotFoundException"/>. <paramref name="env"/>, when given, is the whole environment of the program.
     /// Output is UTF-8 text with <c>\n</c> line ends; no console window opens on Windows. A <c>gh</c> call in a project
     /// with <c>gh_account</c> runs as that account (<see cref="GhAccount.Env"/>); when the account is not signed in,
@@ -123,33 +126,24 @@ public static class ProcessRunner
 
         using (process)
         {
-            var stdout = ReadBytes(process.StandardOutput.BaseStream);
-            var stderr = process.StandardError.ReadToEndAsync();
-            try
-            {
-                if (input is not null)
-                {
-                    process.StandardInput.Write(input);
-                }
-
-                process.StandardInput.Close();
-            }
-            catch (IOException)
-            {
-                // the program exited without reading its input
-            }
-
-            if (!process.WaitForExit(TimeSpan.FromSeconds(timeoutSeconds)))
+            // one deadline for the input, the run and the output: each of them can be held up by the program
+            var watch = Stopwatch.StartNew();
+            var stdout = new PipeOutput(process.StandardOutput.BaseStream);
+            var stderr = new PipeOutput(process.StandardError.BaseStream);
+            WriteInput(process.StandardInput, input);
+            var left = TimeSpan.FromSeconds(timeoutSeconds) - watch.Elapsed;
+            if (!process.WaitForExit(left > TimeSpan.Zero ? left : TimeSpan.Zero))
             {
                 KillTree(process);
-                Task.WaitAll([stdout, stderr], TimeSpan.FromSeconds(10)); // take the rest of the output
+                WaitForEnd(TimeSpan.FromSeconds(10), stdout, stderr); // the killed tree closes its output
                 throw new RunTimeoutException(cmd, timeoutSeconds);
             }
 
-            process.WaitForExit();
-            var bytes = stdout.Result;
-            using var reader = new StreamReader(new MemoryStream(bytes), new UTF8Encoding(false));
-            return new ProcessResult(cmd, process.ExitCode, Text(reader.ReadToEnd()), Text(stderr.Result)) { StdoutBytes = bytes };
+            // A background child of the program can keep the output open for hours: what came until now is the output of
+            // the program. The child is not killed, some programs start one on purpose.
+            WaitForEnd(OutputGrace, stdout, stderr);
+            var bytes = stdout.Bytes();
+            return new ProcessResult(cmd, process.ExitCode, Text(Decode(bytes)), Text(Decode(stderr.Bytes()))) { StdoutBytes = bytes };
         }
     }
 
@@ -275,17 +269,103 @@ public static class ProcessRunner
         {
             process.Kill(entireProcessTree: true);
         }
-        catch (Exception e) when (e is InvalidOperationException or Win32Exception or NotSupportedException)
+        catch (Exception e) when (e is InvalidOperationException or Win32Exception or NotSupportedException or AggregateException)
         {
-            // already exited, or not ours to kill
+            // already exited, or not ours to kill (AggregateException: a part of the tree)
         }
     }
 
-    private static async Task<byte[]> ReadBytes(Stream stream)
+    // The input goes from its own thread: a program that does not read it would hold the caller at a full pipe.
+    private static void WriteInput(StreamWriter stdin, string? input)
     {
-        using var all = new MemoryStream();
-        await stream.CopyToAsync(all).ConfigureAwait(false);
-        return all.ToArray();
+        void Write()
+        {
+            try
+            {
+                if (input is not null)
+                {
+                    stdin.Write(input);
+                }
+
+                stdin.Close();
+            }
+            catch (Exception e) when (e is IOException or ObjectDisposedException)
+            {
+                // the program exited without reading its input
+            }
+        }
+
+        if (string.IsNullOrEmpty(input))
+        {
+            Write();
+            return;
+        }
+
+        new Thread(Write) { IsBackground = true, Name = "aiflow-run-stdin" }.Start();
+    }
+
+    private static void WaitForEnd(TimeSpan limit, params ReadOnlySpan<PipeOutput> outputs)
+    {
+        var watch = Stopwatch.StartNew();
+        foreach (var output in outputs)
+        {
+            var left = limit - watch.Elapsed;
+            output.WaitForEnd(left > TimeSpan.Zero ? left : TimeSpan.Zero);
+        }
+    }
+
+    private static string Decode(byte[] bytes)
+    {
+        using var reader = new StreamReader(new MemoryStream(bytes), new UTF8Encoding(false));
+        return reader.ReadToEnd();
+    }
+
+    /// <summary>
+    /// One output of a program, read on its own thread (a busy thread pool must not cost the output), with what was read
+    /// until now at any time. The thread ends with the last process that holds the pipe.
+    /// </summary>
+    private sealed class PipeOutput
+    {
+        private readonly MemoryStream _all = new();
+        private readonly Thread _thread;
+
+        public PipeOutput(Stream stream)
+        {
+            _thread = new Thread(() => Read(stream)) { IsBackground = true, Name = "aiflow-run-output" };
+            _thread.Start();
+        }
+
+        public void WaitForEnd(TimeSpan limit) => _thread.Join(limit);
+
+        public byte[] Bytes()
+        {
+            lock (_all)
+            {
+                return _all.ToArray();
+            }
+        }
+
+        private void Read(Stream stream)
+        {
+            var buffer = new byte[16 * 1024];
+            try
+            {
+                using (stream)
+                {
+                    while (stream.Read(buffer) is var n and > 0)
+                    {
+                        lock (_all)
+                        {
+                            _all.Write(buffer, 0, n);
+                        }
+                    }
+                }
+            }
+            catch (Exception e) when (e is IOException or ObjectDisposedException)
+            {
+                // a broken pipe is the end of the output
+            }
+        }
     }
 
     private static bool IsRefused(string program) => Refuse?.Invoke(program) == true;

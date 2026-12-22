@@ -881,6 +881,54 @@ public sealed class PanelActionsTests : PanelCase
         }
     }
 
+    [Theory]
+    [InlineData("a..b")]
+    [InlineData("-x")]
+    [InlineData("main.lock")]
+    [InlineData("a b")]
+    public void Add_refuses_a_base_branch_that_git_does_not_accept(string branch)
+    {
+        var fresh = Folder(git: true);
+        var ready = Folder(git: true);
+        try
+        {
+            var store = new Store(ready, Clock);
+            Directory.CreateDirectory(store.Runs);
+            PyJson.Write(Path.Combine(store.Runs, "config.json"), Settings.DefaultConfig());
+            var registered = new List<string>();
+
+            Assert.Equal(400, AddProject(ServicePanel(registered), fresh, branch).Status);
+            Assert.Equal(400, AddProject(ServicePanel(registered), ready, branch).Status);
+
+            Assert.False(Directory.Exists(Path.Combine(fresh, ".aiflow")));
+            Assert.Equal("master", Py.Str(store.Config()["base_branch"]));
+            Assert.Empty(registered);
+        }
+        finally
+        {
+            Drop(fresh);
+            Drop(ready);
+        }
+    }
+
+    [Fact]
+    public void Setup_refuses_a_base_branch_that_git_does_not_accept_before_it_writes()
+    {
+        var repo = Folder(git: true);
+        try
+        {
+            var tools = new SetupTools(Seams.Run, null, _ => null, Seams.Gh);
+
+            Assert.Throws<AiflowError>(() => ProjectSetup.Init(repo, new Store(repo, Clock), tools, "a..b"));
+
+            Assert.False(Directory.Exists(Path.Combine(repo, ".aiflow")));
+        }
+        finally
+        {
+            Drop(repo);
+        }
+    }
+
     [Fact]
     public void Add_refuses_a_folder_without_git_a_registered_project_and_the_one_project_panel()
     {

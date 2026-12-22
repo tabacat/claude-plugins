@@ -32,9 +32,10 @@ public sealed class LocalActions(IReadOnlyDictionary<string, ActionHandler> hand
     /// <summary>
     /// <c>run</c>: the status and the JSON answer of the action in <paramref name="body"/>. An <paramref name="origin"/>
     /// other than <see cref="Panel"/> (<c>remote:&lt;user&gt;</c>, a command through the server) gets fixed, untranslated
-    /// codes: <c>bad_command</c> (400) for a body that is not an object or an unknown action, <c>local_only</c> (403) for
-    /// an action of this machine only, <c>unknown_project</c> (404) when the project is not named, not initialized or
-    /// closed to the server (<c>"remote": false</c>), also for an action that needs no project.
+    /// codes: <c>bad_command</c> (400) for a body that is not an object, an unknown action or an <c>id</c> that is not one
+    /// name (<see cref="TaskStates.IsTaskFolder"/>), <c>local_only</c> (403) for an action of this machine only,
+    /// <c>unknown_project</c> (404) when the project is not named, not initialized or closed to the server
+    /// (<c>"remote": false</c>), also for an action that needs no project.
     /// </summary>
     public (int Status, JsonObject Body) Run(JsonNode? body, string origin = Panel)
     {
@@ -54,6 +55,11 @@ public sealed class LocalActions(IReadOnlyDictionary<string, ActionHandler> hand
         if (remote && !entry!.RemoteOk)
         {
             return Error(403, "local_only");
+        }
+
+        if (remote && Py.Truthy(request["id"]) && !TaskStates.IsTaskFolder(Py.AsString(request["id"])))
+        {
+            return Error(400, "bad_command");
         }
 
         try
