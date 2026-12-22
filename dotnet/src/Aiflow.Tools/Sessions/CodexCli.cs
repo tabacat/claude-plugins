@@ -22,8 +22,6 @@ public sealed partial class CodexCli(string root, HostedSeams? seams = null) : H
 
     public override string Tool => CliCatalog.Codex;
 
-    protected override string Harness => HarnessName;
-
     /// <summary>The program of codex; null when it is not installed.</summary>
     protected override IReadOnlyList<string>? Program() => Seams.Which("codex") is { } exe ? ProgramOf(exe, Seams.Which) : null;
 
@@ -43,6 +41,7 @@ public sealed partial class CodexCli(string root, HostedSeams? seams = null) : H
         var thread = Thread(record);
         return new JsonObject
         {
+            ["harness"] = HarnessName,
             ["serve_argv"] = Strings([.. program, "app-server"]),
             ["cwd"] = cwd,
             ["env"] = TurnEnv(record),

@@ -16,15 +16,24 @@ Rules for a reader:
 - The tokens of a turn are the sum of its `usage` lines (the last line of each id); a turn counts after its `turn_end`.
 - A field that the reader does not know is ignored. A change that a reader of version 1 cannot ignore is version 2.
 
-## The launch and the agent servers
+## The launch
 
-The service writes `launch` into the record: `harness` picks the adapter of the holder (`opencode`, `codex`; a record
-without it is `opencode`), `serve_argv`, `cwd` and `env` start the agent's server, `version` is the full version text
-of the CLI for the errors. opencode runs `opencode serve` and speaks HTTP; codex runs `codex app-server` and speaks
-JSON-RPC on stdio (verified on codex-cli 0.179.0). `launch.codex.thread` holds the params of `thread/start` and
-`thread/resume` (the folder, the model, the sandbox, the approval policy, the developer instructions and `config`
-with typed values under dotted keys) and `launch.codex.turn` the extras of `turn/start` (`effort`); the holder passes
-them on unchanged.
+The service writes `launch` into the record, the holder reads it: `serve_argv`, `cwd` and `env` start the agent,
+`version` (when present) is the full version text of the CLI for the errors, and `harness` picks the adapter:
+
+- `opencode` (or no field): the holder starts `launch.serve_argv` (`opencode serve`) and talks to its HTTP server;
+  `launch.major` picks the adapter of opencode 2 or 1.
+- `codex`: `launch.serve_argv` is `codex app-server`, which speaks JSON-RPC on stdio (verified on codex-cli 0.179.0).
+  `launch.codex.thread` holds the params of `thread/start` and `thread/resume` (the folder, the model, the sandbox,
+  the approval policy, the developer instructions and `config` with typed values under dotted keys) and
+  `launch.codex.turn` the extras of `turn/start` (`effort`); the holder passes them on unchanged.
+- `antigravity`: `launch.serve_argv` is `agy --input-format stream-json --output-format stream-json …`. The holder
+  runs it as the session's own process and writes a message as one line `{"event": "user", "message": {"content":
+  "…"}}` on its stdin. After a restart of the holder, `--conversation <thread_id>` continues the conversation. agy
+  takes a message only between turns: a message during a turn waits for the end of the turn. agy reports cumulative
+  tokens per process; the holder keeps the last totals in `adapter_state.usage_base` of the record and writes the
+  difference as the `usage` of the turn. agy asks no questions (no `ask` events), and a tool call that its policy
+  refuses comes as a `system` event with `code: "soft_deny"`.
 
 How the codex adapter writes its events:
 
@@ -54,8 +63,9 @@ A named pipe (Windows) or a Unix socket `aiflow-holder-<sid>`, for the current u
 `{"ok": false, "error": "…"}`.
 
 1. `{"cmd": "hello", "protocol": 1, "token": "<holder.token>"}` first.
-2. `{"cmd": "send", "text": "…", "source": "queue" | "panel"}`: a message; during a turn the agent gets it in the turn.
+2. `{"cmd": "send", "text": "…", "source": "queue" | "panel"}`: a message; during a turn the agent gets it in the turn
+   (agy: after the turn; the `user` event is written when the message goes in).
 3. `{"cmd": "answer", "ask_id": "…", "reply": "once" | "always" | "reject" | ["<label>", …], "text": "…"}`.
 4. `{"cmd": "interrupt"}`: stops the turn; the session waits for the next message.
 5. `{"cmd": "status"}`: the state of the holder.
-6. `{"cmd": "close"}`: stops the agent's server and the holder.
+6. `{"cmd": "close"}`: stops the agent's server (agy: its process) and the holder.

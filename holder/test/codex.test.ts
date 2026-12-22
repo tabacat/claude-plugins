@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { itemEvent } from "../src/codex";
 import { adapterFor, runOnce } from "../src/holder";
+import type { Harness } from "../src/record";
 import { startStdio } from "../src/stdio";
 import { kinds, until } from "./fake";
 import { CodexLaunch, codexRig, fakeServer } from "./fakeCodex";
@@ -71,7 +72,7 @@ describe("codex session", () => {
 
   test("an unknown harness is a clear launch error", () => {
     const { server } = fakeServer();
-    expect(() => adapterFor({ ...CodexLaunch, harness: "gemini" }, server)).toThrow('the harness "gemini" is not supported');
+    expect(() => adapterFor({ ...CodexLaunch, harness: "gemini" as Harness }, server)).toThrow('the harness "gemini" is not supported');
   });
 
   test("complete items become parts; the user's own message and deltas are not logged", async () => {

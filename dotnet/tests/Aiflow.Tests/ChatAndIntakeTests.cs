@@ -90,25 +90,6 @@ public sealed class ChatAndIntakeTests : CliCase
     }
 
     [Fact]
-    public void SessionViewPrintsTheChunkedReplyOfAntigravityAndOpensItsConversation()
-    {
-        var agy = new FakeAgentCli(Aiflow.Core.CliTools.CliCatalog.Antigravity, Root) { Reply = "готово целиком" };
-        Hosted = agy.Seams;
-        var (sid, _) = agy.Cli.Launch(new Aiflow.Tools.Sessions.LaunchSpec { Name = "x", Prompt = "go" });
-
-        var (code, stdout, stderr) = Run("session-view", sid!);
-
-        Assert.Equal((0, string.Empty), (code, stderr));
-        Assert.Contains("готово целиком", stdout); // the chunks of one step make one message
-        var (argv, cwd, env) = Assert.Single(Attached);
-        var args = argv.ToList();
-        Assert.Equal("/fake/bin/agy", args[0]);
-        Assert.DoesNotContain("-p", args);
-        Assert.Equal($"thread-{sid}", args[args.IndexOf("--conversation") + 1]);
-        Assert.Equal((Root, sid), (cwd, env["AIFLOW_SESSION"]));
-    }
-
-    [Fact]
     public void SessionViewOfASessionWithoutAThreadSaysSoAndOpensNothing()
     {
         Hosted = new FakeCodex(Root).Seams;

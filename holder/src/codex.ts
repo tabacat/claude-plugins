@@ -132,12 +132,12 @@ export class Codex implements Adapter {
     this.sink = sink;
   }
 
-  async send(text: string, busy: boolean): Promise<void> {
+  async send(text: string, busy: boolean): Promise<"sent"> {
     const input = [{ type: "text", text, text_elements: [] }];
     if (busy && this.turnId) {
       try {
         await this.rpc.request("turn/steer", { threadId: this.thread, expectedTurnId: this.turnId, input });
-        return;
+        return "sent";
       } catch {
         // the turn has just ended: the message starts the next one
       }
@@ -148,6 +148,7 @@ export class Codex implements Adapter {
     if (id) {
       this.turnId = id;
     }
+    return "sent";
   }
 
   async interrupt(): Promise<void> {
@@ -201,7 +202,7 @@ export class Codex implements Adapter {
     }
   }
 
-  close(): void {
+  async close(): Promise<void> {
     this.cancelPending();
   }
 

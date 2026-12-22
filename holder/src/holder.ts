@@ -1,44 +1,48 @@
 import { randomBytes } from "node:crypto";
-import type { Adapter, Ask, Server, Sink } from "./adapter";
+import type { Adapter, Ask, Server, Sink, Source } from "./adapter";
+import { Antigravity } from "./antigravity";
 import { Channel, ChannelProtocol, type Command, type Reply, channelPath } from "./channel";
 import { Codex } from "./codex";
 import { type Event, EventLog } from "./events";
 import { Opencode1 } from "./opencode1";
 import { Opencode2 } from "./opencode2";
-import type { Launch, RecordStore, SessionRecord } from "./record";
+import { harnessOf, type Launch, type RecordStore, type SessionRecord } from "./record";
 import { startServer } from "./server";
 import { startStdio } from "./stdio";
 
 /** What the holder needs from the world; tests put fakes in. */
 export interface HolderDeps {
-  /** Starts the agent's server for this launch. */
-  startServer(launch: Launch): Promise<Server>;
-  /** The adapter for the harness version. */
-  adapter(launch: Launch, server: Server): Adapter;
+  /** Starts the agent's server for this launch; null for a harness whose adapter starts the agent itself. */
+  startServer(launch: Launch): Promise<Server | null>;
+  /** The adapter for the harness and its version; `state` is `adapter_state` of the record. */
+  adapter(launch: Launch, server: Server | null, state: Record<string, unknown>): Adapter;
   /** The channel address. */
   channelPath(sid: string): string;
   /** Called once when the holder has ended. */
   exit(code: number): void;
 }
 
-/** The agent of a launch: "opencode" when the launch names none. */
-export function harnessOf(launch: Launch): string {
-  return launch.harness || "opencode";
-}
-
 function unknownHarness(launch: Launch): Error {
-  return new Error(`the harness "${launch.harness}" is not supported by this aiflow-holder (supported: opencode, codex)`);
+  return new Error(`the harness "${launch.harness}" is not supported by this aiflow-holder (supported: opencode, codex, antigravity)`);
 }
 
 /** The adapter for `launch.harness` and `launch.major`; an unknown harness or major is a clear launch error. */
-export function adapterFor(launch: Launch, server: Server): Adapter {
-  switch (harnessOf(launch)) {
+export function adapterFor(launch: Launch, server: Server | null, state: Record<string, unknown> = {}): Adapter {
+  const harness = harnessOf(launch);
+  switch (harness) {
+    case "antigravity":
+      return new Antigravity(launch, state);
     case "codex":
-      return new Codex(launch, server);
     case "opencode":
       break;
     default:
       throw unknownHarness(launch);
+  }
+  if (!server) {
+    throw new Error(`${harness} needs its server`);
+  }
+  if (harness === "codex") {
+    return new Codex(launch, server);
   }
   switch (launch.major) {
     case 2:
@@ -50,16 +54,28 @@ export function adapterFor(launch: Launch, server: Server): Adapter {
   }
 }
 
-/** Starts the agent's server: codex app-server speaks on stdio, opencode serves HTTP. */
-export async function serverFor(launch: Launch): Promise<Server> {
+/** Starts the agent's server: codex app-server speaks on stdio, opencode serves HTTP; the antigravity adapter starts agy itself. */
+export async function serverFor(launch: Launch): Promise<Server | null> {
   switch (harnessOf(launch)) {
     case "codex":
       return startStdio(launch.serve_argv, launch.cwd, launch.env);
     case "opencode":
-      return startServer(launch.serve_argv, launch.cwd, launch.env, launch.major >= 2);
+      return startServer(launch.serve_argv, launch.cwd, launch.env, (launch.major ?? 0) >= 2);
+    case "antigravity":
+      return null;
     default:
       throw unknownHarness(launch);
   }
+}
+
+/** What the harness runs, for messages, with the full version of the CLI when the launch has it. */
+function agentName(launch: Launch | null): string {
+  if (!launch) {
+    return "the agent server";
+  }
+  const harness = harnessOf(launch);
+  const version = launch.version?.trim();
+  return `${harness === "antigravity" ? "agy" : `the ${harness} server`}${version ? ` (${version})` : ""}`;
 }
 
 export const defaultDeps: HolderDeps = {
@@ -69,10 +85,9 @@ export const defaultDeps: HolderDeps = {
   exit: (code) => process.exit(code),
 };
 
-/** The words of a server exit for the log and the record, with the full version of the CLI when the launch has it. */
+/** The words of an exit of the agent during a turn, for the log and the record. */
 function exitText(launch: Launch | null, code: number | null, tail: string): string {
-  const version = launch?.version?.trim();
-  return `the ${launch ? harnessOf(launch) : "agent"} server${version ? ` (${version})` : ""} exited (code ${code}) during the turn${tail ? `: ${tail.slice(-400)}` : ""}`;
+  return `${agentName(launch)} exited (code ${code}) during the turn${tail ? `: ${tail.slice(-400)}` : ""}`;
 }
 
 export interface OnceResult {
@@ -102,9 +117,15 @@ export async function runOnce(
   };
   let server: Server | null = null;
   let adapter: Adapter;
+  let running: Server;
   try {
     server = await deps.startServer(launch);
-    adapter = deps.adapter(launch, server);
+    adapter = deps.adapter(launch, server, {});
+    server = server ?? adapter.server ?? null;
+    if (!server) {
+      throw new Error("the adapter started no agent");
+    }
+    running = server;
     await adapter.open(null);
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
@@ -112,7 +133,6 @@ export async function runOnce(
     server?.kill();
     return { text: "", error };
   }
-  const running = server;
   log.turn += 1;
   write({ kind: "turn_start", model: launch.model ?? null, effort: launch.effort ?? launch.variant ?? null, agent: launch.agent ?? null });
   write({ kind: "user", text: prompt, source: "queue" });
@@ -135,19 +155,27 @@ export async function runOnce(
       },
       answered: () => {},
       reconnecting: (error) => process.stderr.write(`event stream: ${error}; reconnecting\n`),
+      turn: log.turn,
+      // one turn, no record: nothing to keep
+      thread: () => {},
+      state: () => {},
+      delivered: () => {},
+      process: () => {},
     });
     void running.exited.then(({ code, tail }) => resolve({ reason: "error", error: exitText(launch, code, tail) }));
   });
   let end: { reason: "stop" | "interrupted" | "error"; error?: string };
   try {
-    await adapter.send(prompt, false);
+    await adapter.send(prompt, false, "queue");
     end = await ended;
   } catch (e) {
     end = { reason: "error", error: `could not send the prompt: ${e instanceof Error ? e.message : String(e)}` };
   }
   write({ kind: "turn_end", reason: end.reason, ...(end.error ? { error: end.error } : {}) });
-  adapter.close();
-  running.kill();
+  await adapter.close().catch((e) => process.stderr.write(`close: ${String(e)}\n`));
+  if (!adapter.server) {
+    running.kill(); // an adapter that owns the agent's process has ended it in close
+  }
   const error = end.reason === "error" ? (end.error ?? "the turn failed") : end.reason === "interrupted" ? "the turn was interrupted" : null;
   return { text: last, error };
 }
@@ -195,9 +223,14 @@ export class Holder implements Sink {
     }
     this.launch = launch;
     try {
-      this.server = await this.deps.startServer(launch);
-      this.adapter = this.deps.adapter(launch, this.server);
-      const thread = await this.adapter.open(record.thread_id ?? null);
+      const started = await this.deps.startServer(launch);
+      this.server = started;
+      this.adapter = this.deps.adapter(launch, started, { ...(record.adapter_state ?? {}) });
+      this.server = started ?? this.adapter.server ?? null;
+      if (!this.server) {
+        throw new Error("the adapter started no agent");
+      }
+      const thread = (await this.adapter.open(record.thread_id ?? null)) ?? record.thread_id ?? null;
       const token = randomBytes(24).toString("base64url");
       const path = this.deps.channelPath(this.store.sid);
       this.channel = new Channel(path, token, (c) => this.command(c));
@@ -224,7 +257,7 @@ export class Holder implements Sink {
 
     const pending = record.pending_prompt;
     if (pending) {
-      const source = (record.pending_source as "queue" | "panel" | "answer" | null) ?? "queue";
+      const source = (record.pending_source as Source | null) ?? "queue";
       await this.save((r) => {
         r.pending_prompt = null;
         r.pending_source = null;
@@ -266,7 +299,7 @@ export class Holder implements Sink {
    * A user message: an answer while an ask waits (a question gets it as a custom answer, a permission is rejected
    * with it as the message), a message into the running turn, or a new turn.
    */
-  async send(text: string, source: "queue" | "panel" | "answer"): Promise<void> {
+  async send(text: string, source: Source): Promise<void> {
     const adapter = this.need();
     if (this.pendingAsk) {
       const ask = this.pendingAsk;
@@ -275,12 +308,19 @@ export class Holder implements Sink {
     }
     this.disarmIdle();
     const busy = this.inTurn;
-    if (!busy) {
-      this.beginTurn();
+    if (busy) {
+      // into the running turn, or queued by the adapter: then it is logged when the agent takes it (`delivered`)
+      if ((await adapter.send(text, busy, source)) === "sent") {
+        this.write({ kind: "user", text, source });
+      }
+      return;
     }
+    this.beginTurn();
     this.write({ kind: "user", text, source });
     try {
-      await adapter.send(text, busy);
+      if ((await adapter.send(text, busy, source)) === "queued") {
+        process.stderr.write("the adapter queued a message to an idle session\n");
+      }
     } catch (e) {
       if (!busy) {
         this.turnEnded("error", `could not send the prompt: ${e instanceof Error ? e.message : String(e)}`);
@@ -384,6 +424,39 @@ export class Holder implements Sink {
     process.stderr.write(`event stream: ${error}; reconnecting\n`);
   }
 
+  get turn(): number {
+    return this.log.turn;
+  }
+
+  thread(id: string): void {
+    void this.save((r) => {
+      r.thread_id = id;
+    });
+  }
+
+  state(patch: Record<string, unknown>): void {
+    void this.save((r) => {
+      r.adapter_state = { ...(r.adapter_state ?? {}), ...patch };
+    });
+  }
+
+  delivered(text: string, source: Source): void {
+    if (!this.inTurn) {
+      this.disarmIdle();
+      this.beginTurn();
+    }
+    this.write({ kind: "user", text, source });
+  }
+
+  process(pid: number): void {
+    if (this.ending) {
+      return;
+    }
+    void this.save((r) => {
+      r.server_pid = pid;
+    });
+  }
+
   // --- internals ---
 
   private beginTurn(): void {
@@ -457,7 +530,8 @@ export class Holder implements Sink {
     if (this.inTurn) {
       this.turnEnded("error", exitText(this.launch, code, tail));
     }
-    await this.end("server exited", true);
+    // an exit while idle loses nothing: the record stays idle and the next message starts a new holder
+    await this.end(`${agentName(this.launch)} exited (code ${code})`, true);
   }
 
   private async fail(error: string): Promise<void> {
@@ -488,9 +562,14 @@ export class Holder implements Sink {
       this.turnEnded("interrupted");
     }
     this.write({ kind: "system", code: "holder_end", text: why });
-    this.adapter?.close();
     this.channel?.close();
-    if (!serverGone) {
+    try {
+      // an adapter that owns the agent's process ends it here (agy: stdin closed, then a kill after a wait)
+      await this.adapter?.close();
+    } catch (e) {
+      process.stderr.write(`close: ${String(e)}\n`);
+    }
+    if (!serverGone && !this.adapter?.server) {
       this.server?.kill();
     }
     await this.save((r) => {

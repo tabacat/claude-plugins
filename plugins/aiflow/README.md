@@ -844,10 +844,10 @@ refused for them). The home coordinator follows `coordinator_tool` of the defaul
 CLI: a wake, stop, attach or removal uses that CLI even after the setting changes, so one task can mix CLIs (for
 example the planner on Codex, the worker on Claude Code); a new setting applies from the next new session.
 
-On opencode (2 or 1) and Codex a small program, `aiflow-holder`, holds the session: it runs its own
-`opencode serve` or `codex app-server`, writes every message, tool call and question into one event log and keeps
-working when the aiflow service restarts. An amendment to a working session goes into it at once (on Codex into
-the running turn). A question of the agent (a permission or a choice) puts the session in the state "waiting" until
+On opencode (2 or 1), Codex and Antigravity CLI a small program, `aiflow-holder`, holds the session: it runs its own
+`opencode serve`, `codex app-server` or `agy` process in stream-json mode, writes every message, tool call and
+question into one event log and keeps working when the aiflow service restarts. An amendment to a working session
+goes into it at once (on Codex into the running turn; Antigravity CLI: see below). A question of the agent (a permission or a choice) puts the session in the state "waiting" until
 it gets an answer, and the answer goes back into the same turn. A session without messages for
 `session_idle_minutes` (30 by default) closes; the next message opens it again on the same conversation. Outside
 the panel `aiflow session-events <sid> --follow` shows the session read-only.
@@ -868,17 +868,22 @@ Limitations on Codex:
 - Verified on codex-cli 0.179.0; the app-server of Codex is marked experimental. A Codex without it fails the session
   with its version and the error of the server.
 
-Qwen Code and Antigravity CLI run the same way, in aiflow's own host: the worktree, the wake at the end of a turn,
-the panel console (the running turn read-only, then the CLI's own conversation), the conversation and the usage in
-the panel. Nothing is written into your home folder.
+Qwen Code runs in aiflow's own host, not in the holder: the worktree, the wake at the end of a turn, the panel
+console (the running turn read-only, then the CLI's own conversation), the conversation and the usage in the panel.
+Antigravity CLI shares the worktree, the wake and the panel, but runs in the holder (above). Nothing is written into
+your home folder.
 - Qwen Code: a turn is `qwen -p … --output-format stream-json --approval-mode yolo`, the next one adds
   `--resume <session>`, the console runs `qwen --resume <session>`. The settings of the session (the aiflow hooks,
   the aiflow MCP server, the system settings of the machine kept) are a file of the session, given through
   `QWEN_CODE_SYSTEM_SETTINGS_PATH`; the rules are `QWEN.md` of the session folder, added to the CLI's own prompt.
   Qwen Code has no effort setting. Every mode runs without approvals (`yolo`).
-- Antigravity CLI (`agy`): a turn is `agy -p … --output-format stream-json`, the next one adds
-  `--conversation <id>`, the console runs `agy --conversation <id>`. `plan` runs as `--mode plan`, every other mode
-  with `--dangerously-skip-permissions`. The rules open the prompt of the first turn (long rules: the prompt names
+- Antigravity CLI (`agy` 1.1.1 or newer, with `--input-format stream-json`): the holder runs one
+  `agy --input-format stream-json --output-format stream-json` per session and sends each message on its input; a
+  new holder continues with `--conversation <id>`. Outside the panel `aiflow session-events <sid> --follow` shows
+  the session. `plan` runs as `--mode plan`, every other mode with `--dangerously-skip-permissions`: agy asks no
+  questions, and a call that its policy refuses shows as a notice in the conversation. agy takes a message only
+  between turns, so an amendment to a working session comes through the inbox hook (or the next message). A turn
+  that sends nothing for 20 minutes ends as failed. The rules open the first message (long rules: the message names
   their file). The aiflow hooks and MCP server are the group `aiflow` of `.agents/hooks.json` and
   `.agents/mcp_config.json` in the working folder: aiflow merges the group (your groups stay), adds both files to
   `.git/info/exclude` unless the project tracks them, and the hooks have no opinion outside an aiflow session.
