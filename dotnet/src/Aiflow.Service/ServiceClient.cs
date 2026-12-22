@@ -39,7 +39,7 @@ public sealed class ServiceClient
     public static string Home() => AiflowPaths.Home();
 
     /// <summary><c>norm</c>: the resolved path of a root.</summary>
-    public static string Norm(string root) => PyPath.Resolve(root);
+    public static string Norm(string root) => RealPath.Resolve(root);
 
     /// <summary><c>panel_url(info())</c>: the address of the running panel, or <c>""</c>.</summary>
     public string PanelUrl() => _panelUrl();
@@ -51,7 +51,7 @@ public sealed class ServiceClient
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var e in Entries())
         {
-            var root = Py.Str(e["root"]);
+            var root = JsonRead.Str(e["root"]);
             if (seen.Add(PanelLinks.ProjectKey(root)))
             {
                 output.Add(Norm(root));
@@ -65,7 +65,7 @@ public sealed class ServiceClient
     public bool Register(string root)
     {
         var key = PanelLinks.ProjectKey(root);
-        return EditRegistry(es => es.Any(e => PanelLinks.ProjectKey(Py.Str(e["root"])) == key)
+        return EditRegistry(es => es.Any(e => PanelLinks.ProjectKey(JsonRead.Str(e["root"])) == key)
             ? null
             : [.. es, new JsonObject { ["root"] = Norm(root), ["added_at"] = Time.Iso(_clock) }]);
     }
@@ -74,8 +74,8 @@ public sealed class ServiceClient
     public bool Forget(string root)
     {
         var key = PanelLinks.ProjectKey(root);
-        return EditRegistry(es => es.Any(e => PanelLinks.ProjectKey(Py.Str(e["root"])) == key)
-            ? [.. es.Where(e => PanelLinks.ProjectKey(Py.Str(e["root"])) != key)]
+        return EditRegistry(es => es.Any(e => PanelLinks.ProjectKey(JsonRead.Str(e["root"])) == key)
+            ? [.. es.Where(e => PanelLinks.ProjectKey(JsonRead.Str(e["root"])) != key)]
             : null);
     }
 
@@ -83,7 +83,7 @@ public sealed class ServiceClient
     public static JsonObject GlobalConfig()
     {
         var cfg = new JsonObject { ["ui_port"] = DefaultPort };
-        if (PyJson.Read(Path.Combine(Home(), "config.json")) is JsonObject file)
+        if (AiflowJson.Read(Path.Combine(Home(), "config.json")) is JsonObject file)
         {
             foreach (var (key, value) in file)
             {
@@ -230,7 +230,7 @@ public sealed class ServiceClient
         http.Timeout = TimeSpan.FromSeconds(30);
         using var request = new HttpRequestMessage(HttpMethod.Post, baseUrl.TrimEnd('/') + "/api/action")
         {
-            Content = new ByteArrayContent(Encoding.UTF8.GetBytes(PyJson.Dumps(body))),
+            Content = new ByteArrayContent(Encoding.UTF8.GetBytes(AiflowJson.Dumps(body))),
         };
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         request.Headers.Add("X-Aiflow-Token", PanelToken());
@@ -243,11 +243,11 @@ public sealed class ServiceClient
             {
                 data = TryObject(bytes) ?? [];
                 var code = (int)response.StatusCode;
-                return (false, Py.Truthy(data["error"]) ? Py.Str(data["error"])
+                return (false, JsonRead.Truthy(data["error"]) ? JsonRead.Str(data["error"])
                     : Lang.L($"панель ответила {code}", $"the panel answered {code}"), data);
             }
 
-            data = bytes.Length == 0 ? [] : PyJson.Parse(Encoding.UTF8.GetString(bytes)) as JsonObject ?? [];
+            data = bytes.Length == 0 ? [] : AiflowJson.Parse(Encoding.UTF8.GetString(bytes)) as JsonObject ?? [];
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException or System.Text.Json.JsonException
             or InvalidOperationException)
@@ -255,7 +255,7 @@ public sealed class ServiceClient
             return (false, Lang.L($"панель не отвечает: {e.Message}", $"the panel does not answer: {e.Message}"), []);
         }
 
-        return (!Py.Truthy(data["error"]), Py.Truthy(data["error"]) ? Py.Str(data["error"]) : string.Empty, data);
+        return (!JsonRead.Truthy(data["error"]), JsonRead.Truthy(data["error"]) ? JsonRead.Str(data["error"]) : string.Empty, data);
     }
 
     /// <summary>
@@ -276,7 +276,7 @@ public sealed class ServiceClient
         http.Timeout = TimeSpan.FromSeconds(30);
         using var request = new HttpRequestMessage(HttpMethod.Post, baseUrl.TrimEnd('/') + "/api/notify")
         {
-            Content = new ByteArrayContent(Encoding.UTF8.GetBytes(PyJson.Dumps(ev))),
+            Content = new ByteArrayContent(Encoding.UTF8.GetBytes(AiflowJson.Dumps(ev))),
         };
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         request.Headers.Add("X-Aiflow-Token", NotifyToken());
@@ -289,8 +289,8 @@ public sealed class ServiceClient
             }
 
             var bytes = response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult();
-            var data = bytes.Length == 0 ? null : PyJson.Parse(Encoding.UTF8.GetString(bytes)) as JsonObject;
-            return Py.Or(data?["results"], null) is JsonArray { Count: > 0 } results ? results[0] as JsonObject : null;
+            var data = bytes.Length == 0 ? null : AiflowJson.Parse(Encoding.UTF8.GetString(bytes)) as JsonObject;
+            return JsonRead.Or(data?["results"], null) is JsonArray { Count: > 0 } results ? results[0] as JsonObject : null;
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException or System.Text.Json.JsonException
             or InvalidOperationException)
@@ -326,7 +326,7 @@ public sealed class ServiceClient
     {
         try
         {
-            return bytes.Length == 0 ? [] : PyJson.Parse(Encoding.UTF8.GetString(bytes)) as JsonObject;
+            return bytes.Length == 0 ? [] : AiflowJson.Parse(Encoding.UTF8.GetString(bytes)) as JsonObject;
         }
         catch (System.Text.Json.JsonException)
         {
@@ -337,8 +337,8 @@ public sealed class ServiceClient
     private static string RegistryPath() => Path.Combine(Home(), "projects.json");
 
     private static List<JsonObject> Entries() =>
-        [.. (PyJson.Read(RegistryPath()) as JsonObject)?["projects"] is JsonArray items
-            ? items.OfType<JsonObject>().Where(e => Py.Truthy(e["root"]))
+        [.. (AiflowJson.Read(RegistryPath()) as JsonObject)?["projects"] is JsonArray items
+            ? items.OfType<JsonObject>().Where(e => JsonRead.Truthy(e["root"]))
             : []];
 
     // _edit_registry: change(entries) under projects.lock; null: nothing to change
@@ -359,7 +359,7 @@ public sealed class ServiceClient
                 return false;
             }
 
-            PyJson.Write(RegistryPath(), new JsonObject { ["projects"] = new JsonArray([.. next.Select(e => e.DeepClone())]) });
+            AiflowJson.Write(RegistryPath(), new JsonObject { ["projects"] = new JsonArray([.. next.Select(e => e.DeepClone())]) });
             return true;
         }
         finally

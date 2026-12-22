@@ -27,9 +27,9 @@ public sealed partial class SessionTabs(ServiceSeams seams)
         foreach (var role in (string[])["worker", "planner"])
         {
             var list = (t["sessions"] as JsonObject)?[role] as JsonArray;
-            if (list is { Count: > 0 } && list[^1] is JsonObject last && Py.Truthy(last["id"]))
+            if (list is { Count: > 0 } && list[^1] is JsonObject last && JsonRead.Truthy(last["id"]))
             {
-                return Py.Str(last["id"]);
+                return JsonRead.Str(last["id"]);
             }
         }
 
@@ -55,7 +55,7 @@ public sealed partial class SessionTabs(ServiceSeams seams)
         foreach (var (_, node) in sessions)
         {
             var cur = ContinuedIn(node as JsonArray, sid);
-            if (cur is not null && Py.AsString(cur["id"]) != sid)
+            if (cur is not null && JsonRead.AsString(cur["id"]) != sid)
             {
                 return cur;
             }
@@ -70,7 +70,7 @@ public sealed partial class SessionTabs(ServiceSeams seams)
     private static JsonObject? ContinuedIn(JsonArray? node, string sid)
     {
         var list = node?.OfType<JsonObject>().ToList() ?? [];
-        var i = list.FindIndex(e => Py.AsString(e["id"]) == sid);
+        var i = list.FindIndex(e => JsonRead.AsString(e["id"]) == sid);
         if (i < 0)
         {
             return null;
@@ -80,8 +80,8 @@ public sealed partial class SessionTabs(ServiceSeams seams)
         foreach (var e in list.Skip(i + 1))
         {
             var continues = e["continues"];
-            if ((continues is not null && Py.AsString(continues) == Py.AsString(cur["id"]))
-                || (!e.ContainsKey("continues") && Py.Truthy(e["why"])))
+            if ((continues is not null && JsonRead.AsString(continues) == JsonRead.AsString(cur["id"]))
+                || (!e.ContainsKey("continues") && JsonRead.Truthy(e["why"])))
             {
                 cur = e;
             }
@@ -100,7 +100,7 @@ public sealed partial class SessionTabs(ServiceSeams seams)
     /// </summary>
     public static string SessionDir(string root, JsonObject t, JsonObject entry)
     {
-        foreach (var p in new[] { Py.AsString(entry["cwd"]), Path.Combine(root, ".claude", "worktrees", Py.Str(Py.Or(t["id"], string.Empty))) })
+        foreach (var p in new[] { JsonRead.AsString(entry["cwd"]), Path.Combine(root, ".claude", "worktrees", JsonRead.Str(JsonRead.Or(t["id"], string.Empty))) })
         {
             if (!string.IsNullOrEmpty(p) && Directory.Exists(p))
             {
@@ -117,8 +117,8 @@ public sealed partial class SessionTabs(ServiceSeams seams)
     /// </summary>
     public static string SessionTitle(JsonObject? t, string sid)
     {
-        var tid = Py.Str(Py.Or(t?["id"], string.Empty));
-        var name = Py.Str(Py.Or(t?["title"], string.Empty));
+        var tid = JsonRead.Str(JsonRead.Or(t?["id"], string.Empty));
+        var name = JsonRead.Str(JsonRead.Or(t?["title"], string.Empty));
         var text = tid.Length > 0 ? tid + (name.Length > 0 && name != tid ? $": {name}" : string.Empty) : $"aiflow {sid}";
         text = UnsafeTitleRegex().Replace(text, " ");
         text = BlankRegex().Replace(text, " ").Trim();
@@ -229,7 +229,7 @@ public sealed partial class SessionTabs(ServiceSeams seams)
     /// <summary>A hosted session in an external terminal, in its working folder. → where it was opened.</summary>
     public string OpenHosted(string root, string sid, string? title = null, bool exact = false, bool reuse = true)
     {
-        var cwd = Py.AsString(HostedSessions.Read(sid)?["cwd"]) is { Length: > 0 } c && Directory.Exists(c) ? c : root;
+        var cwd = JsonRead.AsString(HostedSessions.Read(sid)?["cwd"]) is { Length: > 0 } c && Directory.Exists(c) ? c : root;
         return OpenTab(cwd, HostedCommand(sid), title ?? $"aiflow {sid}", HostedManual(sid), exact, reuse);
     }
 

@@ -28,7 +28,7 @@ internal sealed class FakeReviewRunner(string cwd) : IReviewRunner
 
     public string Repo => "o/r";
 
-    public JsonObject Pr { get; } = (JsonObject)PyJson.Parse(
+    public JsonObject Pr { get; } = (JsonObject)AiflowJson.Parse(
         """{"state": "OPEN", "title": "t", "body": "", "comments": [], "headRefOid": "sha1", "author": {"login": "me"}}""")!;
 
     /// <summary>
@@ -130,7 +130,7 @@ internal sealed class FakeReviewRunner(string cwd) : IReviewRunner
     public JsonNode? GhJson(params string[] args)
     {
         var stdout = GhRun(args).Stdout;
-        return PyJson.Parse(stdout.Length > 0 ? stdout : "null");
+        return AiflowJson.Parse(stdout.Length > 0 ? stdout : "null");
     }
 
     private ProcessResult Answer(List<string> a)
@@ -143,7 +143,7 @@ internal sealed class FakeReviewRunner(string cwd) : IReviewRunner
         if (a.Take(2).SequenceEqual(["pr", "view"]))
         {
             var fields = a[a.IndexOf("--json") + 1];
-            return fields == "mergeable" ? Out($$"""{"mergeable": "{{Mergeable}}"}""") : Out(PyJson.Line(Pr));
+            return fields == "mergeable" ? Out($$"""{"mergeable": "{{Mergeable}}"}""") : Out(AiflowJson.Line(Pr));
         }
 
         if (a.Take(2).SequenceEqual(["pr", "diff"]))
@@ -169,7 +169,7 @@ internal sealed class FakeReviewRunner(string cwd) : IReviewRunner
                 Checks.RemoveAt(0);
             }
 
-            return cur.Count > 0 ? Out(PyJson.Line(cur)) : Out(string.Empty, 1, "no checks reported on the 'ai/a' branch");
+            return cur.Count > 0 ? Out(AiflowJson.Line(cur)) : Out(string.Empty, 1, "no checks reported on the 'ai/a' branch");
         }
 
         if (a.Take(2).SequenceEqual(["pr", "merge"]))
@@ -208,7 +208,7 @@ internal sealed class FakeReviewRunner(string cwd) : IReviewRunner
 
         if (path.EndsWith("/pulls/1/files", StringComparison.Ordinal))
         {
-            return Out(string.Join("\n", Files.Select(f => PyJson.Line(new JsonObject { ["filename"] = f, ["status"] = "modified" }))));
+            return Out(string.Join("\n", Files.Select(f => AiflowJson.Line(new JsonObject { ["filename"] = f, ["status"] = "modified" }))));
         }
 
         if (path.Contains("/compare/", StringComparison.Ordinal))
@@ -224,12 +224,12 @@ internal sealed class FakeReviewRunner(string cwd) : IReviewRunner
             }
 
             FileComments.Add(ReadInput(a));
-            return Out(PyJson.Line(new JsonObject { ["id"] = 900 + FileComments.Count }));
+            return Out(AiflowJson.Line(new JsonObject { ["id"] = 900 + FileComments.Count }));
         }
 
         if (path.EndsWith("/pulls/1/comments", StringComparison.Ordinal))
         {
-            return Out(string.Join("\n", ReviewComments.Select(x => PyJson.Line(Project(x, Jq(a))))));
+            return Out(string.Join("\n", ReviewComments.Select(x => AiflowJson.Line(Project(x, Jq(a))))));
         }
 
         if (path.EndsWith("/reviews", StringComparison.Ordinal) && !a.Contains("--method"))
@@ -238,7 +238,7 @@ internal sealed class FakeReviewRunner(string cwd) : IReviewRunner
             {
                 var review = (JsonObject)x.DeepClone();
                 review["user"] ??= new JsonObject { ["login"] = "me" };
-                return PyJson.Line(Project(review, Jq(a)));
+                return AiflowJson.Line(Project(review, Jq(a)));
             })));
         }
 
@@ -262,9 +262,9 @@ internal sealed class FakeReviewRunner(string cwd) : IReviewRunner
                 ["isResolved"] = t.Value,
                 ["comments"] = new JsonObject { ["nodes"] = new JsonArray(new JsonObject { ["databaseId"] = t.Key }) },
             });
-            var answer = (JsonObject)PyJson.Parse("""{"data": {"repository": {"pullRequest": {"reviewThreads": {}}}}}""")!;
+            var answer = (JsonObject)AiflowJson.Parse("""{"data": {"repository": {"pullRequest": {"reviewThreads": {}}}}}""")!;
             answer["data"]!["repository"]!["pullRequest"]!["reviewThreads"]!["nodes"] = new JsonArray([.. nodes]);
-            return Out(PyJson.Line(answer));
+            return Out(AiflowJson.Line(answer));
         }
 
         if (path.EndsWith("/replies", StringComparison.Ordinal))
@@ -324,5 +324,5 @@ internal sealed class FakeReviewRunner(string cwd) : IReviewRunner
         return output;
     }
 
-    private static JsonObject ReadInput(List<string> a) => (JsonObject)PyJson.Parse(File.ReadAllText(a[a.IndexOf("--input") + 1]))!;
+    private static JsonObject ReadInput(List<string> a) => (JsonObject)AiflowJson.Parse(File.ReadAllText(a[a.IndexOf("--input") + 1]))!;
 }

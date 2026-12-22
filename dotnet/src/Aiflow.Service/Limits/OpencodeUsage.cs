@@ -68,7 +68,7 @@ public static class OpencodeUsage
     /// <summary>The provider of a usage body; null when the body is not the usage.</summary>
     public static ProviderData? Parse(string body, DateTimeOffset now, ProviderData? last)
     {
-        if (!PyJson.TryParse(body, out var node) || node?["usage"] is not JsonObject usage)
+        if (!AiflowJson.TryParse(body, out var node) || node?["usage"] is not JsonObject usage)
         {
             return null;
         }
@@ -86,8 +86,8 @@ public static class OpencodeUsage
                 return null;
             }
 
-            var resets = Time.ParseIso(Py.AsString(w["resetsAt"]));
-            var limited = Py.AsString(w["status"]) == "rate-limited";
+            var resets = Time.ParseIso(JsonRead.AsString(w["resetsAt"]));
+            var limited = JsonRead.AsString(w["status"]) == "rate-limited";
             var notStarted = percent <= 0 && !limited && resets is { } r
                 && (r - (now + LimitStates.Length(id, r))).Duration() <= NotStartedSlack
                 && !UsedBefore(last, id, r);

@@ -1,0 +1,159 @@
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { fixture } from "../fixtures/index.ts";
+import { toHex } from "./desktop.ts";
+import { cacheHit, duration, money, number, rowMoney, shortModel, time, tokens } from "./format.ts";
+import { pl, plRu, setLang, T } from "./lang.svelte.ts";
+import { isEnded, lastMerged } from "./tasks.ts";
+import { clampColumn, sortProjects, Ui } from "./ui.svelte.ts";
+
+beforeEach(() => {
+  localStorage.clear();
+  setLang("en");
+});
+
+describe("tabs", () => {
+  test("the address wins over the saved tab, an unknown one is ignored", () => {
+    localStorage.setItem("aiflow.tab", "usage");
+    expect(new Ui("local", "#events").tab).toBe("events");
+    expect(new Ui("local", "#nothing").tab).toBe("usage");
+    localStorage.setItem("aiflow.tab", "nothing");
+    expect(new Ui("local").tab).toBe("tasks");
+  });
+
+  test("a tab of the other mode does not open", () => {
+    localStorage.setItem("aiflow.tab", "stats");
+    expect(new Ui("server").tab).toBe("tasks");
+    expect(new Ui("local", "#nodes").tab).toBe("stats");
+    const ui = new Ui("local");
+    ui.showTab("audit");
+    expect(ui.tab).toBe("stats");
+  });
+
+  test("the shown tab is in the address and saved", () => {
+    new Ui("local").showTab("settings");
+    expect(location.hash).toBe("#settings");
+    expect(localStorage.getItem("aiflow.tab")).toBe("settings");
+  });
+});
+
+describe("right column", () => {
+  test("the width leaves 360 px for the board in a wide window and is never under 300 px", () => {
+    expect(clampColumn(900, 1920)).toBe(900);
+    expect(clampColumn(1500, 1920)).toBe(1920 - 312 - 360);
+    expect(clampColumn(900, 1440)).toBe(1440 - 312 - 360);
+    expect(clampColumn(900, 800)).toBe(800);
+    expect(clampColumn(100, 1920)).toBe(300);
+    expect(clampColumn(500, 280)).toBe(300);
+  });
+
+  test("the widths of steps and consoles are separate and saved; a broken value gives the default", () => {
+    localStorage.setItem("aiflow.sideW", '{"steps":420,"con":"wide"}');
+    const ui = new Ui("local");
+    expect(ui.widths).toEqual({ steps: 420 });
+    ui.setWidth("con", 700);
+    ui.setWidth("steps", null);
+    ui.saveWidths();
+    expect(localStorage.getItem("aiflow.sideW")).toBe('{"con":700}');
+    localStorage.setItem("aiflow.sideW", "{");
+    expect(new Ui("local").widths).toEqual({});
+  });
+
+  test("the strip is a choice of the wide window and gives the board its place back", () => {
+    const ui = new Ui("local");
+    ui.consoleWide = true;
+    vi.stubGlobal("innerWidth", 1200);
+    ui.setRail(true);
+    expect(ui.rail).toBe(false);
+    vi.stubGlobal("innerWidth", 1920);
+    ui.setRail(true);
+    expect(ui).toMatchObject({ rail: true, consoleWide: false });
+    expect(new Ui("local").rail).toBe(true);
+    vi.unstubAllGlobals();
+  });
+});
+
+test("without localStorage the page has its defaults", () => {
+  vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("denied"); });
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("denied"); });
+  const ui = new Ui("local");
+  ui.showTab("events");
+  expect(ui).toMatchObject({ tab: "events", project: "", rail: false, projectSort: "name" });
+});
+
+test("a project and a group exclude each other; a lost one gives all projects", () => {
+  const state = fixture("board");
+  const ui = new Ui("local");
+  ui.select({ group: state.project_groups![0]!.id });
+  ui.select({ project: state.projects[0]!.key });
+  expect(ui).toMatchObject({ project: state.projects[0]!.key, group: "" });
+  ui.follow(state);
+  expect(ui.project).not.toBe("");
+  state.projects.shift();
+  ui.follow(state);
+  expect(ui.project).toBe("");
+});
+
+test("projects by name, and by the newest change with empty ones at the end", () => {
+  const [a, b, c] = fixture("board").projects.filter((project) => project.tasks?.length);
+  Object.assign(a!, { name: "Beta", key: "1" });
+  Object.assign(b!, { name: "alpha", key: "2", tasks: [] });
+  Object.assign(c!, { name: "gamma", key: "3" });
+  for (const task of a!.tasks!) task.state_at = "2026-01-01T00:00:00Z";
+  for (const task of c!.tasks!) task.state_at = "2026-02-01T00:00:00Z";
+  const names = (sort: "name" | "status") => sortProjects([a!, b!, c!], sort).map((project) => project.name);
+  expect(names("name")).toEqual(["alpha", "Beta", "gamma"]);
+  expect(names("status")).toEqual(["gamma", "Beta", "alpha"]);
+});
+
+test("the last live task that merged is named, only when nothing else is live", () => {
+  const before = fixture("board");
+  const live = before.projects.flatMap((project) => project.tasks ?? []).filter((task) => !isEnded(task));
+  const now = structuredClone(before);
+  const finish = (count: number) => {
+    let left = count;
+    for (const project of now.projects) for (const task of project.tasks ?? []) if (!isEnded(task) && left-- > 0) Object.assign(task, { state: "merged", scripts_pending: false });
+  };
+  finish(live.length - 1);
+  expect(lastMerged(before, now)).toBeNull();
+  finish(1);
+  expect(lastMerged(before, now)).toBe(live.at(-1)!.id);
+  expect(lastMerged(now, now)).toBeNull();
+  expect(lastMerged(null, now)).toBeNull();
+});
+
+describe("language and format", () => {
+  test("Russian plurals", () => {
+    const word = (n: number) => plRu(n, "задача", "задачи", "задач");
+    expect([0, 1, 2, 4, 5, 11, 12, 14, 21, 22, 25, 101, 111].map(word)).toEqual(
+      ["задач", "задача", "задачи", "задачи", "задач", "задач", "задач", "задач", "задача", "задачи", "задач", "задача", "задач"]);
+    expect([pl(1, "task", "tasks"), pl(0, "task", "tasks")]).toEqual(["task", "tasks"]);
+  });
+
+  test("T and the numbers follow the language", () => {
+    expect([T("да", "yes"), number(1234567), duration(45)]).toEqual(["yes", "1,234,567", "45 min"]);
+    setLang("ru");
+    expect([T("да", "yes"), number(1234567).replace(/\s/g, " "), duration(45)]).toEqual(["да", "1 234 567", "45 мин"]);
+  });
+
+  test("tokens, money and durations", () => {
+    expect([tokens(950), tokens(12_400), tokens(3_440_000), tokens(null)]).toEqual(["950", "12k", "3.4M", "0"]);
+    expect([money(0), money(0.004), money(1.5), money(250), money(null)]).toEqual(["$0", "$0.004", "$1.50", "$250", "—"]);
+    expect([rowMoney(0.31), rowMoney(0.004)]).toEqual(["$0.31", "$0.004"]);
+    expect([duration(0.4), duration(150), duration(4320)]).toEqual(["under a minute", "2.5 h", "3.0 d"]);
+    expect([cacheHit({ input: 10, cache_read: 80, cache_write: 10 }), cacheHit(null)]).toEqual(["80%", "—"]);
+    expect(shortModel("claude-large-4")).toBe("large-4");
+  });
+
+  test("a time of today is a clock, another day is a date, a broken one is empty", () => {
+    const today = new Date();
+    today.setHours(9, 5);
+    expect(time(today.toISOString())).toBe("09:05");
+    expect(time("2020-03-04T10:00:00Z")).toMatch(/4 Mar/);
+    expect([time("nonsense"), time(null)]).toEqual(["", ""]);
+  });
+
+  test("a painted colour becomes #RRGGBB", () => {
+    expect(toHex("rgb(26, 33, 28)")).toBe("#1A211C");
+    expect(toHex("rgba(255, 255, 255, 1)")).toBe("#FFFFFF");
+  });
+});

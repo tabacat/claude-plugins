@@ -33,7 +33,7 @@ public sealed class ServiceState(ServiceSeams? seams = null)
     public string SettleLang()
     {
         var path = Path.Combine(Home, "config.json");
-        var file = PyJson.Read(path);
+        var file = AiflowJson.Read(path);
         if (file is not null and not JsonObject)
         {
             return Lang.Current;
@@ -50,7 +50,7 @@ public sealed class ServiceState(ServiceSeams? seams = null)
         try
         {
             Directory.CreateDirectory(Home);
-            PyJson.Write(path, cfg);
+            AiflowJson.Write(path, cfg);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -70,10 +70,10 @@ public sealed class ServiceState(ServiceSeams? seams = null)
         }
 
         var path = Path.Combine(Home, "config.json");
-        var cfg = PyJson.Read(path) as JsonObject ?? [];
+        var cfg = AiflowJson.Read(path) as JsonObject ?? [];
         cfg["lang"] = value;
         Directory.CreateDirectory(Home);
-        PyJson.Write(path, cfg);
+        AiflowJson.Write(path, cfg);
         Lang.Forget();
     }
 
@@ -101,9 +101,9 @@ public sealed class ServiceState(ServiceSeams? seams = null)
             return false;
         }
 
-        return Py.AsString(data["build"]) is { Length: > 0 } build
+        return JsonRead.AsString(data["build"]) is { Length: > 0 } build
             ? Older(build, own)
-            : Older(Py.AsString(data["version"]), BuildInfo.Numeric(own));
+            : Older(JsonRead.AsString(data["version"]), BuildInfo.Numeric(own));
     }
 
     /// <summary><c>build_of</c>: the version of a running service for a person.</summary>
@@ -114,7 +114,7 @@ public sealed class ServiceState(ServiceSeams? seams = null)
             return "?";
         }
 
-        return Py.Truthy(data["build"]) ? Py.Str(data["build"]) : Py.Truthy(data["version"]) ? Py.Str(data["version"]) : "?";
+        return JsonRead.Truthy(data["build"]) ? JsonRead.Str(data["build"]) : JsonRead.Truthy(data["version"]) ? JsonRead.Str(data["version"]) : "?";
     }
 
     /// <summary><c>_lock</c>: <c>service.lock</c> of the home.</summary>
@@ -167,14 +167,14 @@ public sealed class ServiceState(ServiceSeams? seams = null)
             return false;
         }
 
-        var pid = Py.Int(data["pid"]) ?? 0;
+        var pid = JsonRead.Int(data["pid"]) ?? 0;
         var ok = Seams.Kill(pid, markDown);
         if (ok)
         {
             foreach (var name in new[] { "service.json", "service.lock" })
             {
                 var path = Path.Combine(Home, name);
-                if ((Py.Int((PyJson.Read(path) as JsonObject)?["pid"]) ?? 0) == pid)
+                if ((JsonRead.Int((AiflowJson.Read(path) as JsonObject)?["pid"]) ?? 0) == pid)
                 {
                     File.Delete(path); // not the files of a new service
                 }
@@ -186,7 +186,7 @@ public sealed class ServiceState(ServiceSeams? seams = null)
 
     /// <summary><c>outdated</c>: the running service is older than this app (<see cref="Older"/>).</summary>
     public bool Outdated(JsonObject? data) =>
-        data is not null && Py.Truthy(data["version"]) && OlderService(data, Seams.OwnVersion);
+        data is not null && JsonRead.Truthy(data["version"]) && OlderService(data, Seams.OwnVersion);
 
     /// <summary>
     /// <c>ensure</c>: the service runs and is not older than this app, else it is (re)started. An
@@ -261,13 +261,13 @@ public sealed class ServiceState(ServiceSeams? seams = null)
             return string.Empty;
         }
 
-        if (_ping is { } ping && (Py.Int(ping["session"]) ?? -1) == ServiceInstance.Session())
+        if (_ping is { } ping && (JsonRead.Int(ping["session"]) ?? -1) == ServiceInstance.Session())
         {
             // the service replies within ServiceHost.ShowWait, the window may still be starting
             var reply = ServiceInstance.Send(Home, new JsonObject { ["cmd"] = "show", ["url"] = target }, ShowTimeout);
             if (ServiceInstance.Ok(reply))
             {
-                return Py.Str(reply!["how"]);
+                return JsonRead.Str(reply!["how"]);
             }
         }
 
@@ -281,7 +281,7 @@ public sealed class ServiceState(ServiceSeams? seams = null)
     public static bool ShowRunning(string home, string ownVersion)
     {
         if (!ServiceInstance.Held(home) || ServiceInstance.Ping(home, TimeSpan.FromSeconds(1)) is not { } ping
-            || OlderService(ping, ownVersion) || (Py.Int(ping["session"]) ?? -1) != ServiceInstance.Session())
+            || OlderService(ping, ownVersion) || (JsonRead.Int(ping["session"]) ?? -1) != ServiceInstance.Session())
         {
             return false;
         }
@@ -295,13 +295,13 @@ public sealed class ServiceState(ServiceSeams? seams = null)
     // the files of the service that answered (service.json carries panel_error), else what its answer says
     private static JsonObject Running(JsonObject ping)
     {
-        if (Info() is { } info && Py.Int(info["pid"]) == Py.Int(ping["pid"]))
+        if (Info() is { } info && JsonRead.Int(info["pid"]) == JsonRead.Int(ping["pid"]))
         {
             return info;
         }
 
         var data = new JsonObject { ["pid"] = ping["pid"]?.DeepClone(), ["version"] = ping["version"]?.DeepClone(), ["build"] = ping["build"]?.DeepClone() };
-        if (Uri.TryCreate(Py.AsString(ping["url"]), UriKind.Absolute, out var url))
+        if (Uri.TryCreate(JsonRead.AsString(ping["url"]), UriKind.Absolute, out var url))
         {
             data["port"] = url.Port;
         }
@@ -317,7 +317,7 @@ public sealed class ServiceState(ServiceSeams? seams = null)
         {
             var data = Info();
             var late = Seams.Clock.GetUtcNow() >= deadline;
-            if (data is not null && Py.Truthy(data["version"]) && (data.ContainsKey("port") || late))
+            if (data is not null && JsonRead.Truthy(data["version"]) && (data.ContainsKey("port") || late))
             {
                 return data; // port appears when the service finished its start (with the panel or without)
             }
@@ -342,7 +342,7 @@ public sealed class ServiceState(ServiceSeams? seams = null)
     {
         var pid = new FileLock(Path.Combine(store.Runs, "monitor.lock")).Owner();
         var svc = Info();
-        return pid != 0 && pid != Environment.ProcessId && (svc is null || pid != (Py.Int(svc["pid"]) ?? 0)) ? pid : 0;
+        return pid != 0 && pid != Environment.ProcessId && (svc is null || pid != (JsonRead.Int(svc["pid"]) ?? 0)) ? pid : 0;
     }
 
     /// <summary>

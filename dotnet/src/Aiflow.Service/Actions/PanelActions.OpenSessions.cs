@@ -25,7 +25,7 @@ public sealed partial class PanelActions
         }
 
         var t = store.Task(tid);
-        var want = Py.Truthy(body["sid"]) ? Py.Str(body["sid"]) : null;
+        var want = JsonRead.Truthy(body["sid"]) ? JsonRead.Str(body["sid"]) : null;
         JsonObject moved = [];
         JsonObject? entry;
         if (want is not null)
@@ -47,7 +47,7 @@ public sealed partial class PanelActions
                 agents = new Dictionary<string, JsonObject>();
             }
 
-            if (!agents.TryGetValue(want, out var a) || !Alive.Contains(Py.AsString(a["state"]))) // failed, stopped, unknown
+            if (!agents.TryGetValue(want, out var a) || !Alive.Contains(JsonRead.AsString(a["state"]))) // failed, stopped, unknown
             {
                 // the conversation of a stopped session went on in a new one (the queue woke it): the new one opens. The
                 // page may not know the new one yet and send the id of the old one
@@ -55,7 +55,7 @@ public sealed partial class PanelActions
                 if (!ReferenceEquals(last, entry))
                 {
                     entry = last;
-                    moved["moved"] = Py.Str(last["id"]);
+                    moved["moved"] = JsonRead.Str(last["id"]);
                 }
             }
         }
@@ -78,14 +78,14 @@ public sealed partial class PanelActions
             }
         }
 
-        var sid = Py.Str(entry["id"]);
+        var sid = JsonRead.Str(entry["id"]);
         if (HostedSessions.ToolOf(sid) is not null)
         {
             return OpenHostedSession(store, body, tid, t, sid, moved);
         }
 
         // a background session of an older aiflow, which the queue did not wake since: its conversation in Claude Code
-        if (Py.AsString(entry["session_id"]) is not { Length: > 0 } conversation)
+        if (JsonRead.AsString(entry["session_id"]) is not { Length: > 0 } conversation)
         {
             return Error(400, L("сессию нельзя открыть", "the session cannot be opened"));
         }
@@ -140,7 +140,7 @@ public sealed partial class PanelActions
     private static JsonObject? SessionEntry(JsonObject? t, string sid) =>
         ((string[])["planner", "worker"])
             .SelectMany(r => ((t?["sessions"] as JsonObject)?[r] as JsonArray)?.OfType<JsonObject>() ?? [])
-            .FirstOrDefault(e => Py.AsString(e["id"]) == sid);
+            .FirstOrDefault(e => JsonRead.AsString(e["id"]) == sid);
 
     // a session aiflow hosts (codex-…): in a holder the chat of the panel, or `aiflow session-events --chat` in a terminal;
     // of `aiflow agent-host` a console with the running turn, then the conversation of its CLI
@@ -183,7 +183,7 @@ public sealed partial class PanelActions
     // the role of a session of the task: the list it is in (a self-executed task has the planner session in both)
     private static string RoleOf(JsonObject t, string sid) =>
         ((string[])["planner", "worker"]).FirstOrDefault(r =>
-            ((t["sessions"] as JsonObject)?[r] as JsonArray)?.OfType<JsonObject>().Any(e => Py.AsString(e["id"]) == sid) == true)
+            ((t["sessions"] as JsonObject)?[r] as JsonArray)?.OfType<JsonObject>().Any(e => JsonRead.AsString(e["id"]) == sid) == true)
         ?? "worker";
 
     // whether the CLI the queue chooses for the role of the task runs in the holder
@@ -200,7 +200,7 @@ public sealed partial class PanelActions
     }
 
     private static string HostedCwd(string sid, string fallback) =>
-        Py.AsString(HostedSessions.Read(sid)?["cwd"]) is { Length: > 0 } cwd && Directory.Exists(cwd) ? cwd : fallback;
+        JsonRead.AsString(HostedSessions.Read(sid)?["cwd"]) is { Length: > 0 } cwd && Directory.Exists(cwd) ? cwd : fallback;
 
     /// <summary>
     /// <c>target</c> of <c>open_session</c> and <c>open_orchestrator</c>: <c>panel</c> opens the session in a terminal
@@ -210,7 +210,7 @@ public sealed partial class PanelActions
     /// </summary>
     private bool InPanel(JsonObject body, bool followSetting = true) => body["target"] is null
         ? followSetting && _c.Terminals is not null && GlobalSettings.Read().SessionOpen == "panel"
-        : Py.AsString(body["target"]) == "panel";
+        : JsonRead.AsString(body["target"]) == "panel";
 
     private ITerminalHost Terminals() =>
         _c.Terminals ?? throw new AiflowError(L("эта панель не открывает консоли", "this panel opens no consoles"));
@@ -325,27 +325,27 @@ public sealed partial class PanelActions
 
         var t = store.Task(tid);
         var run = t is null ? null : ViewState.ReviewerSession(store, tid);
-        var want = Py.Truthy(body["sid"]) ? Py.Str(body["sid"]) : null;
+        var want = JsonRead.Truthy(body["sid"]) ? JsonRead.Str(body["sid"]) : null;
         if (want is not null && t is not null)
         {
             // a reviewer session of a step, by the CLI's own id or by its holder session (a running first turn is in
             // phase.json only); the folder is the one of the run where it went
             var entry = ViewState.ReviewerSessions(store, tid)
-                .FirstOrDefault(s => Py.AsString(s["id"]) == want || Py.AsString(s["hosted_sid"]) == want);
+                .FirstOrDefault(s => JsonRead.AsString(s["id"]) == want || JsonRead.AsString(s["hosted_sid"]) == want);
             if (entry is null)
             {
                 return Error(400, L("такой сессии ревьюера у задачи нет", "the task has no such reviewer session"));
             }
 
             var mine = Usage.ReviewerRuns(store, tid)
-                .Where(r => Py.AsString(r["session"]) == want || Py.AsString(r["hosted_sid"]) == want).ToList();
-            var dirs = mine.Where(r => Py.Truthy(r["dir"])).Select(r => Py.Str(r["dir"])).ToList();
+                .Where(r => JsonRead.AsString(r["session"]) == want || JsonRead.AsString(r["hosted_sid"]) == want).ToList();
+            var dirs = mine.Where(r => JsonRead.Truthy(r["dir"])).Select(r => JsonRead.Str(r["dir"])).ToList();
             run = new JsonObject
             {
                 ["session"] = entry["id"]?.DeepClone(),
                 ["dir"] = dirs.Count > 0 ? dirs[^1] : run?["dir"]?.DeepClone(),
-                ["hosted_sid"] = mine.Select(r => Py.AsString(r["hosted_sid"])).LastOrDefault(s => s is { Length: > 0 })
-                    ?? Py.AsString(entry["hosted_sid"]),
+                ["hosted_sid"] = mine.Select(r => JsonRead.AsString(r["hosted_sid"])).LastOrDefault(s => s is { Length: > 0 })
+                    ?? JsonRead.AsString(entry["hosted_sid"]),
             };
         }
 
@@ -354,12 +354,12 @@ public sealed partial class PanelActions
             return Error(400, L("у задачи ещё нет сессии ревьюера", "the task has no reviewer session yet"));
         }
 
-        var hosted = Py.AsString(run["hosted_sid"]) is { Length: > 0 } h ? h : null;
+        var hosted = JsonRead.AsString(run["hosted_sid"]) is { Length: > 0 } h ? h : null;
         // opencode finds the session by the project where it went
-        var dir = Py.Truthy(run["dir"]) ? Py.Str(run["dir"]) : string.Empty;
+        var dir = JsonRead.Truthy(run["dir"]) ? JsonRead.Str(run["dir"]) : string.Empty;
         var where = dir.Length > 0 && Directory.Exists(dir) ? dir : store.Root;
         // a reviewer in a holder: its events, read only; a run of the old `opencode run`: `opencode -s`
-        var session = hosted ?? Py.Str(run["session"]);
+        var session = hosted ?? JsonRead.Str(run["session"]);
         // session_open covers the Claude sessions only: the opencode reviewer keeps its own default
         if (InPanel(body, followSetting: false))
         {

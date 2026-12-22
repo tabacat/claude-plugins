@@ -1,0 +1,150 @@
+/* The panel's design tokens: neutrals, state families (fill / ring / text), shadows and focus rings. Each is declared once:
+   light-dark() takes the theme from color-scheme. A shadow layer that one theme does not have is transparent there. */
+:root {
+  color-scheme: light dark;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --font: "Mona Sans VF", "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  --bg: light-dark(#EEF0ED, #111613);
+  --surface: light-dark(#FFFFFF, #1A211C);
+  --surface-2: light-dark(#F2F3F1, #232B25);
+  --tabs-bg: light-dark(#F4F5F3, #232B25);
+  --ink: light-dark(#1C211D, #EEF2EF);
+  --ink-2: light-dark(#3F4741, #C9D1CB);
+  --muted: light-dark(#5B635D, #A9B3AC);
+  --faint: light-dark(#6B736D, #98A29B);
+  --line: light-dark(#ECEEEB, #2A332D);
+  --line-strong: light-dark(#C7CCC8, #46524A);
+  --rule: light-dark(#DDE1DD, #333D36);
+  --track: light-dark(#C3C9C4, #56625A);
+  --step: light-dark(#E4E8E4, #2C352F);
+  --focus-bg: light-dark(#F5F8FD, #1C2533);
+  --stack-1: light-dark(#D2D7D2, #3A443D);
+  --stack-2: light-dark(#DDE1DD, #323B35);
+  --btn-hover: light-dark(#343B36, #D6DDD8);
+  --ctl-hover: light-dark(#AAB2AC, #6B786F);
+  --run: light-dark(#1F4FA8, #2F5FB8);
+  --on-run: #FFFFFF;
+  /* The ring that spreads from a live dot; the place of use sets how strong it is */
+  --pulse: #1F4FA8;
+  --wait-fill: light-dark(#F6E3C4, #3B2D12);
+  --wait-ring: light-dark(#A86A12, #D29A3A);
+  --wait-text: light-dark(#5C3A06, #F3D9A8);
+  --wait-soft: light-dark(#FCF4E6, #2A2414);
+  --fail-fill: light-dark(#FBE1DF, #3F1C19);
+  --fail-ring: light-dark(#B3261E, #E3705F);
+  --fail-text: light-dark(#8C1D18, #F6C2BB);
+  --fail-soft: light-dark(#FDF0EF, #2E1715);
+  --fail-line: light-dark(#E3A7A2, #8C3B33);
+  --ok-fill: light-dark(#E3F0E6, #183222);
+  --ok-text: light-dark(#1F5E33, #A6DCB8);
+  --goal-fill: light-dark(#E6E1F3, #2C2542);
+  --goal-text: light-dark(#4B3A86, #CFC3F5);
+  --serve-fill: light-dark(#E3ECFA, #1C2A44);
+  --hold-a: light-dark(#ECEEEB, #232B25);
+  --hold-b: light-dark(#E4E7E3, #1E2620);
+  --blocked-bg: light-dark(#FBF7F6, #221D1C);
+  /* The goal of a task group: strip and ring, the strong fill of "the round decides", soft backgrounds, lines, text on a fill */
+  --goal: light-dark(#8B6FD6, #9A80E0);
+  --goal-strong: #4B3A86;
+  --on-goal: #FFFFFF;
+  --goal-soft: light-dark(#F6F4FC, #221D33);
+  --goal-wrap: light-dark(#FBFAFF, #1C1A26);
+  --goal-line: light-dark(#CFC3F5, #4A3F70);
+  --goal-border: light-dark(#DCD3F3, #3E355C);
+  --goal-ink: light-dark(#2F2460, #E4DCFA);
+  --goal-open: light-dark(#F3F0FA, #2A2440);
+  /* Task row: hover of the head, a future step and a live session in the "All steps" window, the window's shadow */
+  --soft-hover: light-dark(#EEF1EE, #27302A);
+  --soft-line: light-dark(#A7AEA8, #6B786F);
+  --ahead: light-dark(#8A928B, #7D877F);
+  --live-bg: light-dark(#EEF3FB, #1C2A44);
+  --live-line: light-dark(#C9D7F0, #34507F);
+  --sh-pop: 0 12px 32px light-dark(rgba(20, 30, 22, .22), rgba(0, 0, 0, .55)), 0 0 0 1px light-dark(#DDE1DD, #333D36);
+  /* State words of a task row */
+  --w-run: light-dark(#1F4FA8, #8FB3F5);
+  --w-wait: light-dark(#8A520A, #E3A23A);
+  --w-fail: light-dark(#B3261E, #F08A7C);
+  --w-idle: light-dark(#5B635D, #A9B3AC);
+  --w-merged: light-dark(#6F42C1, #B794F6);
+  --w-done: light-dark(#1F6E3A, #62B686);
+  --count-bg: light-dark(#8A520A, #E3A23A);
+  --count-ink: light-dark(#FFFFFF, #111613);
+  /* CI result: the dot on a step, the icon in a chip, the bar and icons of the checks window */
+  --hook-ok: light-dark(#2F8A4A, #4DB36F);
+  --hook-fail: light-dark(#B3261E, #F08A7C);
+  --hook-run: light-dark(#4F7FD6, #7FA6EE);
+  --hook-wait: light-dark(#A86A12, #E3A23A);
+  --hook-on: light-dark(#FFFFFF, #111613);
+  /* Buttons, CI chip and checks, menu: ghost hover, queued arc and bar, cancelled, a menu item in focus, focus rings */
+  --ghost-hover: light-dark(rgba(0, 0, 0, .06), rgba(127, 127, 127, .14));
+  --ci-queue: light-dark(#D6B78A, color-mix(in srgb, var(--hook-wait) 55%, var(--surface)));
+  --ci-bar-queue: light-dark(#E0B25C, color-mix(in srgb, var(--hook-wait) 55%, var(--surface)));
+  --ci-cancel: light-dark(#8A918B, var(--faint));
+  --menu-focus: light-dark(#EEF2F9, var(--focus-bg));
+  --sh-ci: 0 12px 36px light-dark(rgba(20, 30, 22, .22), transparent), 0 0 0 1px light-dark(#DDE1DD, #333D36), 0 12px 32px light-dark(transparent, rgba(0, 0, 0, .55));
+  --ring: 0 0 0 3px light-dark(rgba(31, 79, 168, .35), rgba(143, 179, 245, .45));
+  --ring-item: inset 0 0 0 2px rgba(31, 79, 168, .35);
+  --ring-field: 0 0 0 3px light-dark(rgba(31, 79, 168, .2), rgba(143, 179, 245, .3));
+  /* Subscription limits: the fill of the scale by state, the track, the word "fine" */
+  --lim-ok: light-dark(#4F7FD6, #7FA6EE);
+  --lim-pace: light-dark(#C98A1F, #E3A23A);
+  --lim-out: light-dark(#B3261E, #F08A7C);
+  --lim-track: light-dark(#E6EBF3, #2C3542);
+  --lim-good: light-dark(#2E7D4F, #62B686);
+  --link: light-dark(#1F4FA8, #8FB3F5);
+  /* A project's row in the usage table */
+  --u-proj: light-dark(#F4F6F3, #232B25);
+  --pr-open: light-dark(#1F7A3A, #238636);
+  --on-pr: #FFFFFF;
+  --pr-draft: light-dark(#E4E8E4, #2C352F);
+  --pr-draft-ink: light-dark(#3F4741, #C9D1CB);
+  --pr-merged: light-dark(#6F42C1, #8957E5);
+  --pr-closed: light-dark(#B3261E, #DA3633);
+  /* The fill of a merged bar and of its sample in the legend: one for both themes, with white text on it */
+  --merged-fill: #6F42C1;
+  /* Short names for the state words and the soft wait background */
+  --move: var(--w-run);
+  --wait: var(--w-wait);
+  --wait-bg: var(--wait-soft);
+  --done: var(--w-done);
+  --fail: var(--w-fail);
+  --focus: 0 0 0 3px light-dark(rgba(31, 79, 168, .35), rgba(143, 179, 245, .45)), 0 0 0 1px light-dark(#1F4FA8, #8FB3F5);
+  --sh-head: 0 2px 10px light-dark(rgba(20, 30, 22, .06), rgba(0, 0, 0, .35));
+  --sh-menu: 0 8px 28px light-dark(rgba(20, 30, 22, .18), rgba(0, 0, 0, .5)), 0 0 0 1px light-dark(#DDE1DD, #333D36);
+  --sh-dialog: 0 24px 64px light-dark(rgba(20, 30, 22, .28), rgba(0, 0, 0, .6)), 0 0 0 1px light-dark(#DDE1DD, #333D36);
+  --sh-toast: 0 8px 28px light-dark(rgba(20, 30, 22, .25), rgba(0, 0, 0, .5)), 0 0 0 1px light-dark(transparent, #333D36);
+  --scrim: light-dark(rgba(28, 33, 29, .45), rgba(0, 0, 0, .6));
+  --tip-bg: light-dark(#1C211D, #EEF2EF);
+  --tip-ink: light-dark(#FFFFFF, #111613);
+  --toast-bg: light-dark(#1C211D, #232B25);
+  --toast-err: #8C1D18;
+  --toast-link: #9FC0FF;
+  --on-toast: #FFFFFF;
+  --toast-hover: rgba(255, 255, 255, .1);
+  /* Settings: "received at…", a warning, the circle of an option that is not selected */
+  --st-ok: light-dark(#2E7D4F, #62B686);
+  --st-warn: light-dark(#8A520A, #E3A23A);
+  --st-off: light-dark(#8F978F, #6B786F);
+  --st-badge: light-dark(#E8EFFB, #1C2A44);
+  --tl-ok-bg: light-dark(#E7F3EC, #183222);
+  --tl-warn-bg: light-dark(#FDF1DC, #3B2D12);
+  --tl-err-bg: light-dark(#FBE9E7, #3F1C19);
+  --tl-note-bg: light-dark(#FDF6E7, #2A2414);
+  /* Project settings window: the text of the selected option, a list row, hover, the knob of a switch */
+  /* The categories of the "Context" window */
+  --ctx-msg: light-dark(#2F7BE5, #6AA3F0);
+  --ctx-mcp: light-dark(#F07A3A, #F2935E);
+  --ctx-tools: light-dark(#1FB89A, #3CC9AD);
+  --ctx-prompt: light-dark(#F2A600, #F0B533);
+  --ctx-other: light-dark(#8A918B, #98A29B);
+  --seg-on-ink: light-dark(#16367A, #B9CDF5);
+  --row-soft: light-dark(#F6F7F6, var(--surface-2));
+  --row-hover: light-dark(#F1F3F1, var(--soft-hover));
+  --sh-knob: 0 1px 2px light-dark(rgba(0, 0, 0, .25), rgba(0, 0, 0, .5));
+  /* The background of a project group in the list */
+  --grp-bg: light-dark(#F5F6F4, #1F2621);
+}
+
+/* Storybook's theme switch; the panel itself follows the system. */
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }

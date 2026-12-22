@@ -60,27 +60,27 @@ public abstract class ProjectCase : PromptTests
     {
         SpawnSetup = (_, t, cwd) =>
         {
-            Setups.Add((Py.Str(t["id"]), cwd));
+            Setups.Add((JsonRead.Str(t["id"]), cwd));
             return SpawnPid;
         },
         SpawnReview = (_, t, cwd) =>
         {
-            Spawned.Add((Py.Str(t["id"]), Py.Int(t["pr"]), cwd));
+            Spawned.Add((JsonRead.Str(t["id"]), JsonRead.Int(t["pr"]), cwd));
             return SpawnPid;
         },
         SpawnPlanCheck = (_, t, cwd) =>
         {
-            PlanChecks.Add((Py.Str(t["id"]), Py.Int(t["pr"]), cwd));
+            PlanChecks.Add((JsonRead.Str(t["id"]), JsonRead.Int(t["pr"]), cwd));
             return SpawnPid;
         },
         SpawnDrop = (_, t, dir) =>
         {
-            Drops.Add((Py.Str(t["id"]), dir));
+            Drops.Add((JsonRead.Str(t["id"]), dir));
             return SpawnPid;
         },
         SpawnAfterMerge = (_, t) =>
         {
-            AfterMerges.Add(Py.Str(t["id"]));
+            AfterMerges.Add(JsonRead.Str(t["id"]));
             return SpawnPid;
         },
     };
@@ -120,13 +120,13 @@ public abstract class ProjectCase : PromptTests
     protected void SetConfig(JsonObject values)
     {
         var path = Path.Combine(Project.Root, ".aiflow", "config.json");
-        var cfg = PyJson.Read(path) as JsonObject ?? [];
+        var cfg = AiflowJson.Read(path) as JsonObject ?? [];
         foreach (var (key, value) in values)
         {
             cfg[key] = value?.DeepClone();
         }
 
-        PyJson.Write(path, cfg);
+        AiflowJson.Write(path, cfg);
     }
 
     // the CD label reads gh of the machine by default: a test that does not look at it gets "could not read"
@@ -141,7 +141,7 @@ public abstract class ProjectCase : PromptTests
 
     protected JsonObject Task(string tid) => Store.Task(tid) ?? throw new InvalidOperationException(tid);
 
-    protected string State(string tid) => Py.Str(Task(tid)["state"]);
+    protected string State(string tid) => JsonRead.Str(Task(tid)["state"]);
 
     protected void Patch(string tid, JsonObject fields)
     {
@@ -161,7 +161,7 @@ public abstract class ProjectCase : PromptTests
     /// <summary>The conversation id of the role's last session, by which its transcript and its inbox are named.</summary>
     protected string Conversation(string tid, string role) => Clis.Of(Sid(tid, role)).SessionId(Sid(tid, role))!;
 
-    protected string Sid(string tid, string role) => Py.Str(((JsonArray)Task(tid)["sessions"]![role]!)[^1]!["id"]);
+    protected string Sid(string tid, string role) => JsonRead.Str(((JsonArray)Task(tid)["sessions"]![role]!)[^1]!["id"]);
 
     /// <summary>
     /// <c>age</c>: the task (and the last session of the role) gets older: the "ended the turn" and "just woken" counts.
@@ -174,7 +174,7 @@ public abstract class ProjectCase : PromptTests
         {
             foreach (var e in list as JsonArray ?? [])
             {
-                if (e is JsonObject entry && Py.Truthy(entry["resumed_at"]))
+                if (e is JsonObject entry && JsonRead.Truthy(entry["resumed_at"]))
                 {
                     entry["resumed_at"] = Ago(minutes);
                 }
@@ -211,9 +211,9 @@ public abstract class ProjectCase : PromptTests
     /// <summary>The row of a task with the live sessions of the fake claude.</summary>
     protected JsonObject LiveRow(string tid = "a") => Row(tid, Live());
 
-    protected static List<string> Kinds(IEnumerable<JsonObject> events) => [.. events.Select(e => Py.Str(e["kind"]))];
+    protected static List<string> Kinds(IEnumerable<JsonObject> events) => [.. events.Select(e => JsonRead.Str(e["kind"]))];
 
-    protected string LastResumed => Py.Str(Claude.Resumed[^1]["prompt"]);
+    protected string LastResumed => JsonRead.Str(Claude.Resumed[^1]["prompt"]);
 
     protected JsonObject LastLaunched => Claude.Launched[^1];
 
@@ -266,15 +266,15 @@ public abstract class ProjectCase : PromptTests
 
     /// <summary>The events of the kind, their texts.</summary>
     protected static List<string> Texts(IEnumerable<JsonObject> events, string kind) =>
-        [.. events.Where(e => Py.Str(e["kind"]) == kind).Select(e => Py.Str(e["text"]))];
+        [.. events.Where(e => JsonRead.Str(e["kind"]) == kind).Select(e => JsonRead.Str(e["text"]))];
 
     /// <summary>Writes <c>review.json</c> of the task, as <c>aiflow review</c> does.</summary>
     protected void WriteReview(string tid, JsonObject review) =>
-        PyJson.Write(Path.Combine(Project.Root, ".aiflow", tid, "review.json"), review);
+        AiflowJson.Write(Path.Combine(Project.Root, ".aiflow", tid, "review.json"), review);
 
     /// <summary>The review lock list of the queue.</summary>
     protected List<string> ReviewLocks =>
-        [.. (Store.Queue()["review_locks"] as JsonArray ?? []).Select(x => Py.Str(x))];
+        [.. (Store.Queue()["review_locks"] as JsonArray ?? []).Select(x => JsonRead.Str(x))];
 
     /// <summary>A worker at work on a task without a plan: the planner delegated it.</summary>
     protected void ToDelegated(string tid)
@@ -294,7 +294,7 @@ public abstract class ProjectCase : PromptTests
     }
 
     /// <summary>Writes <c>approved.json</c> of the task, as <c>aiflow review</c> does.</summary>
-    protected void WriteApproval(string tid, string head) => PyJson.Write(Store.ApprovedPath(tid), new JsonObject
+    protected void WriteApproval(string tid, string head) => AiflowJson.Write(Store.ApprovedPath(tid), new JsonObject
     {
         ["patch_id"] = "abc",
         ["round"] = 1,

@@ -39,10 +39,10 @@ public static partial class Comments
     /// </summary>
     public static string Login(JsonObject c)
     {
-        var node = Py.Or(c["author"], null) is JsonObject author ? author["login"]
-            : Py.Or(c["user"], null) is JsonObject user ? user["login"]
+        var node = JsonRead.Or(c["author"], null) is JsonObject author ? author["login"]
+            : JsonRead.Or(c["user"], null) is JsonObject user ? user["login"]
             : c["user"];
-        return Py.AsString(node) ?? string.Empty;
+        return JsonRead.AsString(node) ?? string.Empty;
     }
 
     /// <summary>
@@ -53,7 +53,7 @@ public static partial class Comments
     /// </summary>
     public static bool IsTrustedAuthor(JsonObject c, string? reviewLogin = null)
     {
-        var association = Py.AsString(c["authorAssociation"]) ?? Py.AsString(c["author_association"]) ?? string.Empty;
+        var association = JsonRead.AsString(c["authorAssociation"]) ?? JsonRead.AsString(c["author_association"]) ?? string.Empty;
         if (TrustedAssociations.Contains(association.ToUpperInvariant()))
         {
             return true;
@@ -83,8 +83,8 @@ public static partial class Comments
             return null;
         }
 
-        var url = Py.AsString(c["url"]) ?? Py.AsString(c["html_url"]) ?? string.Empty;
-        var id = Py.Truthy(c["id"]) ? Py.Str(c["id"]) : url;
+        var url = JsonRead.AsString(c["url"]) ?? JsonRead.AsString(c["html_url"]) ?? string.Empty;
+        var id = JsonRead.Truthy(c["id"]) ? JsonRead.Str(c["id"]) : url;
         return new JsonObject { ["id"] = id, ["login"] = login, ["url"] = url, ["kind"] = kind };
     }
 
@@ -100,9 +100,9 @@ public static partial class Comments
     /// </summary>
     public static bool IsHumanComment(JsonObject c)
     {
-        var body = (Py.Truthy(c["body"]) ? Py.Str(c["body"]) : string.Empty).Trim();
-        var author = Py.Or(c["author"], null) as JsonObject;
-        var login = (Py.Truthy(author?["login"]) ? Py.Str(author!["login"]) : string.Empty).ToLowerInvariant();
+        var body = (JsonRead.Truthy(c["body"]) ? JsonRead.Str(c["body"]) : string.Empty).Trim();
+        var author = JsonRead.Or(c["author"], null) as JsonObject;
+        var login = (JsonRead.Truthy(author?["login"]) ? JsonRead.Str(author!["login"]) : string.Empty).ToLowerInvariant();
         return body.Length > 0
             && !Markers.Any(m => body.Contains(m, StringComparison.Ordinal))
             && !login.EndsWith("[bot]", StringComparison.Ordinal)

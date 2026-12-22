@@ -51,7 +51,7 @@ public static partial class Prompts
     {
         var lines = new List<string>();
         var early = false;
-        foreach (var d in Items(t["depends_on"]).Select(Py.Str))
+        foreach (var d in Items(t["depends_on"]).Select(JsonRead.Str))
         {
             var (otherStore, other) = DepTask(store, d);
             if (other is null || other.Count == 0 || !InReviewOrFinished(other))
@@ -61,16 +61,16 @@ public static partial class Prompts
 
             var neighbour = SplitDep(d).Project is not null;
             var finished = IsIn(other["state"], TaskStates.Finished);
-            var published = !neighbour || Py.AsString(other["state"]) == "done" || !Py.Truthy(other["pr"])
-                || Items(t["deps_published"]).Any(x => Py.AsString(x) == d)
-                || (otherStore!.Config().ContainsKey("wait_workflows") && !Py.Truthy(otherStore.Config()["wait_workflows"]));
-            var rep = Py.Or(otherStore!.Report(Py.Str(other["id"])), null) as JsonObject ?? [];
-            var pr = Py.Str(other["pr"]);
+            var published = !neighbour || JsonRead.AsString(other["state"]) == "done" || !JsonRead.Truthy(other["pr"])
+                || Items(t["deps_published"]).Any(x => JsonRead.AsString(x) == d)
+                || (otherStore!.Config().ContainsKey("wait_workflows") && !JsonRead.Truthy(otherStore.Config()["wait_workflows"]));
+            var rep = JsonRead.Or(otherStore!.Report(JsonRead.Str(other["id"])), null) as JsonObject ?? [];
+            var pr = JsonRead.Str(other["pr"]);
             var where = neighbour ? $", repository {otherStore.Root}" : string.Empty;
             var line = $"- {d}: {StrOr(other["title"])}";
             if (finished && published)
             {
-                line += Py.Truthy(other["pr"]) ? $" (merged PR #{pr}{where})" : string.Empty;
+                line += JsonRead.Truthy(other["pr"]) ? $" (merged PR #{pr}{where})" : string.Empty;
             }
             else if (finished)
             {
@@ -80,18 +80,18 @@ public static partial class Prompts
             else
             {
                 early = true;
-                line += Py.Truthy(other["pr"])
+                line += JsonRead.Truthy(other["pr"])
                     ? $" (not merged yet, PR #{pr} in review{where})"
                     : $" (not merged yet, in review{where})";
-                if (!neighbour && Py.Truthy(other["pr"]))
+                if (!neighbour && JsonRead.Truthy(other["pr"]))
                 {
                     line += $". Read its plan and diff: gh pr view {pr}, gh pr diff {pr}";
                 }
             }
 
-            if (Py.Truthy(rep["summary"]))
+            if (JsonRead.Truthy(rep["summary"]))
             {
-                line += $". Result: {Py.Str(rep["summary"])}";
+                line += $". Result: {JsonRead.Str(rep["summary"])}";
             }
 
             lines.Add(line);
@@ -126,7 +126,7 @@ public static partial class Prompts
         }
 
         var items = new List<string>();
-        foreach (var name in Py.Sorted(others.Keys))
+        foreach (var name in TextTools.Sorted(others.Keys))
         {
             var about = StrOr(new Store(others[name]).Config()["description"]).Trim();
             items.Add(about.Length > 0 ? $"{name} ({HeadCodePoints(about, 160)})" : name);
@@ -170,7 +170,7 @@ public static partial class Prompts
             string note;
             if (remove)
             {
-                var at = deps.FindIndex(x => Py.AsString(x) == dep);
+                var at = deps.FindIndex(x => JsonRead.AsString(x) == dep);
                 if (at == -1)
                 {
                     throw new AiflowError(Lang.L($"{tid} не зависит от {dep}", $"{tid} does not depend on {dep}"));
@@ -187,8 +187,8 @@ public static partial class Prompts
             }
 
             t["depends_on"] = new JsonArray([.. deps]);
-            var names = deps.Select(Py.AsString).ToHashSet();
-            t["deps_published"] = new JsonArray([.. Items(t["deps_published"]).Where(d => names.Contains(Py.AsString(d)))
+            var names = deps.Select(JsonRead.AsString).ToHashSet();
+            t["deps_published"] = new JsonArray([.. Items(t["deps_published"]).Where(d => names.Contains(JsonRead.AsString(d)))
                 .Select(d => d?.DeepClone())]);
             t.Remove("deps_checked");
             t.Remove("deps_wait_merge"); // the planner stopped for another set of dependencies
@@ -205,20 +205,20 @@ public static partial class Prompts
     /// <summary><c>split_note</c>: the task is a part of another one that the user split: where it comes from.</summary>
     public static string SplitNote(Store store, JsonObject t)
     {
-        var first = Py.Truthy(t["split_of"]) ? store.Task(Py.Str(t["split_of"])) : null;
+        var first = JsonRead.Truthy(t["split_of"]) ? store.Task(JsonRead.Str(t["split_of"])) : null;
         if (first is null || first.Count == 0)
         {
             return string.Empty;
         }
 
-        return $"This task is a part of task {Py.Str(first["id"])}: the user decided to split it into several PRs"
-            + (Py.Truthy(first["pr"]) ? $" (its plan is PR #{Py.Str(first["pr"])})" : string.Empty) + ". The task text already carries "
+        return $"This task is a part of task {JsonRead.Str(first["id"])}: the user decided to split it into several PRs"
+            + (JsonRead.Truthy(first["pr"]) ? $" (its plan is PR #{JsonRead.Str(first["pr"])})" : string.Empty) + ". The task text already carries "
             + "the decisions of that plan for this part: keep them, and do not plan the other parts again.\n";
     }
 
     private static void CheckNewDep(Store store, JsonObject t, string tid, string dep, List<JsonNode?> deps)
     {
-        var state = Py.AsString(t["state"]);
+        var state = JsonRead.AsString(t["state"]);
         if (state is not null && TaskStates.Terminal.Contains(state))
         {
             throw new AiflowError(Lang.L($"{tid} уже завершена", $"{tid} is already finished"));
@@ -247,12 +247,12 @@ public static partial class Prompts
             throw new AiflowError(Lang.L($"нет задачи {dep}", $"no task {dep}"));
         }
 
-        if (Py.AsString(other["state"]) == "cancelled")
+        if (JsonRead.AsString(other["state"]) == "cancelled")
         {
             throw new AiflowError(Lang.L($"{dep} снята — она не выполнится", $"{dep} is cancelled, it will not be done"));
         }
 
-        if (deps.Any(x => Py.AsString(x) == dep))
+        if (deps.Any(x => JsonRead.AsString(x) == dep))
         {
             throw new AiflowError(Lang.L($"{tid} уже ждёт {dep}", $"{tid} already waits for {dep}"));
         }
@@ -260,7 +260,7 @@ public static partial class Prompts
         var cycle = Lang.L($"{dep} сама ждёт {tid}: получится круг", $"{dep} itself waits for {tid}: that is a cycle");
         if (project is not null)
         {
-            if (Items(other["depends_on"]).Any(x => Py.AsString(x) == $"{Name(store.Root)}/{tid}"))
+            if (Items(other["depends_on"]).Any(x => JsonRead.AsString(x) == $"{Name(store.Root)}/{tid}"))
             {
                 throw new AiflowError(cycle);
             }
@@ -284,26 +284,26 @@ public static partial class Prompts
                 continue;
             }
 
-            todo.AddRange(Items(store.Task(cur)?["depends_on"]).Select(Py.Str).Where(x => SplitDep(x).Project is null));
+            todo.AddRange(Items(store.Task(cur)?["depends_on"]).Select(JsonRead.Str).Where(x => SplitDep(x).Project is null));
         }
     }
 
     private static AiflowError NoProject(Store store, string project) =>
         new(Lang.L($"нет проекта {project} в службе aiflow. Есть: ", $"no project {project} in the aiflow service. There are: ")
-            + (string.Join(", ", Py.Sorted(Neighbours(store.Root).Keys)) is { Length: > 0 } names
+            + (string.Join(", ", TextTools.Sorted(Neighbours(store.Root).Keys)) is { Length: > 0 } names
                 ? names
                 : Lang.L("других проектов нет", "no other projects")));
 
     private static bool IsIn(JsonNode? state, IReadOnlySet<string> states) =>
-        Py.AsString(state) is { } s && states.Contains(s);
+        JsonRead.AsString(state) is { } s && states.Contains(s);
 
     // Path(s).name: the last part; "." and a root have none
     private static string Name(string path)
     {
-        var pure = PyPath.Pure(path);
+        var pure = RealPath.Pure(path);
         return pure == "." ? string.Empty : Path.GetFileName(pure);
     }
 
     // Path == Path: the pure paths, without case on Windows
-    private static bool SameRoot(string a, string b) => string.Equals(PyPath.Pure(a), PyPath.Pure(b), PathComparison);
+    private static bool SameRoot(string a, string b) => string.Equals(RealPath.Pure(a), RealPath.Pure(b), PathComparison);
 }

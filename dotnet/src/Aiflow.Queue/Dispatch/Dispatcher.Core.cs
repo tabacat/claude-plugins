@@ -110,7 +110,7 @@ public partial class Dispatcher
 
     /// <summary><c>auto_approves</c>: the plan of this task is approved by the queue (a goal task with goal_auto_approve).</summary>
     public bool AutoApproves(JsonObject t) =>
-        Py.Truthy(t["goal"]) && (!Cfg.ContainsKey("goal_auto_approve") || Py.Truthy(Cfg["goal_auto_approve"]));
+        JsonRead.Truthy(t["goal"]) && (!Cfg.ContainsKey("goal_auto_approve") || JsonRead.Truthy(Cfg["goal_auto_approve"]));
 
     /// <summary><c>emit</c>: an event of the pass; a <paramref name="key"/> already in <c>notified</c> is not sent again.</summary>
     public void Emit(JsonObject? t, string kind, string text, string? key = null)
@@ -123,7 +123,7 @@ public partial class Dispatcher
         if (t is not null && !string.IsNullOrEmpty(key))
         {
             var sent = SetDefaultArray(t, "notified");
-            if (sent.Any(x => Py.AsString(x) == key))
+            if (sent.Any(x => JsonRead.AsString(x) == key))
             {
                 return;
             }
@@ -135,7 +135,7 @@ public partial class Dispatcher
             }
         }
 
-        Events.Add(Store.Event(kind, t is null ? null : Py.Str(t["id"]), text));
+        Events.Add(Store.Event(kind, t is null ? null : JsonRead.Str(t["id"]), text));
     }
 
     /// <summary>
@@ -145,7 +145,7 @@ public partial class Dispatcher
     public void SetState(JsonObject t, string state, string note = "", string code = "")
     {
         var old = t["state"];
-        if (Py.AsString(old) == state && old is not null)
+        if (JsonRead.AsString(old) == state && old is not null)
         {
             return;
         }
@@ -159,7 +159,7 @@ public partial class Dispatcher
 
         history.Add(entry);
         var seen = TaskStates.VisitedStations(t);
-        foreach (var s in new[] { Py.AsString(old), state })
+        foreach (var s in new[] { JsonRead.AsString(old), state })
         {
             if (s is not null && s != "done" && TaskStates.Station.TryGetValue(s, out var station))
             {
@@ -179,25 +179,25 @@ public partial class Dispatcher
 
     /// <summary><c>cur</c>: the last session of the role.</summary>
     public static JsonObject? Cur(JsonObject t, string role) =>
-        Py.Or((t["sessions"] as JsonObject)?[role], null) is JsonArray { Count: > 0 } list ? list[^1] as JsonObject : null;
+        JsonRead.Or((t["sessions"] as JsonObject)?[role], null) is JsonArray { Count: > 0 } list ? list[^1] as JsonObject : null;
 
     /// <summary><c>sess</c>: the state of the session in this pass.</summary>
     public JsonObject? Sess(JsonObject? entry) =>
-        entry is not null && Py.Truthy(entry["id"]) ? Sessions.GetValueOrDefault(Py.Str(entry["id"])) : null;
+        entry is not null && JsonRead.Truthy(entry["id"]) ? Sessions.GetValueOrDefault(JsonRead.Str(entry["id"])) : null;
 
     /// <summary><c>sstate</c>.</summary>
-    public string? SState(JsonObject? entry) => Py.AsString(Sess(entry)?["state"]);
+    public string? SState(JsonObject? entry) => JsonRead.AsString(Sess(entry)?["state"]);
 
     /// <summary><c>session_uuid</c>: the full session id of the entry.</summary>
     public string? SessionUuid(JsonObject? e) =>
-        Py.AsString(Py.Or(e?["session_id"], Sess(e)?["sessionId"]));
+        JsonRead.AsString(JsonRead.Or(e?["session_id"], Sess(e)?["sessionId"]));
 
     /// <summary><c>release_lock</c>: the task no longer holds a review lock.</summary>
     public void ReleaseLock(JsonObject t)
     {
-        var id = Py.Str(t["id"]);
-        var locks = Py.Or(Q["review_locks"], null) as JsonArray ?? [];
-        Q["review_locks"] = new JsonArray([.. locks.Where(x => Py.AsString(x) != id).Select(x => x?.DeepClone())]);
+        var id = JsonRead.Str(t["id"]);
+        var locks = JsonRead.Or(Q["review_locks"], null) as JsonArray ?? [];
+        Q["review_locks"] = new JsonArray([.. locks.Where(x => JsonRead.AsString(x) != id).Select(x => x?.DeepClone())]);
     }
 
     /// <summary><c>pause</c>: adds a reason to pause. The reasons are independent: one does not overwrite another.</summary>
@@ -233,9 +233,9 @@ public partial class Dispatcher
 
     private string Iso() => Time.Iso(_clock);
 
-    private double AgeMinutes(JsonNode? s) => Time.AgeMinutes(Py.AsString(s), _clock);
+    private double AgeMinutes(JsonNode? s) => Time.AgeMinutes(JsonRead.AsString(s), _clock);
 
-    private string BaseBranch => Py.Str(Cfg["base_branch"]);
+    private string BaseBranch => JsonRead.Str(Cfg["base_branch"]);
 
     internal static JsonObject SetDefaultObject(JsonObject o, string key)
     {
@@ -262,7 +262,7 @@ public partial class Dispatcher
     }
 
     /// <summary><c>int(x or 0)</c> of a counter in a dictionary.</summary>
-    internal static long Count(JsonObject? o, string key) => Py.Int(Py.Or(o?[key], null)) ?? 0;
+    internal static long Count(JsonObject? o, string key) => JsonRead.Int(JsonRead.Or(o?[key], null)) ?? 0;
 
     /// <summary><c>s[:n]</c>: the first <paramref name="n"/> code points.</summary>
     internal static string Head(string s, int n)

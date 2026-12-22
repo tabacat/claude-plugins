@@ -160,7 +160,7 @@ public sealed partial class PanelActions
         out Dictionary<string, JsonNode?> values, out List<string> resetKeys)
     {
         var set = payload["set"] as JsonObject ?? [];
-        var reset = (payload["reset"] as JsonArray ?? []).Select(Py.AsString).ToList();
+        var reset = (payload["reset"] as JsonArray ?? []).Select(JsonRead.AsString).ToList();
         var fields = new JsonObject();
         values = new Dictionary<string, JsonNode?>(StringComparer.Ordinal);
         resetKeys = [];
@@ -200,12 +200,12 @@ public sealed partial class PanelActions
         var resets = resetKeys.ToHashSet(StringComparer.Ordinal);
         JsonNode? After(string key) => set.ContainsKey(key) ? set[key]
             : resets.Contains(key) ? ProjectOptions.Get(layers.Fallback, key) : ProjectOptions.Get(layers.Current, key);
-        string ToolAfter(string toolKey) => (Py.AsString(After(toolKey)) ?? string.Empty).Trim();
+        string ToolAfter(string toolKey) => (JsonRead.AsString(After(toolKey)) ?? string.Empty).Trim();
 
         // the model and effort of a row whose tool changes are checked against the new tool, also when unchanged
         var keys = set.Select(kv => kv.Key).ToList();
         var changedTools = ProjectOptions.All.Where(o => o.Kind == OptionKind.Tool && (set.ContainsKey(o.Key) || resets.Contains(o.Key))
-            && ToolAfter(o.Key) != (Py.AsString(ProjectOptions.Get(layers.Current, o.Key)) ?? string.Empty).Trim()).Select(o => o.Key).ToHashSet();
+            && ToolAfter(o.Key) != (JsonRead.AsString(ProjectOptions.Get(layers.Current, o.Key)) ?? string.Empty).Trim()).Select(o => o.Key).ToHashSet();
         keys.AddRange(ProjectOptions.All.Where(o => changedTools.Contains(o.ToolKey) && !set.ContainsKey(o.Key)).Select(o => o.Key));
         keys.AddRange(changedTools.Where(k => !set.ContainsKey(k))); // a reset tool key: the tool it falls back to is checked too
 
@@ -227,7 +227,7 @@ public sealed partial class PanelActions
                 if (error is null && changedTools.Contains(key))
                 {
                     registry ??= new Registry(_c.ToolsDetector, probe: true);
-                    error = registry.ToolError(option, Py.Str(normalized));
+                    error = registry.ToolError(option, JsonRead.Str(normalized));
                 }
             }
             else if (option.ToolKey.Length > 0)
@@ -237,11 +237,11 @@ public sealed partial class PanelActions
                 error = ProjectOptions.Check(option, value, out normalized, tool, registry.Name(tool));
                 if (error is null && option.Kind == OptionKind.Model && tool == CliCatalog.Opencode)
                 {
-                    error = ReviewerModelError(models, Py.Str(normalized));
+                    error = ReviewerModelError(models, JsonRead.Str(normalized));
                 }
 
                 // the levels of the catalogue hold only when the installed CLI takes them (an opencode without --variant)
-                if (error is null && option.Kind == OptionKind.Effort && Py.Str(normalized).Length > 0 && !registry.TakesEffort(tool))
+                if (error is null && option.Kind == OptionKind.Effort && JsonRead.Str(normalized).Length > 0 && !registry.TakesEffort(tool))
                 {
                     var name = registry.Name(tool) ?? tool;
                     error = L($"effort у {name} не настраивается: установленная версия его не принимает",
@@ -279,7 +279,7 @@ public sealed partial class PanelActions
     // the models for the role rows of the window: opencode's (as before) and every CLI's from the last detection
     private JsonObject ModelList(OpencodeModels models, JsonObject body)
     {
-        var (items, error) = models.Get(Py.Truthy(Payload(body)["refresh"]));
+        var (items, error) = models.Get(JsonRead.Truthy(Payload(body)["refresh"]));
         return new JsonObject
         {
             ["opencode"] = new JsonArray([.. items.Select(x => (JsonNode?)x)]),
@@ -312,12 +312,12 @@ public sealed partial class PanelActions
                 return CliCatalog.Find(id)?.Efforts is not null;
             }
 
-            if (_rows.All(r => Py.AsString(r["id"]) != id))
+            if (_rows.All(r => JsonRead.AsString(r["id"]) != id))
             {
                 _rows = Rows(detector, probe: true);
             }
 
-            return _rows.FirstOrDefault(r => Py.AsString(r["id"]) == id)?["efforts"] is JsonArray;
+            return _rows.FirstOrDefault(r => JsonRead.AsString(r["id"]) == id)?["efforts"] is JsonArray;
         }
 
         /// <summary>The name of a CLI for a refusal; null for an unknown id.</summary>
@@ -350,8 +350,8 @@ public sealed partial class PanelActions
                 return L($"{name} не может быть ревьюером: выберите другой инструмент", $"{name} cannot be the reviewer: choose another tool");
             }
 
-            var row = _rows.FirstOrDefault(r => Py.AsString(r["id"]) == id);
-            var state = Py.AsString(row?["state"]) ?? CliStates.Missing;
+            var row = _rows.FirstOrDefault(r => JsonRead.AsString(r["id"]) == id);
+            var state = JsonRead.AsString(row?["state"]) ?? CliStates.Missing;
             if (state != CliStates.Ok)
             {
                 var why = Aiflow.Service.CliTools.CliDetector.Why(state);
@@ -367,7 +367,7 @@ public sealed partial class PanelActions
     private static bool DamagedServiceFile(string home)
     {
         var path = GlobalSettings.ConfigPath(home);
-        return File.Exists(path) && PyJson.Read(path) is not JsonObject;
+        return File.Exists(path) && AiflowJson.Read(path) is not JsonObject;
     }
 
     /// <summary>

@@ -17,8 +17,8 @@ public sealed class LinkedProjectsTests : CliCase
     {
         _lib = Path.Combine(Tmp, "lib");
         Directory.CreateDirectory(Path.Combine(_lib, ".aiflow"));
-        PyJson.Write(Path.Combine(_lib, ".aiflow", "config.json"), new JsonObject { ["description"] = "shared packages" });
-        PyJson.Write(Path.Combine(Env.AiflowHome, "projects.json"), new JsonObject
+        AiflowJson.Write(Path.Combine(_lib, ".aiflow", "config.json"), new JsonObject { ["description"] = "shared packages" });
+        AiflowJson.Write(Path.Combine(Env.AiflowHome, "projects.json"), new JsonObject
         {
             ["projects"] = new JsonArray(new JsonObject { ["root"] = Root }, new JsonObject { ["root"] = _lib }),
         });
@@ -59,7 +59,7 @@ public sealed class LinkedProjectsTests : CliCase
     {
         LibTask("x", "planning");
         Assert.Equal(0, Run("amend", "lib/x", "serve the fonts folder").Code);
-        Assert.Equal("serve the fonts folder", Py.Str(((JsonArray)Task("x", _other)["amendments"]!)[^1]!["text"]));
+        Assert.Equal("serve the fonts folder", JsonRead.Str(((JsonArray)Task("x", _other)["amendments"]!)[^1]!["text"]));
         Assert.Contains("не найдена", Run("amend", "lib/nope", "x").Err);
     }
 
@@ -84,8 +84,8 @@ public sealed class LinkedProjectsTests : CliCase
     {
         LibTask("x", "new");
         Add("a");
-        var state = (JsonObject)PyJson.Parse(Run("status", "--json", "--project", "lib").Out)!;
-        Assert.Equal(["x"], ((JsonArray)state["tasks"]!).Select(t => Py.Str(t!["id"])));
+        var state = (JsonObject)AiflowJson.Parse(Run("status", "--json", "--project", "lib").Out)!;
+        Assert.Equal(["x"], ((JsonArray)state["tasks"]!).Select(t => JsonRead.Str(t!["id"])));
         Assert.Contains("нет проекта", Run("status", "--project", "nope").Err);
     }
 
@@ -170,5 +170,5 @@ public sealed class LinkedProjectsTests : CliCase
         _other.SaveTask(t);
     }
 
-    private List<string> Deps(string tid, Store? store = null) => [.. ((JsonArray)Task(tid, store)["depends_on"]!).Select(Py.Str)];
+    private List<string> Deps(string tid, Store? store = null) => [.. ((JsonArray)Task(tid, store)["depends_on"]!).Select(JsonRead.Str)];
 }

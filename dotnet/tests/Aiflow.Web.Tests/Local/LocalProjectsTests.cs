@@ -87,8 +87,8 @@ public sealed class LocalProjectsTests() : LocalCase("en"), IDisposable
 
         var folders = (await projects.ProjectsAsync(CancellationToken.None))[0]["folders"]!.AsArray();
         Assert.Equal([("UI", "ok", 1L), ("Old", "missing", 0L)],
-            folders.Select(f => (Py.Str(f!["label"]), Py.Str(f["status"]), (long)f["files"]!)));
-        Assert.Equal("read", Py.Str(folders[0]!["access"]));
+            folders.Select(f => (JsonRead.Str(f!["label"]), JsonRead.Str(f["status"]), (long)f["files"]!)));
+        Assert.Equal("read", JsonRead.Str(folders[0]!["access"]));
     }
 
     [Fact]

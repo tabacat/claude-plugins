@@ -85,7 +85,7 @@ public sealed class ReviewContext(TimeProvider? clock = null)
         }
 
         _phase = (phase, (JsonObject)detail.DeepClone());
-        var path = Path.Combine(Store.StateDir(Root), Py.Str(Task["id"]), "phase.json");
+        var path = Path.Combine(Store.StateDir(Root), JsonRead.Str(Task["id"]), "phase.json");
         try
         {
             if (phase is null)
@@ -107,7 +107,7 @@ public sealed class ReviewContext(TimeProvider? clock = null)
                     data[key] = value?.DeepClone();
                 }
 
-                PyJson.Write(path, data);
+                AiflowJson.Write(path, data);
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

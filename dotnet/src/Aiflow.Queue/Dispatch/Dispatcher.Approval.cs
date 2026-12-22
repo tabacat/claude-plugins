@@ -21,13 +21,13 @@ public partial class Dispatcher
     /// </summary>
     internal bool Withdraw(JsonObject t, bool keepRecord = false)
     {
-        var record = Store.ApprovedPath(Py.Str(t["id"]));
+        var record = Store.ApprovedPath(JsonRead.Str(t["id"]));
         if (!File.Exists(record) && !TaskApproval.Of(t).Reviewed)
         {
             return true;
         }
 
-        if (Py.Truthy(t["pr"]) && !AutoMergeOff(t))
+        if (JsonRead.Truthy(t["pr"]) && !AutoMergeOff(t))
         {
             return false;
         }
@@ -47,8 +47,8 @@ public partial class Dispatcher
     /// </summary>
     internal bool AutoMergeOff(JsonObject t)
     {
-        var id = Py.Str(t["id"]);
-        var n = Py.Str(t["pr"]);
+        var id = JsonRead.Str(t["id"]);
+        var n = JsonRead.Str(t["pr"]);
         string why;
         try
         {
@@ -70,7 +70,7 @@ public partial class Dispatcher
             if (Gh.Json("pr", "view", n, "--json", "state,autoMergeRequest") is JsonObject pr
                 && pr.TryGetPropertyValue("autoMergeRequest", out var request))
             {
-                if (Py.AsString(pr["state"]) == "MERGED")
+                if (JsonRead.AsString(pr["state"]) == "MERGED")
                 {
                     return false; // merged meanwhile: the next pass finishes the task, there is nothing to tell
                 }
@@ -87,7 +87,7 @@ public partial class Dispatcher
         }
 
         Store.Log(id, new JsonObject { ["disable_auto_failed"] = Head(why, 300) });
-        var head = Py.Str(Py.Or(Gh.Seen(PrNumber(t))?["headRefOid"], TaskApproval.Of(t).Commit ?? string.Empty));
+        var head = JsonRead.Str(JsonRead.Or(Gh.Seen(PrNumber(t))?["headRefOid"], TaskApproval.Of(t).Commit ?? string.Empty));
         var cause = HumanCodes.ShortReason(why, 120);
         Emit(t, "error", Lang.L($"{id}: не удалось выключить автомерж PR #{n} ({cause}) — повторяю в каждом проходе",
             $"{id}: could not turn off auto-merge of PR #{n} ({cause}): it is tried again in each pass"),
@@ -97,7 +97,7 @@ public partial class Dispatcher
 
     /// <summary>The record of the last approval, when it is for the commit <paramref name="head"/>; null otherwise.</summary>
     private ReviewApproval? ApprovalOf(JsonObject t, JsonNode? head) =>
-        ReviewApproval.Read(Store.ApprovedPath(Py.Str(t["id"]))) is { } record && record.IsFor(head) ? record : null;
+        ReviewApproval.Read(Store.ApprovedPath(JsonRead.Str(t["id"]))) is { } record && record.IsFor(head) ? record : null;
 
     // The fields only, without GitHub and the record: the round has turned auto-merge off already (a paused queue), or the
     // record is of a newer round and its report comes.
@@ -111,8 +111,8 @@ public partial class Dispatcher
         var approval = TaskApproval.Of(t);
         return approval.Reviewed && (pr["reviews"] as JsonArray ?? []).OfType<JsonObject>()
             .Any(v => Comments.IsTrustedAuthor(v) && !Comments.IsServiceBot(v)
-                && !(Py.AsString(v["body"]) ?? string.Empty).Contains(ReviewMarkerStart, StringComparison.Ordinal)
-                && Time.After(Py.AsString(v["submittedAt"]), approval.ReviewedAt));
+                && !(JsonRead.AsString(v["body"]) ?? string.Empty).Contains(ReviewMarkerStart, StringComparison.Ordinal)
+                && Time.After(JsonRead.AsString(v["submittedAt"]), approval.ReviewedAt));
     }
 
     // the plan is approved; a hold, if there is one, stays: its stage decides about it

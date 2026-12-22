@@ -30,7 +30,7 @@ internal static class BoardSessions
     public static JsonObject? ReviewerSession(Store store, string tid)
     {
         var ph = Phase(store, tid);
-        if ((Py.Truthy(ph["session"]) || Py.Truthy(ph["hosted_sid"])) && ProcessInfo.OwnerAlive(ph) != 0)
+        if ((JsonRead.Truthy(ph["session"]) || JsonRead.Truthy(ph["hosted_sid"])) && ProcessInfo.OwnerAlive(ph) != 0)
         {
             var wt = Path.Combine(store.Root, ".claude", "worktrees", tid); // the reviewer works in the task's worktree
             return new JsonObject
@@ -41,7 +41,7 @@ internal static class BoardSessions
             };
         }
 
-        var run = Usage.ReviewerRuns(store, tid).LastOrDefault(r => Py.Truthy(r["session"]) || Py.Truthy(r["hosted_sid"]));
+        var run = Usage.ReviewerRuns(store, tid).LastOrDefault(r => JsonRead.Truthy(r["session"]) || JsonRead.Truthy(r["hosted_sid"]));
         return run is null
             ? null
             : new JsonObject { ["session"] = C(run["session"]), ["dir"] = C(run["dir"]), ["hosted_sid"] = C(run["hosted_sid"]) };
@@ -76,7 +76,7 @@ internal static class BoardSessions
     // why a session was woken: its "why", else (not the first of its role) by the state it was woken in
     private static string? WakeWhy(JsonObject t, int n, JsonObject e)
     {
-        var why = Py.Truthy(e["why"]) ? Py.Str(e["why"]) : null;
+        var why = JsonRead.Truthy(e["why"]) ? JsonRead.Str(e["why"]) : null;
         if (why is null && n > 1)
         {
             why = WhyByState.GetValueOrDefault(WakeState(t, Text(e["started_at"])) ?? string.Empty);
@@ -94,9 +94,9 @@ internal static class BoardSessions
         foreach (var h in Items(t["history"]).OfType<JsonObject>())
         {
             var ha = Time.ParseIso(Text(h["at"]));
-            if (at is not null && ha is not null && ha <= at.Value.AddSeconds(5) && Py.Truthy(h["to"]))
+            if (at is not null && ha is not null && ha <= at.Value.AddSeconds(5) && JsonRead.Truthy(h["to"]))
             {
-                state = Py.Str(h["to"]);
+                state = JsonRead.Str(h["to"]);
             }
         }
 
@@ -161,22 +161,22 @@ internal static class BoardSessions
         ArgumentNullException.ThrowIfNull(store);
         reviews ??= store.Review;
         var station = TaskStates.Station;
-        var tid = Py.Str(t["id"]);
+        var tid = JsonRead.Str(t["id"]);
         var all = new List<StepItem>();
         var byId = new Dictionary<string, StepItem>(StringComparer.Ordinal);
-        var self = Py.AsString(t["route"]) == "self";
+        var self = JsonRead.AsString(t["route"]) == "self";
         foreach (var role in (string[])["planner", "worker"])
         {
             var n = 0;
             foreach (var x in Items(Obj(t["sessions"])?[role]))
             {
                 n++;
-                if (x is not JsonObject e || !Py.Truthy(e["id"]))
+                if (x is not JsonObject e || !JsonRead.Truthy(e["id"]))
                 {
                     continue;
                 }
 
-                var sid = Py.Str(e["id"]);
+                var sid = JsonRead.Str(e["id"]);
                 if (byId.TryGetValue(sid, out var shared))
                 {
                     // a self-executed task copies the planner entry into the workers: one session, on the work step
@@ -249,13 +249,13 @@ internal static class BoardSessions
         };
         foreach (var run in Usage.ReviewerRuns(store, tid))
         {
-            if (!Py.Truthy(run["session"]))
+            if (!JsonRead.Truthy(run["session"]))
             {
                 continue;
             }
 
-            var sid = Py.Str(run["session"]);
-            if (Py.AsString(run["kind"]) == "plan")
+            var sid = JsonRead.Str(run["session"]);
+            if (JsonRead.AsString(run["kind"]) == "plan")
             {
                 if (!plans.ContainsKey(sid))
                 {
@@ -265,28 +265,28 @@ internal static class BoardSessions
                 continue;
             }
 
-            if ((Py.Int(run["round"]) ?? 0) is var r && r >= 1)
+            if ((JsonRead.Int(run["round"]) ?? 0) is var r && r >= 1)
             {
                 rounds[r] = RoundItem(sid, r, Text(run["at"]));
             }
         }
 
         var ph = Phase(store, tid);
-        if (Py.Truthy(ph["session"]) && ProcessInfo.OwnerAlive(ph) != 0)
+        if (JsonRead.Truthy(ph["session"]) && ProcessInfo.OwnerAlive(ph) != 0)
         {
             // the running reviewer: in reviewer.json only when its run ends
-            var sid = Py.Str(ph["session"]);
-            var at = Text(Py.Or(ph["since"], ph["at"]));
-            var working = Py.AsString(ph["phase"]) is "reviewer" or "plan_reviewer";
+            var sid = JsonRead.Str(ph["session"]);
+            var at = Text(JsonRead.Or(ph["since"], ph["at"]));
+            var working = JsonRead.AsString(ph["phase"]) is "reviewer" or "plan_reviewer";
             StepItem? live = null;
-            if (Py.AsString(ph["kind"]) == "plan" || Py.AsString(ph["phase"]) == "plan_reviewer")
+            if (JsonRead.AsString(ph["kind"]) == "plan" || JsonRead.AsString(ph["phase"]) == "plan_reviewer")
             {
                 if (!plans.TryGetValue(sid, out live))
                 {
                     plans[sid] = live = PlanItem(sid, at);
                 }
             }
-            else if (Py.Int(ph["round"]) is { } r && r >= 1)
+            else if (JsonRead.Int(ph["round"]) is { } r && r >= 1)
             {
                 if (!rounds.TryGetValue(r, out live) || live.Sid != sid)
                 {
@@ -381,7 +381,7 @@ internal static class BoardSessions
         var roundRows = new JsonArray();
         foreach (var (n, r) in rounds)
         {
-            var approved = n == last && Py.AsString(review["status"]) == "approved";
+            var approved = n == last && JsonRead.AsString(review["status"]) == "approved";
             roundRows.Add(new JsonObject
             {
                 ["n"] = n,
@@ -413,10 +413,10 @@ internal static class BoardSessions
     private static string LiveState(JsonObject? sessions, string sid)
     {
         var live = Obj(sessions?[sid]);
-        var state = Py.AsString(live?["state"]);
+        var state = JsonRead.AsString(live?["state"]);
         return live is null ? "ended"
             : state == "working" ? "working"
-            : Py.Truthy(live["waitingFor"]) || state == "blocked" ? "waiting"
+            : JsonRead.Truthy(live["waitingFor"]) || state == "blocked" ? "waiting"
             : state == "done" ? "idle" : "ended";
     }
 
@@ -432,20 +432,20 @@ internal static class BoardSessions
             return null;
         }
 
-        var ph = Phase(store, Py.Str(t["id"]));
+        var ph = Phase(store, JsonRead.Str(t["id"]));
         // the reviewer phase is live before opencode reports its session id: the phase and its owner are enough
-        if (Py.AsString(ph["phase"]) is "reviewer" or "plan_reviewer" && ProcessInfo.OwnerAlive(ph) != 0)
+        if (JsonRead.AsString(ph["phase"]) is "reviewer" or "plan_reviewer" && ProcessInfo.OwnerAlive(ph) != 0)
         {
             return new JsonObject { ["role"] = "reviewer", ["label"] = Lang.L("ревьюер opencode", "opencode reviewer") };
         }
 
-        var role = Py.AsString(cur["role"]);
-        if (role is null || !Py.Truthy(cur["id"]))
+        var role = JsonRead.AsString(cur["role"]);
+        if (role is null || !JsonRead.Truthy(cur["id"]))
         {
             return null;
         }
 
-        if (LiveState(sessions, Py.Str(cur["id"])) is "ended" or "idle")
+        if (LiveState(sessions, JsonRead.Str(cur["id"])) is "ended" or "idle")
         {
             return null;
         }
@@ -466,7 +466,7 @@ internal static class BoardSessions
     public static List<JsonObject> ReviewerSessions(Store store, string tid)
     {
         static string? Key(JsonNode? session, JsonNode? hosted) =>
-            Py.Truthy(session) ? Py.Str(session) : Py.Truthy(hosted) ? Py.Str(hosted) : null;
+            JsonRead.Truthy(session) ? JsonRead.Str(session) : JsonRead.Truthy(hosted) ? JsonRead.Str(hosted) : null;
 
         var output = new OrderedDictionary<string, JsonObject>(StringComparer.Ordinal);
         foreach (var run in Usage.ReviewerRuns(store, tid))
@@ -492,7 +492,7 @@ internal static class BoardSessions
                 output[sid] = s;
             }
 
-            s["rounds"] = (Py.Int(s["rounds"]) ?? 0) + 1;
+            s["rounds"] = (JsonRead.Int(s["rounds"]) ?? 0) + 1;
         }
 
         var ph = Phase(store, tid);
@@ -526,5 +526,5 @@ internal static class BoardSessions
     }
 
     private static string PlanOrCode(JsonNode? kind) =>
-        Py.AsString(kind) == "plan" ? Lang.L("план", "plan") : Lang.L("код", "code");
+        JsonRead.AsString(kind) == "plan" ? Lang.L("план", "plan") : Lang.L("код", "code");
 }

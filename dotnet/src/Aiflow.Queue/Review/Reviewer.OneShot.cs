@@ -30,19 +30,19 @@ public static partial class Reviewer
         var err = string.Empty;
         for (var attempt = 1; attempt <= ParseAttempts; attempt++)
         {
-            var repair = last.Trim(PyWhitespace).Length > 0;
+            var repair = last.Trim(Whitespace).Length > 0;
             var input = repair
                 ? prompt + "\n\n# Your previous reply\n\n" + last + "\n\n# Now\n\n" + RepairMessage(key, true)
                 : prompt;
             var run = OneShotCommand.Build(tool, input, model, file, cwd: r.Cwd, holder: ctx.Holder);
             if (run.UsesFile)
             {
-                File.WriteAllText(file, PyJson.TextMode(input), new System.Text.UTF8Encoding(false));
+                File.WriteAllText(file, AiflowJson.TextMode(input), new System.Text.UTF8Encoding(false));
             }
 
             if (run is { Launch: { } launch, LaunchFile: { } launchFile })
             {
-                PyJson.Write(launchFile, launch);
+                AiflowJson.Write(launchFile, launch);
             }
 
             ctx.SetPhase(plan ? "plan_reviewer" : "reviewer", new JsonObject
@@ -68,7 +68,7 @@ public static partial class Reviewer
                     ["at"] = started,
                     ["pr"] = pr,
                     ["model"] = model.Length > 0 ? model : tool.Id,
-                    ["dir"] = PyPath.Pure(r.Cwd),
+                    ["dir"] = RealPath.Pure(r.Cwd),
                 };
                 if (plan)
                 {
@@ -84,7 +84,7 @@ public static partial class Reviewer
             }
 
             // a line that parses as an event is a line of the answer too
-            var text = string.Join("\n", new[] { result.Other }.Concat(result.Events.Select(PyJson.Line)).Where(x => x.Length > 0));
+            var text = string.Join("\n", new[] { result.Other }.Concat(result.Events.Select(AiflowJson.Line)).Where(x => x.Length > 0));
             err = result.Err;
             var data = CoerceReply(ExtractJson(text), key);
             if (data is not null)
@@ -92,13 +92,13 @@ public static partial class Reviewer
                 return data;
             }
 
-            if (text.Trim(PyWhitespace).Length > 0)
+            if (text.Trim(Whitespace).Length > 0)
             {
                 last = text;
             }
         }
 
-        var end = last.Trim(PyWhitespace).Length > 0 ? Tail(last, 2000) : Lang.L("(пусто)", "(empty)");
+        var end = last.Trim(Whitespace).Length > 0 ? Tail(last, 2000) : Lang.L("(пусто)", "(empty)");
         throw new ReviewError(Lang.L($"ревьюер {tool.Name} не вернул валидный JSON. Конец вывода:\n",
                 $"the {tool.Name} reviewer did not return valid JSON. The end of the output:\n") + end
             + (err.Length > 0 ? $"\nstderr {tool.Id}: {Tail(err, 800)}" : string.Empty));

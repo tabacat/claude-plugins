@@ -17,7 +17,7 @@ public sealed partial class PanelActions
     /// <summary>The handlers of the tool actions, added to <see cref="Handlers"/>.</summary>
     private void AddToolHandlers(Dictionary<string, ActionHandler> handlers)
     {
-        handlers["get_tools"] = (_, b, _) => (200, Used(_c.ToolsDetector.Tools(refresh: Py.Truthy(b["refresh"]))));
+        handlers["get_tools"] = (_, b, _) => (200, Used(_c.ToolsDetector.Tools(refresh: JsonRead.Truthy(b["refresh"]))));
         handlers["check_tool"] = (_, b, _) => CheckTool(b);
         handlers["set_tool"] = (_, b, _) => SetTool(b);
         handlers["add_tool"] = (_, b, _) => AddTool(b);
@@ -27,7 +27,7 @@ public sealed partial class PanelActions
         handlers["finish_tools_setup"] = (_, b, _) => FinishToolsSetup(b);
     }
 
-    private static string ToolId(JsonObject body) => Py.AsString(body["id"])?.Trim() ?? string.Empty;
+    private static string ToolId(JsonObject body) => JsonRead.AsString(body["id"])?.Trim() ?? string.Empty;
 
     // a known CLI or one the user added
     private static bool KnownTool(string id) =>
@@ -57,7 +57,7 @@ public sealed partial class PanelActions
         var uses = ToolUses();
         foreach (var row in (output["tools"] as JsonArray ?? []).OfType<JsonObject>())
         {
-            var id = Py.AsString(row["id"]);
+            var id = JsonRead.AsString(row["id"]);
             row["used_by"] = ToolUsage.Json(uses.Where(u => u.Tool == id));
         }
 
@@ -119,9 +119,9 @@ public sealed partial class PanelActions
     /// </summary>
     private (int, JsonObject) AddTool(JsonObject body)
     {
-        var name = (Py.AsString(body["name"]) ?? string.Empty).Trim();
-        var run = (Py.AsString(body["run"]) ?? string.Empty).Trim();
-        var models = (Py.AsString(body["models"]) ?? string.Empty).Trim();
+        var name = (JsonRead.AsString(body["name"]) ?? string.Empty).Trim();
+        var run = (JsonRead.AsString(body["run"]) ?? string.Empty).Trim();
+        var models = (JsonRead.AsString(body["models"]) ?? string.Empty).Trim();
         if (CliToolConfig.CheckName(name) is { } nameError)
         {
             return FieldError("name", nameError);
@@ -155,8 +155,8 @@ public sealed partial class PanelActions
             return FieldError("models", listError);
         }
 
-        var resume = (Py.AsString(body["resume"]) ?? string.Empty).Trim();
-        var sessionRe = (Py.AsString(body["session_re"]) ?? string.Empty).Trim();
+        var resume = (JsonRead.AsString(body["resume"]) ?? string.Empty).Trim();
+        var sessionRe = (JsonRead.AsString(body["session_re"]) ?? string.Empty).Trim();
         if (CliToolConfig.CheckResume(resume, sessionRe) is { } resumeError)
         {
             return FieldError(resumeError.Field, resumeError.Message);
@@ -263,7 +263,7 @@ public sealed partial class PanelActions
         HashSet<string>? enable = null;
         if (body["enable"] is JsonArray list)
         {
-            enable = [.. list.Select(x => Py.AsString(x) ?? string.Empty)];
+            enable = [.. list.Select(x => JsonRead.AsString(x) ?? string.Empty)];
             if (enable.FirstOrDefault(id => CliCatalog.Find(id) is null) is { } unknown)
             {
                 return Error(400, L($"неизвестный CLI: {unknown}", $"unknown CLI: {unknown}"));
@@ -277,8 +277,8 @@ public sealed partial class PanelActions
         var found = enable is null
             ? []
             : (_c.ToolsDetector.Tools()["tools"] as JsonArray ?? []).OfType<JsonObject>()
-                .Where(t => !Py.Truthy(t["custom"]) && Py.AsString(t["state"]) != CliStates.Missing)
-                .Select(t => Py.Str(t["id"])).ToList();
+                .Where(t => !JsonRead.Truthy(t["custom"]) && JsonRead.AsString(t["state"]) != CliStates.Missing)
+                .Select(t => JsonRead.Str(t["id"])).ToList();
         var used = enable is null ? [] : ToolUses().Select(u => u.Tool).ToHashSet(StringComparer.Ordinal);
         var error = GlobalSettings.EditTools(tools =>
         {

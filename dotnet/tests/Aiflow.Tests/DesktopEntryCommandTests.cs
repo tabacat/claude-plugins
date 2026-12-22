@@ -64,7 +64,7 @@ public sealed class DesktopEntryCommandTests() : CliCase("en")
                 },
             },
         };
-        Assert.Equal(PyJson.Indented(expected, 2) + "\n", stdout);
+        Assert.Equal(AiflowJson.Indented(expected, 2) + "\n", stdout);
     }
 
     [Fact]

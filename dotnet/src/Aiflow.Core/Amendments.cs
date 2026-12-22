@@ -11,10 +11,10 @@ namespace Aiflow.Core;
 public static partial class Amendments
 {
     /// <summary><c>active_amendments</c>: the amendments that stay a part of the task (no <c>moved_to</c>).</summary>
-    public static List<JsonObject> Active(JsonObject t) => All(t).Where(a => !Py.Truthy(a["moved_to"])).ToList();
+    public static List<JsonObject> Active(JsonObject t) => All(t).Where(a => !JsonRead.Truthy(a["moved_to"])).ToList();
 
     /// <summary><c>moved_amendments</c>: the amendments moved out to another task.</summary>
-    public static List<JsonObject> Moved(JsonObject t) => All(t).Where(a => Py.Truthy(a["moved_to"])).ToList();
+    public static List<JsonObject> Moved(JsonObject t) => All(t).Where(a => JsonRead.Truthy(a["moved_to"])).ToList();
 
     /// <summary><c>amend_marker</c>: the number of an amendment in its PR comment.</summary>
     public static string Marker(long n) => $"<!-- aiflow:amend n={n.ToString(CultureInfo.InvariantCulture)} -->";
@@ -48,20 +48,20 @@ public static partial class Amendments
     public static List<JsonObject> Unplanned(JsonObject t)
     {
         var planAt = Iso(t["plan_at"]);
-        return Active(t).Where(a => !Py.Truthy(a["delivered_at"]) || Time.After(Iso(a["delivered_at"]), planAt)).ToList();
+        return Active(t).Where(a => !JsonRead.Truthy(a["delivered_at"]) || Time.After(Iso(a["delivered_at"]), planAt)).ToList();
     }
 
     /// <summary><c>amendment_numbers</c>: "№1, №3".</summary>
     public static string Numbers(IEnumerable<JsonObject> items)
     {
         var sign = Lang.L("№", "#");
-        return string.Join(", ", items.Select(a => sign + Py.Str(a["n"])));
+        return string.Join(", ", items.Select(a => sign + JsonRead.Str(a["n"])));
     }
 
     private static IEnumerable<JsonObject> All(JsonObject t) =>
-        (Py.Or(t["amendments"], null) as JsonArray ?? []).OfType<JsonObject>();
+        (JsonRead.Or(t["amendments"], null) as JsonArray ?? []).OfType<JsonObject>();
 
-    private static string? Iso(JsonNode? node) => Py.Truthy(node) ? Py.Str(node) : null;
+    private static string? Iso(JsonNode? node) => JsonRead.Truthy(node) ? JsonRead.Str(node) : null;
 
     private static long? Number(string digits) =>
         long.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : null;

@@ -64,17 +64,17 @@ public static class HostedCommands
         }
 
         var marker = HostedSessions.ViewMarker(sid);
-        PyJson.Write(marker, new JsonObject { ["pid"] = Environment.ProcessId });
+        AiflowJson.Write(marker, new JsonObject { ["pid"] = Environment.ProcessId });
         try
         {
             var shown = Follow(sid, c.Stdout);
             record = HostedSessions.Read(sid) ?? record;
-            if (Py.AsString(record["status"]) == HostedSessions.Failed && Py.AsString(record["error"]) is { Length: > 0 } error)
+            if (JsonRead.AsString(record["status"]) == HostedSessions.Failed && JsonRead.AsString(record["error"]) is { Length: > 0 } error)
             {
                 c.Stdout.Write("! " + error + "\n");
             }
 
-            var cli = SessionClis.OwnerOf(sid, Py.Str(record["root"]), c.Seams.Hosted);
+            var cli = SessionClis.OwnerOf(sid, JsonRead.Str(record["root"]), c.Seams.Hosted);
             if (cli is CustomSessionCli)
             {
                 c.Stdout.Write(L("Интерактивное продолжение для своего CLI недоступно.\n",
@@ -97,10 +97,10 @@ public static class HostedCommands
             var env = ClaudeEnv.Env();
             foreach (var (key, value) in cli.TurnEnv(record))
             {
-                env[key] = Py.Str(value);
+                env[key] = JsonRead.Str(value);
             }
 
-            var cwd = Py.Str(record["cwd"]);
+            var cwd = JsonRead.Str(record["cwd"]);
             return c.Seams.Attach(command, Directory.Exists(cwd) ? cwd : Environment.CurrentDirectory, env);
         }
         finally
@@ -134,14 +134,14 @@ public static class HostedCommands
     // --chat: --follow with the input of the user (SessionChat); a session that takes no messages is refused
     private static int Chat(CliContext c, JsonObject record)
     {
-        var sid = Py.Str(record["sid"]);
+        var sid = JsonRead.Str(record["sid"]);
         if (HolderCli.FixedLaunch(record))
         {
             throw new AiflowError(L($"{sid} — сессия ревьюера, она только для чтения: aiflow session-events {sid} --follow",
                 $"{sid} is a reviewer session, it is read-only: aiflow session-events {sid} --follow"));
         }
 
-        if (SessionClis.OwnerOf(sid, Py.Str(record["root"]), c.Seams.Hosted) is not HolderCli cli)
+        if (SessionClis.OwnerOf(sid, JsonRead.Str(record["root"]), c.Seams.Hosted) is not HolderCli cli)
         {
             throw new AiflowError(L("эта сессия не работает в держателе", "this session does not run in a holder"));
         }
@@ -187,7 +187,7 @@ public static class HostedCommands
             chat?.ShowAsk();
 
             var record = HostedSessions.Read(sid);
-            if (Py.AsString(record?["status"]) == HostedSessions.Failed && Py.AsString(record?["error"]) is { Length: > 0 } error
+            if (JsonRead.AsString(record?["status"]) == HostedSessions.Failed && JsonRead.AsString(record?["error"]) is { Length: > 0 } error
                 && error != lastError)
             {
                 stdout.Write("! " + error + "\n");
@@ -234,7 +234,7 @@ public static class HostedCommands
 
         while (true)
         {
-            var running = Py.AsString(HostedSessions.Read(sid)?["status"]) == HostedSessions.Running;
+            var running = JsonRead.AsString(HostedSessions.Read(sid)?["status"]) == HostedSessions.Running;
             var (text, next) = ReadFrom(path, offset);
             offset = next;
             var lines = (rest + text).Split('\n');

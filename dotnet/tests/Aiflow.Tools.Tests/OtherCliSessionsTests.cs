@@ -25,7 +25,7 @@ public sealed class OtherCliSessionsTests : IDisposable
         _env.Dispose();
     }
 
-    private static List<string> Argv(JsonObject turn) => [.. ((JsonArray)turn["argv"]!).Select(a => Py.Str(a))];
+    private static List<string> Argv(JsonObject turn) => [.. ((JsonArray)turn["argv"]!).Select(a => JsonRead.Str(a))];
 
     private static string After(List<string> argv, string flag) => argv[argv.IndexOf(flag) + 1];
 
@@ -33,7 +33,7 @@ public sealed class OtherCliSessionsTests : IDisposable
 
     private static long Tokens(JsonNode? n) => n?.GetValue<long>() ?? 0;
 
-    private static List<string> Serve(JsonObject turn) => [.. ((JsonArray)turn["launch"]!["serve_argv"]!).Select(a => Py.Str(a))];
+    private static List<string> Serve(JsonObject turn) => [.. ((JsonArray)turn["launch"]!["serve_argv"]!).Select(a => JsonRead.Str(a))];
 
     [Fact]
     public void An_opencode_session_runs_in_a_holder_with_its_session_config_and_the_next_message_opens_it_again()
@@ -59,26 +59,26 @@ public sealed class OtherCliSessionsTests : IDisposable
         Assert.Contains("--home", argv);
         Assert.Equal(["/fake/bin/opencode", "serve", "--port", "0"], Serve(first)); // opencode 1
         var launch = (JsonObject)first["launch"]!;
-        Assert.Equal(("opencode/glm-5", "plan", 1L, 30L), (Py.AsString(launch["model"]), Py.AsString(launch["agent"]), Py.Int(launch["major"]), Py.Int(launch["idle_minutes"])));
-        Assert.StartsWith("1.", Py.AsString(launch["version"])); // the holder remembers what this version cannot do
-        Assert.Equal("do it", Py.AsString(first["prompt"]));
+        Assert.Equal(("opencode/glm-5", "plan", 1L, 30L), (JsonRead.AsString(launch["model"]), JsonRead.AsString(launch["agent"]), JsonRead.Int(launch["major"]), JsonRead.Int(launch["idle_minutes"])));
+        Assert.StartsWith("1.", JsonRead.AsString(launch["version"])); // the holder remembers what this version cannot do
+        Assert.Equal("do it", JsonRead.AsString(first["prompt"]));
 
         // the config of the session: the rules, the MCP server, the folders
         var job = HostedSessions.JobDir(sid!);
-        var configPath = Py.Str(first["env"]![OpencodeCli.ConfigVariable]);
+        var configPath = JsonRead.Str(first["env"]![OpencodeCli.ConfigVariable]);
         Assert.Equal(Path.Combine(job, "opencode.json"), configPath);
-        var config = (JsonObject)PyJson.Read(configPath)!;
-        Assert.Equal([Slash(Path.Combine(job, "instructions.md"))], config["instructions"]!.AsArray().Select(a => Py.Str(a)));
+        var config = (JsonObject)AiflowJson.Read(configPath)!;
+        Assert.Equal([Slash(Path.Combine(job, "instructions.md"))], config["instructions"]!.AsArray().Select(a => JsonRead.Str(a)));
         Assert.Contains("opencode", File.ReadAllText(Path.Combine(job, "instructions.md")));
-        Assert.Equal(["aiflow", "mcp"], config["mcp"]!["aiflow"]!["command"]!.AsArray().Select(a => Py.Str(a)));
+        Assert.Equal(["aiflow", "mcp"], config["mcp"]!["aiflow"]!["command"]!.AsArray().Select(a => JsonRead.Str(a)));
         var outside = (JsonObject)config["permission"]!["external_directory"]!;
-        Assert.Equal("deny", Py.Str(outside["*"]));
-        Assert.Equal("allow", Py.Str(outside[Slash(shared) + "/**"]));
-        Assert.Equal("allow", Py.Str(outside[Slash(job)]));
+        Assert.Equal("deny", JsonRead.Str(outside["*"]));
+        Assert.Equal("allow", JsonRead.Str(outside[Slash(shared) + "/**"]));
+        Assert.Equal("allow", JsonRead.Str(outside[Slash(job)]));
 
         var record = HostedSessions.Read(sid!)!;
-        Assert.Equal((HostedSessions.Idle, $"ses_{sid}"), (Py.AsString(record["status"]), Py.AsString(record["thread_id"])));
-        Assert.Equal((HolderCli.Runner, HolderEvents.Format), (Py.AsString(record["runner"]), Py.AsString(record["format"])));
+        Assert.Equal((HostedSessions.Idle, $"ses_{sid}"), (JsonRead.AsString(record["status"]), JsonRead.AsString(record["thread_id"])));
+        Assert.Equal((HolderCli.Runner, HolderEvents.Format), (JsonRead.AsString(record["runner"]), JsonRead.AsString(record["format"])));
         Assert.Empty(HolderStart.Pending(record));
         Assert.Equal("done", HostedSessions.LastWords(sid!));
         Assert.Contains("$ git status", HostedSessions.Shown(sid!));
@@ -90,10 +90,10 @@ public sealed class OtherCliSessionsTests : IDisposable
         // the holder closed: the next message starts a new one on the same thread
         oc.Cli.Resume(sid!, "next", new LaunchSpec { Mode = "bypassPermissions" });
         Assert.Equal(2, oc.Turns.Count);
-        Assert.Equal("next", Py.AsString(oc.Turns[^1]["prompt"]));
+        Assert.Equal("next", JsonRead.AsString(oc.Turns[^1]["prompt"]));
         Assert.Null(oc.Turns[^1]["launch"]!["agent"]);
-        Assert.Equal("allow", Py.Str(((JsonObject)PyJson.Read(configPath)!)["permission"]!["external_directory"]));
-        Assert.Equal($"ses_{sid}", Py.AsString(HostedSessions.Read(sid!)!["thread_id"]));
+        Assert.Equal("allow", JsonRead.Str(((JsonObject)AiflowJson.Read(configPath)!)["permission"]!["external_directory"]));
+        Assert.Equal($"ses_{sid}", JsonRead.AsString(HostedSessions.Read(sid!)!["thread_id"]));
 
         // no TUI: the console of the session is its event log
         Assert.Null(oc.Cli.Interactive(sid!));
@@ -116,8 +116,8 @@ public sealed class OtherCliSessionsTests : IDisposable
 
         Assert.Equal(
             [("send", "more", "queue"), ("send", "from the panel", "panel"), ("answer", null, null), ("interrupt", null, null)],
-            oc.Channel.Select(c => (Py.Str(c["cmd"]), Py.AsString(c["text"]), Py.AsString(c["source"]))));
-        Assert.Equal("per_1", Py.AsString(oc.Channel[2]["ask_id"]));
+            oc.Channel.Select(c => (JsonRead.Str(c["cmd"]), JsonRead.AsString(c["text"]), JsonRead.AsString(c["source"]))));
+        Assert.Equal("per_1", JsonRead.AsString(oc.Channel[2]["ask_id"]));
 
         // a session that waits for an answer is blocked and says what it asks; continue is refused while it runs
         HostedSessions.Update(sid!, r =>
@@ -126,13 +126,13 @@ public sealed class OtherCliSessionsTests : IDisposable
             r["waiting_for"] = new JsonObject { ["id"] = "per_2", ["text"] = "Run git push?", ["options"] = new JsonArray("once", "reject") };
         });
         var entry = oc.Cli.Sessions()[sid!];
-        Assert.Equal("blocked", Py.AsString(entry["state"]));
-        Assert.Contains("Run git push?", Py.AsString(entry["waitingFor"]));
+        Assert.Equal("blocked", JsonRead.AsString(entry["state"]));
+        Assert.Contains("Run git push?", JsonRead.AsString(entry["waitingFor"]));
         Assert.Null(holder.Continue(sid!).Sid);
 
         Assert.True(oc.Cli.Stop(sid!));
         var record = HostedSessions.Read(sid!)!;
-        Assert.Equal(HostedSessions.Stopped, Py.AsString(record["status"]));
+        Assert.Equal(HostedSessions.Stopped, JsonRead.AsString(record["status"]));
         Assert.Null(record["holder"]);
         Assert.False(holder.Live(record));
         Assert.False(holder.Interrupt(sid!).Ok);
@@ -140,7 +140,7 @@ public sealed class OtherCliSessionsTests : IDisposable
         // continue opens a stopped session again without a turn
         Assert.Equal((sid, string.Empty), holder.Continue(sid!));
         Assert.Null(oc.Turns[^1]["prompt"]);
-        Assert.Equal(HostedSessions.Idle, Py.AsString(HostedSessions.Read(sid!)!["status"]));
+        Assert.Equal(HostedSessions.Idle, JsonRead.AsString(HostedSessions.Read(sid!)!["status"]));
     }
 
     [Fact]
@@ -151,13 +151,13 @@ public sealed class OtherCliSessionsTests : IDisposable
         var (sid, _) = oc.Cli.Launch(spec);
 
         var record = HostedSessions.Read(sid!)!;
-        Assert.Equal((200_000L, 200_000L, string.Empty), (Py.Int(record["window"]), Py.Int(record["window_default"]), Py.Str(record["window_setting"])));
+        Assert.Equal((200_000L, 200_000L, string.Empty), (JsonRead.Int(record["window"]), JsonRead.Int(record["window_default"]), JsonRead.Str(record["window_setting"])));
 
         // a threshold chosen while the holder is down survives the next message
         HostedSessions.Update(sid!, r => r["compact"] = true);
         Assert.Equal((true, (string?)null), ((HolderCli)oc.Cli).Window(sid!, 150_000));
         oc.Cli.Resume(sid!, "next", spec);
-        Assert.Equal(150_000L, Py.Int(HostedSessions.Read(sid!)!["window"]));
+        Assert.Equal(150_000L, JsonRead.Int(HostedSessions.Read(sid!)!["window"]));
     }
 
     [Fact]
@@ -177,19 +177,19 @@ public sealed class OtherCliSessionsTests : IDisposable
         var (sid, _) = oc.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" });
 
         Assert.Equal(["/fake/bin/opencode", "serve", "--hostname", "127.0.0.1", "--port", "0"], Serve(oc.Turns[^1]));
-        Assert.Equal(2L, Py.Int(oc.Turns[^1]["launch"]!["major"]));
+        Assert.Equal(2L, JsonRead.Int(oc.Turns[^1]["launch"]!["major"]));
 
         // opencode 2 reads its own config form: rules of permissions, the MCP servers under servers
-        var config = (JsonObject)PyJson.Read(Py.Str(oc.Turns[^1]["env"]![OpencodeCli.ConfigVariable]))!;
+        var config = (JsonObject)AiflowJson.Read(JsonRead.Str(oc.Turns[^1]["env"]![OpencodeCli.ConfigVariable]))!;
         Assert.Null(config["permission"]);
-        var rules = config["permissions"]!.AsArray().Select(r => (Py.Str(r!["action"]), Py.Str(r["resource"]), Py.Str(r["effect"]))).ToList();
+        var rules = config["permissions"]!.AsArray().Select(r => (JsonRead.Str(r!["action"]), JsonRead.Str(r["resource"]), JsonRead.Str(r["effect"]))).ToList();
         Assert.Contains(("shell", "*", "allow"), rules);
         Assert.Contains(("external_directory", "*", "deny"), rules);
         var job = Slash(HostedSessions.JobDir(sid!));
         Assert.Contains(("external_directory", job + "/*", "allow"), rules);
         Assert.True(rules.IndexOf(("external_directory", "*", "deny")) < rules.IndexOf(("external_directory", job + "/*", "allow")));
         var server = config["mcp"]!["servers"]!["aiflow"]!;
-        Assert.Equal(["aiflow", "mcp"], server["command"]!.AsArray().Select(a => Py.Str(a)));
+        Assert.Equal(["aiflow", "mcp"], server["command"]!.AsArray().Select(a => JsonRead.Str(a)));
         Assert.False((bool)server["disabled"]!);
     }
 
@@ -216,7 +216,7 @@ public sealed class OtherCliSessionsTests : IDisposable
         var (sid, _) = cursor.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go", Mode = "bypassPermissions" });
 
         var record = HostedSessions.Read(sid!)!;
-        Assert.Equal((HostedSessions.Failed, "model refused"), (Py.AsString(record["status"]), Py.AsString(record["error"])));
+        Assert.Equal((HostedSessions.Failed, "model refused"), (JsonRead.AsString(record["status"]), JsonRead.AsString(record["error"])));
         Assert.Contains("! model refused", HostedSessions.Shown(sid!));
     }
 
@@ -241,7 +241,7 @@ public sealed class OtherCliSessionsTests : IDisposable
         var (sid, _) = oc.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" });
 
         var record = HostedSessions.Read(sid!)!;
-        Assert.Equal((HostedSessions.Failed, "model refused"), (Py.AsString(record["status"]), Py.AsString(record["error"])));
+        Assert.Equal((HostedSessions.Failed, "model refused"), (JsonRead.AsString(record["status"]), JsonRead.AsString(record["error"])));
         Assert.Contains("! model refused", HostedSessions.Shown(sid!));
     }
 
@@ -267,29 +267,29 @@ public sealed class OtherCliSessionsTests : IDisposable
         Assert.Equal(["/fake/bin/cursor-agent", "--model", "gpt-5", "--trust", "acp"], Serve(first)); // no --force
         var launch = (JsonObject)first["launch"]!;
         Assert.Equal(("acp", "cursor", _root),
-            (Py.AsString(launch["harness"]), Py.AsString(launch["dialect"]), Py.AsString(launch["cwd"])));
-        Assert.Equal(sid, Py.Str(launch["env"]!["AIFLOW_SESSION"]));
+            (JsonRead.AsString(launch["harness"]), JsonRead.AsString(launch["dialect"]), JsonRead.AsString(launch["cwd"])));
+        Assert.Equal(sid, JsonRead.Str(launch["env"]!["AIFLOW_SESSION"]));
         // the holder puts the words about the rules before the first message; the log keeps the user's own words
         var rules = Path.Combine(HostedSessions.JobDir(sid!), "instructions.md");
-        Assert.Contains(rules, Py.Str(launch["preface"]));
-        Assert.EndsWith("\n\n", Py.Str(launch["preface"]));
-        Assert.Equal(HostedSessions.JobDir(sid!), Py.Str(launch["prompt_dir"]));
-        Assert.Equal("do it", Py.Str(first["prompt"]));
+        Assert.Contains(rules, JsonRead.Str(launch["preface"]));
+        Assert.EndsWith("\n\n", JsonRead.Str(launch["preface"]));
+        Assert.Equal(HostedSessions.JobDir(sid!), JsonRead.Str(launch["prompt_dir"]));
+        Assert.Equal("do it", JsonRead.Str(first["prompt"]));
         Assert.Contains("Cursor CLI", File.ReadAllText(rules));
 
-        var allow = ((JsonObject)PyJson.Read(Path.Combine(_root, ".cursor", "cli.json"))!)["permissions"]!["allow"]!.AsArray().Select(a => Py.Str(a)).ToList();
+        var allow = ((JsonObject)AiflowJson.Read(Path.Combine(_root, ".cursor", "cli.json"))!)["permissions"]!["allow"]!.AsArray().Select(a => JsonRead.Str(a)).ToList();
         Assert.Contains("Shell(*)", allow);
         Assert.Contains("Write(**)", allow);
         Assert.Contains($"Write({Slash(shared)}/**)", allow);
         Assert.Contains("/.cursor/cli.json", File.ReadAllLines(Path.Combine(_root, ".git", "info", "exclude")));
 
         var record = HostedSessions.Read(sid!)!;
-        Assert.Equal((HostedSessions.Idle, $"ses_{sid}"), (Py.AsString(record["status"]), Py.AsString(record["thread_id"])));
+        Assert.Equal((HostedSessions.Idle, $"ses_{sid}"), (JsonRead.AsString(record["status"]), JsonRead.AsString(record["thread_id"])));
         Assert.Equal("done", HostedSessions.LastWords(sid!));
 
         cursor.Cli.Resume(sid!, "next", new LaunchSpec());
-        Assert.Equal("next", Py.Str(cursor.Turns[^1]["prompt"]));
-        Assert.Equal($"ses_{sid}", Py.AsString(HostedSessions.Read(sid!)!["thread_id"]));
+        Assert.Equal("next", JsonRead.Str(cursor.Turns[^1]["prompt"]));
+        Assert.Equal($"ses_{sid}", JsonRead.AsString(HostedSessions.Read(sid!)!["thread_id"]));
         Assert.Null(cursor.Cli.Interactive(sid!));
         Assert.False(((HolderCli)cursor.Cli).SteersMidTurn);
 
@@ -309,7 +309,7 @@ public sealed class OtherCliSessionsTests : IDisposable
 
         var (bypass, _) = cursor.Cli.Launch(new LaunchSpec { Name = "y", Prompt = "go", Mode = "bypassPermissions" });
         Assert.Contains("--force", Serve(cursor.Turns[^1]));
-        Assert.Equal(HostedSessions.Idle, Py.AsString(HostedSessions.Read(bypass!)!["status"]));
+        Assert.Equal(HostedSessions.Idle, JsonRead.AsString(HostedSessions.Read(bypass!)!["status"]));
         Assert.False(File.Exists(Path.Combine(_root, ".cursor", "cli.json")));
     }
 
@@ -341,12 +341,12 @@ public sealed class OtherCliSessionsTests : IDisposable
                 ["message"] = new JsonObject { ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = "old answer" }) },
             },
             new JsonObject { ["type"] = "result", ["subtype"] = "success", ["is_error"] = false, ["result"] = "old answer" },
-        }.Select(PyJson.Line));
+        }.Select(AiflowJson.Line));
 
         // the result repeats the last message: it is not a second answer
         var (messages, _) = Transcripts.Messages(sid);
         Assert.Equal([("user", "do it"), ("tool", "Bash: git status"), ("assistant", "old answer")],
-            messages.Select(m => (Py.Str(m["who"]), Py.Str(m["text"]))));
+            messages.Select(m => (JsonRead.Str(m["who"]), JsonRead.Str(m["text"]))));
     }
 
     [Fact]
@@ -363,9 +363,9 @@ public sealed class OtherCliSessionsTests : IDisposable
         Assert.EndsWith("do it", my.PromptTexts[0]);
 
         var record = HostedSessions.Read(sid!)!;
-        Assert.Equal((HostedSessions.Idle, "abc123"), (Py.AsString(record["status"]), Py.AsString(record["thread_id"])));
-        Assert.False(Py.Truthy(record["history"]));
-        Assert.Equal(FakeAgentCli.MyCli.Resume, Py.AsString(record["resume"]));
+        Assert.Equal((HostedSessions.Idle, "abc123"), (JsonRead.AsString(record["status"]), JsonRead.AsString(record["thread_id"])));
+        Assert.False(JsonRead.Truthy(record["history"]));
+        Assert.Equal(FakeAgentCli.MyCli.Resume, JsonRead.AsString(record["resume"]));
         Assert.Contains("working…\nsession: abc123\ndone", HostedSessions.LastWords(sid!));
         Assert.Contains("done", HostedSessions.Shown(sid!));
         Assert.Null(my.Cli.Interactive(sid!));
@@ -383,8 +383,8 @@ public sealed class OtherCliSessionsTests : IDisposable
         var (sid, _) = my.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "first question" });
 
         var record = HostedSessions.Read(sid!)!;
-        Assert.Equal(HostedSessions.Idle, Py.AsString(record["status"]));
-        Assert.True(Py.Truthy(record["history"]));
+        Assert.Equal(HostedSessions.Idle, JsonRead.AsString(record["status"]));
+        Assert.True(JsonRead.Truthy(record["history"]));
 
         var (again, error) = my.Cli.Resume(sid!, "second question", new LaunchSpec());
         Assert.Equal((sid, string.Empty), (again, error));
@@ -404,7 +404,7 @@ public sealed class OtherCliSessionsTests : IDisposable
         var (sid, _) = my.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" });
 
         var record = HostedSessions.Read(sid!)!;
-        Assert.Equal((HostedSessions.Failed, "mycli: model refused"), (Py.AsString(record["status"]), Py.AsString(record["error"])));
+        Assert.Equal((HostedSessions.Failed, "mycli: model refused"), (JsonRead.AsString(record["status"]), JsonRead.AsString(record["error"])));
     }
 
     [Fact]
@@ -417,8 +417,8 @@ public sealed class OtherCliSessionsTests : IDisposable
         Assert.Contains("--resume", Argv(my.Turns[^1]));
 
         var record = HostedSessions.Read(sid!)!;
-        Assert.Equal(HostedSessions.Failed, Py.AsString(record["status"]));
-        Assert.Null(Py.AsString(record["thread_id"]));
+        Assert.Equal(HostedSessions.Failed, JsonRead.AsString(record["status"]));
+        Assert.Null(JsonRead.AsString(record["thread_id"]));
 
         my.FailTurn = false;
         var (again, error) = my.Cli.Resume(sid!, "third question", new LaunchSpec());
@@ -465,7 +465,7 @@ public sealed class OtherCliSessionsTests : IDisposable
         var removed = new FakeAgentCli(FakeAgentCli.MyCli.Id, _root);
         Assert.Equal((sid, string.Empty), removed.Cli.Resume(sid!, "again", new LaunchSpec()));
         Assert.Equal(["/fake/bin/mycli", "--resume", "abc123", "--message-file"], Argv(removed.Turns[^1])[..4]);
-        Assert.Equal(HostedSessions.Idle, Py.AsString(HostedSessions.Read(sid!)!["status"]));
+        Assert.Equal(HostedSessions.Idle, JsonRead.AsString(HostedSessions.Read(sid!)!["status"]));
 
         // a new session needs the entry
         Assert.Null(removed.Cli.Launch(new LaunchSpec { Name = "y", Prompt = "go" }).Sid);

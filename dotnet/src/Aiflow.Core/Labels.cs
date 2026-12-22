@@ -25,7 +25,7 @@ public static class Labels
         var names = labels is { Count: > 0 } ? labels : (JsonObject)Settings.DefaultConfig()["labels"]!;
         foreach (var (key, color, description) in Specs)
         {
-            if (Py.AsString(names[key]) == name)
+            if (JsonRead.AsString(names[key]) == name)
             {
                 return (color, description);
             }

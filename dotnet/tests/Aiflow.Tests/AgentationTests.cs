@@ -35,8 +35,8 @@ public sealed class AgentationTests : IDisposable
         Serve("live", 5175);
         Assert.True(_w.Handle(Created()));
         var amend = Assert.Single(Amends());
-        Assert.Equal(("live", "agentation"), (Py.Str(amend["id"]), Py.Str(amend["source"])));
-        var text = Py.Str(amend["text"]);
+        Assert.Equal(("live", "agentation"), (JsonRead.Str(amend["id"]), JsonRead.Str(amend["source"])));
+        var text = JsonRead.Str(amend["text"]);
         Assert.Contains("кнопка синяя", text);
         Assert.Contains("agentation_reply(annotationId=\"A1\")", text);
         Assert.Contains("Element: button.save", text);
@@ -64,8 +64,8 @@ public sealed class AgentationTests : IDisposable
         BornBeforeTheAnnotation();
         var copy = ServerCopy();
         var evs = Agentation.Webhook(AddBody("http://localhost:5175/x"), wait: 0, getJson: ServerUp(copy));
-        Assert.Contains("agentation_reply(annotationId=\"mx66\")", Py.Str(evs[0]["text"])); // the server's id, not the toolbar's
-        Assert.True(Py.Truthy(Submit(evs[0])["ok"]));
+        Assert.Contains("agentation_reply(annotationId=\"mx66\")", JsonRead.Str(evs[0]["text"])); // the server's id, not the toolbar's
+        Assert.True(JsonRead.Truthy(Submit(evs[0])["ok"]));
         Assert.False(_w.Handle(new JsonObject { ["type"] = "annotation.created", ["sessionId"] = "S1", ["sequence"] = 7, ["payload"] = copy }));
         Assert.Single(Amends());
     }
@@ -79,7 +79,7 @@ public sealed class AgentationTests : IDisposable
         var copy = ServerCopy();
         Assert.True(_w.Handle(new JsonObject { ["type"] = "annotation.created", ["sessionId"] = "S1", ["sequence"] = 7, ["payload"] = copy.DeepClone() }));
         var evs = Agentation.Webhook(AddBody("http://localhost:5175/x"), wait: 0, getJson: ServerUp(copy));
-        Assert.True(Py.Truthy(Submit(evs[0])["duplicate"]));
+        Assert.True(JsonRead.Truthy(Submit(evs[0])["duplicate"]));
     }
 
     [Fact]
@@ -87,7 +87,7 @@ public sealed class AgentationTests : IDisposable
     {
         LiveSession();
         Serve("live", 5175);
-        PyJson.Write(Path.Combine(Home, "events-seen.json"),
+        AiflowJson.Write(Path.Combine(Home, "events-seen.json"),
             new JsonObject { ["seen"] = new JsonObject { ["agentation:a:A1"] = "2026-12-02T13:44:45+00:00" } });
         Assert.False(_w.Handle(Created())); // an older version kept the annotation by its id, not by its timestamp
     }
@@ -100,9 +100,9 @@ public sealed class AgentationTests : IDisposable
     public void WithoutTheServerTheWebhookBringsTheToolbarAnnotation()
     {
         var ev = Assert.Single(Agentation.Webhook(AddBody("http://localhost:5175/"), wait: 0, getJson: ServerDown));
-        Assert.Contains("1796218831653", Py.Str(ev["text"]));
+        Assert.Contains("1796218831653", JsonRead.Str(ev["text"]));
         Assert.Equal(5175L, ev["port"]!.GetValue<long>());
-        Assert.Equal("a:t1796218831653", Py.Str(ev["key"]));
+        Assert.Equal("a:t1796218831653", JsonRead.Str(ev["key"]));
         Assert.Equal(ToolbarTime, ev["created"]!.GetValue<long>());
     }
 
@@ -123,7 +123,7 @@ public sealed class AgentationTests : IDisposable
             ["output"] = "…",
             ["annotations"] = new JsonArray(Annotation("A4", new JsonObject { ["sessionId"] = "S1" })),
         };
-        Assert.Contains("A4", Py.Str(Agentation.Webhook(server, wait: 0, getJson: ServerUp())[0]["text"])); // the server's webhook
+        Assert.Contains("A4", JsonRead.Str(Agentation.Webhook(server, wait: 0, getJson: ServerUp())[0]["text"])); // the server's webhook
         Assert.Empty(Agentation.Webhook(new JsonObject { ["event"] = "annotation.delete", ["annotation"] = Annotation() }));
     }
 
@@ -142,8 +142,8 @@ public sealed class AgentationTests : IDisposable
         LiveSession("b");
         var src = Path.Combine(_p.Root, ".claude", "worktrees", "b", "src", "App.tsx");
         var ev = Agentation.AnnotationEvent(Annotation(extra: new JsonObject { ["sourceFile"] = $"{src}:12:4" }), "http://localhost:9999/")!;
-        Assert.Equal(src, Py.Str(ev["path"]));
-        Assert.Equal("b", Py.Str(Submit(ev)["task"]));
+        Assert.Equal(src, JsonRead.Str(ev["path"]));
+        Assert.Equal("b", JsonRead.Str(Submit(ev)["task"]));
         var rel = Agentation.AnnotationEvent(Annotation(extra: new JsonObject { ["sourceFile"] = "src/App.tsx:12" }), "http://localhost:9999/")!;
         Assert.Null(rel["path"]);
     }
@@ -156,7 +156,7 @@ public sealed class AgentationTests : IDisposable
         var msg = new JsonObject { ["id"] = "M1", ["role"] = "human", ["content"] = "нет, темнее", ["timestamp"] = NowMs() };
         _pages["S1"]["annotations"] = new JsonArray(new JsonObject { ["id"] = "A1", ["comment"] = "кнопка синяя", ["thread"] = new JsonArray(msg.DeepClone()) });
         Assert.True(_w.Handle(new JsonObject { ["type"] = "thread.message", ["sessionId"] = "S1", ["payload"] = msg }));
-        var text = Py.Str(Assert.Single(Amends())["text"]);
+        var text = JsonRead.Str(Assert.Single(Amends())["text"]);
         Assert.Contains("replied in the thread of agentation annotation A1 (\"кнопка синяя\")", text);
         Assert.Contains("нет, темнее", text);
     }
@@ -175,22 +175,22 @@ public sealed class AgentationTests : IDisposable
     {
         var mcp = Path.Combine(_p.Root, ".mcp.json");
         Assert.Equal(Agentation.DefaultUrl, Agentation.DiscoverUrl([_p.Root], []));
-        PyJson.Write(mcp, Mcp("-y", "agentation-mcp", "server", "--port", "4800"));
+        AiflowJson.Write(mcp, Mcp("-y", "agentation-mcp", "server", "--port", "4800"));
         Assert.Equal("http://localhost:4800", Agentation.DiscoverUrl([_p.Root], []));
-        PyJson.Write(mcp, Mcp("agentation-mcp", "server", "--http-url", "http://127.0.0.1:5000/"));
+        AiflowJson.Write(mcp, Mcp("agentation-mcp", "server", "--http-url", "http://127.0.0.1:5000/"));
         Assert.Equal("http://127.0.0.1:5000", Agentation.DiscoverUrl([_p.Root], []));
         var claudeJson = Path.Combine(_p.Tmp, ".claude.json");
-        PyJson.Write(claudeJson, new JsonObject
+        AiflowJson.Write(claudeJson, new JsonObject
         {
             ["projects"] = new JsonObject { ["C:/x"] = Mcp("agentation-mcp", "server", "--port", "4900") },
         });
         Assert.Equal("http://localhost:4900", Agentation.DiscoverUrl([], [claudeJson]));
         // an empty address is skipped: the next server, else the default
-        PyJson.Write(claudeJson, new JsonObject
+        AiflowJson.Write(claudeJson, new JsonObject
         {
             ["projects"] = new JsonObject { ["C:/x"] = Mcp("agentation-mcp", "server", "--http-url", "/") },
         });
-        PyJson.Write(mcp, Mcp("-y", "agentation-mcp", "server", "--port", "4800"));
+        AiflowJson.Write(mcp, Mcp("-y", "agentation-mcp", "server", "--port", "4800"));
         Assert.Equal("http://localhost:4800", Agentation.DiscoverUrl([_p.Root], [claudeJson]));
         Assert.Equal(Agentation.DefaultUrl, Agentation.DiscoverUrl([], [claudeJson]));
     }
@@ -213,13 +213,13 @@ public sealed class AgentationTests : IDisposable
     {
         var mcp = Path.Combine(_p.Root, ".mcp.json");
         var claudeJson = Path.Combine(_p.Tmp, ".claude.json");
-        PyJson.Write(mcp, Mcp("agentation-mcp", "server", flag, value));
-        PyJson.Write(claudeJson, Mcp("agentation-mcp", "server", flag, value));
+        AiflowJson.Write(mcp, Mcp("agentation-mcp", "server", flag, value));
+        AiflowJson.Write(claudeJson, Mcp("agentation-mcp", "server", flag, value));
         Assert.Equal(expected ?? Agentation.DefaultUrl, Agentation.DiscoverUrl([_p.Root], []));
         Assert.Equal(expected ?? Agentation.DefaultUrl, Agentation.DiscoverUrl([], [claudeJson]));
 
         // the next configured server is used when the first one is skipped
-        PyJson.Write(mcp, Mcp("agentation-mcp", "server", "--port", "4900"));
+        AiflowJson.Write(mcp, Mcp("agentation-mcp", "server", "--port", "4900"));
         Assert.Equal(expected ?? "http://localhost:4900", Agentation.DiscoverUrl([_p.Root], [claudeJson]));
     }
 
@@ -342,10 +342,10 @@ public sealed class AgentationTests : IDisposable
     }
 
     private void Serve(string tid, int port) =>
-        PyJson.Write(ServeFile.ServePath(_p.Store, tid), new JsonObject { ["web"] = new JsonObject { ["name"] = "web", ["port"] = port } });
+        AiflowJson.Write(ServeFile.ServePath(_p.Store, tid), new JsonObject { ["web"] = new JsonObject { ["name"] = "web", ["port"] = port } });
 
     private List<JsonObject> Amends() =>
-        [.. _p.Store.PendingCommands().Select(c => c!.AsObject()).Where(c => Py.Str(c["cmd"]) == "amend")];
+        [.. _p.Store.PendingCommands().Select(c => c!.AsObject()).Where(c => JsonRead.Str(c["cmd"]) == "amend")];
 
     private static double NowMs() => (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0 + 1) * 1000;
 

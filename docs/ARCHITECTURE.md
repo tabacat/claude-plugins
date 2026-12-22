@@ -46,6 +46,9 @@
   Одна служба на домашнюю папку: мьютекс `Global\aiflow-service-<ключ>` и канал `aiflow-<ключ>` (ключ — начало
   SHA-256 пути домашней папки); клиенты и оболочка не открывают окно сами, а шлют службе `show` (`ping`, `stop`,
   `panel_link`).
+- `panel/` — новая панель на Svelte 5 (TypeScript, Vite, Storybook), перенос `dotnet/src/Aiflow.Web/Panel`. Приложение её пока
+  не отдаёт, в релиз она не входит; CI (задание `panel`) проверяет её на Windows и Linux. Команды, папки и правила разделов —
+  в `panel/README.md`.
 - `dotnet/protocol/` — контракт протокола нода ↔ сервер v1: JSON Schema, примеры, вектор подписи (проверяют тесты hub в `dotnet/tests`).
 - `plugins/aiflow/` — плагин, только тексты: без бинарника и скриптов, хуки и мониторы вызывают `aiflow` из PATH.
 - `plugins/aiflow/agents/` — агенты: orchestrator, planner, worker, session, explorer, researcher (`worker.md` встроен в приложение).

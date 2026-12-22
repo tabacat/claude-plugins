@@ -80,7 +80,7 @@ public static partial class TaskControl
             var tasks = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
             foreach (var t in store.Tasks())
             {
-                tasks[Py.Str(t["id"])] = t;
+                tasks[JsonRead.Str(t["id"])] = t;
             }
 
             (result, neighbours) = CancelCore(store, tasks, null, list, clis, gh, closePr, note, clock,
@@ -131,13 +131,13 @@ public static partial class TaskControl
                 throw new AiflowError(L($"нет задачи {tid}", $"no task {tid}"));
             }
 
-            if (TaskStates.Terminal.Contains(Py.Str(t["state"])))
+            if (TaskStates.Terminal.Contains(JsonRead.Str(t["state"])))
             {
-                var merged = Py.Str(t["state"]) == "merged";
+                var merged = JsonRead.Str(t["state"]) == "merged";
                 throw new AiflowError(L($"{tid} уже {(merged ? "смержена" : "снята")}", $"{tid} is already {(merged ? "merged" : "cancelled")}"));
             }
 
-            if (Py.Truthy(t["launching"]))
+            if (JsonRead.Truthy(t["launching"]))
             {
                 throw Launching(tid);
             }
@@ -161,7 +161,7 @@ public static partial class TaskControl
             }
         }
 
-        if (found.FirstOrDefault(f => Py.Truthy(f.Task["launching"])) is { } busy)
+        if (found.FirstOrDefault(f => JsonRead.Truthy(f.Task["launching"])) is { } busy)
         {
             throw Launching(busy.Ref);
         }
@@ -198,18 +198,18 @@ public static partial class TaskControl
                     var tasks = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
                     foreach (var t in other.Tasks())
                     {
-                        tasks[Py.Str(t["id"])] = t;
+                        tasks[JsonRead.Str(t["id"])] = t;
                     }
 
                     var targets = new List<string>();
                     foreach (var f in group)
                     {
-                        if (!tasks.TryGetValue(f.Id, out var t) || TaskStates.Terminal.Contains(Py.Str(t["state"])))
+                        if (!tasks.TryGetValue(f.Id, out var t) || TaskStates.Terminal.Contains(JsonRead.Str(t["state"])))
                         {
                             continue;
                         }
 
-                        if (Py.Truthy(t["launching"]))
+                        if (JsonRead.Truthy(t["launching"]))
                         {
                             result.Warnings.Add(Launching(f.Ref).Message);
                             continue;
@@ -282,8 +282,8 @@ public static partial class TaskControl
                 }
 
                 // an idle session with its process alive is stopped too: it would outlive the removed worktree
-                var busy = Py.Str(s["state"]) is "working" or "blocked";
-                if (!busy && !Py.Truthy(s["pid"]))
+                var busy = JsonRead.Str(s["state"]) is "working" or "blocked";
+                if (!busy && !JsonRead.Truthy(s["pid"]))
                 {
                     continue;
                 }
@@ -295,14 +295,14 @@ public static partial class TaskControl
                 }
             }
 
-            if (closePr && Py.Truthy(t["pr"]))
+            if (closePr && JsonRead.Truthy(t["pr"]))
             {
-                var pr = (int)Py.Int(t["pr"])!.Value;
+                var pr = (int)JsonRead.Int(t["pr"])!.Value;
                 g ??= gh();
                 string? state;
                 try
                 {
-                    state = Py.AsString(g.Pr(pr, "state")["state"]);
+                    state = JsonRead.AsString(g.Pr(pr, "state")["state"]);
                 }
                 catch (AiflowError ex)
                 {
@@ -341,16 +341,16 @@ public static partial class TaskControl
             t["cleaned"] = true;
             t.Remove("retry_requested");
             store.SaveTask(t);
-            var was = Py.Str(prev);
+            var was = JsonRead.Str(prev);
             var label = TaskStates.StageLabel.TryGetValue(was, out var l) ? l : was;
             store.Event("cancelled", tid, (origin is null
                     ? L($"{tid}: снята", $"{tid}: cancelled")
                     : L($"{tid}: снята вместе с {origin}", $"{tid}: cancelled together with {origin}"))
-                + (Py.AsString(prev) != "new" ? L($" (была в стадии «{label}»)", $" (was in the stage \"{label}\")") : string.Empty));
+                + (JsonRead.AsString(prev) != "new" ? L($" (была в стадии «{label}»)", $" (was in the stage \"{label}\")") : string.Empty));
         }
 
         var q = queue ?? store.Queue();
-        var locks = (Py.Or(q["review_locks"], null) as JsonArray ?? []).Select(Py.Str).ToList();
+        var locks = (JsonRead.Or(q["review_locks"], null) as JsonArray ?? []).Select(JsonRead.Str).ToList();
         if (locks.Any(list.Contains))
         {
             freed = true;
@@ -410,10 +410,10 @@ public static partial class TaskControl
                 var name = other == project ? id : $"{owner}/{id}";
                 foreach (var t in TasksOf(other))
                 {
-                    var tid = Py.Str(t["id"]);
+                    var tid = JsonRead.Str(t["id"]);
                     var key = other.Length == 0 ? tid : $"{other}/{tid}";
-                    if (seen.Contains(key) || TaskStates.Terminal.Contains(Py.Str(t["state"]))
-                        || !(Py.Or(t["depends_on"], null) as JsonArray ?? []).Any(d => Py.Str(d) == name))
+                    if (seen.Contains(key) || TaskStates.Terminal.Contains(JsonRead.Str(t["state"]))
+                        || !(JsonRead.Or(t["depends_on"], null) as JsonArray ?? []).Any(d => JsonRead.Str(d) == name))
                     {
                         continue;
                     }
@@ -430,7 +430,7 @@ public static partial class TaskControl
     }
 
     // the name of a project in the dependencies of its neighbours: the name of its folder
-    private static string ProjectName(string root) => Path.GetFileName(Path.TrimEndingDirectorySeparator(PyPath.Pure(root)));
+    private static string ProjectName(string root) => Path.GetFileName(Path.TrimEndingDirectorySeparator(RealPath.Pure(root)));
 
     // a dependent found by the search: Project "" is this store; Via is what it depends on, Origin the cancelled root
     private sealed record Found(string Project, string Root, string Id, JsonObject Task, string Via, string Origin)
@@ -441,8 +441,8 @@ public static partial class TaskControl
         {
             get
             {
-                var state = Py.Str(Task["state"]);
-                return new DependentTask(Project, Id, Py.Str(Py.Or(Task["title"], string.Empty)), state,
+                var state = JsonRead.Str(Task["state"]);
+                return new DependentTask(Project, Id, JsonRead.Str(JsonRead.Or(Task["title"], string.Empty)), state,
                     TaskStates.StageLabel.TryGetValue(state, out var l) ? l : state);
             }
         }
@@ -491,7 +491,7 @@ public static partial class TaskControl
         }
 
         var t = store.Task(tid) ?? throw new AiflowError(L($"нет задачи {tid}", $"no task {tid}"));
-        if (TaskStates.Terminal.Contains(Py.Str(t["state"])))
+        if (TaskStates.Terminal.Contains(JsonRead.Str(t["state"])))
         {
             throw new AiflowError(L($"задача {tid} уже завершена", $"task {tid} is already finished"));
         }
@@ -637,14 +637,14 @@ public static partial class TaskControl
         string source = "cli", JsonObject? extra = null)
     {
         var t = store.Task(tid) ?? throw new AiflowError(L($"задача {tid} не найдена", $"task {tid} is not found"));
-        if (TaskStates.Terminal.Contains(Py.Str(t["state"])))
+        if (TaskStates.Terminal.Contains(JsonRead.Str(t["state"])))
         {
             throw new AiflowError(L($"задача {tid} уже завершена — поставьте новую", $"task {tid} is already finished: queue a new one"));
         }
 
         var paths = SaveTaskFiles(store, tid, files);
         var keep = store.Config()["files_keep_days"];
-        var text = FilesAmendment(paths, note, Py.Truthy(keep) ? Py.Float(keep) ?? 0 : 0);
+        var text = FilesAmendment(paths, note, JsonRead.Truthy(keep) ? JsonRead.Float(keep) ?? 0 : 0);
         var cmd = new JsonObject { ["cmd"] = "amend", ["id"] = tid, ["text"] = text, ["source"] = source };
         foreach (var (key, value) in extra ?? [])
         {
@@ -657,14 +657,14 @@ public static partial class TaskControl
 
     // the ids of the task's sessions, of every role
     private static IEnumerable<string> SessionIds(JsonObject t) =>
-        (Py.Or(t["sessions"], null) as JsonObject ?? [])
-            .SelectMany(role => Py.Or(role.Value, null) as JsonArray ?? [])
+        (JsonRead.Or(t["sessions"], null) as JsonObject ?? [])
+            .SelectMany(role => JsonRead.Or(role.Value, null) as JsonArray ?? [])
             .Select(e => e?["id"])
-            .Where(Py.Truthy)
-            .Select(Py.Str);
+            .Where(JsonRead.Truthy)
+            .Select(JsonRead.Str);
 
     private static HashSet<string> Allowed(JsonObject t) =>
-        [.. (Py.Or(t["allowed_protected_paths"], null) as JsonArray ?? []).Select(Py.Str)];
+        [.. (JsonRead.Or(t["allowed_protected_paths"], null) as JsonArray ?? []).Select(JsonRead.Str)];
 
     private static JsonArray Strings(IEnumerable<string> items) => new([.. items.Select(x => (JsonNode)x)]);
 

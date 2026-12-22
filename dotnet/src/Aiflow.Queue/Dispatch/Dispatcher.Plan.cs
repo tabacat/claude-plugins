@@ -16,7 +16,7 @@ public partial class Dispatcher
     /// <summary><c>start_plan_check</c>: the plan is ready: the reviewer sees it first (<c>plan_check</c>), the user after.</summary>
     public bool StartPlanCheck(JsonObject t)
     {
-        if (Py.Str(Py.Or(Cfg["plan_check"], "off")).ToLowerInvariant() == "off")
+        if (JsonRead.Str(JsonRead.Or(Cfg["plan_check"], "off")).ToLowerInvariant() == "off")
         {
             return false;
         }
@@ -33,12 +33,12 @@ public partial class Dispatcher
         pc["phase"] = "done";
         pc["note"] = note;
         pc.Remove("pid");
-        var id = Py.Str(t["id"]);
-        var pr = Py.Str(t["pr"]);
+        var id = JsonRead.Str(t["id"]);
+        var pr = JsonRead.Str(t["pr"]);
         SetState(t, "plan_review", Lang.L($"ревью плана: {note}", $"plan review: {note}"));
         AnnouncePlan(t, Lang.L($"{id}: план готов к обсуждению — PR #{pr}. Ревью плана: {note}",
                 $"{id}: plan ready — PR #{pr}. Plan review: {note}"),
-            $"plan:check:{(Py.Truthy(pc["started_at"]) ? Py.Str(pc["started_at"]) : Iso())}");
+            $"plan:check:{(JsonRead.Truthy(pc["started_at"]) ? JsonRead.Str(pc["started_at"]) : Iso())}");
     }
 
     /// <summary>
@@ -53,8 +53,8 @@ public partial class Dispatcher
         }
 
         var pc = SetDefaultObject(t, "plan_check");
-        var id = Py.Str(t["id"]);
-        var state = Py.AsString(Gh.Pr(PrNumber(t), "state")["state"]);
+        var id = JsonRead.Str(t["id"]);
+        var state = JsonRead.AsString(Gh.Pr(PrNumber(t), "state")["state"]);
         if (state is "CLOSED" or "MERGED")
         {
             PlanPrClosed(t);
@@ -63,8 +63,8 @@ public partial class Dispatcher
 
         var e = Cur(t, "planner");
         var path = Store.PlanReviewPath(id);
-        var phase = Py.Truthy(pc["phase"]) ? Py.Str(pc["phase"]) : "queued";
-        var rounds = Py.Truthy(Cfg["plan_check_rounds"]) ? Py.Int(Cfg["plan_check_rounds"]) ?? 1 : 1;
+        var phase = JsonRead.Truthy(pc["phase"]) ? JsonRead.Str(pc["phase"]) : "queued";
+        var rounds = JsonRead.Truthy(Cfg["plan_check_rounds"]) ? JsonRead.Int(Cfg["plan_check_rounds"]) ?? 1 : 1;
         if (phase == "queued")
         {
             if (SState(e) == "working")
@@ -73,7 +73,7 @@ public partial class Dispatcher
             }
 
             Unlink(path);
-            var cwd = Py.AsString(Py.Or(e?["cwd"], Sess(e)?["cwd"]));
+            var cwd = JsonRead.AsString(JsonRead.Or(e?["cwd"], Sess(e)?["cwd"]));
             var pid = Spawners.SpawnPlanCheck(Store, t, !string.IsNullOrEmpty(cwd) && Directory.Exists(cwd) ? cwd : Root);
             if (pid is null or 0)
             {
@@ -90,7 +90,7 @@ public partial class Dispatcher
 
         if (phase == "reviewing")
         {
-            if (PyJson.Read(path) is not JsonObject res)
+            if (AiflowJson.Read(path) is not JsonObject res)
             {
                 if (ProcessInfo.PidAlive(Count(pc, "pid")) && AgeMinutes(pc["started_at"]) < 60)
                 {
@@ -101,10 +101,10 @@ public partial class Dispatcher
                 return;
             }
 
-            var findings = (Py.Or(res["findings"], null) as JsonArray ?? []).OfType<JsonObject>().ToList();
-            if (Py.AsString(res["status"]) == "error")
+            var findings = (JsonRead.Or(res["findings"], null) as JsonArray ?? []).OfType<JsonObject>().ToList();
+            if (JsonRead.AsString(res["status"]) == "error")
             {
-                var message = Py.Truthy(res["message"]) ? Py.Str(res["message"]) : Lang.L("ошибка ревьюера", "reviewer error");
+                var message = JsonRead.Truthy(res["message"]) ? JsonRead.Str(res["message"]) : Lang.L("ошибка ревьюера", "reviewer error");
                 PlanChecked(t, Lang.L("не удалось — ", "failed — ") + HumanCodes.ShortReason(message, 160));
                 return;
             }
@@ -122,7 +122,7 @@ public partial class Dispatcher
             }
 
             // a report that came during the review (an amendment) is not the answer to the findings
-            if (Py.AsString(NewReport(t, "planner")?["status"]) == "plan_ready")
+            if (JsonRead.AsString(NewReport(t, "planner")?["status"]) == "plan_ready")
             {
                 t["revising"] = false;
             }
@@ -144,13 +144,13 @@ public partial class Dispatcher
         {
             var n = Count(pc, "findings");
             var rep = NewReport(t, "planner");
-            var status = Py.AsString(rep?["status"]);
+            var status = JsonRead.AsString(rep?["status"]);
             if (rep is not null && status == "plan_ready")
             {
                 // This stage takes the report, and only the plan review stage clears "revising": the planner was woken
                 // with an amendment during the plan check, the flag stayed, and the queue did not approve a goal task's plan.
                 t["revising"] = false;
-                if (Py.AsString(rep["complexity"]) is "simple" or "complex")
+                if (JsonRead.AsString(rep["complexity"]) is "simple" or "complex")
                 {
                     t["complexity"] = rep["complexity"]!.DeepClone();
                 }
@@ -169,7 +169,7 @@ public partial class Dispatcher
 
             if (rep is not null && status is "error" or "blocked")
             {
-                ToHuman(t, Py.Truthy(rep["summary"]) ? Py.Str(rep["summary"])
+                ToHuman(t, JsonRead.Truthy(rep["summary"]) ? JsonRead.Str(rep["summary"])
                     : Lang.L("планировщик сообщил о проблеме", "the planner reported a problem"), "asks");
                 return;
             }
@@ -189,7 +189,7 @@ public partial class Dispatcher
             return;
         }
 
-        PlanChecked(t, Py.Truthy(pc["note"]) ? Py.Str(pc["note"]) : Lang.L("завершено", "finished"));
+        PlanChecked(t, JsonRead.Truthy(pc["note"]) ? JsonRead.Str(pc["note"]) : Lang.L("завершено", "finished"));
     }
 
     /// <summary><c>adv_plan_review</c>: the approval of the plan, its questions, the amendments not in it yet and the PR comments.</summary>
@@ -200,17 +200,17 @@ public partial class Dispatcher
             return; // the dependency was cancelled or not published: the PR stays open, a human decides
         }
 
-        var id = Py.Str(t["id"]);
-        var prNo = Py.Str(t["pr"]);
+        var id = JsonRead.Str(t["id"]);
+        var prNo = JsonRead.Str(t["pr"]);
         var pr = Gh.Pr(PrNumber(t), "state,labels,comments,body");
-        if (Py.AsString(pr["state"]) is "CLOSED" or "MERGED")
+        if (JsonRead.AsString(pr["state"]) is "CLOSED" or "MERGED")
         {
             PlanPrClosed(t);
             return;
         }
 
         var approval = TaskApproval.Of(t);
-        var labels = (Py.Or(pr["labels"], null) as JsonArray ?? []).Select(lb => Py.AsString(lb?["name"])).ToHashSet();
+        var labels = (JsonRead.Or(pr["labels"], null) as JsonArray ?? []).Select(lb => JsonRead.AsString(lb?["name"])).ToHashSet();
         var labeled = labels.Contains(Label("approved"));
         var approved = labeled || approval.Plan;
         var qs = ReadQuestions(t, pr);
@@ -218,9 +218,9 @@ public partial class Dispatcher
         {
             // a task started before the queue remembered the time of the plan report: it is taken from the last report
             var last = Store.Report(id) as JsonObject ?? [];
-            t["plan_at"] = Py.AsString(last["role"]) == "planner" && Py.AsString(last["status"]) == "plan_ready"
+            t["plan_at"] = JsonRead.AsString(last["role"]) == "planner" && JsonRead.AsString(last["status"]) == "plan_ready"
                 ? last["at"]?.DeepClone()
-                : Py.Truthy(t["state_at"]) ? t["state_at"]!.DeepClone() : Iso();
+                : JsonRead.Truthy(t["state_at"]) ? t["state_at"]!.DeepClone() : Iso();
         }
 
         var waits = Amendments.Unplanned(t);
@@ -283,9 +283,9 @@ public partial class Dispatcher
                 }
 
                 var rep = NewReport(t, "planner");
-                if (rep is not null && Py.AsString(rep["status"]) == "plan_ready")
+                if (rep is not null && JsonRead.AsString(rep["status"]) == "plan_ready")
                 {
-                    if (Py.AsString(rep["complexity"]) is "simple" or "complex")
+                    if (JsonRead.AsString(rep["complexity"]) is "simple" or "complex")
                     {
                         t["complexity"] = rep["complexity"]!.DeepClone();
                     }
@@ -300,7 +300,7 @@ public partial class Dispatcher
                         Emit(t, "plan_updated", Lang.L($"{id}: план изменён после одобрения — посмотрите и одобрите "
                                 + $"снова, PR #{prNo}",
                                 $"{id}: the plan changed after approval — review it and "
-                                + $"approve again, PR #{prNo}"), key: $"plan:{Py.Str(rep["rid"])}");
+                                + $"approve again, PR #{prNo}"), key: $"plan:{JsonRead.Str(rep["rid"])}");
                         return;
                     }
                 }
@@ -315,17 +315,17 @@ public partial class Dispatcher
         }
 
         var report = NewReport(t, "planner");
-        if (report is not null && Py.AsString(report["status"]) == "plan_ready")
+        if (report is not null && JsonRead.AsString(report["status"]) == "plan_ready")
         {
             t["revising"] = false;
-            if (Py.AsString(report["complexity"]) is "simple" or "complex")
+            if (JsonRead.AsString(report["complexity"]) is "simple" or "complex")
             {
                 t["complexity"] = report["complexity"]!.DeepClone();
             }
 
             SaveNotes(t, report);
-            var rid = Py.Str(report["rid"]);
-            if (Py.Truthy(t["plan_owed"]))
+            var rid = JsonRead.Str(report["rid"]);
+            if (JsonRead.Truthy(t["plan_owed"]))
             {
                 // "the plan is ready" was not said yet: the amendment was not in the plan. Now it is: say it
                 AnnouncePlan(t, Lang.L($"{id}: план готов к обсуждению — PR #{prNo}, ваше дополнение в нём",
@@ -341,16 +341,16 @@ public partial class Dispatcher
             }
         }
 
-        var seen = Time.ParseIso(Py.AsString(t["plan_seen_at"])) ?? Now();
-        var fresh = (Py.Or(pr["comments"], null) as JsonArray ?? []).OfType<JsonObject>()
+        var seen = Time.ParseIso(JsonRead.AsString(t["plan_seen_at"])) ?? Now();
+        var fresh = (JsonRead.Or(pr["comments"], null) as JsonArray ?? []).OfType<JsonObject>()
             .Where(c => Comments.IsTrustedAuthor(c) // a comment of an outside account never reaches the planner
-                && !Comments.Markers.Any(m => (Py.AsString(c["body"]) ?? string.Empty).Contains(m, StringComparison.Ordinal))
-                && (Time.ParseIso(Py.AsString(c["createdAt"])) ?? seen) > seen)
+                && !Comments.Markers.Any(m => (JsonRead.AsString(c["body"]) ?? string.Empty).Contains(m, StringComparison.Ordinal))
+                && (Time.ParseIso(JsonRead.AsString(c["createdAt"])) ?? seen) > seen)
             .ToList();
         var e = Cur(t, "planner");
         if (fresh.Count > 0 && SState(e) != "working" && Wake(t, "planner", P.RevisePrompt(t, fresh), why: "plan_comments"))
         {
-            t["plan_seen_at"] = fresh.Select(c => Py.Str(c["createdAt"])).Max(StringComparer.Ordinal);
+            t["plan_seen_at"] = fresh.Select(c => JsonRead.Str(c["createdAt"])).Max(StringComparer.Ordinal);
             t["revising"] = true;
         }
     }
@@ -362,20 +362,20 @@ public partial class Dispatcher
     public bool GoalApprove(JsonObject t, IReadOnlyList<string> qs)
     {
         var e = Cur(t, "planner");
-        if (SState(e) == "working" || Py.Truthy(t["revising"]))
+        if (SState(e) == "working" || JsonRead.Truthy(t["revising"]))
         {
             return false; // the planner revises the plan: what it reports is approved
         }
 
-        var id = Py.Str(t["id"]);
-        var pr = Py.Str(t["pr"]);
-        var goal = Py.Str(t["goal"]);
+        var id = JsonRead.Str(t["id"]);
+        var pr = JsonRead.Str(t["pr"]);
+        var goal = JsonRead.Str(t["goal"]);
         if (qs.Count > 0)
         {
             var wakes = Count(t, "goal_question_wakes");
             if (wakes >= GoalQuestionWakes)
             {
-                if (!Py.Truthy(t["goal_questions_left"]))
+                if (!JsonRead.Truthy(t["goal_questions_left"]))
                 {
                     t["goal_questions_left"] = true;
                     ToHuman(t, Lang.L($"планировщик задачи цели оставил в плане вопросы ({qs.Count}), хотя решить их "
@@ -426,7 +426,7 @@ public partial class Dispatcher
             return;
         }
 
-        if (!Py.Truthy(t["pr"]))
+        if (!JsonRead.Truthy(t["pr"]))
         {
             SetState(t, "new", Lang.L("нет PR: задача начинается заново", "no PR: the task starts over"));
             return;
@@ -438,7 +438,7 @@ public partial class Dispatcher
     // the plan PR is closed or merged before the implementation: the task is cancelled
     private void PlanPrClosed(JsonObject t)
     {
-        var id = Py.Str(t["id"]);
+        var id = JsonRead.Str(t["id"]);
         SetState(t, "cancelled", Lang.L("PR закрыт на стадии плана", "PR closed at the plan stage"));
         Emit(t, "cancelled", Lang.L($"{id}: PR с планом закрыт, задача снята",
             $"{id}: the plan PR is closed, task cancelled"), key: "cancelled");

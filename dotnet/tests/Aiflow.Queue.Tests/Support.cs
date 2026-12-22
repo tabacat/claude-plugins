@@ -67,7 +67,7 @@ public abstract class PromptTests : IDisposable
     /// <summary>Writes the project config, as <c>write_json(root/.aiflow/config.json)</c> of the Python tests.</summary>
     protected JsonObject Config(JsonObject? cfg = null)
     {
-        PyJson.Write(Path.Combine(Project.Root, ".aiflow", "config.json"), cfg ?? []);
+        AiflowJson.Write(Path.Combine(Project.Root, ".aiflow", "config.json"), cfg ?? []);
         return Store.Config();
     }
 
@@ -123,7 +123,7 @@ internal static class FakeOpencode
     }
 
     /// <summary>"out" lines of events.</summary>
-    public static IEnumerable<string> Out(IEnumerable<JsonObject> events) => events.Select(e => "out " + PyJson.Line(e));
+    public static IEnumerable<string> Out(IEnumerable<JsonObject> events) => events.Select(e => "out " + AiflowJson.Line(e));
 }
 
 /// <summary>A runner without processes: the tests answer <see cref="Run"/> themselves.</summary>
@@ -157,6 +157,6 @@ internal sealed class FakeRunner(string cwd, Func<IReadOnlyList<string>, Process
     public JsonNode? GhJson(params string[] args)
     {
         var stdout = GhRun(args).Stdout;
-        return PyJson.Parse(stdout.Length > 0 ? stdout : "null");
+        return AiflowJson.Parse(stdout.Length > 0 ? stdout : "null");
     }
 }

@@ -68,7 +68,7 @@ public sealed class NodeKeyTests : ServiceCase
     {
         var dir = Path.Combine(RepoPaths.Root, "dotnet", "protocol", "examples", "signature");
         var vector = (JsonObject)JsonNode.Parse(File.ReadAllText(Path.Combine(dir, "vector.json")))!;
-        string Get(string name) => Py.Str(vector[name]);
+        string Get(string name) => JsonRead.Str(vector[name]);
 
         Assert.True(NodeKey.TryParsePublicKey(Get("public_key"), out var key, out _));
         key.Dispose();

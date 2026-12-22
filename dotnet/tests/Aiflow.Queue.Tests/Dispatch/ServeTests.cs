@@ -69,7 +69,7 @@ public sealed class ServeTests : ProjectCase
         ["restarts"] = restarts,
     };
 
-    private void Write(JsonObject entry) => PyJson.Write(ServePath, new JsonObject { ["dev"] = entry.DeepClone() });
+    private void Write(JsonObject entry) => AiflowJson.Write(ServePath, new JsonObject { ["dev"] = entry.DeepClone() });
 
     /// <summary>A server on a free port, started and recorded as <c>start</c> does it.</summary>
     private (int Port, int Pid) StartServer()
@@ -77,7 +77,7 @@ public sealed class ServeTests : ProjectCase
         var port = FreePort();
         var cmd = FakeServer.Listen(port.ToString(System.Globalization.CultureInfo.InvariantCulture));
         var entry = Entry(cmd, port, 0, Project.Root);
-        var pid = ServeProcesses.Spawn(cmd, Project.Root, port, Py.Str(entry["log"]));
+        var pid = ServeProcesses.Spawn(cmd, Project.Root, port, JsonRead.Str(entry["log"]));
         entry["pid"] = pid;
         Write(entry);
         Assert.True(WaitPort(port, open: true), "the server did not open its port");
@@ -97,9 +97,9 @@ public sealed class ServeTests : ProjectCase
         old["at"] = Ago(3);
         Write(old);
         var events = Tick();
-        Assert.Contains(events, e => Py.Str(e["text"]).Contains("перезапущен", StringComparison.Ordinal));
-        Assert.Equal(1, Py.Int(Recorded()["restarts"]));
-        Assert.NotEqual(pid, Py.Int(Recorded()["pid"]));
+        Assert.Contains(events, e => JsonRead.Str(e["text"]).Contains("перезапущен", StringComparison.Ordinal));
+        Assert.Equal(1, JsonRead.Int(Recorded()["restarts"]));
+        Assert.NotEqual(pid, JsonRead.Int(Recorded()["pid"]));
         Patch(Tid, new JsonObject { ["state"] = "cancelled" });
         Tick();
         Assert.Empty(ServeFile.Entries(Store, Tid));
@@ -148,7 +148,7 @@ public sealed class ServeTests : ProjectCase
         Assert.Equal("error", kind);
         Assert.Equal($"{Tid}: процесс dev падает раз за разом — больше не перезапускаю. Журнал: "
             + Path.Combine(Store.Runs, Tid, "serve-dev.log"), text);
-        Assert.Equal("failed", Py.Str(Recorded()["status"]));
+        Assert.Equal("failed", JsonRead.Str(Recorded()["status"]));
         Assert.Empty(ServeProcesses.Check(Store, Tid, finished: false)); // a failed one is left alone
     }
 
@@ -160,7 +160,7 @@ public sealed class ServeTests : ProjectCase
         var (kind, text) = Assert.Single(ServeProcesses.Check(Store, Tid, finished: false));
         Assert.Equal("error", kind);
         Assert.Equal($"{Tid}: процесс dev остановился, а его папки {gone} уже нет — не перезапускаю", text);
-        Assert.Equal("failed", Py.Str(Recorded()["status"]));
+        Assert.Equal("failed", JsonRead.Str(Recorded()["status"]));
     }
 
     [Fact]
@@ -171,7 +171,7 @@ public sealed class ServeTests : ProjectCase
         Write(Entry("sleep", FreePort(), 0, gone, Ago(40), restarts: ServeProcesses.RestartsMax));
         var (_, text) = Assert.Single(ServeProcesses.Check(Store, Tid, finished: false));
         Assert.Contains("уже нет", text, StringComparison.Ordinal); // it passed the count and met the next check
-        Assert.Equal(0, Py.Int(Recorded()["restarts"]));
+        Assert.Equal(0, JsonRead.Int(Recorded()["restarts"]));
     }
 
     [Fact]

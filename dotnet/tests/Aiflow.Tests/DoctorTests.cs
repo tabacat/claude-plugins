@@ -17,14 +17,14 @@ public sealed class DoctorTests : CliCase
 
         // opencode from the aiflow home, not from this machine
         Directory.CreateDirectory(Env.AiflowHome);
-        PyJson.Write(Path.Combine(Env.AiflowHome, "config.json"), new JsonObject { ["opencode"] = "oc" });
+        AiflowJson.Write(Path.Combine(Env.AiflowHome, "config.json"), new JsonObject { ["opencode"] = "oc" });
         Tools["oc"] = "/opt/oc";
         // no ~/.config/ai-review/token in this home
         Variables["HOME"] = Tmp;
         Variables["USERPROFILE"] = Tmp;
         SetConfig(new() { ["reviewer_model"] = "deepseek/deepseek-chat" });
         OnGitHub = [.. DoctorCommand.LabelNames(Store)];
-        BaseBranch = Py.Str(Store.Config()["base_branch"]);
+        BaseBranch = JsonRead.Str(Store.Config()["base_branch"]);
         GhAccount.ForgetTokens();
         Runner.Answer = Answer;
     }
@@ -214,7 +214,7 @@ public sealed class DoctorTests : CliCase
     private ProcessResult Answer(RecordedCall call) => call.Cmd switch
     {
         ["gh", "label", "list", ..] => RecordingRunner.Result(call, 0,
-            PyJson.Dumps(new JsonArray([.. OnGitHub.Select(n => (JsonNode)new JsonObject { ["name"] = n })]))),
+            AiflowJson.Dumps(new JsonArray([.. OnGitHub.Select(n => (JsonNode)new JsonObject { ["name"] = n })]))),
         ["claude", "--version"] => RecordingRunner.Result(call, 0, ClaudeVersion),
         ["git", "ls-remote", ..] => RecordingRunner.Result(call, 0, LsRemoteFinds ? $"abc\trefs/heads/{BaseBranch}\n" : string.Empty),
         [_, "auth", "token", ..] => RecordingRunner.Result(call, 1, stderr: "no account\n"),

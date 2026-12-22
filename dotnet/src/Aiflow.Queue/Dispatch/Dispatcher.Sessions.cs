@@ -22,7 +22,7 @@ public partial class Dispatcher
     }
 
     /// <summary><c>fresh</c>: the session was woken less than two minutes ago.</summary>
-    public bool Fresh(JsonObject? e) => e is not null && Py.Truthy(e["resumed_at"]) && AgeMinutes(e["resumed_at"]) < 2;
+    public bool Fresh(JsonObject? e) => e is not null && JsonRead.Truthy(e["resumed_at"]) && AgeMinutes(e["resumed_at"]) < 2;
 
     /// <summary><c>nudge</c>: the session ended its turn without a report: remind it once, only then call a human.</summary>
     public void Nudge(JsonObject t, string role, string state, string reason)
@@ -41,10 +41,10 @@ public partial class Dispatcher
                 return; // its round could enable auto-merge before it ended: the next pass reminds it
             }
 
-            var id = Py.Str(t["id"]);
+            var id = JsonRead.Str(t["id"]);
             var finish = P.ResumeFinish.GetValueOrDefault(state, "Report by your instructions.")
                 .Replace("{id}", id, StringComparison.Ordinal)
-                .Replace("{pr}", Py.Str(t["pr"]), StringComparison.Ordinal);
+                .Replace("{pr}", JsonRead.Str(t["pr"]), StringComparison.Ordinal);
             var text = $"You ended your turn on task {id} without a final report, so the queue does not know the "
                 + "result. If the work is not complete, complete it. If you need a reply or a decision from a human, "
                 + $"run aiflow report {id} --role {role} --status blocked --summary \"<what you need>\". " + finish;
@@ -67,8 +67,8 @@ public partial class Dispatcher
     /// </summary>
     public void ForgetAnsweredWait(JsonObject t)
     {
-        if (Py.Or(t["waits"], null) is JsonObject w
-            && Py.AsString(Sessions.GetValueOrDefault(Py.Str(w["sid"]))?["state"]) == "working")
+        if (JsonRead.Or(t["waits"], null) is JsonObject w
+            && JsonRead.AsString(Sessions.GetValueOrDefault(JsonRead.Str(w["sid"]))?["state"]) == "working")
         {
             t.Remove("waits");
         }
@@ -82,10 +82,10 @@ public partial class Dispatcher
             return; // the turn ended with a limit error: not a question to a human, the queue resumes the session
         }
 
-        var id = Py.Str(t["id"]);
+        var id = JsonRead.Str(t["id"]);
         // a turn or a start that failed asks nothing: its error says why the session stands
-        var askedFor = Py.Or(Sess(e)?["waitingFor"], Py.Or(Sess(e)?["error"], null));
-        var w = askedFor is null ? Lang.L("ответ", "a reply") : Py.Str(askedFor);
+        var askedFor = JsonRead.Or(Sess(e)?["waitingFor"], JsonRead.Or(Sess(e)?["error"], null));
+        var w = askedFor is null ? Lang.L("ответ", "a reply") : JsonRead.Str(askedFor);
         var who = role == "planner" ? Lang.L("планировщик", "the planner") : role;
         // what exactly it waits for is in its last message: without it the panel shows only "the session waits"
         var said = Transcripts.LastWords(SessionUuid(e));
@@ -93,7 +93,7 @@ public partial class Dispatcher
         NotePathAsk(t, said);
         Emit(t, "needs_input", Lang.L($"{id}: {who} ждёт вас в своей сессии ({w})", $"{id}: {who} needs you in its session ({w})")
             + (said.Length > 0 ? $": {HumanCodes.ShortReason(said, 200)}" : string.Empty),
-            key: $"blocked:{Py.Str(e["id"])}:{(askedFor is null ? "ответ" : Py.Str(askedFor))}");
+            key: $"blocked:{JsonRead.Str(e["id"])}:{(askedFor is null ? "ответ" : JsonRead.Str(askedFor))}");
         CheckLimit(e, t);
     }
 
@@ -126,7 +126,7 @@ public partial class Dispatcher
         }
 
         Cur(t, role)!["resumed_at"] = Iso();
-        var id = Py.Str(t["id"]);
+        var id = JsonRead.Str(t["id"]);
         var verb = auto ? Lang.L("возобновлена автоматически", "resumed automatically") : Lang.L("возобновлена", "resumed");
         Emit(t, "resumed", Lang.L($"{id}: сессия {role} {verb} ({why})", $"{id}: the {role} session {verb} ({why})"),
             key: $"resumed:{role}:{Iso()}");
@@ -162,14 +162,14 @@ public partial class Dispatcher
     public bool Launch(JsonObject t, string role, string prompt, JsonNode? model = null, JsonNode? effort = null,
         string? agent = null)
     {
-        var id = Py.Str(t["id"]);
-        if ((Q["pauses"] as JsonObject)?["integration_red"] is JsonObject red && Py.Truthy(red) && role == "worker"
-            && !Py.Truthy(t["base_fix"]))
+        var id = JsonRead.Str(t["id"]);
+        if ((Q["pauses"] as JsonObject)?["integration_red"] is JsonObject red && JsonRead.Truthy(red) && role == "worker"
+            && !JsonRead.Truthy(t["base_fix"]))
         {
             // otherwise the worker, seeing the failed tests of the base branch, fixes them in its PR: a second fix
-            var note = Py.Str(Py.Or(red["note"], JsonValue.Create(string.Empty)));
+            var note = JsonRead.Str(JsonRead.Or(red["note"], JsonValue.Create(string.Empty)));
             prompt += $"\nThe CI of the base branch {BaseBranch} is red now"
-                + (note.StartsWith("http", StringComparison.Ordinal) ? $" ({Py.Str(red["note"])})" : string.Empty)
+                + (note.StartsWith("http", StringComparison.Ordinal) ? $" ({JsonRead.Str(red["note"])})" : string.Empty)
                 + ". Its repair is a separate task or the user's decision: do not correct that failure in "
                 + "your PR. Tests that fail on the base branch for the same cause are not your regression.";
         }
@@ -197,10 +197,10 @@ public partial class Dispatcher
             Agent = $"aiflow:{agent ?? role}",
             Name = name,
             Prompt = prompt,
-            Model = Py.AsString(model),
-            Effort = Py.AsString(effort),
+            Model = JsonRead.AsString(model),
+            Effort = JsonRead.AsString(effort),
             Worktree = id,
-            Mode = Py.AsString(Cfg["permission_mode"]),
+            Mode = JsonRead.AsString(Cfg["permission_mode"]),
             Window = window,
             WindowDefault = window,
             WindowSetting = WindowSetting(t, role),
@@ -233,9 +233,9 @@ public partial class Dispatcher
             return false;
         }
 
-        var first = !(t["sessions"] as JsonObject ?? []).Any(x => Py.Truthy(x.Value));
+        var first = !(t["sessions"] as JsonObject ?? []).Any(x => JsonRead.Truthy(x.Value));
         Adopt(t, role, sid, name, model, effort, window);
-        if (first && (Cfg["worktree_setup"] as JsonArray ?? []).Any(c => Py.Str(c).Trim().Length > 0))
+        if (first && (Cfg["worktree_setup"] as JsonArray ?? []).Any(c => JsonRead.Str(c).Trim().Length > 0))
         {
             // Only for a new task: in the worktree of a running task the worker can be building the project, and a
             // reinstall of the dependencies under it would break the build.
@@ -248,7 +248,7 @@ public partial class Dispatcher
 
     // the project setting the window of the session comes from; empty when the task names its own size
     private static string WindowSetting(JsonObject t, string role) =>
-        Py.Truthy(t[$"{role}_context"]) ? string.Empty : role + "_context";
+        JsonRead.Truthy(t[$"{role}_context"]) ? string.Empty : role + "_context";
 
     // Claude Code was not started in an untrusted folder: the queue waits for the user
     private void PauseUntrusted(string output)
@@ -265,7 +265,7 @@ public partial class Dispatcher
     /// <summary>The command that opens the session of the entry in a terminal, for the texts of the events.</summary>
     public string OpenHint(JsonObject? entry)
     {
-        var sid = Py.Str(entry?["id"]);
+        var sid = JsonRead.Str(entry?["id"]);
         if (HostedSessions.ToolOf(sid) is null)
         {
             return $"claude --resume {SessionUuid(entry)}".TrimEnd(); // of an older aiflow: Claude Code opens it itself
@@ -296,19 +296,19 @@ public partial class Dispatcher
             entry["window"] = window; // the context window the session was started with: the console's context share
         }
 
-        if (Py.Truthy(model))
+        if (JsonRead.Truthy(model))
         {
             entry["model"] = model!.DeepClone();
         }
 
-        if (Py.Truthy(effort))
+        if (JsonRead.Truthy(effort))
         {
             entry["effort"] = effort!.DeepClone();
         }
 
         SetDefaultArray(SetDefaultObject(t, "sessions"), role).Add(entry);
         t.Remove("launching");
-        Store.Log(Py.Str(t["id"]), new JsonObject { ["launched"] = entry.DeepClone(), ["role"] = role });
+        Store.Log(JsonRead.Str(t["id"]), new JsonObject { ["launched"] = entry.DeepClone(), ["role"] = role });
     }
 
     /// <summary>
@@ -323,12 +323,12 @@ public partial class Dispatcher
             foreach (var e in list.Take(Math.Max(0, list.Count - 1)).OfType<JsonObject>())
             {
                 var s = Sess(e);
-                if (s is not null && Py.Truthy(s["pid"]) && Py.AsString(s["state"]) is "blocked" or "done"
-                    && Clis.Of(Py.Str(e["id"])).Stop(Py.Str(e["id"])))
+                if (s is not null && JsonRead.Truthy(s["pid"]) && JsonRead.AsString(s["state"]) is "blocked" or "done"
+                    && Clis.Of(JsonRead.Str(e["id"])).Stop(JsonRead.Str(e["id"])))
                 {
                     s["state"] = "stopped";
                     s.Remove("pid");
-                    Store.Log(Py.Str(t["id"]), new JsonObject { ["retired"] = e["id"]?.DeepClone(), ["role"] = role });
+                    Store.Log(JsonRead.Str(t["id"]), new JsonObject { ["retired"] = e["id"]?.DeepClone(), ["role"] = role });
                 }
             }
         }
@@ -341,17 +341,17 @@ public partial class Dispatcher
     /// </summary>
     private void AddOldSessions(List<JsonObject> tasks)
     {
-        foreach (var t in tasks.Where(t => !TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty)))
+        foreach (var t in tasks.Where(t => !TaskStates.Terminal.Contains(JsonRead.AsString(t["state"]) ?? string.Empty)))
         {
             foreach (var (role, _) in t["sessions"] as JsonObject ?? [])
             {
-                if (Cur(t, role) is not { } e || !IsOld(e) || Sessions.ContainsKey(Py.Str(e["id"])))
+                if (Cur(t, role) is not { } e || !IsOld(e) || Sessions.ContainsKey(JsonRead.Str(e["id"])))
                 {
                     continue;
                 }
 
-                var uuid = Py.AsString(Py.Or(e["session_id"], null));
-                Sessions[Py.Str(e["id"])] = new JsonObject
+                var uuid = JsonRead.AsString(JsonRead.Or(e["session_id"], null));
+                Sessions[JsonRead.Str(e["id"])] = new JsonObject
                 {
                     ["id"] = e["id"]!.DeepClone(),
                     ["state"] = Transcripts.TurnFinished(uuid) ? "done" : "stopped",
@@ -363,14 +363,14 @@ public partial class Dispatcher
     }
 
     // a background session of Claude Code that an older aiflow started: its id has no tool prefix
-    private static bool IsOld(JsonObject e) => Py.Truthy(e["id"]) && HostedSessions.ToolOf(Py.Str(e["id"])) is null;
+    private static bool IsOld(JsonObject e) => JsonRead.Truthy(e["id"]) && HostedSessions.ToolOf(JsonRead.Str(e["id"])) is null;
 
     // stops the background sessions of an older aiflow, each once; true: one was stopped now, its process still exits
     private bool StopOldSessions(JsonObject t)
     {
         var old = (t["sessions"] as JsonObject ?? [])
             .SelectMany(kv => (kv.Value as JsonArray ?? []).OfType<JsonObject>())
-            .Where(e => IsOld(e) && !Py.Truthy(e["stopped_at"]))
+            .Where(e => IsOld(e) && !JsonRead.Truthy(e["stopped_at"]))
             .ToList();
         foreach (var e in old)
         {
@@ -383,7 +383,7 @@ public partial class Dispatcher
     // no error when it fails: the session is most often gone already
     private void StopOld(JsonObject e)
     {
-        Clis.Of(Py.Str(e["id"])).Stop(Py.Str(e["id"]));
+        Clis.Of(JsonRead.Str(e["id"])).Stop(JsonRead.Str(e["id"]));
         e["stopped_at"] = Iso();
     }
 
@@ -391,7 +391,7 @@ public partial class Dispatcher
     // planner that did the task itself stays in the list of the worker with its name
     private static string AgentOf(JsonObject t, string role, JsonObject entry)
     {
-        var name = Py.AsString(entry["name"]) ?? string.Empty;
+        var name = JsonRead.AsString(entry["name"]) ?? string.Empty;
         var started = name.Contains(':') ? name[..name.IndexOf(':')] : role;
         return "aiflow:" + (started == "planner" ? started : role == "worker" && TaskStates.IsInteractive(t) ? "session" : role);
     }
@@ -404,10 +404,10 @@ public partial class Dispatcher
     public bool Wake(JsonObject t, string role, string prompt, string? why = null)
     {
         var entry = Cur(t, role);
-        var sidFull = Py.AsString(Py.Or(entry?["session_id"], null));
+        var sidFull = JsonRead.AsString(JsonRead.Or(entry?["session_id"], null));
         if (entry is not null && string.IsNullOrEmpty(sidFull))
         {
-            sidFull = Py.AsString(Py.Or(Sess(entry)?["sessionId"], null));
+            sidFull = JsonRead.AsString(JsonRead.Or(Sess(entry)?["sessionId"], null));
         }
 
         if (entry is null || string.IsNullOrEmpty(sidFull))
@@ -415,9 +415,9 @@ public partial class Dispatcher
             return false;
         }
 
-        var id = Py.Str(t["id"]);
-        var oldId = Py.Str(entry["id"]);
-        var cwd = Py.AsString(Py.Or(entry["cwd"], Sess(entry)?["cwd"]));
+        var id = JsonRead.Str(t["id"]);
+        var oldId = JsonRead.Str(entry["id"]);
+        var cwd = JsonRead.AsString(JsonRead.Or(entry["cwd"], Sess(entry)?["cwd"]));
         // the CLI of the entry, whatever the settings say now
         var cli = Clis.Of(oldId);
         if (IsOld(entry))
@@ -432,19 +432,19 @@ public partial class Dispatcher
         var (newId, output) = cli.Resume(sidFull, prompt, new LaunchSpec
         {
             Agent = AgentOf(t, role, entry),
-            Mode = Py.AsString(Cfg["permission_mode"]),
+            Mode = JsonRead.AsString(Cfg["permission_mode"]),
             Cwd = cwd,
-            Model = Py.AsString(model),
-            Effort = Py.AsString(effort),
+            Model = JsonRead.AsString(model),
+            Effort = JsonRead.AsString(effort),
             Window = window,
             WindowDefault = window,
             WindowSetting = WindowSetting(t, role),
-            Name = Py.AsString(Py.Or(entry["name"], null)) ?? defaultName,
+            Name = JsonRead.AsString(JsonRead.Or(entry["name"], null)) ?? defaultName,
             Dirs = dirs.Count > 0 ? dirs : null,
         });
         if (!string.IsNullOrEmpty(newId) && newId != oldId)
         {
-            Adopt(t, role, newId, entry.ContainsKey("name") ? Py.Str(entry["name"]) : defaultName, model, effort, window);
+            Adopt(t, role, newId, entry.ContainsKey("name") ? JsonRead.Str(entry["name"]) : defaultName, model, effort, window);
             var fresh = Cur(t, role)!;
             if (!string.IsNullOrEmpty(cwd))
             {
@@ -476,16 +476,16 @@ public partial class Dispatcher
     /// </summary>
     public (JsonNode? Model, JsonNode? Effort) SessionModel(JsonObject t, string role, JsonObject entry)
     {
-        if (Py.Truthy(entry["model"]))
+        if (JsonRead.Truthy(entry["model"]))
         {
             return (entry["model"], entry["effort"]);
         }
 
-        var asPlanner = role == "planner" || Py.Str(Py.Or(entry["name"], JsonValue.Create(string.Empty)))
+        var asPlanner = role == "planner" || JsonRead.Str(JsonRead.Or(entry["name"], JsonValue.Create(string.Empty)))
             .StartsWith("planner:", StringComparison.Ordinal);
         if (asPlanner)
         {
-            var kind = Py.AsString(t["kind"]);
+            var kind = JsonRead.AsString(t["kind"]);
             var ask = kind == "ask";
             var talk = kind is not null && TaskStates.TalkKinds.Contains(kind);
             return Models.PlannerChoice(Cfg, t, talk ? TalkDefault(ask) : null);
@@ -496,13 +496,13 @@ public partial class Dispatcher
 
     // the model of a talk task (discuss or ask) when the task does not name one
     private (JsonNode? Model, JsonNode? Effort) TalkDefault(bool ask) => (
-        Py.Or(Cfg[ask ? "ask_model" : "discuss_model"], JsonValue.Create(ask ? "sonnet" : "opus")),
-        Py.Or(Cfg[ask ? "ask_effort" : "discuss_effort"], null));
+        JsonRead.Or(Cfg[ask ? "ask_model" : "discuss_model"], JsonValue.Create(ask ? "sonnet" : "opus")),
+        JsonRead.Or(Cfg[ask ? "ask_effort" : "discuss_effort"], null));
 
     /// <summary><c>resolve_launching</c>: a launch whose answer was lost is found among the sessions by its name.</summary>
     public void ResolveLaunching(JsonObject t)
     {
-        if (Py.Or(t["launching"], null) is not JsonObject info)
+        if (JsonRead.Or(t["launching"], null) is not JsonObject info)
         {
             return;
         }
@@ -511,9 +511,9 @@ public partial class Dispatcher
         {
             if (JsonNode.DeepEquals(s["name"], info["name"]))
             {
-                var role = Py.Str(info["role"]);
+                var role = JsonRead.Str(info["role"]);
                 var (model, effort) = SessionModel(t, role, []);
-                Adopt(t, role, sid, Py.Str(info["name"]), model, effort, Models.ContextChoice(Cfg, t, role));
+                Adopt(t, role, sid, JsonRead.Str(info["name"]), model, effort, Models.ContextChoice(Cfg, t, role));
                 return;
             }
         }
@@ -531,13 +531,13 @@ public partial class Dispatcher
         {
             foreach (var e in (list as JsonArray ?? []).OfType<JsonObject>())
             {
-                var s = Sessions.GetValueOrDefault(Py.Str(e["id"]));
-                if (s is not null && !Py.Truthy(e["session_id"]) && Py.Truthy(s["sessionId"]))
+                var s = Sessions.GetValueOrDefault(JsonRead.Str(e["id"]));
+                if (s is not null && !JsonRead.Truthy(e["session_id"]) && JsonRead.Truthy(s["sessionId"]))
                 {
                     e["session_id"] = s["sessionId"]!.DeepClone();
                 }
 
-                if (s is not null && Py.Truthy(s["cwd"]) && !Py.Truthy(e["cwd"]))
+                if (s is not null && JsonRead.Truthy(s["cwd"]) && !JsonRead.Truthy(e["cwd"]))
                 {
                     e["cwd"] = s["cwd"]!.DeepClone(); // to wake in the same worktree (kept once)
                 }
@@ -553,16 +553,16 @@ public partial class Dispatcher
     {
         foreach (var role in roles.Length > 0 ? roles : ["planner", "worker"])
         {
-            foreach (var e in (Py.Or((t["sessions"] as JsonObject)?[role], null) as JsonArray ?? []).OfType<JsonObject>())
+            foreach (var e in (JsonRead.Or((t["sessions"] as JsonObject)?[role], null) as JsonArray ?? []).OfType<JsonObject>())
             {
-                if (SState(e) == "blocked" && Clis.Of(Py.Str(e["id"])).Stop(Py.Str(e["id"])))
+                if (SState(e) == "blocked" && Clis.Of(JsonRead.Str(e["id"])).Stop(JsonRead.Str(e["id"])))
                 {
-                    if (Sessions.TryGetValue(Py.Str(e["id"]), out var s))
+                    if (Sessions.TryGetValue(JsonRead.Str(e["id"]), out var s))
                     {
                         s["state"] = "stopped";
                     }
 
-                    Store.Log(Py.Str(t["id"]), new JsonObject { ["settled"] = e["id"]?.DeepClone() });
+                    Store.Log(JsonRead.Str(t["id"]), new JsonObject { ["settled"] = e["id"]?.DeepClone() });
                 }
             }
         }

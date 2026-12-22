@@ -130,7 +130,7 @@ public static partial class RemoteState
                         : Clean(item, rules);
                 }
 
-                if (Py.AsString(output["kind"]) == "config" && output["text"] is JsonValue tv && tv.TryGetValue<string>(out var text))
+                if (JsonRead.AsString(output["kind"]) == "config" && output["text"] is JsonValue tv && tv.TryGetValue<string>(out var text))
                 {
                     var m = SecretConfigRegex().Match(text);
                     if (m.Success)

@@ -43,7 +43,7 @@ public sealed class ViewStateTests : ViewCase
         Assert.Null(Row(sessions: Live("done"))["active_at"]); // the session ended its turn: no work goes on
         // the reviewer reads the PR while the session is silent: the work is its last step
         var at = Time.Iso();
-        PyJson.Write(Path.Combine(Store.Runs, "a", "phase.json"), new JsonObject { ["pid"] = Environment.ProcessId, ["at"] = at, ["phase"] = "reviewer" });
+        AiflowJson.Write(Path.Combine(Store.Runs, "a", "phase.json"), new JsonObject { ["pid"] = Environment.ProcessId, ["at"] = at, ["phase"] = "reviewer" });
         Assert.Equal(at, (string?)Row(sessions: Live("done"))["active_at"]);
     }
 
@@ -179,7 +179,7 @@ public sealed class ViewStateTests : ViewCase
     {
         Ready("a", 1);
         Patch("a", new JsonObject { ["state"] = "in_review" });
-        PyJson.Write(Path.Combine(Store.Runs, "a", "phase.json"), new JsonObject
+        AiflowJson.Write(Path.Combine(Store.Runs, "a", "phase.json"), new JsonObject
         {
             ["pid"] = Environment.ProcessId,
             ["at"] = Time.Iso(),
@@ -337,10 +337,10 @@ public sealed class ViewStateTests : ViewCase
         // the steps the dispatcher records on its transitions: everything before the review is passed
         Patch("a", new JsonObject { ["state"] = "in_review", ["stations"] = new JsonArray(0, 1, 2, 3, 4, 5) });
         Assert.Equal(P(review, []), Position());
-        PyJson.Write(Path.Combine(Store.Runs, "a", "phase.json"),
+        AiflowJson.Write(Path.Combine(Store.Runs, "a", "phase.json"),
             new JsonObject { ["pid"] = Environment.ProcessId, ["at"] = Time.Iso(), ["phase"] = "merge" });
         Assert.Equal(P(merge, []), Position()); // the "Review" step is passed, "Merge" is current
-        PyJson.Write(Path.Combine(Store.Runs, "a", "phase.json"),
+        AiflowJson.Write(Path.Combine(Store.Runs, "a", "phase.json"),
             new JsonObject { ["pid"] = Environment.ProcessId, ["at"] = Time.Iso(), ["phase"] = "ci" });
         Assert.Equal(P(review, []), Position());
     }
@@ -352,7 +352,7 @@ public sealed class ViewStateTests : ViewCase
         var (review, merge) = (TaskStates.Station["in_review"], TaskStates.Station["merged"]);
         Ready("a", 1);
         Patch("a", new JsonObject { ["state"] = "in_review", ["stations"] = new JsonArray(0, 1, 2, 3, 4, 5) });
-        PyJson.Write(Path.Combine(Store.Runs, "a", "report.json"),
+        AiflowJson.Write(Path.Combine(Store.Runs, "a", "report.json"),
             new JsonObject { ["role"] = "worker", ["status"] = "approved", ["rid"] = "r7" });
         Assert.Equal(P(merge, []), Position());
 
@@ -361,7 +361,7 @@ public sealed class ViewStateTests : ViewCase
         Assert.Equal(P(review, []), Position());
 
         Patch("a", new JsonObject { ["report_seen"] = "r6" });
-        PyJson.Write(Path.Combine(Store.Runs, "a", "report.json"),
+        AiflowJson.Write(Path.Combine(Store.Runs, "a", "report.json"),
             new JsonObject { ["role"] = "worker", ["status"] = "changes_requested", ["rid"] = "r7" });
         Assert.Equal(P(review, []), Position());
     }
@@ -791,7 +791,7 @@ public sealed class ViewStateTests : ViewCase
     }
 
     private void WriteRuns(string tid, params JsonObject[] runs) =>
-        PyJson.Write(Path.Combine(Store.Runs, tid, "reviewer.json"), new JsonObject { ["runs"] = new JsonArray([.. runs]) });
+        AiflowJson.Write(Path.Combine(Store.Runs, tid, "reviewer.json"), new JsonObject { ["runs"] = new JsonArray([.. runs]) });
 
     // Dispatcher.add_reviewer_usage
     private void CollectReviewer(string tid)
@@ -962,13 +962,13 @@ public sealed class EnglishViewStateTests() : ViewCase("en")
     public void ReviewHoldDoesNotAskWhileTheNetworkLoopRuns()
     {
         var hold = ViewState.ReviewHoldState(J(NetworkQueue), J("""{"base_fix": "ask"}"""), new Dictionary<string, JsonObject>(), Clock)!;
-        Assert.False(Py.Truthy(hold["ask"])); // the old record has "asked" set, but nothing is left to decide
-        Assert.Equal("https://ci/1", Py.Str(hold["url"]));
+        Assert.False(JsonRead.Truthy(hold["ask"])); // the old record has "asked" set, but nothing is left to decide
+        Assert.Equal("https://ci/1", JsonRead.Str(hold["url"]));
         var code = J(NetworkQueue);
         code["base_fix"]!["infra_kind"] = string.Empty;
         code["base_fix"]!["infra"] = string.Empty;
         hold = ViewState.ReviewHoldState(code, J("""{"base_fix": "ask"}"""), new Dictionary<string, JsonObject>(), Clock)!;
-        Assert.True(Py.Truthy(hold["ask"]));
+        Assert.True(JsonRead.Truthy(hold["ask"]));
     }
 
     [Fact]

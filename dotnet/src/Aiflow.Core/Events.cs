@@ -34,7 +34,7 @@ public static class Events
         switch (value.GetValueKind())
         {
             case JsonValueKind.Number:
-                var n = Py.Number(value);
+                var n = JsonRead.Number(value);
                 return n > 0 ? (n > 1e11 ? n / 1000 : n) : null;
             case JsonValueKind.String:
                 return Time.ParseIso(value.GetValue<string>()) is { } t ? Seconds(t) : null;
@@ -46,16 +46,16 @@ public static class Events
     /// <summary><c>task_dirs</c>: the task's worktree and the working folders of its sessions.</summary>
     public static List<string> TaskDirs(Store store, JsonObject t)
     {
-        var dirs = new List<string> { Path.Combine(store.Root, ".claude", "worktrees", Py.Str(t["id"])) };
-        if (Py.Or(t["sessions"], null) is JsonObject sessions)
+        var dirs = new List<string> { Path.Combine(store.Root, ".claude", "worktrees", JsonRead.Str(t["id"])) };
+        if (JsonRead.Or(t["sessions"], null) is JsonObject sessions)
         {
             foreach (var (_, list) in sessions)
             {
                 foreach (var e in list as JsonArray ?? [])
                 {
-                    if (e is JsonObject entry && Py.Truthy(entry["cwd"]))
+                    if (e is JsonObject entry && JsonRead.Truthy(entry["cwd"]))
                     {
-                        dirs.Add(PyPath.Pure(Py.Str(entry["cwd"])));
+                        dirs.Add(RealPath.Pure(JsonRead.Str(entry["cwd"])));
                     }
                 }
             }
@@ -81,7 +81,7 @@ public static class Events
         }
 
         // a relative path (src/App.tsx) does not say whose worktree it is
-        var path = Py.Truthy(ev["path"]) ? Py.Str(ev["path"]) : null;
+        var path = JsonRead.Truthy(ev["path"]) ? JsonRead.Str(ev["path"]) : null;
         if (path is not null && !Path.IsPathFullyQualified(path))
         {
             path = null;
@@ -92,7 +92,7 @@ public static class Events
         {
             try
             {
-                resolvedPath = PyPath.Resolve(path);
+                resolvedPath = RealPath.Resolve(path);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException
                 or NotSupportedException)
@@ -102,38 +102,38 @@ public static class Events
         }
 
         var portValue = ev["port"];
-        var port = portValue is null || Py.AsString(portValue) == string.Empty ? null : Py.Int(portValue);
+        var port = portValue is null || JsonRead.AsString(portValue) == string.Empty ? null : JsonRead.Int(portValue);
         var byTask = new List<(Store, JsonObject)>();
         var byPath = new List<(Store, JsonObject)>();
         var byPort = new List<(Store, JsonObject)>();
         var live = new List<(Store, JsonObject)>();
         foreach (var root in roots)
         {
-            var store = new Store(PyPath.Pure(root), clock);
+            var store = new Store(RealPath.Pure(root), clock);
             if (!store.Initialized)
             {
                 continue;
             }
 
-            if (wantProject.Length > 0 && !PyPath.Same(store.Root, wantProject) && RootName(store.Root) != wantProject)
+            if (wantProject.Length > 0 && !RealPath.Same(store.Root, wantProject) && RootName(store.Root) != wantProject)
             {
                 continue;
             }
 
             foreach (var t in store.Tasks())
             {
-                if (Py.AsString(t["state"]) is { } state && TaskStates.Terminal.Contains(state))
+                if (JsonRead.AsString(t["state"]) is { } state && TaskStates.Terminal.Contains(state))
                 {
                     continue;
                 }
 
-                var born = Time.ParseIso(Py.Truthy(t["created_at"]) ? Py.Str(t["created_at"]) : null);
+                var born = Time.ParseIso(JsonRead.Truthy(t["created_at"]) ? JsonRead.Str(t["created_at"]) : null);
                 if (bornLimit is { } limit && limit != 0 && born is { } b && limit < Seconds(b))
                 {
                     continue;
                 }
 
-                var id = Py.Str(t["id"]);
+                var id = JsonRead.Str(t["id"]);
                 if (tid.Length > 0 && id == tid)
                 {
                     byTask.Add((store, t));
@@ -180,12 +180,12 @@ public static class Events
     public static string? SeenKey(JsonObject ev)
     {
         var key = ev["key"];
-        return key is null || Py.AsString(key) == string.Empty ? null : $"{Source(ev)}:{Py.Str(key)}";
+        return key is null || JsonRead.AsString(key) == string.Empty ? null : $"{Source(ev)}:{JsonRead.Str(key)}";
     }
 
     /// <summary><c>was_seen</c>: the key is in <c>&lt;home&gt;/events-seen.json</c>.</summary>
     public static bool WasSeen(string home, string key) =>
-        (Py.Or((Py.Or(PyJson.Read(SeenFile(home)), null) as JsonObject)?["seen"], null) as JsonObject)?.ContainsKey(key)
+        (JsonRead.Or((JsonRead.Or(AiflowJson.Read(SeenFile(home)), null) as JsonObject)?["seen"], null) as JsonObject)?.ContainsKey(key)
         ?? false;
 
     /// <summary>
@@ -218,7 +218,7 @@ public static class Events
                 if (key is not null)
                 {
                     keys.Add(key);
-                    keys.AddRange((Py.Or(ev["aliases"], null) as JsonArray ?? []).Select(a => $"{Source(ev)}:{Py.Str(a)}"));
+                    keys.AddRange((JsonRead.Or(ev["aliases"], null) as JsonArray ?? []).Select(a => $"{Source(ev)}:{JsonRead.Str(a)}"));
                 }
 
                 if (keys.Any(k => WasSeen(home, k)))
@@ -238,7 +238,7 @@ public static class Events
                     ["id"] = t["id"]?.DeepClone(),
                     ["text"] = text,
                     ["source"] = Source(ev),
-                    ["author"] = Py.Or(ev["author"], ev["source"])?.DeepClone(),
+                    ["author"] = JsonRead.Or(ev["author"], ev["source"])?.DeepClone(),
                 });
                 foreach (var k in keys)
                 {
@@ -261,12 +261,12 @@ public static class Events
     private static void Mark(string home, string key, TimeProvider? clock)
     {
         var file = SeenFile(home);
-        var old = Py.Or((Py.Or(PyJson.Read(file), null) as JsonObject)?["seen"], null) as JsonObject ?? [];
+        var old = JsonRead.Or((JsonRead.Or(AiflowJson.Read(file), null) as JsonObject)?["seen"], null) as JsonObject ?? [];
         var seen = (JsonObject)old.DeepClone();
         seen[key] = Time.Iso(clock);
         if (seen.Count > SeenKeep)
         {
-            var drop = seen.OrderBy(p => Py.Str(p.Value), StringComparer.Ordinal)
+            var drop = seen.OrderBy(p => JsonRead.Str(p.Value), StringComparer.Ordinal)
                 .Take(seen.Count - SeenKeep)
                 .Select(p => p.Key)
                 .ToList();
@@ -276,16 +276,16 @@ public static class Events
             }
         }
 
-        PyJson.Write(file, new JsonObject { ["seen"] = seen });
+        AiflowJson.Write(file, new JsonObject { ["seen"] = seen });
     }
 
     private static JsonObject Error(string error) => new() { ["ok"] = false, ["error"] = error };
 
     // str(ev.get("source") or "notify")
-    private static string Source(JsonObject ev) => Py.Truthy(ev["source"]) ? Py.Str(ev["source"]) : "notify";
+    private static string Source(JsonObject ev) => JsonRead.Truthy(ev["source"]) ? JsonRead.Str(ev["source"]) : "notify";
 
     // str(x or "")
-    private static string Text(JsonNode? node) => Py.Truthy(node) ? Py.Str(node) : string.Empty;
+    private static string Text(JsonNode? node) => JsonRead.Truthy(node) ? JsonRead.Str(node) : string.Empty;
 
     private static double Seconds(DateTimeOffset t) => (t - DateTimeOffset.UnixEpoch).TotalSeconds;
 
@@ -295,7 +295,7 @@ public static class Events
     {
         try
         {
-            return PyPath.InsideResolved(resolvedPath, PyPath.Resolve(dir));
+            return RealPath.InsideResolved(resolvedPath, RealPath.Resolve(dir));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException
             or NotSupportedException)
@@ -307,7 +307,7 @@ public static class Events
     // `port in {e.get("port") …}`: a number or a bool equal to the port; a string never is
     private static bool PortEquals(JsonNode? node, long port) => node is JsonValue v && v.GetValueKind() switch
     {
-        JsonValueKind.Number => Py.Number(v) == port,
+        JsonValueKind.Number => JsonRead.Number(v) == port,
         JsonValueKind.True => port == 1,
         JsonValueKind.False => port == 0,
         _ => false,

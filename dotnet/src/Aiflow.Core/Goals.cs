@@ -11,8 +11,8 @@ public static class Goals
     /// </summary>
     public static long Rounds(JsonObject t, JsonObject cfg)
     {
-        var setting = Py.Or(Py.Or(t["goal_max_rounds"], cfg["goal_max_rounds"]), 10);
-        return (Py.Int(setting) ?? 10) + (Py.Int(Py.Or(t["goal_extra_rounds"], 0)) ?? 0);
+        var setting = JsonRead.Or(JsonRead.Or(t["goal_max_rounds"], cfg["goal_max_rounds"]), 10);
+        return (JsonRead.Int(setting) ?? 10) + (JsonRead.Int(JsonRead.Or(t["goal_extra_rounds"], 0)) ?? 0);
     }
 
     /// <summary>
@@ -21,13 +21,13 @@ public static class Goals
     /// </summary>
     public static bool OutOfRounds(JsonObject t)
     {
-        if (Py.AsString(t["kind"]) != "goal" || Py.AsString(t["state"]) != "needs_human")
+        if (JsonRead.AsString(t["kind"]) != "goal" || JsonRead.AsString(t["state"]) != "needs_human")
         {
             return false;
         }
 
-        var last = (Py.Or(t["history"], null) as JsonArray ?? []).OfType<JsonObject>()
-            .LastOrDefault(h => Py.AsString(h["to"]) == "needs_human");
-        return Py.AsString(last?["code"]) == "goal_rounds";
+        var last = (JsonRead.Or(t["history"], null) as JsonArray ?? []).OfType<JsonObject>()
+            .LastOrDefault(h => JsonRead.AsString(h["to"]) == "needs_human");
+        return JsonRead.AsString(last?["code"]) == "goal_rounds";
     }
 }

@@ -33,7 +33,7 @@ public static partial class ViewState
             }
         }
 
-        var ph = Phase(store, Py.Str(t["id"]));
+        var ph = Phase(store, JsonRead.Str(t["id"]));
         if (ph.Count > 0 && ProcessInfo.OwnerAlive(ph) != 0)
         {
             marks.Add(Text(ph["at"]));

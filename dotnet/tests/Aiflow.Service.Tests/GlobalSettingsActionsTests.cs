@@ -29,9 +29,9 @@ public sealed class GlobalSettingsActionsTests : PanelCase
         Assert.Equal(200, status);
         var key = action["set_".Length..];
         Assert.Equal(good, body[key]!.ToJsonString());
-        Assert.Equal(good, PyJson.Read(GlobalSettings.ConfigPath())![key]!.ToJsonString());
+        Assert.Equal(good, AiflowJson.Read(GlobalSettings.ConfigPath())![key]!.ToJsonString());
         Assert.Equal(good, Run("get_settings").Body[key]!.ToJsonString());
-        Assert.Null(PyJson.Read(Path.Combine(Root, ".aiflow", "config.json"))![key]); // never in the project config
+        Assert.Null(AiflowJson.Read(Path.Combine(Root, ".aiflow", "config.json"))![key]); // never in the project config
     }
 
     private string OtherRoot => Path.Combine(Root, "other");
@@ -53,7 +53,7 @@ public sealed class GlobalSettingsActionsTests : PanelCase
         var answer = (JsonArray)body["project_groups"]!;
         var id = (string)answer[0]!["id"]!;
         Assert.Equal([other, Key], ((JsonArray)answer[0]!["keys"]!).Select(k => (string)k!));
-        var file = (JsonObject)PyJson.Read(GlobalSettings.ConfigPath())!;
+        var file = (JsonObject)AiflowJson.Read(GlobalSettings.ConfigPath())!;
         Assert.Equal(95, (int)file["limits_warn_percent"]!);
         Assert.Equal(id, (string)((JsonArray)file["project_groups"]!)[0]!["id"]!);
 
@@ -65,7 +65,7 @@ public sealed class GlobalSettingsActionsTests : PanelCase
 
         Assert.Equal(200, Groups(new JsonObject { ["op"] = "leave", ["key"] = other }).Status);
         Assert.Empty(GlobalSettings.ReadGroups());
-        Assert.Equal(95, (int)((JsonObject)PyJson.Read(GlobalSettings.ConfigPath())!)["limits_warn_percent"]!);
+        Assert.Equal(95, (int)((JsonObject)AiflowJson.Read(GlobalSettings.ConfigPath())!)["limits_warn_percent"]!);
     }
 
     [Fact]
@@ -113,8 +113,8 @@ public sealed class GlobalSettingsActionsTests : PanelCase
         var body = Run("get_settings").Body;
 
         Assert.Equal(("panel", true, 90, true, "pause", false),
-            (Py.AsString(body["session_open"]), (bool)body["console_keep_tabs"]!, (int)body["limits_warn_percent"]!,
-                (bool)body["limits_pace_notify"]!, Py.AsString(body["limits_on_exhausted"]), (bool)body["opencode_key_set"]!));
+            (JsonRead.AsString(body["session_open"]), (bool)body["console_keep_tabs"]!, (int)body["limits_warn_percent"]!,
+                (bool)body["limits_pace_notify"]!, JsonRead.AsString(body["limits_on_exhausted"]), (bool)body["opencode_key_set"]!));
     }
 
     [Fact]
@@ -132,13 +132,13 @@ public sealed class GlobalSettingsActionsTests : PanelCase
         {
             Assert.Equal(200, status);
             Assert.Equal(("panel", true, 95, true, "pause", true),
-                (Py.AsString(body["session_open"]), (bool)body["console_keep_tabs"]!, (int)body["limits_warn_percent"]!,
-                    (bool)body["limits_pace_notify"]!, Py.AsString(body["limits_on_exhausted"]), (bool)body["opencode_key_set"]!));
+                (JsonRead.AsString(body["session_open"]), (bool)body["console_keep_tabs"]!, (int)body["limits_warn_percent"]!,
+                    (bool)body["limits_pace_notify"]!, JsonRead.AsString(body["limits_on_exhausted"]), (bool)body["opencode_key_set"]!));
             Assert.True((bool)body["claude_usage_poll"]!); // on by default
-            Assert.Equal("stable", Py.AsString(body["update_channel"])); // stable by default
+            Assert.Equal("stable", JsonRead.AsString(body["update_channel"])); // stable by default
             Assert.Equal((8765, 45), ((int)body["ui_port"]!, (int)body["tick_seconds"]!));
             Assert.Equal(10, body.Count);
-            Assert.DoesNotContain("sk-secret-2", PyJson.Line(body), StringComparison.Ordinal);
+            Assert.DoesNotContain("sk-secret-2", AiflowJson.Line(body), StringComparison.Ordinal);
         }
     }
 
@@ -149,12 +149,12 @@ public sealed class GlobalSettingsActionsTests : PanelCase
 
         Assert.Equal(200, status);
         Assert.True((bool)body["opencode_key_set"]!);
-        Assert.DoesNotContain("sk-secret-1", PyJson.Line(body), StringComparison.Ordinal);
+        Assert.DoesNotContain("sk-secret-1", AiflowJson.Line(body), StringComparison.Ordinal);
         Assert.Equal("sk-secret-1", GlobalSettings.ReadKey());
         Assert.True((bool)Run("get_settings").Body["opencode_key_set"]!);
-        Assert.DoesNotContain("sk-secret-1", PyJson.Line(Run("get_settings").Body), StringComparison.Ordinal);
+        Assert.DoesNotContain("sk-secret-1", AiflowJson.Line(Run("get_settings").Body), StringComparison.Ordinal);
         Assert.False(File.Exists(GlobalSettings.ConfigPath()));
-        Assert.DoesNotContain(LoggedEvents(), e => PyJson.Line(e).Contains("sk-secret-1", StringComparison.Ordinal));
+        Assert.DoesNotContain(LoggedEvents(), e => AiflowJson.Line(e).Contains("sk-secret-1", StringComparison.Ordinal));
 
         Assert.Equal(400, Run("set_opencode_key", new JsonObject { ["value"] = "sk with space" }).Status);
         Assert.Equal(400, Run("set_opencode_key", new JsonObject { ["value"] = 42 }).Status);
@@ -170,13 +170,13 @@ public sealed class GlobalSettingsActionsTests : PanelCase
         var (status, body) = Run("set_ui_port", new JsonObject { ["value"] = 9100 });
 
         Assert.Equal(200, status);
-        Assert.Equal("http://127.0.0.1:9100/", Py.AsString(body["url"]));
+        Assert.Equal("http://127.0.0.1:9100/", JsonRead.AsString(body["url"]));
         Assert.Equal(9100, GlobalSettings.Read().UiPort);
 
         var (offStatus, off) = Run("set_ui_port", new JsonObject { ["value"] = 0 });
 
         Assert.Equal(200, offStatus);
-        Assert.Equal((0, string.Empty), ((int)off["ui_port"]!, Py.AsString(off["url"])));
+        Assert.Equal((0, string.Empty), ((int)off["ui_port"]!, JsonRead.AsString(off["url"])));
         Assert.Equal(0, GlobalSettings.Read().UiPort);
     }
 

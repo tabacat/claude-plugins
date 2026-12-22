@@ -243,11 +243,11 @@ public static class ProcessRunner
                 throw new AiflowError(Lang.L("это не git-репозиторий", "this is not a git repository"));
             }
 
-            common = PyPath.Resolve(Path.Combine(start ?? Directory.GetCurrentDirectory(), p.Stdout.Trim()));
+            common = RealPath.Resolve(Path.Combine(start ?? Directory.GetCurrentDirectory(), p.Stdout.Trim()));
         }
         else
         {
-            common = PyPath.Pure(p.Stdout.Trim());
+            common = RealPath.Pure(p.Stdout.Trim());
         }
 
         if (Path.GetFileName(common) == ".git")
@@ -255,7 +255,7 @@ public static class ProcessRunner
             return Path.GetDirectoryName(common)!;
         }
 
-        return PyPath.Pure(Run(["git", "rev-parse", "--show-toplevel"], start).Stdout.Trim());
+        return RealPath.Pure(Run(["git", "rev-parse", "--show-toplevel"], start).Stdout.Trim());
     }
 
     /// <summary>

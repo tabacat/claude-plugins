@@ -12,31 +12,31 @@ public static class TaskIntake
     /// </summary>
     public static JsonObject NormalizeTask(JsonObject raw, TimeProvider? clock = null)
     {
-        var tid = Py.Str(raw.TryGetPropertyValue("id", out var id) ? id : JsonValue.Create(string.Empty)).Trim().ToLowerInvariant();
+        var tid = JsonRead.Str(raw.TryGetPropertyValue("id", out var id) ? id : JsonValue.Create(string.Empty)).Trim().ToLowerInvariant();
         if (!TaskStates.TaskIdRegex().IsMatch(tid))
         {
-            var r = Py.Repr(tid);
+            var r = TextTools.Quoted(tid);
             throw new AiflowError(Lang.L($"некорректный id задачи: {r} (латиница, цифры, дефисы)",
                 $"invalid task id: {r} (Latin letters, digits, hyphens)"));
         }
 
-        var kindNode = Py.Or(raw["kind"], JsonValue.Create("task"));
-        var kind = Py.AsString(kindNode);
+        var kindNode = JsonRead.Or(raw["kind"], JsonValue.Create("task"));
+        var kind = JsonRead.AsString(kindNode);
         if (kind is null || !TaskStates.Kinds.Contains(kind))
         {
             var all = string.Join(", ", TaskStates.Kinds);
             throw new AiflowError(Lang.L($"{tid}: kind должен быть одним из {all}", $"{tid}: kind must be one of {all}"));
         }
 
-        var cx = Py.Or(raw["complexity"], null);
-        if (cx is not null && (Py.AsString(cx) is not { } cxText || !TaskStates.Complexities.Contains(cxText)))
+        var cx = JsonRead.Or(raw["complexity"], null);
+        if (cx is not null && (JsonRead.AsString(cx) is not { } cxText || !TaskStates.Complexities.Contains(cxText)))
         {
             var all = string.Join(", ", TaskStates.Complexities);
             throw new AiflowError(Lang.L($"{tid}: complexity должен быть одним из {all}",
                 $"{tid}: complexity must be one of {all}"));
         }
 
-        var text = Py.Str(Py.Or(raw["text"], JsonValue.Create(string.Empty))).Trim();
+        var text = JsonRead.Str(JsonRead.Or(raw["text"], JsonValue.Create(string.Empty))).Trim();
         if (text.Length == 0)
         {
             throw new AiflowError(Lang.L($"{tid}: пустой text", $"{tid}: text is empty"));
@@ -55,14 +55,14 @@ public static class TaskIntake
             throw new AiflowError($"{tid}: {e.Message}");
         }
 
-        var itemCount = Py.Int(Py.Or(raw["items"], JsonValue.Create(1)))
+        var itemCount = JsonRead.Int(JsonRead.Or(raw["items"], JsonValue.Create(1)))
             ?? throw new AiflowError(Lang.L($"{tid}: items должен быть числом пунктов задачи",
                 $"{tid}: items must be the number of items in the task"));
 
         long? goalRounds = null;
-        if (kind == "goal" && raw["goal_rounds"] is { } rounds && !(Py.AsString(rounds) is ""))
+        if (kind == "goal" && raw["goal_rounds"] is { } rounds && !(JsonRead.AsString(rounds) is ""))
         {
-            goalRounds = Math.Max(1, Py.Int(rounds)
+            goalRounds = Math.Max(1, JsonRead.Int(rounds)
                 ?? throw new AiflowError(Lang.L($"{tid}: goal_rounds должен быть числом кругов",
                     $"{tid}: goal_rounds must be a number of rounds")));
         }
@@ -71,7 +71,7 @@ public static class TaskIntake
         var task = new JsonObject
         {
             ["id"] = tid,
-            ["title"] = Py.Str(Py.Or(raw["title"], JsonValue.Create(tid))).Trim(),
+            ["title"] = JsonRead.Str(JsonRead.Or(raw["title"], JsonValue.Create(tid))).Trim(),
             ["text"] = text,
             ["complexity"] = cx?.DeepClone(),
             ["kind"] = kind,
@@ -98,7 +98,7 @@ public static class TaskIntake
         }
 
         task["depends_on"] = DependsOn(raw["depends_on"]);
-        task["ui"] = Py.Or(raw["ui"], null)?.DeepClone();
+        task["ui"] = JsonRead.Or(raw["ui"], null)?.DeepClone();
         foreach (var (field, value) in models)
         {
             task[field] = value;
@@ -123,12 +123,12 @@ public static class TaskIntake
     private static JsonArray DependsOn(JsonNode? value)
     {
         var output = new JsonArray();
-        switch (Py.Or(value, null))
+        switch (JsonRead.Or(value, null))
         {
             case JsonArray a:
                 foreach (var d in a)
                 {
-                    output.Add(Py.Str(d));
+                    output.Add(JsonRead.Str(d));
                 }
 
                 break;
@@ -139,7 +139,7 @@ public static class TaskIntake
                 }
 
                 break;
-            case JsonValue v when Py.AsString(v) is { } s:
+            case JsonValue v when JsonRead.AsString(v) is { } s:
                 foreach (var rune in s.EnumerateRunes())
                 {
                     output.Add(rune.ToString());
@@ -147,7 +147,7 @@ public static class TaskIntake
 
                 break;
             case JsonValue v:
-                throw new AiflowError($"depends_on: {Py.Str(v)}");
+                throw new AiflowError($"depends_on: {JsonRead.Str(v)}");
         }
 
         return output;

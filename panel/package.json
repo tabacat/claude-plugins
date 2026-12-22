@@ -1,0 +1,31 @@
+{
+  "name": "aiflow-panel",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The aiflow panel (Svelte)",
+  "scripts": {
+    "dev": "vite",
+    "dev:service": "vite --mode service",
+    "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+    "test": "vitest run",
+    "build": "vite build && node scripts/check-page.ts",
+    "storybook": "storybook dev --port 6006 --host 127.0.0.1 --no-open",
+    "build-storybook": "storybook build --output-dir storybook-static",
+    "fixtures": "node scripts/capture-fixtures.ts"
+  },
+  "devDependencies": {
+    "@storybook/addon-a11y": "11.0.7",
+    "@storybook/svelte-vite": "11.0.7",
+    "@sveltejs/vite-plugin-svelte": "7.4.0",
+    "@testing-library/svelte": "5.4.2",
+    "@types/node": "24.19.5",
+    "jsdom": "31.3.0",
+    "storybook": "11.0.7",
+    "svelte": "5.63.0",
+    "svelte-check": "4.8.2",
+    "typescript": "6.0.3",
+    "vite": "8.4.5",
+    "vitest": "5.1.2"
+  }
+}

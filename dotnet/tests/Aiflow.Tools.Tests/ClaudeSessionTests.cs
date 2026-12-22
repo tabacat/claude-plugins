@@ -25,7 +25,7 @@ public sealed class ClaudeSessionTests : IDisposable
 
     private static LaunchSpec Worker => new() { Agent = "aiflow:worker", Name = "worker: a", Prompt = "go", Model = "opus" };
 
-    private static List<string> Texts(JsonNode? list) => [.. ((JsonArray)list!).Select(x => Py.Str(x))];
+    private static List<string> Texts(JsonNode? list) => [.. ((JsonArray)list!).Select(x => JsonRead.Str(x))];
 
     private static JsonObject Options(JsonObject turn) => (JsonObject)turn["launch"]!["claude"]!;
 
@@ -46,19 +46,19 @@ public sealed class ClaudeSessionTests : IDisposable
         var turn = Assert.Single(_fake.Turns);
         var options = Options(turn);
         Assert.Equal(("aiflow:worker", "opus", "high", "acceptEdits", 300_000L),
-            (Py.Str(options["agent"]), Py.Str(options["model"]), Py.Str(options["effort"]), Py.Str(options["permissionMode"]),
-                Py.Int(options["autocompact"])));
+            (JsonRead.Str(options["agent"]), JsonRead.Str(options["model"]), JsonRead.Str(options["effort"]), JsonRead.Str(options["permissionMode"]),
+                JsonRead.Int(options["autocompact"])));
         Assert.Contains("/data/design", Texts(options["additionalDirectories"]));
         Assert.False(options.ContainsKey("systemPrompt")); // the agent has its rules
         Assert.False(options.ContainsKey("allowedTools"));
         // a fork inherits the whole context and the model of its parent
-        Assert.Equal("0", Py.Str(options["settings"]!["env"]!["CLAUDE_CODE_FORK_SUBAGENT"]));
+        Assert.Equal("0", JsonRead.Str(options["settings"]!["env"]!["CLAUDE_CODE_FORK_SUBAGENT"]));
         Assert.False(((JsonObject)options["settings"]!).ContainsKey("statusLine"));
-        Assert.Equal("go", Py.Str(turn["prompt"]));
+        Assert.Equal("go", JsonRead.Str(turn["prompt"]));
 
         // the hooks of the plugin take the session from Claude Code itself, not from the environment
-        Assert.Equal(string.Empty, Py.AsString(turn["env"]!["AIFLOW_SESSION"]));
-        Assert.Equal(HostedSessions.JobDir(sid), Py.Str(turn["env"]!["CLAUDE_JOB_DIR"]));
+        Assert.Equal(string.Empty, JsonRead.AsString(turn["env"]!["AIFLOW_SESSION"]));
+        Assert.Equal(HostedSessions.JobDir(sid), JsonRead.Str(turn["env"]!["CLAUDE_JOB_DIR"]));
     }
 
     [Fact]
@@ -66,7 +66,7 @@ public sealed class ClaudeSessionTests : IDisposable
     {
         Start(Worker with { Window = 150_000, WindowDefault = 300_000 });
 
-        Assert.Equal(150_000L, Py.Int(Options(_fake.Turns[0])["autocompact"]));
+        Assert.Equal(150_000L, JsonRead.Int(Options(_fake.Turns[0])["autocompact"]));
     }
 
     [Fact]
@@ -76,11 +76,11 @@ public sealed class ClaudeSessionTests : IDisposable
 
         var sid = Start(Worker);
 
-        var uuid = Py.Str(Record(sid)["thread_id"]);
+        var uuid = JsonRead.Str(Record(sid)["thread_id"]);
         Assert.True(Guid.TryParse(uuid, out _));
         Assert.Equal(uuid, _fake.Cli.SessionId(sid));
         var entry = _fake.Cli.Sessions()[sid];
-        Assert.Equal((sid, uuid, "working"), (Py.Str(entry["id"]), Py.Str(entry["sessionId"]), Py.Str(entry["state"])));
+        Assert.Equal((sid, uuid, "working"), (JsonRead.Str(entry["id"]), JsonRead.Str(entry["sessionId"]), JsonRead.Str(entry["state"])));
     }
 
     [Fact]
@@ -92,8 +92,8 @@ public sealed class ClaudeSessionTests : IDisposable
         Assert.Null(turn["prompt"]);
         Assert.False(Options(turn).ContainsKey("agent"));
         Assert.Equal(("claude_code", "home rules"),
-            (Py.Str(Options(turn)["systemPrompt"]!["preset"]), Py.Str(Options(turn)["systemPrompt"]!["append"])));
-        Assert.Equal(HostedSessions.Idle, Py.Str(Record(sid)["status"]));
+            (JsonRead.Str(Options(turn)["systemPrompt"]!["preset"]), JsonRead.Str(Options(turn)["systemPrompt"]!["append"])));
+        Assert.Equal(HostedSessions.Idle, JsonRead.Str(Record(sid)["status"]));
     }
 
     [Fact]
@@ -105,10 +105,10 @@ public sealed class ClaudeSessionTests : IDisposable
         Assert.Equal((sid, string.Empty), _fake.Cli.Resume(sid, "one", new LaunchSpec()));
         Assert.Equal((sid, string.Empty), _fake.Cli.Resume(uuid, "two", new LaunchSpec()));
 
-        Assert.Equal(["go", "one", "two"], _fake.Turns.Select(t => Py.Str(t["prompt"])));
+        Assert.Equal(["go", "one", "two"], _fake.Turns.Select(t => JsonRead.Str(t["prompt"])));
         Assert.Equal(uuid, _fake.Cli.SessionId(sid));
         Assert.Single(_fake.Cli.Sessions());
-        Assert.Equal("aiflow:worker", Py.Str(Options(_fake.Turns[^1])["agent"]));
+        Assert.Equal("aiflow:worker", JsonRead.Str(Options(_fake.Turns[^1])["agent"]));
     }
 
     [Fact]
@@ -148,9 +148,9 @@ public sealed class ClaudeSessionTests : IDisposable
         Assert.StartsWith("claude-", sid, StringComparison.Ordinal);
         Assert.Equal(OldThread, _fake.Cli.SessionId(sid!));
         // the holder resumes the conversation instead of starting one with this id
-        Assert.Equal("true", PyJson.Line(Record(sid!)["adapter_state"]!["started"]));
+        Assert.Equal("true", AiflowJson.Line(Record(sid!)["adapter_state"]!["started"]));
         var turn = Assert.Single(_fake.Turns);
-        Assert.Equal((folder, "continue", "aiflow:planner"), (Py.Str(turn["cwd"]), Py.Str(turn["prompt"]), Py.Str(Options(turn)["agent"])));
+        Assert.Equal((folder, "continue", "aiflow:planner"), (JsonRead.Str(turn["cwd"]), JsonRead.Str(turn["prompt"]), JsonRead.Str(Options(turn)["agent"])));
 
         // the next wake finds the session of the import
         Assert.Equal(sid, _fake.Cli.Resume(OldThread, "more", new LaunchSpec()).Sid);
@@ -211,7 +211,7 @@ public sealed class ClaudeSessionTests : IDisposable
     {
         Start(Worker with { Worktree = "a" });
 
-        Assert.Equal(Path.Combine(_root, ".claude", "worktrees", "a"), Py.Str(_fake.Turns[0]["cwd"]));
+        Assert.Equal(Path.Combine(_root, ".claude", "worktrees", "a"), JsonRead.Str(_fake.Turns[0]["cwd"]));
     }
 
     [Fact]
@@ -222,12 +222,12 @@ public sealed class ClaudeSessionTests : IDisposable
         _fake.Live.Clear();
 
         var entry = _fake.Cli.Sessions()[sid];
-        Assert.Equal("failed", Py.Str(entry["state"]));
+        Assert.Equal("failed", JsonRead.Str(entry["state"]));
         Assert.False(entry.ContainsKey("pid"));
 
         _fake.RunTurns = true;
         Assert.Equal(sid, _fake.Cli.Resume(sid, "go on", new LaunchSpec()).Sid);
-        Assert.Equal("done", Py.Str(_fake.Cli.Sessions()[sid]["state"]));
+        Assert.Equal("done", JsonRead.Str(_fake.Cli.Sessions()[sid]["state"]));
         Assert.False(Record(sid).ContainsKey(HostedSessions.CrashedMark));
     }
 
@@ -238,7 +238,7 @@ public sealed class ClaudeSessionTests : IDisposable
 
         var sid = Start(Worker);
 
-        Assert.Equal("blocked", Py.Str(_fake.Cli.Sessions()[sid]["state"]));
+        Assert.Equal("blocked", JsonRead.Str(_fake.Cli.Sessions()[sid]["state"]));
     }
 
     [Fact]

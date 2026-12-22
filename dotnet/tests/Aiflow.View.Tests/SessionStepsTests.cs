@@ -76,7 +76,7 @@ public sealed class SessionStepsTests : ViewCase
             ["sessions"] = new JsonObject { ["worker"] = new JsonArray(Entry("w1", 100), Entry("w2", 40, "review_fix")) },
         });
         WriteRuns(Run("ses_r", 1, 50), Run("ses_r", 2, 30));
-        PyJson.Write(Path.Combine(Store.Runs, "a", "review.json"), new JsonObject { ["round"] = 2, ["status"] = "approved" });
+        AiflowJson.Write(Path.Combine(Store.Runs, "a", "review.json"), new JsonObject { ["round"] = 2, ["status"] = "approved" });
 
         var rounds = Rounds();
         Assert.Equal("w2", (string?)rounds[0]["fix"]!["key"]);
@@ -309,13 +309,13 @@ public sealed class SessionStepsTests : ViewCase
         new() { ["session"] = session, ["round"] = 1, ["kind"] = "plan", ["at"] = Ago(minutesAgo), ["model"] = "go/flash" };
 
     private void WriteRuns(params JsonObject[] runs) =>
-        PyJson.Write(Path.Combine(Store.Runs, "a", "reviewer.json"), new JsonObject { ["runs"] = new JsonArray([.. runs]) });
+        AiflowJson.Write(Path.Combine(Store.Runs, "a", "reviewer.json"), new JsonObject { ["runs"] = new JsonArray([.. runs]) });
 
     // phase.json of a review that runs now: this test process owns it
     private void LivePhase(JsonObject ph)
     {
         ph["pid"] = Environment.ProcessId;
         ph["at"] = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
-        PyJson.Write(Path.Combine(Store.Runs, "a", "phase.json"), ph);
+        AiflowJson.Write(Path.Combine(Store.Runs, "a", "phase.json"), ph);
     }
 }

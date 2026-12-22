@@ -12,7 +12,7 @@ public partial class Dispatcher
     /// <summary><c>new_report</c>: the report of the role that this task has not read yet; null otherwise.</summary>
     public JsonObject? NewReport(JsonObject t, string role)
     {
-        if (Store.Report(Py.Str(t["id"])) is not JsonObject rep || rep.Count == 0 || Py.AsString(rep["role"]) != role
+        if (Store.Report(JsonRead.Str(t["id"])) is not JsonObject rep || rep.Count == 0 || JsonRead.AsString(rep["role"]) != role
             || JsonNode.DeepEquals(rep["rid"], t["report_seen"]))
         {
             return null;
@@ -21,14 +21,14 @@ public partial class Dispatcher
         t["report_prev"] = t["report_seen"]?.DeepClone();
         t["report_seen"] = rep["rid"]?.DeepClone();
         // the session moved on: the counters of automatic resumes, reminders and limit pauses start over
-        (Py.Or(t["auto_resumed"], null) as JsonObject)?.Remove(role);
-        (Py.Or(t["nudged"], null) as JsonObject)?.Remove(role);
+        (JsonRead.Or(t["auto_resumed"], null) as JsonObject)?.Remove(role);
+        (JsonRead.Or(t["nudged"], null) as JsonObject)?.Remove(role);
         t.Remove("limit_hits");
         t.Remove("api_retries");
-        if (role == "planner" && Py.AsString(rep["status"]) == "plan_ready")
+        if (role == "planner" && JsonRead.AsString(rep["status"]) == "plan_ready")
         {
             // until this moment the planner saw the amendments (unplanned_amendments)
-            t["plan_at"] = Py.Truthy(rep["at"]) ? rep["at"]!.DeepClone() : Iso();
+            t["plan_at"] = JsonRead.Truthy(rep["at"]) ? rep["at"]!.DeepClone() : Iso();
         }
 
         return rep;
@@ -41,7 +41,7 @@ public partial class Dispatcher
     /// </summary>
     public void EarlyPr(JsonObject t, JsonObject rep)
     {
-        if (!Py.Truthy(rep["pr"]) || Py.Truthy(t["pr"]) || Py.Int(rep["pr"]) is not { } n)
+        if (!JsonRead.Truthy(rep["pr"]) || JsonRead.Truthy(t["pr"]) || JsonRead.Int(rep["pr"]) is not { } n)
         {
             return;
         }
@@ -56,7 +56,7 @@ public partial class Dispatcher
             return;
         }
 
-        if (Py.AsString(pr["state"]) == "OPEN" && Py.AsString(pr["headRefName"]) == $"ai/{Py.Str(t["id"])}")
+        if (JsonRead.AsString(pr["state"]) == "OPEN" && JsonRead.AsString(pr["headRefName"]) == $"ai/{JsonRead.Str(t["id"])}")
         {
             t["pr"] = n;
         }
@@ -68,7 +68,7 @@ public partial class Dispatcher
     /// </summary>
     public bool VerifyPr(JsonObject t, string role, JsonObject rep, bool plan)
     {
-        var n = Py.Int(rep["pr"]) ?? throw new FormatException($"invalid literal for int(): {Py.Repr(Py.Str(rep["pr"]))}");
+        var n = JsonRead.Int(rep["pr"]) ?? throw new FormatException($"invalid literal for int(): {TextTools.Quoted(JsonRead.Str(rep["pr"]))}");
         JsonObject pr;
         try
         {
@@ -80,29 +80,29 @@ public partial class Dispatcher
             throw;
         }
 
-        var id = Py.Str(t["id"]);
+        var id = JsonRead.Str(t["id"]);
         var want = $"ai/{id}";
         string problem = string.Empty, fix = string.Empty; // problem: to a human (panel, event), fix: to the session
-        var state = Py.Str(pr["state"]);
-        var head = Py.Str(pr["headRefName"]);
-        if (Py.AsString(pr["state"]) != "OPEN")
+        var state = JsonRead.Str(pr["state"]);
+        var head = JsonRead.Str(pr["headRefName"]);
+        if (JsonRead.AsString(pr["state"]) != "OPEN")
         {
             problem = Lang.L($"PR #{n} не открыт ({state})", $"PR #{n} is not open ({state})");
             fix = $"PR #{n} is not open ({state})";
         }
-        else if (Py.AsString(pr["headRefName"]) != want)
+        else if (JsonRead.AsString(pr["headRefName"]) != want)
         {
             problem = Lang.L($"PR #{n} открыт из ветки {head}, а ветка задачи — {want}",
                 $"PR #{n} is from the branch {head}, but the task branch is {want}");
             fix = $"PR #{n} is from the branch {head}, but the task branch is {want}";
         }
-        else if (plan && !(Py.AsString(Py.Or(pr["body"], null)) ?? string.Empty).Contains("<!-- ai-plan", StringComparison.Ordinal))
+        else if (plan && !(JsonRead.AsString(JsonRead.Or(pr["body"], null)) ?? string.Empty).Contains("<!-- ai-plan", StringComparison.Ordinal))
         {
             problem = Lang.L($"в описании PR #{n} нет плана по шаблону (маркер <!-- ai-plan v1 -->)",
                 $"the description of PR #{n} has no plan by the template (marker <!-- ai-plan v1 -->)");
             fix = $"the description of PR #{n} has no plan by the template (marker <!-- ai-plan v1 -->)";
         }
-        else if (!plan && Py.Truthy(pr["isDraft"]))
+        else if (!plan && JsonRead.Truthy(pr["isDraft"]))
         {
             problem = Lang.L($"PR #{n} ещё draft", $"PR #{n} is still a draft");
             fix = $"PR #{n} is still a draft: run gh pr ready {n}";
@@ -110,14 +110,14 @@ public partial class Dispatcher
 
         if (problem.Length == 0)
         {
-            (Py.Or(t["bounced"], null) as JsonObject)?.Remove(role);
+            (JsonRead.Or(t["bounced"], null) as JsonObject)?.Remove(role);
             return true;
         }
 
         var counts = SetDefaultObject(t, "bounced");
         counts[role] = Count(counts, role) + 1;
         Store.Log(id, new JsonObject { ["report_rejected"] = problem });
-        var text = $"The report {Py.Str(rep["status"])} for task {id} was rejected: {fix}. Correct this and report "
+        var text = $"The report {JsonRead.Str(rep["status"])} for task {id} was rejected: {fix}. Correct this and report "
             + $"again with aiflow report {id} --role {role} and the correct PR number.";
         if (Count(counts, role) > 2 || !Wake(t, role, text, why: "report"))
         {
@@ -127,7 +127,7 @@ public partial class Dispatcher
 
         Touch(t, role);
         Emit(t, "report_rejected", Lang.L($"{id}: отчёт {role} не принят — {problem}",
-            $"{id}: the {role} report was rejected — {problem}"), key: $"rejected:{Py.Str(rep["rid"])}");
+            $"{id}: the {role} report was rejected — {problem}"), key: $"rejected:{JsonRead.Str(rep["rid"])}");
         return false;
     }
 
@@ -137,12 +137,12 @@ public partial class Dispatcher
     /// </summary>
     public void SaveNotes(JsonObject t, JsonObject rep)
     {
-        var notes = PyStrip(Py.AsString(Py.Or(rep["details"], null)) ?? string.Empty);
+        var notes = Trimmed(JsonRead.AsString(JsonRead.Or(rep["details"], null)) ?? string.Empty);
         if (notes.Length > 0)
         {
-            var path = Store.NotesPath(Py.Str(t["id"]));
+            var path = Store.NotesPath(JsonRead.Str(t["id"]));
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, PyJson.TextMode(notes + "\n"));
+            File.WriteAllText(path, AiflowJson.TextMode(notes + "\n"));
         }
     }
 
@@ -156,12 +156,12 @@ public partial class Dispatcher
         try
         {
             var source = pr is not null && pr.ContainsKey("body") ? pr : Gh.Pr(PrNumber(t), "body");
-            body = Py.AsString(Py.Or(source["body"], null)) ?? string.Empty;
+            body = JsonRead.AsString(JsonRead.Or(source["body"], null)) ?? string.Empty;
         }
         catch (AiflowError)
         {
             // GitHub did not answer: what was known stays
-            return [.. (Py.Or(t["plan_questions"], null) as JsonArray ?? []).Select(Py.Str)];
+            return [.. (JsonRead.Or(t["plan_questions"], null) as JsonArray ?? []).Select(JsonRead.Str)];
         }
 
         var qs = PlanApproval.PlanQuestions(body);
@@ -214,7 +214,7 @@ public partial class Dispatcher
         if (waits.Count > 0)
         {
             t["plan_owed"] = true;
-            var id = Py.Str(t["id"]);
+            var id = JsonRead.Str(t["id"]);
             var nums = Amendments.Numbers(waits);
             Emit(t, "plan_wait", Lang.L($"{id}: план написан, но в нём ещё нет дополнения {nums} — "
                 + "планировщик вносит его. Сообщу, когда план будет готов",
@@ -264,11 +264,11 @@ public partial class Dispatcher
             }
         }
 
-        var id = Py.Str(t["id"]);
+        var id = JsonRead.Str(t["id"]);
         t["human_reason"] = text;
         var todo = HumanCodes.WhatToDo.ContainsKey(action) ? HumanCodes.WhatToDo[action] : string.Empty;
         t["human_action"] = todo;
-        var role = P.StageRole.GetValueOrDefault(Py.AsString(t["state"]) ?? string.Empty);
+        var role = P.StageRole.GetValueOrDefault(JsonRead.AsString(t["state"]) ?? string.Empty);
         // Remember the state of the session: if the human answers it and it works again, the task goes back to its
         // stage (see adv_needs_human).
         t["human_watch"] = new JsonObject
@@ -278,12 +278,12 @@ public partial class Dispatcher
             ["report"] = t["report_seen"]?.DeepClone(),
         };
         SetState(t, "needs_human", text, code: HumanCodes.Codes.ContainsKey(action) ? action : "other");
-        if (Py.Truthy(t["pr"]))
+        if (JsonRead.Truthy(t["pr"]))
         {
             try
             {
                 // the label is a hint in GitHub; the task is already "needs you", and the panel shows it without the label
-                Gh.AddLabel(PrNumber(t), Py.Str((Cfg["labels"] as JsonObject)?["needs_human"]));
+                Gh.AddLabel(PrNumber(t), JsonRead.Str((Cfg["labels"] as JsonObject)?["needs_human"]));
             }
             catch (AiflowError e)
             {
@@ -298,17 +298,17 @@ public partial class Dispatcher
 
     /// <summary><c>int(t["pr"])</c>.</summary>
     internal static int PrNumber(JsonObject t) =>
-        (int)(Py.Int(t["pr"]) ?? throw new FormatException($"invalid literal for int(): {Py.Repr(Py.Str(t["pr"]))}"));
+        (int)(JsonRead.Int(t["pr"]) ?? throw new FormatException($"invalid literal for int(): {TextTools.Quoted(JsonRead.Str(t["pr"]))}"));
 
     // sorted(set(path_request + asked))
     private static JsonArray MergePaths(JsonObject t, IEnumerable<string> asked)
     {
-        var all = (Py.Or(t["path_request"], null) as JsonArray ?? []).Select(Py.Str).Concat(asked).Distinct();
-        return new JsonArray([.. Py.Sorted(all).Select(p => (JsonNode)p)]);
+        var all = (JsonRead.Or(t["path_request"], null) as JsonArray ?? []).Select(JsonRead.Str).Concat(asked).Distinct();
+        return new JsonArray([.. TextTools.Sorted(all).Select(p => (JsonNode)p)]);
     }
 
     // str.strip(): Python strips every whitespace character
-    private static string PyStrip(string s) => s.Trim();
+    private static string Trimmed(string s) => s.Trim();
 
     [GeneratedRegex(@"allow-path\s+[\w.\-]+\s+[`""']?([^`""'\s]+)", RegexOptions.CultureInvariant)]
     private static partial Regex AllowPathArg();

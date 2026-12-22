@@ -53,8 +53,8 @@ public sealed partial class AntigravityCli(string root, HostedSeams? seams = nul
             throw new AiflowError(error);
         }
 
-        var sid = Py.Str(record["sid"]);
-        var mode = ModeOf(Py.AsString(record["mode"]));
+        var sid = JsonRead.Str(record["sid"]);
+        var mode = ModeOf(JsonRead.AsString(record["mode"]));
         List<string> argv = [exe, "acp"];
         foreach (var dir in Dirs(record).Prepend(HostedSessions.JobDir(sid, Home)))
         {
@@ -66,9 +66,9 @@ public sealed partial class AntigravityCli(string root, HostedSeams? seams = nul
             argv.Add("--dangerously-skip-permissions");
         }
 
-        var launch = AcpLaunch(Dialect, argv, Py.Str(record["cwd"]), TurnEnv(record), Py.AsString(record["model"]));
+        var launch = AcpLaunch(Dialect, argv, JsonRead.Str(record["cwd"]), TurnEnv(record), JsonRead.AsString(record["model"]));
         launch["mode"] = mode;
-        launch["effort"] = Py.AsString(record["effort"]) is { Length: > 0 } e && (CliCatalog.Find(Tool)?.Efforts ?? []).Contains(e) ? e : null;
+        launch["effort"] = JsonRead.AsString(record["effort"]) is { Length: > 0 } e && (CliCatalog.Find(Tool)?.Efforts ?? []).Contains(e) ? e : null;
         launch["preface"] = Preface(record);
         return launch;
     }
@@ -154,7 +154,7 @@ public sealed partial class AntigravityCli(string root, HostedSeams? seams = nul
     // the words before the first prompt of a new conversation: the rules, or the file to read first when they are long
     private string? Preface(JsonObject record)
     {
-        var rules = Py.AsString(record["instructions"])?.Trim() ?? string.Empty;
+        var rules = JsonRead.AsString(record["instructions"])?.Trim() ?? string.Empty;
         if (rules.Length == 0)
         {
             return null;
@@ -162,7 +162,7 @@ public sealed partial class AntigravityCli(string root, HostedSeams? seams = nul
 
         var head = rules.Length <= InlineRules
             ? "<aiflow-instructions>\n" + rules + "\n</aiflow-instructions>"
-            : $"Your instructions are in the file {RulesPath(Py.Str(record["sid"]))}. Read the whole file first and follow it for the "
+            : $"Your instructions are in the file {RulesPath(JsonRead.Str(record["sid"]))}. Read the whole file first and follow it for the "
                 + "whole conversation.";
         return head + "\n\n";
     }
@@ -174,10 +174,10 @@ public sealed partial class AntigravityCli(string root, HostedSeams? seams = nul
 
     protected override void Prepare(JsonObject record)
     {
-        var sid = Py.Str(record["sid"]);
-        var cwd = Py.Str(record["cwd"]);
+        var sid = JsonRead.Str(record["sid"]);
+        var cwd = JsonRead.Str(record["cwd"]);
         Directory.CreateDirectory(HostedSessions.JobDir(sid, Home));
-        File.WriteAllText(RulesPath(sid), Py.Str(Py.Or(record["instructions"], JsonValue.Create(string.Empty))));
+        File.WriteAllText(RulesPath(sid), JsonRead.Str(JsonRead.Or(record["instructions"], JsonValue.Create(string.Empty))));
         if (Seams.Aiflow() is not { Count: > 0 } aiflow || !Directory.Exists(cwd))
         {
             return;
@@ -239,7 +239,7 @@ public sealed partial class AntigravityCli(string root, HostedSeams? seams = nul
         JsonObject file;
         try
         {
-            file = File.Exists(path) && PyJson.Read(path) is JsonObject read ? read : [];
+            file = File.Exists(path) && AiflowJson.Read(path) is JsonObject read ? read : [];
         }
         catch (System.Text.Json.JsonException)
         {
@@ -250,7 +250,7 @@ public sealed partial class AntigravityCli(string root, HostedSeams? seams = nul
         change(file);
         if (file.ToJsonString() != before || !File.Exists(path))
         {
-            PyJson.Write(path, file);
+            AiflowJson.Write(path, file);
         }
     }
 

@@ -103,7 +103,7 @@ public sealed class PanelRoutesTests : PanelCase
             closed = ((IPEndPoint)socket.LocalEndPoint!).Port;
         }
 
-        PyJson.Write(Path.Combine(Env.ClaudeDir, ".claude.json"), Json($$$$"""
+        AiflowJson.Write(Path.Combine(Env.ClaudeDir, ".claude.json"), Json($$$$"""
             {"mcpServers": {"agentation": {"command": "npx", "args": ["agentation-mcp", "server", "--http-url", "http://127.0.0.1:{{{{closed}}}}"]}}}
             """));
         var host = new ServiceHost(Seams);

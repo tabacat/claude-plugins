@@ -11,16 +11,16 @@ public partial class Dispatcher
     /// <summary><c>goal_children</c>: the tasks of the goal; of the round <paramref name="roundNo"/> when it is given.</summary>
     public List<JsonObject> GoalChildren(JsonObject t, long? roundNo = null)
     {
-        var id = Py.Str(t["id"]);
-        return [.. Tasks.Where(c => Py.AsString(c["goal"]) == id && (roundNo is null || Count(c, "goal_round") == roundNo))];
+        var id = JsonRead.Str(t["id"]);
+        return [.. Tasks.Where(c => JsonRead.AsString(c["goal"]) == id && (roundNo is null || Count(c, "goal_round") == roundNo))];
     }
 
     /// <summary><c>goal_report</c>: the report of the goal session: a round is queued, the goal is reached, or a human is needed.</summary>
     public void GoalReport(JsonObject t, JsonObject rep)
     {
-        var id = Py.Str(t["id"]);
-        var status = Py.AsString(rep["status"]);
-        var notes = (Py.AsString(Py.Or(rep["details"], null)) ?? string.Empty).Trim();
+        var id = JsonRead.Str(t["id"]);
+        var status = JsonRead.AsString(rep["status"]);
+        var notes = (JsonRead.AsString(JsonRead.Or(rep["details"], null)) ?? string.Empty).Trim();
         if (notes.Length > 0)
         {
             var folder = Path.Combine(Store.Runs, id);
@@ -28,11 +28,11 @@ public partial class Dispatcher
             File.WriteAllText(Path.Combine(folder, "goal-notes.md"), notes + "\n", new UTF8Encoding(false));
         }
 
-        var summary = Py.AsString(Py.Or(rep["summary"], null)) ?? string.Empty;
+        var summary = JsonRead.AsString(JsonRead.Or(rep["summary"], null)) ?? string.Empty;
         if (status == "round")
         {
-            var n = Count(t, "goal_round") + (Py.AsString(t["state"]) == "goal_waiting" ? 0 : 1);
-            var queued = GoalChildren(t, n).Where(c => !TaskStates.Terminal.Contains(Py.AsString(c["state"]) ?? string.Empty)).ToList();
+            var n = Count(t, "goal_round") + (JsonRead.AsString(t["state"]) == "goal_waiting" ? 0 : 1);
+            var queued = GoalChildren(t, n).Where(c => !TaskStates.Terminal.Contains(JsonRead.AsString(c["state"]) ?? string.Empty)).ToList();
             if (queued.Count == 0)
             {
                 // a round report without tasks: one reminder, then a human
@@ -41,7 +41,7 @@ public partial class Dispatcher
                 return;
             }
 
-            var ids = queued.Select(c => Py.Str(c["id"])).ToList();
+            var ids = queued.Select(c => JsonRead.Str(c["id"])).ToList();
             t["goal_round"] = n;
             SetDefaultArray(t, "goal_log").Add(new JsonObject
             {
@@ -54,7 +54,7 @@ public partial class Dispatcher
             SetState(t, "goal_waiting", Lang.L($"круг {n}", $"round {n}"));
             var list = string.Join(", ", ids);
             Emit(t, "goal_round", Lang.L($"{id}: круг {n} — {list}", $"{id}: round {n}: {list}")
-                + (summary.Length > 0 ? $". {summary}" : string.Empty), key: $"goal_round:{Py.Str(rep["rid"])}");
+                + (summary.Length > 0 ? $". {summary}" : string.Empty), key: $"goal_round:{JsonRead.Str(rep["rid"])}");
             return;
         }
 
@@ -94,7 +94,7 @@ public partial class Dispatcher
                     Lang.L("сессия цели остановилась", "the goal session stopped"));
             }
         }
-        else if (st == "done" && AgeMinutes(Py.Or(Sess(e)?["updatedAt"], t["state_at"])) > 2)
+        else if (st == "done" && AgeMinutes(JsonRead.Or(Sess(e)?["updatedAt"], t["state_at"])) > 2)
         {
             Nudge(t, "planner", "goal_working", Lang.L("сессия цели закончила ход без aiflow report",
                 "the goal session ended its turn without aiflow report"));
@@ -103,7 +103,7 @@ public partial class Dispatcher
         {
             Blocked(t, "planner", e!);
         }
-        else if (e is not null && st is null && AgeMinutes(Py.Or(e["resumed_at"], e["started_at"])) > 10)
+        else if (e is not null && st is null && AgeMinutes(JsonRead.Or(e["resumed_at"], e["started_at"])) > 10)
         {
             Lost(t, "planner", "goal_working", Lang.L("сессия пропала", "session gone"),
                 Lang.L("сессия цели пропала", "the goal session is gone"));
@@ -124,7 +124,7 @@ public partial class Dispatcher
 
         var n = Count(t, "goal_round");
         var children = GoalChildren(t, n);
-        if (children.Any(c => Py.AsString(c["state"]) is var s && !TaskStates.Terminal.Contains(s ?? string.Empty) && s != "needs_human"))
+        if (children.Any(c => JsonRead.AsString(c["state"]) is var s && !TaskStates.Terminal.Contains(s ?? string.Empty) && s != "needs_human"))
         {
             return;
         }

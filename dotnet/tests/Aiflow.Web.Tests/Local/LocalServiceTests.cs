@@ -98,9 +98,9 @@ public sealed class LocalServiceTests() : LocalCase("en")
         Assert.Equal(HttpStatusCode.OK, reply.Status);
         Assert.True(reply.Json.GetProperty("ok").GetBoolean());
         var ev = Assert.Single(sink.Events);
-        Assert.Equal("p", Py.Str(ev["project"]));
-        Assert.Equal("fix it", Py.Str(ev["text"]));
-        Assert.Equal("a", Py.Str(ev["task"]));
+        Assert.Equal("p", JsonRead.Str(ev["project"]));
+        Assert.Equal("fix it", JsonRead.Str(ev["text"]));
+        Assert.Equal("a", JsonRead.Str(ev["task"]));
         Assert.False(ev.ContainsKey("token"));
     }
 
@@ -122,7 +122,7 @@ public sealed class LocalServiceTests() : LocalCase("en")
         Assert.Equal(HttpStatusCode.OK, reply.Status);
         Assert.Equal(2, reply.Json.GetProperty("results").GetArrayLength());
         Assert.Equal(("agentation", """{"event":"submit"}""", NotifyToken), Assert.Single(seen));
-        Assert.Equal(["one", "two"], sink.Events.Select(e => Py.Str(e["text"])));
+        Assert.Equal(["one", "two"], sink.Events.Select(e => JsonRead.Str(e["text"])));
     }
 
     [Fact]
@@ -135,7 +135,7 @@ public sealed class LocalServiceTests() : LocalCase("en")
 
         Assert.Equal(HttpStatusCode.OK, reply.Status);
         var ev = Assert.Single(sink.Events);
-        Assert.Equal(("red", "ci"), (Py.Str(ev["text"]), Py.Str(ev["source"])));
+        Assert.Equal(("red", "ci"), (JsonRead.Str(ev["text"]), JsonRead.Str(ev["source"])));
     }
 
     [Fact]
@@ -148,7 +148,7 @@ public sealed class LocalServiceTests() : LocalCase("en")
 
         Assert.Equal(HttpStatusCode.OK, reply.Status);
         Assert.Equal(2, reply.Json.GetProperty("results").GetArrayLength());
-        Assert.Equal(["one", "two"], sink.Events.Select(e => Py.Str(e["text"])));
+        Assert.Equal(["one", "two"], sink.Events.Select(e => JsonRead.Str(e["text"])));
     }
 
     [Fact]

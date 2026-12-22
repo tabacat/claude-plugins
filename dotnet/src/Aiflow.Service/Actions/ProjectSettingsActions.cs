@@ -96,15 +96,15 @@ internal sealed class ProjectSettingsActions(PanelContext context, UpdateActions
     /// <summary><c>get_settings</c>: the settings of the project for the form; the test command only for the local panel.</summary>
     internal (int, JsonObject) GetSettings(Store store, JsonObject body, string origin)
     {
-        var (items, error) = _c.Models(store).Get(Py.Truthy(body["refresh"]));
+        var (items, error) = _c.Models(store).Get(JsonRead.Truthy(body["refresh"]));
         var cfg = store.Config();
         var output = new JsonObject
         {
-            ["reviewer_model"] = Py.Truthy(cfg["reviewer_model"]) ? cfg["reviewer_model"]!.DeepClone() : string.Empty,
+            ["reviewer_model"] = JsonRead.Truthy(cfg["reviewer_model"]) ? cfg["reviewer_model"]!.DeepClone() : string.Empty,
             ["explorer"] = Prompts.ExplorerMode(cfg),
-            ["coordinator_model"] = Py.Truthy(cfg["coordinator_model"]) ? cfg["coordinator_model"]!.DeepClone() : "sonnet",
-            ["coordinator_effort"] = Py.Truthy(cfg["coordinator_effort"]) ? cfg["coordinator_effort"]!.DeepClone() : string.Empty,
-            ["description"] = Py.Truthy(cfg["description"]) ? cfg["description"]!.DeepClone() : string.Empty,
+            ["coordinator_model"] = JsonRead.Truthy(cfg["coordinator_model"]) ? cfg["coordinator_model"]!.DeepClone() : "sonnet",
+            ["coordinator_effort"] = JsonRead.Truthy(cfg["coordinator_effort"]) ? cfg["coordinator_effort"]!.DeepClone() : string.Empty,
+            ["description"] = JsonRead.Truthy(cfg["description"]) ? cfg["description"]!.DeepClone() : string.Empty,
         };
         if (origin == LocalActions.Panel)
         {

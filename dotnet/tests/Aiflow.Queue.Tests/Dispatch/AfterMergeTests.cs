@@ -20,7 +20,7 @@ public sealed class AfterMergeTests : ProjectCase
     }
 
     private void WriteResult(string tid, JsonObject result) =>
-        PyJson.Write(Path.Combine(Project.Root, ".aiflow", tid, "after_merge.json"), result);
+        AiflowJson.Write(Path.Combine(Project.Root, ".aiflow", tid, "after_merge.json"), result);
 
     private JsonObject Am(string tid) => (JsonObject)Task(tid)["after_merge"]!;
 
@@ -29,8 +29,8 @@ public sealed class AfterMergeTests : ProjectCase
     {
         Merge("a", 1);
         var row = (JsonObject)Assert.Single((JsonArray)Am("a")["scripts"]!)!;
-        Assert.Equal("deploy", Py.Str(row["cmd"]));
-        Assert.Equal("wait", Py.Str(row["status"]));
+        Assert.Equal("deploy", JsonRead.Str(row["cmd"]));
+        Assert.Equal("wait", JsonRead.Str(row["status"]));
         foreach (var key in new[] { "code", "at", "started" })
         {
             Assert.True(row.ContainsKey(key), key);
@@ -58,7 +58,7 @@ public sealed class AfterMergeTests : ProjectCase
         Tick();
         Tick();
         Assert.Equal(["a", "b"], AfterMerges);
-        Assert.Equal("done", Py.Str(Am("a")["status"]));
+        Assert.Equal("done", JsonRead.Str(Am("a")["status"]));
     }
 
     [Fact]
@@ -80,8 +80,8 @@ public sealed class AfterMergeTests : ProjectCase
             failed);
         Assert.DoesNotContain("after_merge_failed", Kinds(Tick()));
         Assert.Equal(["a"], AfterMerges);
-        Assert.Equal("failed", Py.Str(Am("a")["status"]));
-        Assert.Equal("fail", Py.Str(Am("a")["scripts"]![0]!["status"]));
+        Assert.Equal("failed", JsonRead.Str(Am("a")["status"]));
+        Assert.Equal("fail", JsonRead.Str(Am("a")["scripts"]![0]!["status"]));
     }
 
     [Fact]
@@ -139,8 +139,8 @@ public sealed class AfterMergeTests : ProjectCase
         am["scripts"]![0]!["status"] = "run";
         Patch("a", new JsonObject { ["after_merge"] = am });
         var events = Tick();
-        Assert.Equal("lost", Py.Str(Am("a")["status"]));
-        Assert.Equal("fail", Py.Str(Am("a")["scripts"]![0]!["status"]));
+        Assert.Equal("lost", JsonRead.Str(Am("a")["status"]));
+        Assert.Equal("fail", JsonRead.Str(Am("a")["scripts"]![0]!["status"]));
         Assert.Equal(["a: команды после мержа прервались без итога; журнал — .aiflow/a/after_merge.log"],
             Texts(events, "after_merge_failed"));
     }
@@ -161,7 +161,7 @@ public sealed class AfterMergeTests : ProjectCase
         Merge("a", 1);
         SpawnPid = null;
         var events = Tick();
-        Assert.Equal("failed", Py.Str(Am("a")["status"]));
+        Assert.Equal("failed", JsonRead.Str(Am("a")["status"]));
         Assert.Equal(["a: команды после мержа не запустились"], Texts(events, "after_merge_failed"));
     }
 }
@@ -192,7 +192,7 @@ public sealed class TaskFilesTests : ProjectCase
         Patch("a", new JsonObject { ["state_at"] = Ago(31 * Day) });
         Tick();
         Assert.False(Directory.Exists(folder));
-        Assert.True(Py.Truthy(Task("a")["files_dropped"]));
+        Assert.True(JsonRead.Truthy(Task("a")["files_dropped"]));
     }
 
     [Fact]
@@ -203,7 +203,7 @@ public sealed class TaskFilesTests : ProjectCase
         Add("b", new JsonObject { ["state"] = "cancelled", ["state_at"] = Ago(60) });
         Tick();
         Assert.True(File.Exists(Path.Combine(folder, "x.txt")));
-        Assert.True(Py.Truthy(Task("b")["files_dropped"]));
+        Assert.True(JsonRead.Truthy(Task("b")["files_dropped"]));
     }
 
     [Fact]
@@ -236,7 +236,7 @@ public sealed class WorktreeEnglishEventsTests : ProjectCase
         Gh.Prs[1]["state"] = "MERGED";
         Tick();
         Tick();
-        PyJson.Write(Path.Combine(Project.Root, ".aiflow", "a", "after_merge.json"),
+        AiflowJson.Write(Path.Combine(Project.Root, ".aiflow", "a", "after_merge.json"),
             new JsonObject { ["status"] = "failed", ["at"] = Time.Iso(), ["command"] = "deploy", ["code"] = 2 });
         Assert.Equal(["a: the after-merge command `deploy` failed (exit code 2); output: .aiflow/a/after_merge.log, the \"Output\" button in the panel"],
             Texts(Tick(), "after_merge_failed"));
@@ -249,7 +249,7 @@ public sealed class WorktreeEnglishEventsTests : ProjectCase
         Directory.CreateDirectory(Path.Combine(Project.Root, ".claude", "worktrees", "a"));
         Add("a");
         Tick();
-        PyJson.Write(Path.Combine(Project.Root, ".aiflow", "a", "setup.json"),
+        AiflowJson.Write(Path.Combine(Project.Root, ".aiflow", "a", "setup.json"),
             new JsonObject { ["status"] = "failed", ["at"] = Time.Iso(), ["command"] = "install", ["code"] = 1 });
         Assert.Equal(["a: the worktree setup failed on the command `install` (exit code 1). The task goes on; log: .aiflow/a/setup.log"],
             Texts(Tick(), "error"));
@@ -265,7 +265,7 @@ public sealed class WorktreeEnglishEventsTests : ProjectCase
             ["worktree_drop"] = new JsonObject { ["tries"] = 2, ["at"] = Time.Iso(), ["pid"] = Environment.ProcessId },
         });
         Directory.CreateDirectory(Path.Combine(Project.Root, ".claude", "worktrees", "a"));
-        PyJson.Write(Path.Combine(Project.Root, ".aiflow", "a", "worktree.json"),
+        AiflowJson.Write(Path.Combine(Project.Root, ".aiflow", "a", "worktree.json"),
             new JsonObject { ["status"] = "failed", ["at"] = Time.Iso(), ["error"] = "file in use" });
         Assert.Equal(["a: could not remove the worktree .claude/worktrees/a (file in use). Remove it yourself after you close "
             + "the programs that hold its files: git worktree remove --force .claude/worktrees/a"], Texts(Tick(), "error"));

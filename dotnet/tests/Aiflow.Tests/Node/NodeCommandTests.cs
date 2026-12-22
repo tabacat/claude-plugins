@@ -38,7 +38,7 @@ public sealed class JoinTests : CliCase
         var (_, json, _) = Run("node", "status", "--json");
         var s = (JsonObject)JsonNode.Parse(json)!;
         Assert.Equal((nid, stub.Origin, "box", "pending"),
-            (Py.Str(s["node_id"]), Py.Str(s["origin"]), Py.Str(s["name"]), Py.Str(s["status"])));
+            (JsonRead.Str(s["node_id"]), JsonRead.Str(s["origin"]), JsonRead.Str(s["name"]), JsonRead.Str(s["status"])));
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public sealed class JoinTests : CliCase
         Assert.Equal(0, code);
         Assert.Equal("нода вышла из сервера: ключ и настройки удалены\n", output);
         Assert.False(File.Exists(Path.Combine(NodeDir, "key.pem")));
-        Assert.Equal("not_joined", Py.Str(JsonNode.Parse(Run("node", "status", "--json").Out)!["status"]));
+        Assert.Equal("not_joined", JsonRead.Str(JsonNode.Parse(Run("node", "status", "--json").Out)!["status"]));
     }
 
     [Fact]
@@ -99,7 +99,7 @@ public sealed class StatusTests : CliCase
     private void Joined(string status, JsonObject? extra = null)
     {
         Directory.CreateDirectory(NodeDir);
-        PyJson.Write(Path.Combine(NodeDir, "node.json"), new JsonObject
+        AiflowJson.Write(Path.Combine(NodeDir, "node.json"), new JsonObject
         {
             ["origin"] = "https://hub.example",
             ["name"] = "box",
@@ -118,14 +118,14 @@ public sealed class StatusTests : CliCase
             st[k] = v?.DeepClone();
         }
 
-        PyJson.Write(Path.Combine(NodeDir, "status.json"), st);
+        AiflowJson.Write(Path.Combine(NodeDir, "status.json"), st);
     }
 
     [Fact]
     public void Status_json_has_every_field()
     {
         Joined("approved");
-        PyJson.Write(Path.Combine(NodeDir, "passes.json"),
+        AiflowJson.Write(Path.Combine(NodeDir, "passes.json"),
             new JsonObject { ["passes"] = 4, ["started_at"] = "x", ["pid"] = 1, ["last_pass_at"] = "2026-03-01T09:59:00Z" });
 
         var (code, output, _) = Run("node", "status", "--json");
@@ -136,7 +136,7 @@ public sealed class StatusTests : CliCase
             ["node_id", "origin", "name", "status", "last_ok_at", "last_error", "last_state_at", "seq", "last_pass_at", "passes", "service_running"],
             s.Select(p => p.Key));
         Assert.Equal(("approved", 12L, 4L, "2026-03-01T09:59:00Z", false),
-            (Py.Str(s["status"]), Py.Int(s["seq"]), Py.Int(s["passes"]), Py.Str(s["last_pass_at"]), (bool)s["service_running"]!));
+            (JsonRead.Str(s["status"]), JsonRead.Int(s["seq"]), JsonRead.Int(s["passes"]), JsonRead.Str(s["last_pass_at"]), (bool)s["service_running"]!));
         Assert.StartsWith("{\n  \"node_id\": ", output, StringComparison.Ordinal);
     }
 

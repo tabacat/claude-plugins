@@ -20,8 +20,8 @@ public sealed class CodexHookRulesTests
         var one = Assert.Single(CodexHook.Payloads(data, "codex-1a2b3c4d"));
 
         Assert.Equal(("codex-1a2b3c4d", "Bash", "git grep -n Foo -- src"),
-            (Py.AsString(one["session_id"]), Py.AsString(one["tool_name"]), Py.AsString(one["tool_input"]!["command"])));
-        Assert.Equal("0199-thread-of-codex", Py.AsString(data["session_id"])); // the input is not changed
+            (JsonRead.AsString(one["session_id"]), JsonRead.AsString(one["tool_name"]), JsonRead.AsString(one["tool_input"]!["command"])));
+        Assert.Equal("0199-thread-of-codex", JsonRead.AsString(data["session_id"])); // the input is not changed
     }
 
     [Theory]
@@ -51,8 +51,8 @@ public sealed class CodexHookRulesTests
         string[] files = ["src/A.cs", "docs/new.md", "src/Old.cs", "src/New.cs", "tmp/x.txt"];
         foreach (var list in new[] { direct, viaShell })
         {
-            Assert.All(list, p => Assert.Equal("Edit", Py.AsString(p["tool_name"])));
-            Assert.Equal(files, list.Select(p => Py.Str(p["tool_input"]!["file_path"])));
+            Assert.All(list, p => Assert.Equal("Edit", JsonRead.AsString(p["tool_name"])));
+            Assert.Equal(files, list.Select(p => JsonRead.Str(p["tool_input"]!["file_path"])));
         }
     }
 
@@ -60,8 +60,8 @@ public sealed class CodexHookRulesTests
     public void Another_tool_passes_as_it_is()
     {
         var one = Assert.Single(CodexHook.Payloads(new JsonObject { ["tool_name"] = "mcp__aiflow__aiflow_tasks", ["prompt"] = "x" }, "codex-1a2b3c4d"));
-        Assert.Equal("mcp__aiflow__aiflow_tasks", Py.AsString(one["tool_name"]));
-        Assert.Equal("codex-1a2b3c4d", Py.AsString(one["session_id"]));
+        Assert.Equal("mcp__aiflow__aiflow_tasks", JsonRead.AsString(one["tool_name"]));
+        Assert.Equal("codex-1a2b3c4d", JsonRead.AsString(one["session_id"]));
     }
 }
 
@@ -81,9 +81,9 @@ public sealed class CodexHookCommandTests : HookCase
 
     private JsonObject? Codex(string name, JsonObject payload)
     {
-        var (code, output, err) = RunWithInput(PyJson.Line(payload), "hook", name, "--cli", "codex");
+        var (code, output, err) = RunWithInput(AiflowJson.Line(payload), "hook", name, "--cli", "codex");
         Assert.Equal((0, string.Empty), (code, err));
-        return output.Length > 0 ? (JsonObject)PyJson.Parse(output)! : null;
+        return output.Length > 0 ? (JsonObject)AiflowJson.Parse(output)! : null;
     }
 
     [Fact]
@@ -108,8 +108,8 @@ public sealed class CodexHookCommandTests : HookCase
         });
 
         var output = Specific(answer);
-        Assert.Equal("deny", Py.Str(output["permissionDecision"]));
-        Assert.Contains("`docker run --rm t {args}`", Py.Str(output["permissionDecisionReason"]));
+        Assert.Equal("deny", JsonRead.Str(output["permissionDecision"]));
+        Assert.Contains("`docker run --rm t {args}`", JsonRead.Str(output["permissionDecisionReason"]));
     }
 
     // the same call as above, from the hook of the plugin or of a CLI without an adapter yet
@@ -137,7 +137,7 @@ public sealed class CodexHookCommandTests : HookCase
             ["tool_input"] = new JsonObject { ["command"] = new JsonArray("bash", "-lc", "timeout 5m dotnet test --filter A") },
         };
 
-        var (code, output, err) = RunWithInput(PyJson.Line(payload), ["hook", "search-guard", .. flags]);
+        var (code, output, err) = RunWithInput(AiflowJson.Line(payload), ["hook", "search-guard", .. flags]);
 
         Assert.Equal((0, string.Empty, string.Empty), (code, output, err));
     }
@@ -164,11 +164,11 @@ public sealed class CodexHookCommandTests : HookCase
             ["tool_input"] = new JsonObject { ["command"] = new JsonArray("bash", "-lc", "timeout 5m dotnet test --filter A") },
         };
 
-        var (code, output, err) = RunWithInput(PyJson.Line(payload), "hook", "search-guard", "--cli", "codex", "--plugin");
+        var (code, output, err) = RunWithInput(AiflowJson.Line(payload), "hook", "search-guard", "--cli", "codex", "--plugin");
 
         Assert.Equal((0, string.Empty), (code, err));
-        var answer = Specific((JsonObject)PyJson.Parse(output)!);
-        Assert.Equal("deny", Py.Str(answer["permissionDecision"]));
+        var answer = Specific((JsonObject)AiflowJson.Parse(output)!);
+        Assert.Equal("deny", JsonRead.Str(answer["permissionDecision"]));
     }
 
     private string Wt => Path.Combine(Root, ".claude", "worktrees", "a");
@@ -206,8 +206,8 @@ public sealed class CodexHookCommandTests : HookCase
         })
         {
             var output = Specific(Codex("search-guard", payload));
-            Assert.Equal("deny", Py.Str(output["permissionDecision"]));
-            Assert.Contains("README.md", Py.Str(output["permissionDecisionReason"]));
+            Assert.Equal("deny", JsonRead.Str(output["permissionDecision"]));
+            Assert.Contains("README.md", JsonRead.Str(output["permissionDecisionReason"]));
         }
 
         var inside = $"*** Begin Patch\n*** Add File: {Path.Combine(Wt, "b.txt")}\n+x\n*** End Patch\n";

@@ -35,7 +35,7 @@ public sealed class DailyTests : ViewCase
         // a resumed session copies the history of the last one: m2 is not counted twice
         Env.Transcript("s-work2.jsonl", Message("m2", At(1), inp: 2000, output: 1000) + "\n" + Message("m3", At(0), inp: 10, output: 10) + "\n");
         Directory.CreateDirectory(Path.Combine(Store.Runs, "a"));
-        PyJson.Write(Path.Combine(Store.Runs, "a", "reviewer.json"), J($$$"""
+        AiflowJson.Write(Path.Combine(Store.Runs, "a", "reviewer.json"), J($$$"""
             {"runs": [{"at": "{{{At(1)}}}", "model": "opencode/x", "input": 300, "output": 30, "cache_write": 0, "cost": 0.5}]}
             """));
         var d = Daily.Build(Store, 7, null, Clock);
@@ -104,7 +104,7 @@ public sealed class DailyTests : ViewCase
         Add("a", J($$$"""{"created_at": "{{{At(1)}}}", "sessions": {"worker": [{"id": "w", "session_id": "s-work"}]}}"""));
         Env.Transcript("s-work.jsonl", Message("m1", At(1), 10, 0, cacheRead: 80, cacheWrite: 10) + "\n");
         Directory.CreateDirectory(Path.Combine(Store.Runs, "a"));
-        PyJson.Write(Path.Combine(Store.Runs, "a", "reviewer.json"), J($$$"""
+        AiflowJson.Write(Path.Combine(Store.Runs, "a", "reviewer.json"), J($$$"""
             {"runs": [{"at": "{{{At(1)}}}", "model": "opencode-go/some-model", "input": 40, "output": 5, "cache_read": 60, "cache_write": 0, "cost": 0.0}]}
             """));
         var row = Row(Daily.Build(Store, 3, null, Clock), 1);
@@ -118,7 +118,7 @@ public sealed class DailyTests : ViewCase
     {
         Add("a");
         Directory.CreateDirectory(Path.Combine(Store.Runs, "a"));
-        PyJson.Write(Path.Combine(Store.Runs, "a", "reviewer.json"), J($$$"""
+        AiflowJson.Write(Path.Combine(Store.Runs, "a", "reviewer.json"), J($$$"""
             {"runs": [{"at": "{{{At(1)}}}", "model": "opencode-go/deepseek-v4.1-flash", "input": 1000000, "output": 1000000, "cache_read": 1000000, "cache_write": 0, "cost": 0.0},
                       {"at": "{{{At(1)}}}", "model": "opencode-go/other", "input": 100, "cost": 0.25},
                       {"at": "{{{At(1)}}}", "model": "opencode-go/mystery", "input": 100, "cost": 0.0},
@@ -140,7 +140,7 @@ public sealed class DailyTests : ViewCase
     }
 
     [Fact]
-    public void TheRowsAreOrderedAndNamedAsPythonWritesThem()
+    public void TheRowsAndTheirKeysAreInOrder()
     {
         var d = Daily.Build(Store, 2, null, Clock);
         Assert.Equal("""{"days":2,"rows":[""", Compact(d).Split("{\"date\"")[0]);

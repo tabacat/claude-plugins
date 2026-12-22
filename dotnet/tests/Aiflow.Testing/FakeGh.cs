@@ -110,7 +110,7 @@ public sealed class FakeGh : IGh
     {
         var pr = Prs[number];
         pr["labels"] = new JsonArray([.. ((JsonArray)pr["labels"]!)
-            .Where(x => Py.AsString(x?["name"]) != label)
+            .Where(x => JsonRead.AsString(x?["name"]) != label)
             .Select(x => x?.DeepClone())]);
     }
 
@@ -192,5 +192,5 @@ public sealed class FakeGh : IGh
 
     /// <summary><c>labels</c>: the label names of a PR.</summary>
     public HashSet<string> Labels(int number) =>
-        [.. ((JsonArray)Prs[number]["labels"]!).Select(x => Py.Str(x?["name"]))];
+        [.. ((JsonArray)Prs[number]["labels"]!).Select(x => JsonRead.Str(x?["name"]))];
 }

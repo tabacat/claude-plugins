@@ -24,7 +24,7 @@ public sealed class SessionActionsTests : PanelCase
                 Channel = (_, command) =>
                 {
                     _channel.Add(command);
-                    return new JsonObject { ["ok"] = Py.AsString(command["cmd"]) != "answer" || Py.AsString(command["ask_id"]) == "per_1" };
+                    return new JsonObject { ["ok"] = JsonRead.AsString(command["cmd"]) != "answer" || JsonRead.AsString(command["ask_id"]) == "per_1" };
                 },
             },
         });
@@ -66,9 +66,9 @@ public sealed class SessionActionsTests : PanelCase
         Assert.Equal(409, Call("session_answer", new JsonObject { ["sid"] = Sid, ["ask_id"] = "per_9", ["reply"] = "once" }).Status);
         Assert.Equal(200, Call("session_interrupt", new JsonObject { ["sid"] = Sid }).Status);
 
-        Assert.Equal(["send", "answer", "answer", "interrupt"], _channel.Select(c => Py.Str(c["cmd"])));
-        Assert.Equal(("also check the tests", "panel"), (Py.Str(_channel[0]["text"]), Py.Str(_channel[0]["source"])));
-        Assert.Equal("always", Py.Str(_channel[1]["reply"]));
+        Assert.Equal(["send", "answer", "answer", "interrupt"], _channel.Select(c => JsonRead.Str(c["cmd"])));
+        Assert.Equal(("also check the tests", "panel"), (JsonRead.Str(_channel[0]["text"]), JsonRead.Str(_channel[0]["source"])));
+        Assert.Equal("always", JsonRead.Str(_channel[1]["reply"]));
 
         // continue is for a session whose holder is gone; a running one refuses it
         Assert.Equal(409, Call("session_continue", new JsonObject { ["sid"] = Sid }).Status);
@@ -86,8 +86,8 @@ public sealed class SessionActionsTests : PanelCase
 
         Assert.Equal(200, Call("session_send", new JsonObject { ["sid"] = claude, ["text"] = "why is it blocking?" }).Status);
 
-        Assert.Equal("why is it blocking?", Py.Str(Assert.Single(_channel)["text"]));
-        Assert.Equal(HostedSessions.Idle, Py.Str(new SessionFeed().Status(claude)!["status"]));
+        Assert.Equal("why is it blocking?", JsonRead.Str(Assert.Single(_channel)["text"]));
+        Assert.Equal(HostedSessions.Idle, JsonRead.Str(new SessionFeed().Status(claude)!["status"]));
     }
 
     [Fact]
@@ -109,9 +109,9 @@ public sealed class SessionActionsTests : PanelCase
     {
         Session(HostedSessions.Idle);
         var (code, body) = Call("session_window", new JsonObject { ["sid"] = Sid, ["tokens"] = 150_000 });
-        Assert.Equal((200, Sid, 150_000L), (code, Py.Str(body["sid"]), Py.Int(body["window"])));
+        Assert.Equal((200, Sid, 150_000L), (code, JsonRead.Str(body["sid"]), JsonRead.Int(body["window"])));
         var command = Assert.Single(_channel);
-        Assert.Equal(("window", 150_000L), (Py.Str(command["cmd"]), Py.Int(command["tokens"])));
+        Assert.Equal(("window", 150_000L), (JsonRead.Str(command["cmd"]), JsonRead.Int(command["tokens"])));
         Assert.Null(HostedSessions.Read(Sid)!["window"]); // the holder writes its own record
 
         // the holder is down: the record keeps it for the next one
@@ -119,7 +119,7 @@ public sealed class SessionActionsTests : PanelCase
         Assert.Equal(200, Call("session_window", new JsonObject { ["sid"] = Sid, ["tokens"] = 100_000 }).Status);
         Assert.Single(_channel);
         var record = HostedSessions.Read(Sid)!;
-        Assert.Equal((100_000L, "session"), (Py.Int(record["window"]), Py.Str(record["window_source"])));
+        Assert.Equal((100_000L, "session"), (JsonRead.Int(record["window"]), JsonRead.Str(record["window_source"])));
     }
 
     [Fact]
@@ -145,7 +145,7 @@ public sealed class SessionActionsTests : PanelCase
         var feed = new SessionFeed();
 
         var status = feed.Status(Sid)!;
-        Assert.Equal((200_000L, 200_000L, "worker_context"), (Py.Int(status["window"]), Py.Int(status["window_default"]), Py.Str(status["window_setting"])));
+        Assert.Equal((200_000L, 200_000L, "worker_context"), (JsonRead.Int(status["window"]), JsonRead.Int(status["window_default"]), JsonRead.Str(status["window_setting"])));
         Assert.Equal((true, false), ((bool)status["compact"]!, (bool)status["compacting"]!));
 
         HostedSessions.Update(Sid, r =>
@@ -154,7 +154,7 @@ public sealed class SessionActionsTests : PanelCase
             r["compacting"] = true;
         });
         status = feed.Status(Sid)!;
-        Assert.Equal((150_000L, 200_000L, true), (Py.Int(status["window"]), Py.Int(status["window_default"]), (bool)status["compacting"]!));
+        Assert.Equal((150_000L, 200_000L, true), (JsonRead.Int(status["window"]), JsonRead.Int(status["window_default"]), (bool)status["compacting"]!));
     }
 
     [Fact]
@@ -176,12 +176,12 @@ public sealed class SessionActionsTests : PanelCase
         var second = Path.Combine(folder, "notes (2).txt");
         Assert.Equal("hello", File.ReadAllText(first));
         Assert.True(File.Exists(second));
-        Assert.Equal($"see the file\n\nAttached: {first}", Py.Str(_channel[0]["text"]));
-        Assert.Equal($"Attached: {second}", Py.Str(_channel[1]["text"]));
+        Assert.Equal($"see the file\n\nAttached: {first}", JsonRead.Str(_channel[0]["text"]));
+        Assert.Equal($"Attached: {second}", JsonRead.Str(_channel[1]["text"]));
 
         // a session of no task of the project (a coordinator chat): the files of the session in the aiflow home
         Assert.Equal(200, Send(new JsonObject { ["sid"] = Sid, ["text"] = "x", ["task"] = "other", ["files"] = Files() }, Key).Status);
-        Assert.Equal($"x\n\nAttached: {Path.Combine(AiflowPaths.Home(), "sessions", "files", Sid, "notes.txt")}", Py.Str(_channel[2]["text"]));
+        Assert.Equal($"x\n\nAttached: {Path.Combine(AiflowPaths.Home(), "sessions", "files", Sid, "notes.txt")}", JsonRead.Str(_channel[2]["text"]));
 
         // bad base64 and a file over the limit are refused before anything is sent
         Assert.Equal(400, Send(new JsonObject { ["sid"] = Sid, ["files"] = new JsonArray(new JsonObject { ["name"] = "a", ["data"] = "%%%" }) }, Key).Status);
@@ -196,17 +196,17 @@ public sealed class SessionActionsTests : PanelCase
         Session(HostedSessions.Waiting);
         HostedSessions.Update(Sid, r => r["waiting_for"] = new JsonObject { ["id"] = "per_1", ["text"] = "Run rm?" });
         var rows = new[] { Row(1, "turn_start"), Row(2, "text", "x1", "wor"), Row(3, "text", "x1", "words") };
-        File.WriteAllText(HostedSessions.EventLog(Sid), string.Concat(rows.Select(r => PyJson.Line(r) + "\n")) + "{\"v\":1,\"seq\":4");
+        File.WriteAllText(HostedSessions.EventLog(Sid), string.Concat(rows.Select(r => AiflowJson.Line(r) + "\n")) + "{\"v\":1,\"seq\":4");
         var feed = new SessionFeed();
 
         var history = feed.Events(Sid, 0)!;
-        Assert.Equal([1L, 3L], history.Select(e => Py.Int(e["seq"]) ?? 0));
-        Assert.Equal("words", Py.Str(history[^1]["text"]));
-        Assert.Equal([3L], feed.Events(Sid, 2)!.Select(e => Py.Int(e["seq"]) ?? 0)); // the torn last line waits
+        Assert.Equal([1L, 3L], history.Select(e => JsonRead.Int(e["seq"]) ?? 0));
+        Assert.Equal("words", JsonRead.Str(history[^1]["text"]));
+        Assert.Equal([3L], feed.Events(Sid, 2)!.Select(e => JsonRead.Int(e["seq"]) ?? 0)); // the torn last line waits
         Assert.Empty(feed.Events(Sid, 3)!);
 
         var status = feed.Status(Sid)!;
-        Assert.Equal((HostedSessions.Waiting, "Run rm?", true), (Py.Str(status["status"]), Py.Str(status["waiting_for"]!["text"]), (bool)status["live"]!));
+        Assert.Equal((HostedSessions.Waiting, "Run rm?", true), (JsonRead.Str(status["status"]), JsonRead.Str(status["waiting_for"]!["text"]), (bool)status["live"]!));
         Assert.Null(feed.Events("opencode-ffffffff", 0));
         Assert.Null(feed.Events("../x", 0));
     }

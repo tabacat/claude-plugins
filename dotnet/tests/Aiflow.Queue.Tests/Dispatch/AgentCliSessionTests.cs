@@ -32,20 +32,20 @@ public sealed class AgentCliSessionTests : ProjectCase
         Tick();
 
         var planner = Entry("a", "planner");
-        var sid = Py.Str(planner["id"]);
-        Assert.Equal(("qwen", sid), (Py.AsString(planner["tool"]), Py.AsString(planner["session_id"])));
+        var sid = JsonRead.Str(planner["id"]);
+        Assert.Equal(("qwen", sid), (JsonRead.AsString(planner["tool"]), JsonRead.AsString(planner["session_id"])));
         Assert.Equal("qwen", HostedSessions.ToolOf(sid));
         Assert.Empty(Claude.Launched);
-        Assert.Contains("сделать a", Py.Str(Assert.Single(Qwen.Turns)["prompt"]));
+        Assert.Contains("сделать a", JsonRead.Str(Assert.Single(Qwen.Turns)["prompt"]));
 
         Qwen.Finish(sid);
         Report("a", "planner", "delegate", summary: "поручаю");
         Tick();
 
         var worker = Entry("a", "worker");
-        var wsid = Py.Str(worker["id"]);
-        Assert.Equal("antigravity", Py.AsString(worker["tool"]));
-        Assert.Contains("aiflow:worker", Py.Str(HostedSessions.Read(wsid)!["agent"]));
+        var wsid = JsonRead.Str(worker["id"]);
+        Assert.Equal("antigravity", JsonRead.AsString(worker["tool"]));
+        Assert.Contains("aiflow:worker", JsonRead.Str(HostedSessions.Read(wsid)!["agent"]));
         Assert.Single(Agy.Turns);
         Assert.Empty(Claude.Launched);
     }
@@ -56,7 +56,7 @@ public sealed class AgentCliSessionTests : ProjectCase
         SetConfig(new JsonObject { ["worker_tool"] = "antigravity" });
         Add("live", new JsonObject { ["kind"] = "session" });
         Tick();
-        var sid = Py.Str(Entry("live", "worker")["id"]);
+        var sid = JsonRead.Str(Entry("live", "worker")["id"]);
         Agy.Finish(sid);
         HostedSessions.Update(sid, r => r["ended_at"] = Ago(5));
 
@@ -69,8 +69,8 @@ public sealed class AgentCliSessionTests : ProjectCase
         // a new holder on the same conversation: the amendment is its first message
         Assert.Equal(2, Agy.Turns.Count);
         Assert.NotNull(Agy.Turns[^1]["launch"]);
-        Assert.Contains("ещё", Py.Str(Agy.Turns[^1]["prompt"]));
-        Assert.Equal($"ses_{sid}", Py.AsString(HostedSessions.Read(sid)!["thread_id"]));
+        Assert.Contains("ещё", JsonRead.Str(Agy.Turns[^1]["prompt"]));
+        Assert.Equal($"ses_{sid}", JsonRead.AsString(HostedSessions.Read(sid)!["thread_id"]));
         Assert.Empty(Claude.Launched);
     }
 
@@ -81,8 +81,8 @@ public sealed class AgentCliSessionTests : ProjectCase
         SetConfig(new JsonObject { ["worker_tool"] = "antigravity" });
         Add("live", new JsonObject { ["kind"] = "session" });
         Tick();
-        var sid = Py.Str(Entry("live", "worker")["id"]);
-        Assert.Equal(HostedSessions.Running, Py.AsString(HostedSessions.Read(sid)!["status"])); // its turn runs
+        var sid = JsonRead.Str(Entry("live", "worker")["id"]);
+        Assert.Equal(HostedSessions.Running, JsonRead.AsString(HostedSessions.Read(sid)!["status"])); // its turn runs
 
         Patch("live", new JsonObject
         {
@@ -92,8 +92,8 @@ public sealed class AgentCliSessionTests : ProjectCase
         Tick();
 
         var sent = Assert.Single(Agy.Channel);
-        Assert.Equal(("send", "queue"), (Py.Str(sent["cmd"]), Py.Str(sent["source"])));
-        Assert.Contains("ещё", Py.Str(sent["text"]));
+        Assert.Equal(("send", "queue"), (JsonRead.Str(sent["cmd"]), JsonRead.Str(sent["source"])));
+        Assert.Contains("ещё", JsonRead.Str(sent["text"]));
         Assert.False(File.Exists(Path.Combine(AiflowPaths.InboxDirs().Item1, $"{sid}.json"))); // the hook has nothing to repeat
         Assert.Single(Agy.Turns, t => t["launch"] is not null); // no second holder
     }
@@ -106,18 +106,18 @@ public sealed class AgentCliSessionTests : ProjectCase
         SetConfig(new JsonObject { ["worker_tool"] = "antigravity" });
         Add("live", new JsonObject { ["kind"] = "session" });
         Tick();
-        var sid = Py.Str(Entry("live", "worker")["id"]);
+        var sid = JsonRead.Str(Entry("live", "worker")["id"]);
         Agy.Finish(sid); // the turn runs up to the ask
 
         Assert.Contains("needs_input", Kinds(Tick()));
-        Assert.Equal("blocked", Py.AsString(Agy.Cli.Sessions()[sid]["state"]));
+        Assert.Equal("blocked", JsonRead.AsString(Agy.Cli.Sessions()[sid]["state"]));
         Assert.Single(Agy.Turns); // nobody wakes a session that waits for the user
 
         Assert.True(((HolderCli)Agy.Cli).Answer(sid, "a1", JsonValue.Create("once"), null).Ok);
         Tick();
 
-        Assert.Equal(HostedSessions.Idle, Py.AsString(HostedSessions.Read(sid)!["status"]));
-        Assert.Equal("done", Py.AsString(Agy.Cli.Sessions()[sid]["state"]));
+        Assert.Equal(HostedSessions.Idle, JsonRead.AsString(HostedSessions.Read(sid)!["status"]));
+        Assert.Equal("done", JsonRead.AsString(Agy.Cli.Sessions()[sid]["state"]));
     }
 
     [Fact]
@@ -126,7 +126,7 @@ public sealed class AgentCliSessionTests : ProjectCase
         SetConfig(new JsonObject { ["worker_tool"] = "qwen" });
         Add("live", new JsonObject { ["kind"] = "session" });
         Tick();
-        var sid = Py.Str(Entry("live", "worker")["id"]);
+        var sid = JsonRead.Str(Entry("live", "worker")["id"]);
         Qwen.Finish(sid);
         HostedSessions.Update(sid, r => r["ended_at"] = Ago(5));
 
@@ -137,8 +137,8 @@ public sealed class AgentCliSessionTests : ProjectCase
         Tick();
 
         Assert.Equal(2, Qwen.Turns.Count);
-        Assert.Equal($"ses_{sid}", Py.AsString(HostedSessions.Read(sid)!["thread_id"]));
-        Assert.Contains("ещё", Py.Str(Qwen.Turns[^1]["prompt"]));
+        Assert.Equal($"ses_{sid}", JsonRead.AsString(HostedSessions.Read(sid)!["thread_id"]));
+        Assert.Contains("ещё", JsonRead.Str(Qwen.Turns[^1]["prompt"]));
         Assert.Empty(Claude.Launched);
     }
 
@@ -148,7 +148,7 @@ public sealed class AgentCliSessionTests : ProjectCase
         SetConfig(new JsonObject { ["planner_tool"] = "qwen", ["worker_tool"] = "antigravity" });
         Add("a");
         Tick();
-        var planner = Py.Str(Entry("a", "planner")["id"]);
+        var planner = JsonRead.Str(Entry("a", "planner")["id"]);
         Qwen.Finish(planner);
         Report("a", "planner", "delegate", summary: "поручаю");
         Tick();
@@ -160,7 +160,7 @@ public sealed class AgentCliSessionTests : ProjectCase
         Assert.True(result.FreedSlot); // a live session stopped: the queue may start another task
         Assert.Single(Agy.Killed);
         Assert.Empty(Agy.Live);
-        Assert.Equal("cancelled", Py.Str(Task("a")["state"]));
+        Assert.Equal("cancelled", JsonRead.Str(Task("a")["state"]));
     }
 
     [Fact]
@@ -174,14 +174,14 @@ public sealed class AgentCliSessionTests : ProjectCase
         Add("a");
         dispatcher.Tick();
 
-        var sid = Py.Str(Entry("a", "planner")["id"]);
-        Assert.Equal(("opencode", "opencode"), (Py.AsString(Entry("a", "planner")["tool"]), HostedSessions.ToolOf(sid)));
+        var sid = JsonRead.Str(Entry("a", "planner")["id"]);
+        Assert.Equal(("opencode", "opencode"), (JsonRead.AsString(Entry("a", "planner")["tool"]), HostedSessions.ToolOf(sid)));
         opencode.Finish(sid);
         Report("a", "planner", "delegate", summary: "поручаю");
         dispatcher.Tick();
 
-        var wsid = Py.Str(Entry("a", "worker")["id"]);
-        Assert.Equal("cursor", Py.AsString(Entry("a", "worker")["tool"]));
+        var wsid = JsonRead.Str(Entry("a", "worker")["id"]);
+        Assert.Equal("cursor", JsonRead.AsString(Entry("a", "worker")["tool"]));
         cursor.Finish(wsid);
         HostedSessions.Update(wsid, r => r["ended_at"] = Ago(5));
         Patch("a", new JsonObject
@@ -191,8 +191,8 @@ public sealed class AgentCliSessionTests : ProjectCase
         dispatcher.Tick();
 
         Assert.Equal(2, cursor.Turns.Count);
-        Assert.Contains("ещё", Py.Str(cursor.Turns[^1]["prompt"]));
-        Assert.Equal($"ses_{wsid}", Py.AsString(HostedSessions.Read(wsid)!["thread_id"]));
+        Assert.Contains("ещё", JsonRead.Str(cursor.Turns[^1]["prompt"]));
+        Assert.Equal($"ses_{wsid}", JsonRead.AsString(HostedSessions.Read(wsid)!["thread_id"]));
         Assert.Empty(Claude.Launched);
     }
 
@@ -205,8 +205,8 @@ public sealed class AgentCliSessionTests : ProjectCase
         SetConfig(new JsonObject { ["worker_tool"] = "opencode" });
         Add("live", new JsonObject { ["kind"] = "session" });
         dispatcher.Tick();
-        var sid = Py.Str(Entry("live", "worker")["id"]);
-        Assert.Equal(HostedSessions.Running, Py.AsString(HostedSessions.Read(sid)!["status"])); // its turn runs
+        var sid = JsonRead.Str(Entry("live", "worker")["id"]);
+        Assert.Equal(HostedSessions.Running, JsonRead.AsString(HostedSessions.Read(sid)!["status"])); // its turn runs
 
         Patch("live", new JsonObject
         {
@@ -216,8 +216,8 @@ public sealed class AgentCliSessionTests : ProjectCase
         dispatcher.Tick();
 
         var sent = Assert.Single(opencode.Channel);
-        Assert.Equal(("send", "queue"), (Py.Str(sent["cmd"]), Py.Str(sent["source"])));
-        Assert.Contains("ещё", Py.Str(sent["text"]));
+        Assert.Equal(("send", "queue"), (JsonRead.Str(sent["cmd"]), JsonRead.Str(sent["source"])));
+        Assert.Contains("ещё", JsonRead.Str(sent["text"]));
         Assert.Single(opencode.Turns, t => t["launch"] is not null); // no second holder
         Assert.Equal($"aiflow session-events {sid} --chat", dispatcher.OpenHint(Entry("live", "worker")));
     }

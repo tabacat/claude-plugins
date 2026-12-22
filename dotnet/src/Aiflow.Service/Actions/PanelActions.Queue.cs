@@ -11,7 +11,7 @@ public sealed partial class PanelActions
     private (int, JsonObject) Tick(Store? store, JsonObject body, string origin)
     {
         // the command was written by aiflow in a terminal: this project at once
-        var key = Py.Truthy(body["project"]) ? Py.Str(body["project"]) : string.Empty;
+        var key = JsonRead.Truthy(body["project"]) ? JsonRead.Str(body["project"]) : string.Empty;
         if (_c.Service && (store is not null || _c.Projects.TryGetStore(key, out store)))
         {
             _c.Hurry(store);
@@ -57,8 +57,8 @@ public sealed partial class PanelActions
         var runs = new List<JsonNode>();
         foreach (var j in ((t["ci_checks"] as JsonObject)?["jobs"] as JsonArray)?.OfType<JsonObject>() ?? [])
         {
-            if (Ci.RerunStatuses.Contains(Py.AsString(j["status"]) ?? string.Empty) && Py.Truthy(j["run_id"])
-                && !runs.Any(r => Py.Str(r) == Py.Str(j["run_id"])))
+            if (Ci.RerunStatuses.Contains(JsonRead.AsString(j["status"]) ?? string.Empty) && JsonRead.Truthy(j["run_id"])
+                && !runs.Any(r => JsonRead.Str(r) == JsonRead.Str(j["run_id"])))
             {
                 runs.Add(j["run_id"]!.DeepClone());
             }
@@ -72,11 +72,11 @@ public sealed partial class PanelActions
         var gh = _c.Seams.Gh(store.Root);
         foreach (var runId in runs)
         {
-            var p = gh.Call(["run", "rerun", Py.Str(runId), "--failed"]);
+            var p = gh.Call(["run", "rerun", JsonRead.Str(runId), "--failed"]);
             if (p.ExitCode != 0)
             {
                 var msg = (string.IsNullOrEmpty(p.Stderr) ? p.Stdout ?? string.Empty : p.Stderr).Trim();
-                return Error(502, msg.Length > 0 ? (msg.Length > 300 ? msg[..300] : msg) : $"gh run rerun {Py.Str(runId)}");
+                return Error(502, msg.Length > 0 ? (msg.Length > 300 ? msg[..300] : msg) : $"gh run rerun {JsonRead.Str(runId)}");
             }
         }
 
@@ -97,12 +97,12 @@ public sealed partial class PanelActions
             return Unknown();
         }
 
-        if (Py.AsString(body["hook"]) != "after_merge")
+        if (JsonRead.AsString(body["hook"]) != "after_merge")
         {
             return Error(400, L("неизвестный скрипт шага", "unknown step script"));
         }
 
-        var cmds = (store.Config()["after_merge"] as JsonArray ?? []).Select(c => Py.Str(c)).Where(c => c.Trim().Length > 0).ToList();
+        var cmds = (store.Config()["after_merge"] as JsonArray ?? []).Select(c => JsonRead.Str(c)).Where(c => c.Trim().Length > 0).ToList();
         var (why, _) = AfterMerge.AfterMergeRerun(t, cmds, body["index"], _c.Clock);
         if (why.Length > 0)
         {

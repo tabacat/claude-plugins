@@ -66,7 +66,7 @@ public static class Usage
     /// </summary>
     public static List<JsonObject> ReviewerRuns(Store store, string tid)
     {
-        var data = PyJson.Read(Path.Combine(store.Runs, tid, "reviewer.json")) as JsonObject;
+        var data = AiflowJson.Read(Path.Combine(store.Runs, tid, "reviewer.json")) as JsonObject;
         return data?["runs"] is JsonArray runs ? runs.OfType<JsonObject>().ToList() : [];
     }
 
@@ -82,14 +82,14 @@ public static class Usage
         var steps = new JsonObject();
         foreach (var run in ReviewerRuns(store, tid))
         {
-            var key = step?.Invoke(Py.AsString(run["at"]));
-            if (key is not null && Py.Truthy(run["steps"]))
+            var key = step?.Invoke(JsonRead.AsString(run["at"]));
+            if (key is not null && JsonRead.Truthy(run["steps"]))
             {
                 var s = steps[key] as JsonObject ?? NewStep(steps, key);
                 s["cycles"] = Int(s["cycles"]) + Int(run["steps"]);
             }
 
-            var name = Py.Truthy(run["model"]) ? Py.Str(run["model"]) : "opencode";
+            var name = JsonRead.Truthy(run["model"]) ? JsonRead.Str(run["model"]) : "opencode";
             if (models[name] is not JsonObject m)
             {
                 m = Zero();
@@ -145,7 +145,7 @@ public static class Usage
     /// <summary><c>coordinator_sessions</c>: the coordinator chats aiflow started: Claude session id → record with usage.</summary>
     public static JsonObject CoordinatorSessions(Store store)
     {
-        var data = PyJson.Read(CoordinatorPath(store)) as JsonObject;
+        var data = AiflowJson.Read(CoordinatorPath(store)) as JsonObject;
         if (data?["sessions"] is not JsonObject sessions)
         {
             return [];
@@ -167,7 +167,7 @@ public static class Usage
         if (!sessions.ContainsKey(sessionId))
         {
             sessions[sessionId] = new JsonObject { ["sid"] = sid, ["started_at"] = Time.Iso(clock) };
-            PyJson.Write(CoordinatorPath(store), new JsonObject { ["sessions"] = sessions });
+            AiflowJson.Write(CoordinatorPath(store), new JsonObject { ["sessions"] = sessions });
         }
     }
 
@@ -187,7 +187,7 @@ public static class Usage
             }
 
             var age = Transcripts.AgeMinutes(sessionId, clock);
-            if (age is null || (Py.Truthy(e["usage"]) && age > 60))
+            if (age is null || (JsonRead.Truthy(e["usage"]) && age > 60))
             {
                 continue;
             }
@@ -203,7 +203,7 @@ public static class Usage
 
         if (changed)
         {
-            PyJson.Write(CoordinatorPath(store), new JsonObject { ["sessions"] = sessions });
+            AiflowJson.Write(CoordinatorPath(store), new JsonObject { ["sessions"] = sessions });
         }
     }
 
@@ -218,7 +218,7 @@ public static class Usage
         foreach (var (_, node) in CoordinatorSessions(store))
         {
             var e = node as JsonObject;
-            var models = (Py.Or(e?["usage"], null) as JsonObject)?["models"] as JsonObject;
+            var models = (JsonRead.Or(e?["usage"], null) as JsonObject)?["models"] as JsonObject;
             if (e is null || models is null || models.Count == 0)
             {
                 continue;
@@ -228,7 +228,7 @@ public static class Usage
             var (usage, cost, _) = Prices.Priced(models, prices);
             chats.Add(new JsonObject
             {
-                ["at"] = Py.Or(e["at"], e["started_at"])?.DeepClone(),
+                ["at"] = JsonRead.Or(e["at"], e["started_at"])?.DeepClone(),
                 ["usage"] = usage,
                 ["cost"] = Round(cost, 4),
             });
@@ -249,8 +249,8 @@ public static class Usage
     public static string? DoneNote(JsonObject t)
     {
         var history = (t["history"] as JsonArray ?? []).OfType<JsonObject>().Reverse();
-        var note = history.FirstOrDefault(h => Py.AsString(h["to"]) == "done" && Py.Truthy(h["note"]))?["note"];
-        return note is null ? null : Py.Str(note);
+        var note = history.FirstOrDefault(h => JsonRead.AsString(h["to"]) == "done" && JsonRead.Truthy(h["note"]))?["note"];
+        return note is null ? null : JsonRead.Str(note);
     }
 
     /// <summary>
@@ -265,7 +265,7 @@ public static class Usage
             var role = Role(u);
             foreach (var (key, n) in (ReadOnlySpan<(string, JsonNode?)>)[(role, u["cycles"]), ("subagents", u["sub_cycles"])])
             {
-                if (Py.Truthy(n))
+                if (JsonRead.Truthy(n))
                 {
                     counts[key] = counts.GetValueOrDefault(key) + Int(n);
                 }
@@ -303,7 +303,7 @@ public static class Usage
         foreach (var u in Records(t))
         {
             var role = Role(u);
-            if (Py.Or(u["steps"], null) is not JsonObject byStep)
+            if (JsonRead.Or(u["steps"], null) is not JsonObject byStep)
             {
                 continue;
             }
@@ -319,7 +319,7 @@ public static class Usage
                 var cycles = At(i).Cycles;
                 foreach (var (name, count) in (ReadOnlySpan<(string, JsonNode?)>)[(role, n["cycles"]), ("subagents", n["sub"])])
                 {
-                    if (Py.Truthy(count))
+                    if (JsonRead.Truthy(count))
                     {
                         cycles[name] = cycles.GetValueOrDefault(name) + Int(count);
                     }
@@ -348,7 +348,7 @@ public static class Usage
         var counts = new OrderedDictionary<string, long> { ["planner"] = 0, ["worker"] = 0, ["reviewer"] = 0 };
         foreach (var u in Records(t))
         {
-            var role = Py.AsString(u["role"]) is { } r && counts.ContainsKey(r) ? r : "worker";
+            var role = JsonRead.AsString(u["role"]) is { } r && counts.ContainsKey(r) ? r : "worker";
             var one = new JsonObject();
             AddRecord(one, u);
             counts[role] += Tokens(one);
@@ -364,7 +364,7 @@ public static class Usage
     }
 
     /// <summary><c>int(x or 0)</c> of a JSON value; a value Python cannot convert (never written by the engine) is 0.</summary>
-    internal static long Int(JsonNode? node) => Py.Truthy(node) ? Py.Int(node) ?? 0 : 0;
+    internal static long Int(JsonNode? node) => JsonRead.Truthy(node) ? JsonRead.Int(node) ?? 0 : 0;
 
     /// <summary><c>max(models, key=lambda m: models[m][field])</c>: the first model with the most of the field.</summary>
     internal static string MaxBy(JsonObject models, string field)
@@ -408,13 +408,13 @@ public static class Usage
             m["cache_write_1h"] = Int(m["cache_write_1h"]) + Int(u["cache_write"]);
         }
 
-        if (Py.Truthy(u["cycles"]))
+        if (JsonRead.Truthy(u["cycles"]))
         {
             m["cycles"] = Int(m["cycles"]) + Int(u["cycles"]);
         }
     }
 
-    private static double Round(double x, int digits) => Py.Round(x, digits);
+    private static double Round(double x, int digits) => ExactNumbers.Round(x, digits);
 
     private static string CoordinatorPath(Store store) => Path.Combine(store.Runs, "coordinator.json");
 
@@ -432,18 +432,18 @@ public static class Usage
     // add_usage(into, u.get("models") or {u.get("model") or "?": u})
     private static void AddRecord(JsonObject into, JsonObject u)
     {
-        if (Py.Or(u["models"], null) is JsonObject models)
+        if (JsonRead.Or(u["models"], null) is JsonObject models)
         {
             Add(into, models);
         }
-        else if (!Py.Truthy(u["models"]))
+        else if (!JsonRead.Truthy(u["models"]))
         {
-            AddOne(into, Py.Truthy(u["model"]) ? Py.Str(u["model"]) : "?", u);
+            AddOne(into, JsonRead.Truthy(u["model"]) ? JsonRead.Str(u["model"]) : "?", u);
         }
     }
 
     private static string Role(JsonObject u) =>
-        Py.AsString(u["role"]) is { } role && CycleRoles.ContainsKey(role) ? role : "worker";
+        JsonRead.AsString(u["role"]) is { } role && CycleRoles.ContainsKey(role) ? role : "worker";
 
     private static JsonObject InRoleOrder(Dictionary<string, long> counts)
     {

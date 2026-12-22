@@ -96,7 +96,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
     /// </summary>
     public virtual JsonObject TurnEnv(JsonObject record)
     {
-        var sid = Py.Str(record["sid"]);
+        var sid = JsonRead.Str(record["sid"]);
         return new JsonObject
         {
             ["AIFLOW_SESSION"] = sid,
@@ -165,8 +165,8 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
     {
         try
         {
-            var bin = (PyJson.Read(Path.Combine(packageDir, "package.json")) as JsonObject)?["bin"];
-            return bin is JsonObject map ? Py.AsString(map[name]) : Py.AsString(bin);
+            var bin = (AiflowJson.Read(Path.Combine(packageDir, "package.json")) as JsonObject)?["bin"];
+            return bin is JsonObject map ? JsonRead.AsString(map[name]) : JsonRead.AsString(bin);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
@@ -193,13 +193,13 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
         foreach (var record in HostedSessions.All(Home))
         {
             // a reviewer session (a fixed launch) is not a session of a task: its usage is counted from reviewer.json
-            if (Py.AsString(record["tool"]) != Tool || Py.AsString(record["root"]) != NormRoot || Py.Truthy(record["launch_fixed"]))
+            if (JsonRead.AsString(record["tool"]) != Tool || JsonRead.AsString(record["root"]) != NormRoot || JsonRead.Truthy(record["launch_fixed"]))
             {
                 continue;
             }
 
             var current = Crashed(record) ?? record;
-            map[Py.Str(current["sid"])] = HostedSessions.Entry(current);
+            map[JsonRead.Str(current["sid"])] = HostedSessions.Entry(current);
         }
 
         return map;
@@ -210,15 +210,15 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
     {
         // a start that ended before it had a process leaves only its claim
         long? Dead(JsonObject r) =>
-            Py.AsString(r["status"]) is HostedSessions.Running or HostedSessions.Waiting
-            && (Py.Int(r["pid"]) ?? HolderStart.Pid(r)) is { } pid && pid != Environment.ProcessId && !Seams.Alive(pid) ? pid : null;
+            JsonRead.AsString(r["status"]) is HostedSessions.Running or HostedSessions.Waiting
+            && (JsonRead.Int(r["pid"]) ?? HolderStart.Pid(r)) is { } pid && pid != Environment.ProcessId && !Seams.Alive(pid) ? pid : null;
 
         if (Dead(record) is not { } dead)
         {
             return null;
         }
 
-        var sid = Py.Str(record["sid"]);
+        var sid = JsonRead.Str(record["sid"]);
         var tail = string.Join("\n", HostedSessions.Shown(sid, Home).TakeLast(3));
         // a busy record is looked at again in the next pass
         return HostedSessions.TryUpdate(sid, r =>
@@ -304,7 +304,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
             record["mode"] = spec.Mode;
         }
 
-        if ((OwnWindow ?? spec.Window) is > 0 and var window && Py.AsString(record["window_source"]) != "session")
+        if ((OwnWindow ?? spec.Window) is > 0 and var window && JsonRead.AsString(record["window_source"]) != "session")
         {
             record["window"] = window;
             record["window_source"] = "project";
@@ -378,7 +378,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
             return (null, Lang.L("нет такой сессии", "there is no such session"));
         }
 
-        var pid = Seams.Spawn([.. aiflow, "agent-host", sid], Py.Str(record["cwd"]), HostedSessions.Dir(Home));
+        var pid = Seams.Spawn([.. aiflow, "agent-host", sid], JsonRead.Str(record["cwd"]), HostedSessions.Dir(Home));
         // a busy record does not change the result: the host runs and writes its own pid
         HostedSessions.TryUpdate(sid, r =>
         {
@@ -387,7 +387,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
                 r["status"] = HostedSessions.Failed;
                 r["error"] = Lang.L("процесс хода не запустился", "the turn process did not start");
             }
-            else if (Py.AsString(r["status"]) == HostedSessions.Running && !Py.Truthy(r["pid"]))
+            else if (JsonRead.AsString(r["status"]) == HostedSessions.Running && !JsonRead.Truthy(r["pid"]))
             {
                 r["pid"] = pid; // the host may have written its own pid already
             }
@@ -404,7 +404,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
             return (null, Lang.L($"нет сессии {sid}", $"there is no session {sid}"));
         }
 
-        if (Py.AsString(record["status"]) == HostedSessions.Running && Py.Int(record["pid"]) is { } pid && Seams.Alive(pid))
+        if (JsonRead.AsString(record["status"]) == HostedSessions.Running && JsonRead.Int(record["pid"]) is { } pid && Seams.Alive(pid))
         {
             return (null, Lang.L("ход сессии ещё идёт", "a turn of the session is still running"));
         }
@@ -416,7 +416,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
         }
 
         // a CLI the user added whose output had no session id goes on with a new run and a short history
-        if (!Py.Truthy(record["thread_id"]) && !Py.Truthy(record["history"]))
+        if (!JsonRead.Truthy(record["thread_id"]) && !JsonRead.Truthy(record["history"]))
         {
             HostedSessions.TryUpdate(sid, r =>
             {
@@ -449,7 +449,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
     public string Logs(string sid)
     {
         var lines = HostedSessions.Shown(sid, Home).TakeLast(60).ToList();
-        if (Py.AsString(HostedSessions.Read(sid, Home)?["error"]) is { Length: > 0 } error)
+        if (JsonRead.AsString(HostedSessions.Read(sid, Home)?["error"]) is { Length: > 0 } error)
         {
             lines.Add("! " + error);
         }
@@ -466,7 +466,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
             return false;
         }
 
-        if (Py.AsString(record["status"]) == HostedSessions.Running && Py.Int(record["pid"]) is { } pid && Seams.Alive(pid))
+        if (JsonRead.AsString(record["status"]) == HostedSessions.Running && JsonRead.Int(record["pid"]) is { } pid && Seams.Alive(pid))
         {
             Seams.Kill(pid);
         }
@@ -483,7 +483,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
 
         try
         {
-            return PyJson.Read(HostedSessions.ViewMarker(sid, Home)) is JsonObject marker && Py.Int(marker["pid"]) is { } pid
+            return AiflowJson.Read(HostedSessions.ViewMarker(sid, Home)) is JsonObject marker && JsonRead.Int(marker["pid"]) is { } pid
                 && Seams.Alive(pid) ? Attachment.External : Attachment.None;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
@@ -606,10 +606,10 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
     /// <summary>The rules of the session as a file of its job folder, written from the record.</summary>
     protected string WriteRules(JsonObject record, string name)
     {
-        var job = HostedSessions.JobDir(Py.Str(record["sid"]), Home);
+        var job = HostedSessions.JobDir(JsonRead.Str(record["sid"]), Home);
         Directory.CreateDirectory(job);
         var path = Path.Combine(job, name);
-        File.WriteAllText(path, Py.Str(Py.Or(record["instructions"], JsonValue.Create(string.Empty))));
+        File.WriteAllText(path, JsonRead.Str(JsonRead.Or(record["instructions"], JsonValue.Create(string.Empty))));
         return path;
     }
 
@@ -619,7 +619,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
     /// </summary>
     protected string PromptFile(JsonObject record, string text)
     {
-        var job = HostedSessions.JobDir(Py.Str(record["sid"]), Home);
+        var job = HostedSessions.JobDir(JsonRead.Str(record["sid"]), Home);
         Directory.CreateDirectory(job);
         var path = Path.Combine(job, $"prompt-{DateTime.UtcNow:yyyyMMddHHmmssfff}-{Guid.NewGuid():N}"[..40] + ".md");
         File.WriteAllText(path, text);
@@ -628,7 +628,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
 
     /// <summary>The folders attached to the session (<c>dirs</c> of the record).</summary>
     protected static IEnumerable<string> Dirs(JsonObject record) =>
-        (record["dirs"] as JsonArray ?? []).Select(d => Py.Str(d)).Where(d => d.Length > 0);
+        (record["dirs"] as JsonArray ?? []).Select(d => JsonRead.Str(d)).Where(d => d.Length > 0);
 
     /// <summary>The command of an aiflow hook for this CLI: <c>aiflow hook &lt;name&gt; --cli &lt;tool&gt;</c>, quoted for a shell.</summary>
     protected string HookCommand(IReadOnlyList<string> aiflow, string name) =>

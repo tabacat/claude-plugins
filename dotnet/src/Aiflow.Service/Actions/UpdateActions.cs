@@ -16,8 +16,8 @@ internal sealed class UpdateActions(PanelContext context)
     {
         var info = _c.Seams.VersionInfo();
         var panel = origin == LocalActions.Panel;
-        var can = panel && Py.Truthy(info["can_update"]);
-        var reason = panel ? Py.Str(Py.Or(info["reason"], string.Empty))
+        var can = panel && JsonRead.Truthy(info["can_update"]);
+        var reason = panel ? JsonRead.Str(JsonRead.Or(info["reason"], string.Empty))
             : L("обновление — только в локальной панели", "updating is only in the local panel");
         // the harnesses of this machine: only the local panel updates their plugins
         var harnesses = panel
@@ -63,7 +63,7 @@ internal sealed class UpdateActions(PanelContext context)
 
         try
         {
-            var name = Py.Truthy(body["harness"]) ? Py.Str(body["harness"]) : string.Empty;
+            var name = JsonRead.Truthy(body["harness"]) ? JsonRead.Str(body["harness"]) : string.Empty;
             var harness = new Harness.Harnesses(_c.Seams.PanelHarnessEnv).Resolve(name.Length > 0 ? [name] : [], operation)[0];
             var step = run(harness);
             return step.Ok ? Ok(new JsonObject { ["output"] = step.Text() }) : Error(400, step.Text());

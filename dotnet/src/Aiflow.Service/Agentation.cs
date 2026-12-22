@@ -87,7 +87,7 @@ public static partial class Agentation
         var servers = new List<JsonNode?>();
         foreach (var f in files)
         {
-            var d = PyJson.Read(f) as JsonObject;
+            var d = AiflowJson.Read(f) as JsonObject;
             servers.AddRange(Values(d?["mcpServers"]));
             foreach (var p in Values(d?["projects"]))
             {
@@ -97,14 +97,14 @@ public static partial class Agentation
 
         foreach (var r in roots)
         {
-            servers.AddRange(Values((PyJson.Read(Path.Combine(r, ".mcp.json")) as JsonObject)?["mcpServers"]));
+            servers.AddRange(Values((AiflowJson.Read(Path.Combine(r, ".mcp.json")) as JsonObject)?["mcpServers"]));
         }
 
         var found = new List<string>();
         foreach (var s in servers.OfType<JsonObject>())
         {
             var args = new List<JsonNode?> { s["command"] };
-            args.AddRange(Py.Or(s["args"], null) as JsonArray ?? []);
+            args.AddRange(JsonRead.Or(s["args"], null) as JsonArray ?? []);
             if (UrlFromArgs(args) is { Length: > 0 } u && OfThisMachine(u))
             {
                 found.Add(u);
@@ -153,13 +153,13 @@ public static partial class Agentation
     /// with another id. What they share is the toolbar's <c>timestamp</c>: the server keeps it.
     /// </summary>
     public static string AnnotationKey(JsonObject a) =>
-        Py.Truthy(a["timestamp"]) ? $"a:t{Py.Str(a["timestamp"])}" : $"a:{Py.Str(a["id"])}";
+        JsonRead.Truthy(a["timestamp"]) ? $"a:t{JsonRead.Str(a["timestamp"])}" : $"a:{JsonRead.Str(a["id"])}";
 
     /// <summary><c>annotation_event</c>: the event of a pending annotation; null for one without an id or not pending.</summary>
     public static JsonObject? AnnotationEvent(JsonObject a, string pageUrl)
     {
         var status = a["status"];
-        if (!Py.Truthy(a["id"]) || !(status is null || Py.AsString(status) == "pending"
+        if (!JsonRead.Truthy(a["id"]) || !(status is null || JsonRead.AsString(status) == "pending"
                 || (status is JsonValue sv && sv.GetValueKind() == JsonValueKind.Null)))
         {
             return null;
@@ -169,7 +169,7 @@ public static partial class Agentation
         {
             ["source"] = Source,
             ["key"] = AnnotationKey(a),
-            ["aliases"] = new JsonArray($"a:{Py.Str(a["id"])}"), // the key of 0.2.170–0.2.172
+            ["aliases"] = new JsonArray($"a:{JsonRead.Str(a["id"])}"), // the key of 0.2.170–0.2.172
             ["text"] = AnnotationText(a, pageUrl),
             ["port"] = PagePort(pageUrl),
             ["path"] = SourcePath(a),
@@ -180,7 +180,7 @@ public static partial class Agentation
     /// <summary><c>reply_event</c>: the event of a human reply in a thread; null for an agent's reply or one without an id.</summary>
     public static JsonObject? ReplyEvent(JsonObject a, JsonObject message, string pageUrl)
     {
-        if (!Py.Truthy(message["id"]) || Py.AsString(message["role"]) != "human")
+        if (!JsonRead.Truthy(message["id"]) || JsonRead.AsString(message["role"]) != "human")
         {
             return null;
         }
@@ -188,7 +188,7 @@ public static partial class Agentation
         return new JsonObject
         {
             ["source"] = Source,
-            ["key"] = $"m:{Py.Str(message["id"])}",
+            ["key"] = $"m:{JsonRead.Str(message["id"])}",
             ["text"] = ReplyText(a, message),
             ["port"] = PagePort(pageUrl),
             ["path"] = SourcePath(a),
@@ -207,15 +207,15 @@ public static partial class Agentation
         Func<IReadOnlyList<string>>? roots = null, double wait = WebhookWait, Func<string, JsonNode?>? getJson = null)
     {
         var evt = body["event"];
-        var url = Py.Truthy(body["url"]) ? Py.Str(body["url"])
+        var url = JsonRead.Truthy(body["url"]) ? JsonRead.Str(body["url"])
             : query is not null && query.TryGetValue("url", out var q) ? q : string.Empty;
         var noEvent = evt is null || (evt is JsonValue ev && ev.GetValueKind() == JsonValueKind.Null);
         List<JsonObject> items;
-        if (Py.AsString(evt) == "annotation.add" && body["annotation"] is JsonObject one)
+        if (JsonRead.AsString(evt) == "annotation.add" && body["annotation"] is JsonObject one)
         {
             items = [one];
         }
-        else if ((Py.AsString(evt) == "submit" || noEvent) && body["annotations"] is JsonArray all)
+        else if ((JsonRead.AsString(evt) == "submit" || noEvent) && body["annotations"] is JsonArray all)
         {
             items = [.. all.OfType<JsonObject>()];
         }
@@ -229,7 +229,7 @@ public static partial class Agentation
         foreach (var item in items)
         {
             var a = item;
-            if (IsNone(a["sessionId"]) && Py.Truthy(a["timestamp"]))
+            if (IsNone(a["sessionId"]) && JsonRead.Truthy(a["timestamp"]))
             {
                 // an annotation of the toolbar, not of the server
                 var (reached, copy) = ServerCopy(server, a, wait, getJson ?? GetUrl);
@@ -258,7 +258,7 @@ public static partial class Agentation
         Action<string> log, CancellationToken stop)
     {
         var url = cfg["url"];
-        Func<string> urlOf = Py.Truthy(url) ? () => Py.Str(url) : () => DiscoverUrl(roots());
+        Func<string> urlOf = JsonRead.Truthy(url) ? () => JsonRead.Str(url) : () => DiscoverUrl(roots());
         new Watcher(urlOf, submit, log).Run(stop);
     }
 
@@ -275,7 +275,7 @@ public static partial class Agentation
             JsonArray items;
             try
             {
-                items = Py.Or((Py.Or(getJson(url + "/pending"), null) as JsonObject)?["annotations"], null) as JsonArray ?? [];
+                items = JsonRead.Or((JsonRead.Or(getJson(url + "/pending"), null) as JsonObject)?["annotations"], null) as JsonArray ?? [];
             }
             catch (Exception e) when (IsNetError(e))
             {
@@ -313,7 +313,7 @@ public static partial class Agentation
         using var response = Http.GetAsync(url, cts.Token).GetAwaiter().GetResult();
         response.EnsureSuccessStatusCode();
         var bytes = response.Content.ReadAsByteArrayAsync(cts.Token).GetAwaiter().GetResult();
-        return PyJson.Parse(Encoding.UTF8.GetString(bytes));
+        return AiflowJson.Parse(Encoding.UTF8.GetString(bytes));
     }
 
     /// <summary>The SSE stream of the server, read line by line; each read waits <see cref="ReadTimeoutSeconds"/> at most.</summary>
@@ -344,7 +344,7 @@ public static partial class Agentation
     // _url_from_args: the address of a server entry of the MCP configuration, or null when it is not agentation
     private static string? UrlFromArgs(List<JsonNode?> raw)
     {
-        var args = raw.Select(Py.Str).ToList();
+        var args = raw.Select(JsonRead.Str).ToList();
         if (!args.Any(a => a.Contains("agentation-mcp", StringComparison.Ordinal)))
         {
             return null;
@@ -382,7 +382,7 @@ public static partial class Agentation
 
     // (d.get(key) or {}).values()
     private static IEnumerable<JsonNode?> Values(JsonNode? node) =>
-        Py.Or(node, null) is JsonObject o ? o.Select(p => p.Value) : [];
+        JsonRead.Or(node, null) is JsonObject o ? o.Select(p => p.Value) : [];
 
     // _line: "label: value\n" (400 characters at most), nothing for an empty value
     private static string Line(string label, JsonNode? value)
@@ -401,7 +401,7 @@ public static partial class Agentation
     private static string Rules(string aid) => string.Format(CultureInfo.InvariantCulture, ReplyRules, aid);
 
     // str(x or fallback)
-    private static string Or(JsonNode? node, string fallback) => Py.Truthy(node) ? Py.Str(node) : fallback;
+    private static string Or(JsonNode? node, string fallback) => JsonRead.Truthy(node) ? JsonRead.Str(node) : fallback;
 
     private static bool IsNone(JsonNode? node) => node is null || (node is JsonValue v && v.GetValueKind() == JsonValueKind.Null);
 
@@ -415,7 +415,7 @@ public static partial class Agentation
 
         if (x is JsonValue xv && y is JsonValue yv && xv.GetValueKind() == JsonValueKind.Number && yv.GetValueKind() == JsonValueKind.Number)
         {
-            return Py.Float(xv) == Py.Float(yv);
+            return JsonRead.Float(xv) == JsonRead.Float(yv);
         }
 
         return JsonNode.DeepEquals(x, y);
@@ -480,24 +480,24 @@ public sealed class Watcher
     /// <summary><c>handle</c>: one SSE event; true when it delivered a new event to a task.</summary>
     public bool Handle(JsonObject ev)
     {
-        var kind = Py.AsString(ev["type"]);
+        var kind = JsonRead.AsString(ev["type"]);
         var sidNode = ev["sessionId"];
-        if (!Py.Truthy(sidNode) || Py.Or(ev["payload"], new JsonObject()) is not JsonObject p)
+        if (!JsonRead.Truthy(sidNode) || JsonRead.Or(ev["payload"], new JsonObject()) is not JsonObject p)
         {
             return false;
         }
 
-        var sid = Py.Str(sidNode);
+        var sid = JsonRead.Str(sidNode);
         if (kind == "annotation.created")
         {
             return Send(sid, Agentation.AnnotationEvent(p, PageUrl(sid)));
         }
 
-        if (kind == "thread.message" && Py.AsString(p["role"]) == "human")
+        if (kind == "thread.message" && JsonRead.AsString(p["role"]) == "human")
         {
-            var annotations = Py.Or(Session(sid, fresh: true)["annotations"], null) as JsonArray ?? [];
+            var annotations = JsonRead.Or(Session(sid, fresh: true)["annotations"], null) as JsonArray ?? [];
             var ann = annotations.OfType<JsonObject>().FirstOrDefault(a =>
-                (Py.Or(a["thread"], null) as JsonArray ?? []).OfType<JsonObject>()
+                (JsonRead.Or(a["thread"], null) as JsonArray ?? []).OfType<JsonObject>()
                     .Any(m => JsonNode.DeepEquals(m["id"], p["id"])));
             return Send(sid, ann is null ? null : Agentation.ReplyEvent(ann, p, PageUrl(sid)));
         }
@@ -523,7 +523,7 @@ public sealed class Watcher
 
             try
             {
-                if (PyJson.Parse(line[6..]) is JsonObject ev)
+                if (AiflowJson.Parse(line[6..]) is JsonObject ev)
                 {
                     Handle(ev);
                 }
@@ -568,13 +568,13 @@ public sealed class Watcher
     {
         if (fresh || !_sessions.ContainsKey(sid))
         {
-            _sessions[sid] = Py.Or(_getJson($"/sessions/{sid}"), null) as JsonObject ?? [];
+            _sessions[sid] = JsonRead.Or(_getJson($"/sessions/{sid}"), null) as JsonObject ?? [];
         }
 
         return _sessions[sid];
     }
 
-    private string PageUrl(string sid) => Py.Truthy(Session(sid)["url"]) ? Py.Str(Session(sid)["url"]) : string.Empty;
+    private string PageUrl(string sid) => JsonRead.Truthy(Session(sid)["url"]) ? JsonRead.Str(Session(sid)["url"]) : string.Empty;
 
     private bool Send(string sid, JsonObject? ev)
     {
@@ -584,17 +584,17 @@ public sealed class Watcher
         }
 
         var res = _submit(ev);
-        var ok = Py.Truthy(res["ok"]);
-        var duplicate = Py.Truthy(res["duplicate"]);
+        var ok = JsonRead.Truthy(res["ok"]);
+        var duplicate = JsonRead.Truthy(res["duplicate"]);
         if (ok && !duplicate)
         {
-            var project = Path.GetFileName(Path.TrimEndingDirectorySeparator(Py.Str(res["project"])));
-            _log($"agentation: {Py.Str(ev["key"])} → {project}/{Py.Str(res["task"])}");
+            var project = Path.GetFileName(Path.TrimEndingDirectorySeparator(JsonRead.Str(res["project"])));
+            _log($"agentation: {JsonRead.Str(ev["key"])} → {project}/{JsonRead.Str(res["task"])}");
         }
         else if (!ok && _unmatched.Add(sid))
         {
             var page = Session(sid)["url"];
-            _log($"agentation: {(Py.Truthy(page) ? Py.Str(page) : sid)}: {Py.Str(res["error"])}; the annotation waits");
+            _log($"agentation: {(JsonRead.Truthy(page) ? JsonRead.Str(page) : sid)}: {JsonRead.Str(res["error"])}; the annotation waits");
         }
 
         return ok && !duplicate;

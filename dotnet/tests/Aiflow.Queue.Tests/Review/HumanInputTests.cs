@@ -18,7 +18,7 @@ public sealed class HumanInputTests
     private List<JsonObject> Open(string? floor = null, JsonObject? task = null, InputSeen? seen = null) =>
         ReviewTexts.HumanInput(Input, floor, task, "review-bot", seen);
 
-    private List<string> OpenTexts() => [.. Open().Select(i => Py.Str(i["text"]))];
+    private List<string> OpenTexts() => [.. Open().Select(i => JsonRead.Str(i["text"]))];
 
     private void Comment(int minute, string body, string login = "boss", string? association = "OWNER") => _comments.Add(new JsonObject
     {
@@ -116,7 +116,7 @@ public sealed class HumanInputTests
         Comment(2, ReviewTexts.ReplyMarker + "\nanswered here", "worker"); // a PR comment does not answer a thread
         var item = Assert.Single(Open());
         Assert.Equal(("boss", "why so?", 5L, "src/a.py", 3L),
-            (Py.Str(item["author"]), Py.Str(item["text"]), Py.Int(item["comment_id"]), Py.Str(item["file"]), Py.Int(item["line"])));
+            (JsonRead.Str(item["author"]), JsonRead.Str(item["text"]), JsonRead.Int(item["comment_id"]), JsonRead.Str(item["file"]), JsonRead.Int(item["line"])));
         Thread(6, 5, 3, ReviewTexts.ReplyMarker + "\nbecause", "worker");
         Assert.Empty(Open());
         Thread(7, 5, 4, "still no");
@@ -135,7 +135,7 @@ public sealed class HumanInputTests
         Thread(6, 5, 2, "it is on purpose");
         Thread(7, 5, 3, ReviewTexts.ReviewMarker + "\nNot accepted: no", "review-bot", null); // neither input nor an answer
         var item = Assert.Single(Open());
-        Assert.Equal(("it is on purpose", 5L), (Py.Str(item["text"]), Py.Int(item["comment_id"])));
+        Assert.Equal(("it is on purpose", 5L), (JsonRead.Str(item["text"]), JsonRead.Int(item["comment_id"])));
     }
 
     [Fact]
@@ -174,7 +174,7 @@ public sealed class HumanInputTests
         Thread(7, 5, 3, "not read");
         _states[5] = ("T5", true);
         var read = new HashSet<long> { 5, 6 };
-        Assert.Equal("not read", Py.Str(Assert.Single(Open(seen: new InputSeen(0, new HashSet<long> { 5 }, read)))["text"]));
+        Assert.Equal("not read", JsonRead.Str(Assert.Single(Open(seen: new InputSeen(0, new HashSet<long> { 5 }, read)))["text"]));
         Assert.Empty(Open(seen: new InputSeen(0, new HashSet<long>(), read))); // a person resolved it
         Assert.Equal([5L], ReviewTexts.ThreadsWithNewInput(Input, read, "review-bot"));
     }
@@ -182,7 +182,7 @@ public sealed class HumanInputTests
     [Fact]
     public void AmendmentAboveTheApprovalIsListedOnce()
     {
-        var task = (JsonObject)PyJson.Parse("""
+        var task = (JsonObject)AiflowJson.Parse("""
             {"amendments": [
               {"n": 1, "text": "covered", "at": "2026-12-13T09:00:00Z"},
               {"n": 2, "text": "from a comment", "at": "2026-12-13T10:02:00Z"},
@@ -195,7 +195,7 @@ public sealed class HumanInputTests
         Comment(4, $"{ReviewTexts.HumanMarker}\n{Amendments.Marker(4)}\nwith a copy");
         var seen = new InputSeen(1, new HashSet<long>(), new HashSet<long>());
         Assert.Equal(["from a comment", "with a copy", "without a copy"],
-            Open(task: task, seen: seen).Select(i => Py.Str(i["text"]).Split('\n')[^1]));
+            Open(task: task, seen: seen).Select(i => JsonRead.Str(i["text"]).Split('\n')[^1]));
         Assert.Equal(2, Open(task: task).Count); // without an approval the amendments are not checked
         Assert.Equal(5, ReviewTexts.LastAmendment(task));
     }

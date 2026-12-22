@@ -17,21 +17,21 @@ public static class Status
         void Print(string line) => output.Append(line).Append('\n');
 
         var p = state["paused"] as JsonObject;
-        var head = $"aiflow · {Py.Str(state["repo"])} · " + Lang.L("база ", "base ") + Py.Str(state["base"]);
-        if (Py.Truthy(p))
+        var head = $"aiflow · {JsonRead.Str(state["repo"])} · " + Lang.L("база ", "base ") + JsonRead.Str(state["base"]);
+        if (JsonRead.Truthy(p))
         {
-            var reasons = Py.Truthy(p!["reasons"]) ? (p["reasons"] as JsonArray ?? []).Select(Py.Str) : [Py.Str(p["reason"])];
+            var reasons = JsonRead.Truthy(p!["reasons"]) ? (p["reasons"] as JsonArray ?? []).Select(JsonRead.Str) : [JsonRead.Str(p["reason"])];
             head += Lang.L(" · ПАУЗА", " · PAUSED") + $" ({string.Join(", ", reasons)})";
         }
 
         if (state["review_hold"] is JsonObject hold && hold.Count > 0)
         {
             // its own reason: a red branch or failed runners, not always "the branch is red"
-            var what = Py.Truthy(hold["title"]) ? Py.Str(hold["title"]) : Lang.L("базовая ветка красная", "base branch is red");
+            var what = JsonRead.Truthy(hold["title"]) ? JsonRead.Str(hold["title"]) : Lang.L("базовая ветка красная", "base branch is red");
             head += " · " + what + Lang.L(": ревью и мерж ждут", ": review and merge wait");
         }
 
-        head += Py.Truthy(state["monitor_pid"]) ? string.Empty : Lang.L(" · монитор не запущен", " · monitor is not running");
+        head += JsonRead.Truthy(state["monitor_pid"]) ? string.Empty : Lang.L(" · монитор не запущен", " · monitor is not running");
         Print(head);
         var tasks = (state["tasks"] as JsonArray ?? []).OfType<JsonObject>().ToList();
         if (tasks.Count == 0)
@@ -61,33 +61,33 @@ public static class Status
         }
 
         var co = state["coordinator"] as JsonObject ?? [];
-        if (Py.Truthy(co["tokens"]))
+        if (JsonRead.Truthy(co["tokens"]))
         {
-            var tokens = Formats.Tokens(Py.Int(co["tokens"]) ?? 0);
+            var tokens = Formats.Tokens(JsonRead.Int(co["tokens"]) ?? 0);
             var hit = Formats.Hit(co["usage"] as JsonObject);
             Print(Lang.L($"Координатор: {tokens} токенов", $"Coordinator: {tokens} tokens")
                 + Lang.L($", кэш {hit}", $", cache hit {hit}")
-                + (Py.Truthy(co["cost"]) ? $", ${Money(co["cost"])}" : string.Empty));
+                + (JsonRead.Truthy(co["cost"]) ? $", ${Money(co["cost"])}" : string.Empty));
         }
 
-        if (Py.Truthy(state["cost"]))
+        if (JsonRead.Truthy(state["cost"]))
         {
             var cost = Money(state["cost"]);
             var unpriced = state["unpriced"] as JsonArray ?? [];
             Print(Lang.L($"Всего по проекту: ${cost} по ценам API", $"Project total: ${cost} at API prices")
-                + (unpriced.Count > 0 ? Lang.L(" (без цены: ", " (no price: ") + string.Join(", ", unpriced.Select(Py.Str)) + ")" : string.Empty));
+                + (unpriced.Count > 0 ? Lang.L(" (без цены: ", " (no price: ") + string.Join(", ", unpriced.Select(JsonRead.Str)) + ")" : string.Empty));
         }
 
-        var waiting = tasks.Where(t => Py.Truthy(t["needs"])).ToList();
+        var waiting = tasks.Where(t => JsonRead.Truthy(t["needs"])).ToList();
         if (waiting.Count > 0)
         {
             Print(Lang.L("\nЖдут вас:", "\nWaiting for you:"));
             foreach (var t in waiting)
             {
-                Print($"  {Py.Str(t["id"])}: {Py.Str(t["needs"])}" + (Py.Truthy(t["pr_url"]) ? $" — {Py.Str(t["pr_url"])}" : string.Empty));
-                if (Py.Truthy(t["action"]))
+                Print($"  {JsonRead.Str(t["id"])}: {JsonRead.Str(t["needs"])}" + (JsonRead.Truthy(t["pr_url"]) ? $" — {JsonRead.Str(t["pr_url"])}" : string.Empty));
+                if (JsonRead.Truthy(t["action"]))
                 {
-                    Print(Lang.L("    что сделать: ", "    what to do: ") + Py.Str(t["action"]));
+                    Print(Lang.L("    что сделать: ", "    what to do: ") + JsonRead.Str(t["action"]));
                 }
             }
         }
@@ -99,36 +99,36 @@ public static class Status
     {
         var s = t["session"] as JsonObject;
         var session = "—";
-        if (Py.Truthy(s))
+        if (JsonRead.Truthy(s))
         {
-            session = $"{Py.Str(s!["role"])} {Py.Str(s["id"])} {(Py.Truthy(s["state"]) ? Py.Str(s["state"]) : string.Empty)}".Trim();
-            if (Py.Truthy(t["active_at"]))
+            session = $"{JsonRead.Str(s!["role"])} {JsonRead.Str(s["id"])} {(JsonRead.Truthy(s["state"]) ? JsonRead.Str(s["state"]) : string.Empty)}".Trim();
+            if (JsonRead.Truthy(t["active_at"]))
             {
-                var at = Formats.When(Py.Str(t["active_at"]), clock);
+                var at = Formats.When(JsonRead.Str(t["active_at"]), clock);
                 session += Lang.L($", работа в {at}", $", active at {at}");
             }
         }
 
-        var cycles = (t["cycles"] as JsonObject ?? []).Sum(x => Py.Int(x.Value) ?? 0);
+        var cycles = (t["cycles"] as JsonObject ?? []).Sum(x => JsonRead.Int(x.Value) ?? 0);
         return
         [
-            Py.Str(t["id"]),
-            Py.Str(t["label"]) + (Py.Truthy(t["review_lock"]) ? " 🔒" : string.Empty)
-                + (Py.Truthy(t["activity"]) && Py.AsString(t["state"]) == "in_review" ? $" · {Py.Str(t["activity"])}" : string.Empty),
-            Py.Truthy(t["pr"]) ? $"#{Py.Str(t["pr"])}" : "—",
-            Py.Truthy(t["rounds"]) ? $"{Py.Str(t["rounds"])}/{Py.Str(t["max_rounds"])}" : "—",
-            Formats.Tokens(Py.Int(t["tokens"]) ?? 0),
+            JsonRead.Str(t["id"]),
+            JsonRead.Str(t["label"]) + (JsonRead.Truthy(t["review_lock"]) ? " 🔒" : string.Empty)
+                + (JsonRead.Truthy(t["activity"]) && JsonRead.AsString(t["state"]) == "in_review" ? $" · {JsonRead.Str(t["activity"])}" : string.Empty),
+            JsonRead.Truthy(t["pr"]) ? $"#{JsonRead.Str(t["pr"])}" : "—",
+            JsonRead.Truthy(t["rounds"]) ? $"{JsonRead.Str(t["rounds"])}/{JsonRead.Str(t["max_rounds"])}" : "—",
+            Formats.Tokens(JsonRead.Int(t["tokens"]) ?? 0),
             Formats.Hit(t["usage"] as JsonObject),
             cycles != 0 ? cycles.ToString(System.Globalization.CultureInfo.InvariantCulture) : "—",
-            Py.Truthy(t["cost"]) ? $"${Money(t["cost"])}" : "—",
-            Formats.When(Py.AsString(t["created_at"]), clock),
-            Formats.When(Py.AsString(t["updated_at"]), clock),
+            JsonRead.Truthy(t["cost"]) ? $"${Money(t["cost"])}" : "—",
+            Formats.When(JsonRead.AsString(t["created_at"]), clock),
+            Formats.When(JsonRead.AsString(t["updated_at"]), clock),
             session,
         ];
     }
 
     // f"{x:.2f}"
-    private static string Money(JsonNode? x) => Py.Fixed(Py.Float(x) ?? 0, 2);
+    private static string Money(JsonNode? x) => ExactNumbers.Fixed(JsonRead.Float(x) ?? 0, 2);
 
     // len(): Python counts code points, not UTF-16 units
     private static int Width(string s) => s.EnumerateRunes().Count();

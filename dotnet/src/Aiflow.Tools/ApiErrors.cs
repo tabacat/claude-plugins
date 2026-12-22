@@ -88,24 +88,24 @@ public static partial class ApiErrors
             return null;
         }
 
-        foreach (var line in Enumerable.Reverse(Py.SplitLines(tail)))
+        foreach (var line in Enumerable.Reverse(TextTools.SplitLines(tail)))
         {
-            if (!PyJson.TryParse(line, out var node) || node is not JsonObject obj
-                || Py.AsString(obj["type"]) is not ("user" or "assistant") || Py.Truthy(obj["isSidechain"])
-                || Py.Truthy(obj["isMeta"]))
+            if (!AiflowJson.TryParse(line, out var node) || node is not JsonObject obj
+                || JsonRead.AsString(obj["type"]) is not ("user" or "assistant") || JsonRead.Truthy(obj["isSidechain"])
+                || JsonRead.Truthy(obj["isMeta"]))
             {
                 continue;
             }
 
-            if (Py.AsString(obj["type"]) == "user" || !Py.Truthy(obj["isApiErrorMessage"]))
+            if (JsonRead.AsString(obj["type"]) == "user" || !JsonRead.Truthy(obj["isApiErrorMessage"]))
             {
                 return null;  // a new message came after the error, or the turn did not end in an error
             }
 
             var parts = (obj["message"] as JsonObject)?["content"];
-            var text = Py.AsString(parts) ?? string.Join(" ", (parts as JsonArray ?? []).OfType<JsonObject>()
-                .Select(b => Py.Truthy(b["text"]) ? Py.Str(b["text"]) : string.Empty));
-            var at = Time.ParseIso(Py.AsString(obj["timestamp"])) ?? Time.Now(clock);
+            var text = JsonRead.AsString(parts) ?? string.Join(" ", (parts as JsonArray ?? []).OfType<JsonObject>()
+                .Select(b => JsonRead.Truthy(b["text"]) ? JsonRead.Str(b["text"]) : string.Empty));
+            var at = Time.ParseIso(JsonRead.AsString(obj["timestamp"])) ?? Time.Now(clock);
             return new JsonObject
             {
                 ["error"] = obj["error"]?.DeepClone(),
@@ -129,8 +129,8 @@ public static partial class ApiErrors
             return null;
         }
 
-        var text = Py.Str(hit["text"]);
-        var at = Py.Str(hit["at"]);
+        var text = JsonRead.Str(hit["text"]);
+        var at = JsonRead.Str(hit["at"]);
         return new LimitHit(text, at, ResetTime(text, Time.ParseIso(at)!.Value));
     }
 
@@ -145,8 +145,8 @@ public static partial class ApiErrors
             return null;
         }
 
-        var text = Py.Str(hit["text"]);
-        if (TransientKinds.Contains(Py.AsString(hit["error"])) || Status(hit["status"]) >= 500 || Transient().IsMatch(text))
+        var text = JsonRead.Str(hit["text"]);
+        if (TransientKinds.Contains(JsonRead.AsString(hit["error"])) || Status(hit["status"]) >= 500 || Transient().IsMatch(text))
         {
             return new JsonObject { ["text"] = text, ["at"] = hit["at"]?.DeepClone() };
         }
@@ -156,14 +156,14 @@ public static partial class ApiErrors
 
     // hit["error"] == "rate_limit" or hit["status"] == 429
     private static bool IsLimit(JsonObject hit) =>
-        Py.AsString(hit["error"]) == "rate_limit"
+        JsonRead.AsString(hit["error"]) == "rate_limit"
         || (hit["status"] is JsonValue v && v.GetValueKind() == JsonValueKind.Number
-            && double.Parse(PyJson.NumberText(v), CultureInfo.InvariantCulture) == 429);
+            && double.Parse(AiflowJson.NumberText(v), CultureInfo.InvariantCulture) == 429);
 
     // int(status) if str(status or "").isdigit() else 0
     private static long Status(JsonNode? status)
     {
-        var s = Py.Truthy(status) ? Py.Str(status) : string.Empty;
+        var s = JsonRead.Truthy(status) ? JsonRead.Str(status) : string.Empty;
         if (s.Length == 0 || !s.All(char.IsAsciiDigit))
         {
             return 0;

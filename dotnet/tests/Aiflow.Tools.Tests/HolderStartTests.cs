@@ -61,10 +61,10 @@ public sealed class HolderStartTests : IDisposable
         Assert.Single(_agent.Turns);
         Assert.Empty(_agent.Channel);
         Assert.Equal([("one", "queue"), ("two", "panel"), ("three", "queue")], Pending(sid));
-        Assert.Equal(HostedSessions.Running, Py.AsString(Record(sid)["status"]));
+        Assert.Equal(HostedSessions.Running, JsonRead.AsString(Record(sid)["status"]));
 
         _agent.Finish(sid);
-        Assert.Contains(HostedSessions.Events(sid), e => Py.AsString(e["text"]) == "one\n\ntwo\n\nthree");
+        Assert.Contains(HostedSessions.Events(sid), e => JsonRead.AsString(e["text"]) == "one\n\ntwo\n\nthree");
         Assert.Empty(Pending(sid));
     }
 
@@ -81,10 +81,10 @@ public sealed class HolderStartTests : IDisposable
         Assert.Equal((sid, string.Empty), _cli.Continue(sid));
         Assert.Equal((sid, string.Empty), _cli.Continue(sid));
         Assert.Equal(2, _agent.Turns.Count);
-        Assert.Equal(HostedSessions.Idle, Py.AsString(Record(sid)["status"]));
+        Assert.Equal(HostedSessions.Idle, JsonRead.AsString(Record(sid)["status"]));
         _cli.Send(sid, "more", "panel");
         Assert.Equal(2, _agent.Turns.Count);
-        Assert.Equal(HostedSessions.Running, Py.AsString(Record(sid)["status"]));
+        Assert.Equal(HostedSessions.Running, JsonRead.AsString(Record(sid)["status"]));
     }
 
     [Theory]
@@ -93,7 +93,7 @@ public sealed class HolderStartTests : IDisposable
     public void A_start_that_died_or_is_too_old_gives_way_to_a_new_one_with_its_messages(bool died)
     {
         var sid = Opening();
-        var first = Py.Str(Record(sid)["starting"]!["id"]);
+        var first = JsonRead.Str(Record(sid)["starting"]!["id"]);
         if (died)
         {
             _agent.Live.Clear();
@@ -107,8 +107,8 @@ public sealed class HolderStartTests : IDisposable
 
         Assert.Equal(2, _agent.Turns.Count);
         Assert.Equal([("one", "queue"), ("two", "panel")], Pending(sid));
-        Assert.NotEqual(first, Py.Str(Record(sid)["starting"]!["id"]));
-        Assert.Contains(Py.Str(Record(sid)["starting"]!["id"]), ((JsonArray)_agent.Turns[^1]["argv"]!).Select(a => Py.Str(a)));
+        Assert.NotEqual(first, JsonRead.Str(Record(sid)["starting"]!["id"]));
+        Assert.Contains(JsonRead.Str(Record(sid)["starting"]!["id"]), ((JsonArray)_agent.Turns[^1]["argv"]!).Select(a => JsonRead.Str(a)));
     }
 
     [Fact]
@@ -121,8 +121,8 @@ public sealed class HolderStartTests : IDisposable
             r["starting"]!["pid"] = 999_999;
         });
 
-        Assert.Equal("blocked", Py.AsString(_cli.Sessions()[sid]["state"]));
-        Assert.Equal(HostedSessions.Failed, Py.AsString(Record(sid)["status"]));
+        Assert.Equal("blocked", JsonRead.AsString(_cli.Sessions()[sid]["state"]));
+        Assert.Equal(HostedSessions.Failed, JsonRead.AsString(Record(sid)["status"]));
         Assert.Equal([("one", "queue")], Pending(sid));
         Assert.Null(Record(sid)["starting"]);
     }
@@ -139,14 +139,14 @@ public sealed class HolderStartTests : IDisposable
         Assert.Null(none);
         Assert.NotEmpty(error);
         var record = Record(sid);
-        Assert.Equal((HostedSessions.Failed, error), (Py.AsString(record["status"]), Py.AsString(record["error"])));
+        Assert.Equal((HostedSessions.Failed, error), (JsonRead.AsString(record["status"]), JsonRead.AsString(record["error"])));
         Assert.Null(record["starting"]);
         Assert.Equal([("of another sender", "panel")], Pending(sid));
 
         // the next start delivers it
         (_agent.FailSpawn, _agent.Spawning) = (false, null);
         Assert.Equal((sid, string.Empty), _cli.Continue(sid));
-        Assert.Equal("of another sender", Py.AsString(Assert.Single(_agent.Turns)["prompt"]));
+        Assert.Equal("of another sender", JsonRead.AsString(Assert.Single(_agent.Turns)["prompt"]));
         Assert.Empty(Pending(sid));
     }
 
@@ -163,7 +163,7 @@ public sealed class HolderStartTests : IDisposable
 
         _cli.Send(sid, "new", "queue");
 
-        Assert.Equal("old\n\nnew", Py.AsString(Assert.Single(_agent.Turns)["prompt"]));
+        Assert.Equal("old\n\nnew", JsonRead.AsString(Assert.Single(_agent.Turns)["prompt"]));
         Assert.Empty(Pending(sid));
     }
 
@@ -178,7 +178,7 @@ public sealed class HolderStartTests : IDisposable
         Assert.Equal([pid], _agent.Killed);
         Assert.Null(Record(sid)["starting"]);
         Assert.Empty(Pending(sid));
-        Assert.Equal(HostedSessions.Stopped, Py.AsString(Record(sid)["status"]));
+        Assert.Equal(HostedSessions.Stopped, JsonRead.AsString(Record(sid)["status"]));
     }
 
     [Fact]
@@ -194,7 +194,7 @@ public sealed class HolderStartTests : IDisposable
         Assert.NotEmpty(error);
         Assert.Single(_agent.Killed);
         Assert.Empty(_agent.Live);
-        Assert.Equal(HostedSessions.Stopped, Py.AsString(Record(sid)["status"]));
+        Assert.Equal(HostedSessions.Stopped, JsonRead.AsString(Record(sid)["status"]));
         Assert.Empty(Pending(sid));
     }
 
@@ -243,7 +243,7 @@ public sealed class HolderStartTests : IDisposable
         custom.Turns.Clear();
 
         // the session map does not wait: the next pass looks again
-        Assert.Equal("working", Py.AsString(_cli.Sessions()[crashed]["state"]));
+        Assert.Equal("working", JsonRead.AsString(_cli.Sessions()[crashed]["state"]));
 
         // each waits for its time limit: at once
         var spec = new LaunchSpec { Model = "opencode/other" };
@@ -251,7 +251,7 @@ public sealed class HolderStartTests : IDisposable
             Task.Run(() => _cli.Send(sid, "more", "panel").Output),
             Task.Run(() => _cli.Resume(sid, "more", spec).Output),
             Task.Run(() => _cli.Continue(sid).Output),
-            Task.Run(() => Py.Str(_cli.Window(sid, 100_000).Error)),
+            Task.Run(() => JsonRead.Str(_cli.Window(sid, 100_000).Error)),
             Task.Run(() => custom.Cli.Resume(other, "more", spec).Output),
             Task.Run(() => _cli.Stop(sid) ? "stopped" : "busy"),
             Task.Run(() => custom.Cli.Stop(other) ? "stopped" : "busy"));
@@ -261,7 +261,7 @@ public sealed class HolderStartTests : IDisposable
         Assert.Empty(_agent.Turns);
         Assert.Empty(custom.Turns);
         locks.ForEach(l => l.Release());
-        Assert.Equal("blocked", Py.AsString(_cli.Sessions()[crashed]["state"]));
+        Assert.Equal("blocked", JsonRead.AsString(_cli.Sessions()[crashed]["state"]));
     }
 
     [Fact]
@@ -322,18 +322,18 @@ public sealed class HolderStartTests : IDisposable
         Assert.Equal((sid, string.Empty), cli.Resume(sid, "more", new LaunchSpec()));
 
         Assert.Null(Record(sid)["pid"]);
-        Assert.Equal("working", Py.AsString(cli.Sessions()[sid]["state"]));
+        Assert.Equal("working", JsonRead.AsString(cli.Sessions()[sid]["state"]));
         gate.Release();
 
         long? pid = null;
         var final = HostedTurn.Run(sid, exec: (_, _, _, stdin, _, _) =>
         {
             Assert.Equal("more", stdin);
-            pid = Py.Int(Record(sid)["pid"]);
+            pid = JsonRead.Int(Record(sid)["pid"]);
             return 0;
         });
         Assert.Equal(Environment.ProcessId, pid);
-        Assert.Equal(HostedSessions.Idle, Py.AsString(final!["status"]));
+        Assert.Equal(HostedSessions.Idle, JsonRead.AsString(final!["status"]));
     }
 
     // a CLI whose turns run in agent-host; Preparing runs in a turn before its change of the record
@@ -385,7 +385,7 @@ public sealed class HolderStartTests : IDisposable
             return 0;
         }, waitSeconds: 0, endWaitSeconds: 20);
 
-        Assert.Equal((HostedSessions.Idle, "abc123"), (Py.AsString(final!["status"]), Py.AsString(final["thread_id"])));
+        Assert.Equal((HostedSessions.Idle, "abc123"), (JsonRead.AsString(final!["status"]), JsonRead.AsString(final["thread_id"])));
         Assert.Null(final["turn"]);
     }
 

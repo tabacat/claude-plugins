@@ -39,7 +39,7 @@ public sealed class McpProjects(ServiceClient service, IPanelLinks? links = null
         {
             var store = new Store(root, clock);
             var key = PanelLinks.ProjectKey(store.Root);
-            var name = Path.GetFileName(PyPath.Pure(store.Root));
+            var name = Path.GetFileName(RealPath.Pure(store.Root));
             if (!store.Initialized)
             {
                 continue;
@@ -71,7 +71,7 @@ public sealed class McpProjects(ServiceClient service, IPanelLinks? links = null
             http.DefaultRequestHeaders.Add("X-Aiflow-Token", ServiceClient.PanelToken());
             var bytes = http.GetByteArrayAsync(url.TrimEnd('/') + "/api/state").GetAwaiter().GetResult();
             var text = new UTF8Encoding(false, true).GetString(bytes);
-            var list = (PyJson.Parse(text) as JsonObject ?? throw new InvalidOperationException("not an object"))["projects"] as JsonArray;
+            var list = (AiflowJson.Parse(text) as JsonObject ?? throw new InvalidOperationException("not an object"))["projects"] as JsonArray;
             return [.. (list ?? new JsonArray()).OfType<JsonObject>().Select(p => (JsonObject)p.DeepClone())];
         }
         catch (Exception e) when (e is not OutOfMemoryException)

@@ -30,22 +30,22 @@ public sealed class CodexSessionTests : ProjectCase
         Tick();
 
         var planner = Entry("a", "planner");
-        var sid = Py.Str(planner["id"]);
-        Assert.Equal(("codex", sid), (Py.AsString(planner["tool"]), Py.AsString(planner["session_id"])));
+        var sid = JsonRead.Str(planner["id"]);
+        Assert.Equal(("codex", sid), (JsonRead.AsString(planner["tool"]), JsonRead.AsString(planner["session_id"])));
         Assert.Equal("codex", HostedSessions.ToolOf(sid));
         Assert.Empty(Claude.Launched);
         var turn = Assert.Single(Codex.Turns);
-        Assert.Contains("сделать a", Py.Str(turn["prompt"]));
-        Assert.Contains("aiflow:planner", Py.Str(HostedSessions.Read(sid)!["agent"]));
+        Assert.Contains("сделать a", JsonRead.Str(turn["prompt"]));
+        Assert.Contains("aiflow:planner", JsonRead.Str(HostedSessions.Read(sid)!["agent"]));
 
         EndTurn(sid);
         Report("a", "planner", "delegate", summary: "поручаю");
         Tick();
 
         Assert.Equal("in_progress", State("a"));
-        Assert.Equal("aiflow:worker", Py.Str(LastLaunched["agent"]));
-        Assert.Equal("claude", Py.AsString(Entry("a", "worker")["tool"]));
-        Assert.Equal("codex", Py.AsString(Entry("a", "planner")["tool"]));
+        Assert.Equal("aiflow:worker", JsonRead.Str(LastLaunched["agent"]));
+        Assert.Equal("claude", JsonRead.AsString(Entry("a", "worker")["tool"]));
+        Assert.Equal("codex", JsonRead.AsString(Entry("a", "planner")["tool"]));
     }
 
     [Fact]
@@ -58,8 +58,8 @@ public sealed class CodexSessionTests : ProjectCase
 
         foreach (var (task, role, window) in new[] { ("a", "planner", 300000L), ("live", "worker", 250000L) })
         {
-            var record = HostedSessions.Read(Py.Str(Entry(task, role)["id"]))!;
-            Assert.Equal((window, window, role + "_context"), (Py.Int(record["window"]), Py.Int(record["window_default"]), Py.Str(record["window_setting"])));
+            var record = HostedSessions.Read(JsonRead.Str(Entry(task, role)["id"]))!;
+            Assert.Equal((window, window, role + "_context"), (JsonRead.Int(record["window"]), JsonRead.Int(record["window_default"]), JsonRead.Str(record["window_setting"])));
         }
     }
 
@@ -73,8 +73,8 @@ public sealed class CodexSessionTests : ProjectCase
 
         foreach (var (task, role, window) in new[] { ("a", "planner", 200000L), ("live", "worker", 150000L) })
         {
-            var record = HostedSessions.Read(Py.Str(Entry(task, role)["id"]))!;
-            Assert.Equal((window, window, string.Empty), (Py.Int(record["window"]), Py.Int(record["window_default"]), Py.Str(record["window_setting"])));
+            var record = HostedSessions.Read(JsonRead.Str(Entry(task, role)["id"]))!;
+            Assert.Equal((window, window, string.Empty), (JsonRead.Int(record["window"]), JsonRead.Int(record["window_default"]), JsonRead.Str(record["window_setting"])));
         }
     }
 
@@ -85,13 +85,13 @@ public sealed class CodexSessionTests : ProjectCase
         Add("live", new JsonObject { ["kind"] = "session", ["worker_model"] = "gpt-5.2" });
         Tick();
 
-        var sid = Py.Str(Entry("live", "worker")["id"]);
+        var sid = JsonRead.Str(Entry("live", "worker")["id"]);
         var path = Path.Combine(Store.Root, ".claude", "worktrees", "live");
         Assert.Contains(Codex.Commands, c => c.Contains("worktree") && c[^1] == path);
         var record = HostedSessions.Read(sid)!;
         Assert.Equal((path, "gpt-5.2", "aiflow:session"),
-            (Py.AsString(record["cwd"]), Py.AsString(record["model"]), Py.AsString(record["agent"])));
-        Assert.Contains("aiflow serve live", Py.Str(Codex.Turns[^1]["prompt"]));
+            (JsonRead.AsString(record["cwd"]), JsonRead.AsString(record["model"]), JsonRead.AsString(record["agent"])));
+        Assert.Contains("aiflow serve live", JsonRead.Str(Codex.Turns[^1]["prompt"]));
         Assert.Empty(Claude.Launched);
     }
 
@@ -101,7 +101,7 @@ public sealed class CodexSessionTests : ProjectCase
         SetConfig(new JsonObject { ["worker_tool"] = "codex" });
         Add("live", new JsonObject { ["kind"] = "session" });
         Tick();
-        var sid = Py.Str(Entry("live", "worker")["id"]);
+        var sid = JsonRead.Str(Entry("live", "worker")["id"]);
         EndTurn(sid, 5);
         SetConfig(new JsonObject { ["worker_tool"] = "claude" }); // the entry keeps its CLI
 
@@ -121,10 +121,10 @@ public sealed class CodexSessionTests : ProjectCase
         Assert.Empty(Claude.Resumed);
         Assert.Equal(2, Codex.Turns.Count);
         var turn = Codex.Turns[^1];
-        Assert.Equal((sid, FakeCodex.HolderExe), (Py.AsString(turn["sid"]), Py.Str(((JsonArray)turn["argv"]!)[0])));
-        Assert.Contains("next step of the session", Py.Str(turn["prompt"]));
-        Assert.Equal($"thread-{sid}", Py.AsString(HostedSessions.Read(sid)!["thread_id"])); // the holder resumes it
-        Assert.Equal("codex", Py.AsString(Entry("live", "worker")["tool"]));
+        Assert.Equal((sid, FakeCodex.HolderExe), (JsonRead.AsString(turn["sid"]), JsonRead.Str(((JsonArray)turn["argv"]!)[0])));
+        Assert.Contains("next step of the session", JsonRead.Str(turn["prompt"]));
+        Assert.Equal($"thread-{sid}", JsonRead.AsString(HostedSessions.Read(sid)!["thread_id"])); // the holder resumes it
+        Assert.Equal("codex", JsonRead.AsString(Entry("live", "worker")["tool"]));
     }
 
     [Fact]
@@ -133,9 +133,9 @@ public sealed class CodexSessionTests : ProjectCase
         SetConfig(new JsonObject { ["worker_tool"] = "codex" });
         Add("live", new JsonObject { ["kind"] = "session" });
         Tick();
-        var sid = Py.Str(Entry("live", "worker")["id"]);
+        var sid = JsonRead.Str(Entry("live", "worker")["id"]);
         EndTurn(sid, 5);
-        PyJson.Write(HostedSessions.ViewMarker(sid), new JsonObject { ["pid"] = 4242 });
+        AiflowJson.Write(HostedSessions.ViewMarker(sid), new JsonObject { ["pid"] = 4242 });
         Codex.Live.Add(4242);
 
         Patch("live", new JsonObject
@@ -153,17 +153,17 @@ public sealed class CodexSessionTests : ProjectCase
         SetConfig(new JsonObject { ["worker_tool"] = "codex" });
         Add("a");
         Tick();
-        Assert.Equal("aiflow:planner", Py.Str(LastLaunched["agent"]));
+        Assert.Equal("aiflow:planner", JsonRead.Str(LastLaunched["agent"]));
         Assert.Empty(Codex.Turns);
 
-        Claude.FinishTurn(Py.Str(Entry("a", "planner")["id"]), "done");
+        Claude.FinishTurn(JsonRead.Str(Entry("a", "planner")["id"]), "done");
         Report("a", "planner", "delegate", summary: "поручаю");
         Tick();
 
         var worker = Entry("a", "worker");
-        Assert.Equal("codex", Py.AsString(worker["tool"]));
+        Assert.Equal("codex", JsonRead.AsString(worker["tool"]));
         Assert.Single(Claude.Launched);
-        Assert.Contains("aiflow:worker", Py.Str(HostedSessions.Read(Py.Str(worker["id"]))!["agent"]));
+        Assert.Contains("aiflow:worker", JsonRead.Str(HostedSessions.Read(JsonRead.Str(worker["id"]))!["agent"]));
     }
 
     [Fact]
@@ -173,9 +173,9 @@ public sealed class CodexSessionTests : ProjectCase
         Add("a");
         Tick();
 
-        var sid = Py.Str(Entry("a", "planner")["id"]);
+        var sid = JsonRead.Str(Entry("a", "planner")["id"]);
         Assert.Null(HostedSessions.Read(sid)!["model"]);
-        Assert.DoesNotContain((JsonArray)Codex.Turns[^1]["argv"]!, a => Py.Str(a).StartsWith("model=", StringComparison.Ordinal));
+        Assert.DoesNotContain((JsonArray)Codex.Turns[^1]["argv"]!, a => JsonRead.Str(a).StartsWith("model=", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -184,7 +184,7 @@ public sealed class CodexSessionTests : ProjectCase
         SetConfig(new JsonObject { ["planner_tool"] = "codex" });
         Add("a");
         Tick();
-        var sid = Py.Str(Entry("a", "planner")["id"]);
+        var sid = JsonRead.Str(Entry("a", "planner")["id"]);
         EndTurn(sid);
         Report("a", "planner", "blocked", summary: "нет доступа к базе");
         Tick();
@@ -226,8 +226,8 @@ public sealed class CodexSessionTests : ProjectCase
         SetConfig(new JsonObject { ["worker_tool"] = "codex" });
         Add("live", new JsonObject { ["kind"] = "session" });
         Tick();
-        var sid = Py.Str(Entry("live", "worker")["id"]);
-        HostedSessions.Append(sid, PyJson.Line(new JsonObject
+        var sid = JsonRead.Str(Entry("live", "worker")["id"]);
+        HostedSessions.Append(sid, AiflowJson.Line(new JsonObject
         {
             ["v"] = 1,
             ["seq"] = 1,
@@ -241,7 +241,7 @@ public sealed class CodexSessionTests : ProjectCase
 
         var live = new SessionClis([Claude, Codex.Cli]).Sessions();
 
-        Assert.Equal("blocked", Py.AsString(live[sid]["state"]));
-        Assert.Contains("почти готово", Py.Str(live[sid]["error"]));
+        Assert.Equal("blocked", JsonRead.AsString(live[sid]["state"]));
+        Assert.Contains("почти готово", JsonRead.Str(live[sid]["error"]));
     }
 }

@@ -51,7 +51,7 @@ public static partial class Reviewer
 
         foreach (var chunk in candidates)
         {
-            if (PyJson.TryParse(chunk, out var data) && data is JsonObject obj)
+            if (AiflowJson.TryParse(chunk, out var data) && data is JsonObject obj)
             {
                 return obj;
             }
@@ -94,7 +94,7 @@ public static partial class Reviewer
             text = text[(first + 3)..];
         }
 
-        return text.Trim(PyWhitespace) + "\n";
+        return text.Trim(Whitespace) + "\n";
     }
 
     // the file of the base branch on the remote; null: there is none (or it is empty), or git gives no answer
@@ -108,7 +108,7 @@ public static partial class Reviewer
         try
         {
             var shown = r.Run(["git", "show", $"origin/{baseBranch}:{path}"], r.PlainEnv, check: false, timeout: 30);
-            return shown.ExitCode == 0 && shown.Stdout.Trim(PyWhitespace).Length > 0 ? shown.Stdout : null;
+            return shown.ExitCode == 0 && shown.Stdout.Trim(Whitespace).Length > 0 ? shown.Stdout : null;
         }
         catch (Exception e) when (e is IOException or RunTimeoutException or System.ComponentModel.Win32Exception)
         {
@@ -140,7 +140,7 @@ public static partial class Reviewer
         var agent = $"aiflow-{name}";
         var prompt = Path.Combine(tmp, $"{agent}.md");
         var instructions = ReviewerPrompt(r, baseBranch, name, templates);
-        File.WriteAllText(prompt, PyJson.TextMode(instructions), new System.Text.UTF8Encoding(false));
+        File.WriteAllText(prompt, AiflowJson.TextMode(instructions), new System.Text.UTF8Encoding(false));
         r.PlainEnv.TryGetValue(OpencodeCli.ConfigVariable, out var userCfg);
         JsonObject cfg;
         try
@@ -153,7 +153,7 @@ public static partial class Reviewer
         }
 
         var path = Path.Combine(tmp, "opencode.json");
-        File.WriteAllText(path, PyJson.TextMode(PyJson.Indented(cfg, 1)), new System.Text.UTF8Encoding(false));
+        File.WriteAllText(path, AiflowJson.TextMode(AiflowJson.Indented(cfg, 1)), new System.Text.UTF8Encoding(false));
         var (env, _) = GhAccount.Env(["gh"], r.Cwd, r.PlainEnv, token);
         var output = new Dictionary<string, string>(env ?? r.PlainEnv, StringComparer.OrdinalIgnoreCase)
         {
@@ -170,7 +170,7 @@ public static partial class Reviewer
         foreach (var ev in events)
         {
             var part = ev["part"] as JsonObject;
-            if (Py.AsString(ev["type"]) != "step_finish" || part?["tokens"] is not JsonObject t)
+            if (JsonRead.AsString(ev["type"]) != "step_finish" || part?["tokens"] is not JsonObject t)
             {
                 continue;
             }
@@ -210,18 +210,18 @@ public static partial class Reviewer
         for (var i = events.Count - 1; i >= 0; i--)
         {
             var ev = events[i];
-            if (Py.AsString(ev["type"]) != "error")
+            if (JsonRead.AsString(ev["type"]) != "error")
             {
                 continue;
             }
 
             // opencode 1: {"name", "data": {"message"}}; opencode 2: {"type", "message"}
-            var e = Py.Or(ev["error"], null) as JsonObject;
-            var data = Py.Or(e?["data"], null) as JsonObject;
-            var msg = Py.Or(Py.Or(data?["message"], e?["message"]), e?["name"]);
-            if (Py.Truthy(msg))
+            var e = JsonRead.Or(ev["error"], null) as JsonObject;
+            var data = JsonRead.Or(e?["data"], null) as JsonObject;
+            var msg = JsonRead.Or(JsonRead.Or(data?["message"], e?["message"]), e?["name"]);
+            if (JsonRead.Truthy(msg))
             {
-                var text = Py.Str(msg);
+                var text = JsonRead.Str(msg);
                 return Lang.L($"opencode сообщил об ошибке: {text}", $"opencode reported an error: {text}");
             }
         }
@@ -257,9 +257,9 @@ public static partial class Reviewer
             output = string.Empty;
         }
 
-        var known = Py.SplitLines(ReviewerProcess.Ansi().Replace(output, string.Empty))
-            .Where(x => x.Contains('/', StringComparison.Ordinal) && !x.Trim(PyWhitespace).Contains(' ', StringComparison.Ordinal))
-            .Select(x => x.Trim(PyWhitespace))
+        var known = TextTools.SplitLines(ReviewerProcess.Ansi().Replace(output, string.Empty))
+            .Where(x => x.Contains('/', StringComparison.Ordinal) && !x.Trim(Whitespace).Contains(' ', StringComparison.Ordinal))
+            .Select(x => x.Trim(Whitespace))
             .ToList();
         return Models.UnknownModelNote(model, known);
     }
@@ -270,14 +270,14 @@ public static partial class Reviewer
         var texts = new List<string>();
         foreach (var ev in events)
         {
-            var type = Py.AsString(ev["type"]);
+            var type = JsonRead.AsString(ev["type"]);
             if (type == "tool_use")
             {
                 texts.Clear();
             }
-            else if (type == "text" && ev["part"] is JsonObject part && Py.Truthy(part["text"]))
+            else if (type == "text" && ev["part"] is JsonObject part && JsonRead.Truthy(part["text"]))
             {
-                texts.Add(Py.Str(part["text"]));
+                texts.Add(JsonRead.Str(part["text"]));
             }
         }
 
@@ -287,25 +287,25 @@ public static partial class Reviewer
     /// <summary><c>tool_note</c>: a short label of what the reviewer does, for the panel.</summary>
     public static string ToolNote(JsonObject? part)
     {
-        var tool = Py.Truthy(part?["tool"]) ? Py.Str(part!["tool"]) : string.Empty;
-        var args = Py.Or((Py.Or(part?["state"], null) as JsonObject)?["input"], null) as JsonObject;
-        var path = Py.Or(Py.Or(args?["filePath"], args?["file_path"]), args?["path"]); // Claude Code: file_path, opencode 2: path
-        if (tool == "read" && Py.Truthy(path))
+        var tool = JsonRead.Truthy(part?["tool"]) ? JsonRead.Str(part!["tool"]) : string.Empty;
+        var args = JsonRead.Or((JsonRead.Or(part?["state"], null) as JsonObject)?["input"], null) as JsonObject;
+        var path = JsonRead.Or(JsonRead.Or(args?["filePath"], args?["file_path"]), args?["path"]); // Claude Code: file_path, opencode 2: path
+        if (tool == "read" && JsonRead.Truthy(path))
         {
             // the file name with either separator: a Windows path on Linux is not split on the backslash otherwise
-            var name = Py.Str(path).TrimEnd('\\', '/').Split('\\', '/')[^1];
+            var name = JsonRead.Str(path).TrimEnd('\\', '/').Split('\\', '/')[^1];
             return Lang.L("читает ", "reads ") + name;
         }
 
-        if (tool == "bash" && Py.Truthy(args?["command"]))
+        if (tool == "bash" && JsonRead.Truthy(args?["command"]))
         {
-            var command = string.Join(' ', Py.Str(args!["command"]).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            var command = string.Join(' ', JsonRead.Str(args!["command"]).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
             return Lang.L("выполняет ", "runs ") + Head(command, 48);
         }
 
-        if (tool is "grep" or "glob" && Py.Truthy(args?["pattern"]))
+        if (tool is "grep" or "glob" && JsonRead.Truthy(args?["pattern"]))
         {
-            return Lang.L("ищет ", "searches ") + Head(Py.Str(args!["pattern"]), 40);
+            return Lang.L("ищет ", "searches ") + Head(JsonRead.Str(args!["pattern"]), 40);
         }
 
         return tool.Length > 0 ? tool : Lang.L("думает", "thinking");
@@ -322,13 +322,13 @@ public static partial class Reviewer
             return;
         }
 
-        var path = Path.Combine(Store.StateDir(root), Py.Str(task["id"]), "reviewer.json");
+        var path = Path.Combine(Store.StateDir(root), JsonRead.Str(task["id"]), "reviewer.json");
         try
         {
-            var data = PyJson.Read(path) as JsonObject;
+            var data = AiflowJson.Read(path) as JsonObject;
             var runs = data?["runs"] is JsonArray list ? list.Select(x => x?.DeepClone()).ToList() : [];
             runs.Add(entry);
-            PyJson.Write(path, new JsonObject { ["runs"] = new JsonArray([.. Py.Last(runs, 200)]) });
+            AiflowJson.Write(path, new JsonObject { ["runs"] = new JsonArray([.. TextTools.Last(runs, 200)]) });
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -353,7 +353,7 @@ public static partial class Reviewer
         if (key == "comments")
         {
             if (ListAliases.Any(k => result[k] is JsonObject { Count: > 0 }
-                || Py.AsString(result[k])?.Trim(PyWhitespace).Length > 0))
+                || JsonRead.AsString(result[k])?.Trim(Whitespace).Length > 0))
             {
                 return null;
             }
@@ -390,11 +390,11 @@ public static partial class Reviewer
         foreach (var item in (JsonArray)result[key]!)
         {
             var c = item?.DeepClone();
-            if (c is JsonObject finding && (Py.AsString(finding["text"]) ?? string.Empty).Trim(PyWhitespace).Length == 0)
+            if (c is JsonObject finding && (JsonRead.AsString(finding["text"]) ?? string.Empty).Trim(Whitespace).Length == 0)
             {
                 var alt = TextAliases
-                    .Select(k => Py.AsString(finding[k]))
-                    .FirstOrDefault(s => s is not null && s.Trim(PyWhitespace).Length > 0)?.Trim(PyWhitespace) ?? string.Empty;
+                    .Select(k => JsonRead.AsString(finding[k]))
+                    .FirstOrDefault(s => s is not null && s.Trim(Whitespace).Length > 0)?.Trim(Whitespace) ?? string.Empty;
                 if (alt.Length > 0)
                 {
                     finding["text"] = alt;
@@ -485,7 +485,7 @@ public static partial class Reviewer
         string full;
         try
         {
-            full = PyPath.Resolve(p);
+            full = RealPath.Resolve(p);
             if (OperatingSystem.IsWindows() && full.Contains('~', StringComparison.Ordinal) && Directory.Exists(full))
             {
                 full = LongPath(full);
@@ -496,7 +496,7 @@ public static partial class Reviewer
             full = Path.GetFullPath(p);
         }
 
-        full = PyPath.Pure(full);
+        full = RealPath.Pure(full);
         return OperatingSystem.IsWindows() ? full.ToLowerInvariant() : full;
     }
 
@@ -529,16 +529,16 @@ public static partial class Reviewer
             return here;
         }
 
-        var top = p.Stdout.Trim(PyWhitespace);
-        return p.ExitCode == 0 && top.Length > 0 ? PyPath.Pure(top) : here;
+        var top = p.Stdout.Trim(Whitespace);
+        return p.ExitCode == 0 && top.Length > 0 ? RealPath.Pure(top) : here;
     }
 
     /// <summary><c>find_task</c>: the task of the PR.</summary>
     public static JsonObject? FindTask(string root, long pr) =>
-        new Store(root).Tasks().FirstOrDefault(t => Py.Int(t["pr"]) == pr && t["pr"] is JsonValue v
+        new Store(root).Tasks().FirstOrDefault(t => JsonRead.Int(t["pr"]) == pr && t["pr"] is JsonValue v
             && v.GetValueKind() == JsonValueKind.Number);
 
-    internal static readonly char[] PyWhitespace = [' ', '\t', '\n', '\r', '\v', '\f', '\x1c', '\x1d', '\x1e', '\x1f', '\x85', '\xa0', '\u1680',
+    internal static readonly char[] Whitespace = [' ', '\t', '\n', '\r', '\v', '\f', '\x1c', '\x1d', '\x1e', '\x1f', '\x85', '\xa0', '\u1680',
         '\u2000', '\u2001', '\u2002', '\u2003', '\u2004', '\u2005', '\u2006', '\u2007', '\u2008', '\u2009', '\u200a',
         '\u2028', '\u2029', '\u202f', '\u205f', '\u3000'];
 
@@ -546,21 +546,21 @@ public static partial class Reviewer
 
     internal static string Tail(string s, int n) => s.Length <= n ? s : s[^n..];
 
-    private static long IntOr0(JsonNode? node) => Py.Truthy(node) ? Py.Int(node) ?? 0 : 0;
+    private static long IntOr0(JsonNode? node) => JsonRead.Truthy(node) ? JsonRead.Int(node) ?? 0 : 0;
 
     private static double FloatOr0(JsonNode? node)
     {
-        if (!Py.Truthy(node))
+        if (!JsonRead.Truthy(node))
         {
             return 0;
         }
 
         if (node is JsonValue v && v.GetValueKind() == JsonValueKind.Number)
         {
-            return double.Parse(PyJson.NumberText(v), CultureInfo.InvariantCulture);
+            return double.Parse(AiflowJson.NumberText(v), CultureInfo.InvariantCulture);
         }
 
-        return double.TryParse(Py.Str(node).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : 0;
+        return double.TryParse(JsonRead.Str(node).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : 0;
     }
 
     private static int Count(string text, string part)
