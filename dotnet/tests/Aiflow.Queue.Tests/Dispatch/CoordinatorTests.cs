@@ -19,14 +19,14 @@ public sealed class CoordinatorTests : ProjectCase
         ["startedAt"] = Claude.Sessions.Count,
     };
 
-    private (string Sid, bool Started) Open() => Coordinator.Open(Store, Claude);
+    private (string Sid, bool Started) Open() => Coordinator.Open(Store, Clis);
 
     [Fact]
     public void CoordinatorToolRunsTheChatOnCodexAndAChangeReplacesIt()
     {
         SetConfig(new JsonObject { ["coordinator_tool"] = "codex", ["coordinator_model"] = "gpt-5.2" });
         var codex = new FakeCodex(Store.Root);
-        var clis = new Aiflow.Tools.Sessions.SessionClis(Claude, [codex.Cli]);
+        var clis = new Aiflow.Tools.Sessions.SessionClis([Claude, codex.Cli]);
 
         var (sid, started) = Coordinator.Open(Store, clis);
 
@@ -177,7 +177,7 @@ public sealed class CoordinatorUsageTests : ProjectCase
     [Fact]
     public void UsageOfTheChatIsCounted()
     {
-        var (sid, _) = Coordinator.Open(Store, Claude);
+        var (sid, _) = Coordinator.Open(Store, Clis);
         Transcript(Py.Str(Claude.Sessions[sid]["sessionId"]), 50);
         Add("a", new JsonObject { ["state"] = "merged" });
         Tick();
@@ -203,7 +203,7 @@ public sealed class CoordinatorUsageTests : ProjectCase
             ["cwd"] = Project.Root,
         };
         Transcript("uuid-old", 70);
-        Coordinator.Open(Store, Claude);
+        Coordinator.Open(Store, Clis);
         Tick();
         Assert.Equal(170, Tokens());
         Assert.Equal(170, Py.Int(PanelState()["coordinator"]!["tokens"]));

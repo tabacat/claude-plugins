@@ -20,8 +20,7 @@ public sealed class AgentCliSessionTests : ProjectCase
 
     private FakeAgentCli Agy { get; }
 
-    protected override Dispatcher NewDispatcher() => new(Store, Claude, Gh, Spawners,
-        mergeInspect: (_, _) => new MergeCheck("wait", string.Empty, 0, true), hosted: [Qwen.Cli, Agy.Cli]);
+    protected override SessionClis Clis => new([Claude, Qwen.Cli, Agy.Cli]);
 
     private JsonObject Entry(string tid, string role) => (JsonObject)((JsonArray)Task(tid)["sessions"]![role]!)[^1]!;
 
@@ -155,7 +154,7 @@ public sealed class AgentCliSessionTests : ProjectCase
         Tick();
         Assert.Single(Agy.Live); // the worker's turn still runs
 
-        var result = TaskControl.CancelTasks(Store, ["a"], () => Claude, () => Gh, closePr: false, hosted: [Qwen.Cli, Agy.Cli]);
+        var result = TaskControl.CancelTasks(Store, ["a"], () => Clis, () => Gh, closePr: false);
 
         Assert.Empty(result.Warnings);
         Assert.True(result.FreedSlot); // a live session stopped: the queue may start another task
@@ -169,8 +168,8 @@ public sealed class AgentCliSessionTests : ProjectCase
     {
         var opencode = new FakeAgentCli(CliCatalog.Opencode, Store.Root) { RunTurns = false };
         var cursor = new FakeAgentCli(CliCatalog.Cursor, Store.Root) { RunTurns = false, Tracked = false };
-        var dispatcher = new Dispatcher(Store, Claude, Gh, Spawners,
-            mergeInspect: (_, _) => new MergeCheck("wait", string.Empty, 0, true), hosted: [opencode.Cli, cursor.Cli]);
+        var dispatcher = new Dispatcher(Store, new SessionClis([Claude, opencode.Cli, cursor.Cli]), Gh, Spawners,
+            mergeInspect: (_, _) => new MergeCheck("wait", string.Empty, 0, true));
         SetConfig(new JsonObject { ["planner_tool"] = "opencode", ["worker_tool"] = "cursor" });
         Add("a");
         dispatcher.Tick();
@@ -201,8 +200,8 @@ public sealed class AgentCliSessionTests : ProjectCase
     public void An_amendment_to_a_working_opencode_session_goes_into_it_at_once_and_one_time()
     {
         var opencode = new FakeAgentCli(CliCatalog.Opencode, Store.Root) { RunTurns = false, KeepHolder = true };
-        var dispatcher = new Dispatcher(Store, Claude, Gh, Spawners,
-            mergeInspect: (_, _) => new MergeCheck("wait", string.Empty, 0, true), hosted: [opencode.Cli]);
+        var dispatcher = new Dispatcher(Store, new SessionClis([Claude, opencode.Cli]), Gh, Spawners,
+            mergeInspect: (_, _) => new MergeCheck("wait", string.Empty, 0, true));
         SetConfig(new JsonObject { ["worker_tool"] = "opencode" });
         Add("live", new JsonObject { ["kind"] = "session" });
         dispatcher.Tick();
@@ -220,7 +219,7 @@ public sealed class AgentCliSessionTests : ProjectCase
         Assert.Equal(("send", "queue"), (Py.Str(sent["cmd"]), Py.Str(sent["source"])));
         Assert.Contains("ещё", Py.Str(sent["text"]));
         Assert.Single(opencode.Turns, t => t["launch"] is not null); // no second holder
-        Assert.Equal($"aiflow session-events {sid} --chat", Dispatcher.OpenHint(sid));
+        Assert.Equal($"aiflow session-events {sid} --chat", dispatcher.OpenHint(Entry("live", "worker")));
     }
 
     [Fact]

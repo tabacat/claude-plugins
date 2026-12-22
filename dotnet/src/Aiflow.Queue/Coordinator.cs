@@ -13,7 +13,7 @@ namespace Aiflow.Queue;
 /// </summary>
 public static class Coordinator
 {
-    /// <summary><c>ORCHESTRATOR_NAME</c>: the name of the chat in <c>claude agents</c>.</summary>
+    /// <summary><c>ORCHESTRATOR_NAME</c>: the name of the chat session.</summary>
     public const string Name = "aiflow";
 
     /// <summary>
@@ -36,27 +36,19 @@ public static class Coordinator
 
     /// <summary>
     /// <c>open_orchestrator</c>: the coordinator chat of the project, ready to take tasks: the one already started from
-    /// here or a new one. The chat is known by the mark <c>orchestrator_chat.json</c>, not by its name: Claude Code
-    /// changes the name itself. Returns the short id and whether a new chat was started.
-    /// </summary>
-    public static (string Sid, bool Started) Open(Store store, IClaude claude) =>
-        Open(store, SessionClis.Of(claude, store.Root));
-
-    /// <summary>
-    /// <see cref="Open(Store, IClaude)"/> on the CLI of <c>coordinator_tool</c>: a chat of another CLI is replaced like
-    /// a chat of another model.
+    /// here or a new one, on the CLI of <c>coordinator_tool</c> (a chat of another CLI is replaced like a chat of another
+    /// model). The chat is known by the mark <c>orchestrator_chat.json</c>. Returns the short id and whether a new chat was
+    /// started.
     /// </summary>
     public static (string Sid, bool Started) Open(Store store, SessionClis clis)
     {
         var sessions = clis.Sessions();
         var markPath = Path.Combine(store.Runs, "orchestrator_chat.json");
         var mark = PyJson.Read(markPath) as JsonObject ?? [];
-        var markSession = Py.AsString(Py.Or(mark["session_id"], null));
-        // a hosted chat is known by its short id (its thread id comes with the first turn)
-        var mine = markSession is null
-            ? null
-            : sessions.FirstOrDefault(kv => (Py.AsString(kv.Value["sessionId"]) == markSession || kv.Key == markSession)
-                && Py.AsString(kv.Value["state"]) != "stopped").Key;
+        var markSid = Py.AsString(Py.Or(mark["sid"], null));
+        var mine = markSid is not null && sessions.TryGetValue(markSid, out var chat) && Py.AsString(chat["state"]) != "stopped"
+            ? markSid
+            : null;
         var cfg = store.Config();
         var model = Setting(cfg, "coordinator_model");
         var effort = Setting(cfg, "coordinator_effort");
@@ -67,7 +59,7 @@ public static class Coordinator
         if (mine is not null && Py.Int(mark["rev"]) == Rev && Py.AsString(mark["version"]) == BuildInfo.Version
             && Py.AsString(mark["model"]) == model && Py.AsString(mark["effort"]) == effort && markTool == tool)
         {
-            Usage.TrackCoordinator(store, markSession, mine);
+            Usage.TrackCoordinator(store, clis.Of(mine).SessionId(mine), mine);
             return (mine, false);
         }
 
@@ -88,7 +80,14 @@ public static class Coordinator
             }
         }
 
-        // the old chats stop while the new one starts: each `claude stop` takes almost a second
+        if (markSid is not null && HostedSessions.ToolOf(markSid) is null)
+        {
+            // a chat of an older aiflow: a background session of Claude Code, not in the map
+            Usage.TrackCoordinator(store, Py.AsString(Py.Or(mark["session_id"], null)), markSid);
+            stale.Add(markSid);
+        }
+
+        // the old chats stop while the new one starts
         var stops = stale.Select(x => Task.Run(() => clis.Of(x).Stop(x))).ToArray();
         string? newSid;
         string output;
@@ -115,7 +114,7 @@ public static class Coordinator
         }
         catch (AggregateException)
         {
-            // a chat that could not be stopped stays as it is, as the thread of Python ends with its error
+            // a chat that could not be stopped stays as it is
         }
 
         if (string.IsNullOrEmpty(newSid))
@@ -124,8 +123,7 @@ public static class Coordinator
                 + Dispatcher.Tail(output, 200));
         }
 
-        var sessionId = HostedSessions.ToolOf(newSid) is not null ? newSid
-            : clis.Claude.Agents().TryGetValue(newSid, out var started) ? Py.AsString(started["sessionId"]) : null;
+        var sessionId = clis.Of(newSid).SessionId(newSid);
         var written = new JsonObject
         {
             ["sid"] = newSid,

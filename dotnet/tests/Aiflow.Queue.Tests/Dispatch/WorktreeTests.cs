@@ -78,7 +78,7 @@ public sealed class WorktreeSetupTests : ProjectCase
         // the task started before the setting was on: its worker may be building the project in the worktree right now
         ToReady("a", 5);
         Worktree("a");
-        Claude.Sessions["w-a"]["state"] = "working";
+        Claude.Sessions[WorkerSid("a")]["state"] = "working";
         Tick();
         Tick();
         Assert.Empty(Setups);
@@ -190,11 +190,11 @@ public sealed class WorktreeDropTests : ProjectCase
     [Fact]
     public void WorkingSessionOrRunningReviewHoldsTheWorktree()
     {
-        Finished(more: new JsonObject { ["sessions"] = Sessions("worker", "w-a") });
-        Claude.Sessions["w-a"] = new JsonObject { ["id"] = "w-a", ["state"] = "working", ["name"] = "worker: a" };
+        Finished(more: new JsonObject { ["sessions"] = Sessions("worker", WorkerSid("a")) });
+        Claude.Sessions[WorkerSid("a")] = new JsonObject { ["id"] = WorkerSid("a"), ["state"] = "working", ["name"] = "worker: a" };
         Tick();
         Assert.Empty(Drops);
-        Claude.Sessions["w-a"]["state"] = "done";
+        Claude.Sessions[WorkerSid("a")]["state"] = "done";
         var phase = Path.Combine(Project.Root, ".aiflow", "a", "phase.json");
         PyJson.Write(phase, new JsonObject { ["phase"] = "merge", ["pid"] = Environment.ProcessId, ["at"] = Time.Iso() });
         Tick();
@@ -209,13 +209,13 @@ public sealed class WorktreeDropTests : ProjectCase
     {
         // The planner of a merged task was idle, but its process lived with its folder in the worktree, and so did a
         // fork of its conversation: the removal failed with "file in use" three times
-        var wt = Finished(more: new JsonObject { ["sessions"] = Sessions("planner", "p-a") });
-        Claude.Sessions["p-a"] = new JsonObject { ["id"] = "p-a", ["state"] = "done", ["pid"] = 101, ["cwd"] = Project.Root };
+        var wt = Finished(more: new JsonObject { ["sessions"] = Sessions("planner", FakeClaude.Sid(7)) });
+        Claude.Sessions[FakeClaude.Sid(7)] = new JsonObject { ["id"] = FakeClaude.Sid(7), ["state"] = "done", ["pid"] = 101, ["cwd"] = Project.Root };
         Claude.Sessions["fork"] = new JsonObject { ["id"] = "fork", ["state"] = "done", ["pid"] = 102, ["cwd"] = wt };
         Claude.Sessions["other"] = new JsonObject { ["id"] = "other", ["state"] = "done", ["pid"] = 103, ["cwd"] = Project.Root };
         Claude.Sessions["gone"] = new JsonObject { ["id"] = "gone", ["state"] = "stopped", ["cwd"] = wt };
         Tick();
-        Assert.Equal(["fork", "p-a"], Claude.Stopped.Order(StringComparer.Ordinal)); // another session in the root stays
+        Assert.Equal([FakeClaude.Sid(7), "fork"], Claude.Stopped.Order(StringComparer.Ordinal)); // another session in the root stays
         Assert.Empty(Drops); // the processes are still exiting: the removal goes in the next pass
         Tick();
         Assert.Equal([("a", wt)], Drops);

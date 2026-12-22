@@ -36,8 +36,7 @@ public static partial class Reviewer
         }
 
         var (tool, root) = (ctx.Tool?.Id ?? CliCatalog.Opencode, ctx.Root ?? r.Cwd);
-        // by the tool `claude` a task session gets the background sessions of Claude Code: the reviewer runs in a holder
-        return tool == CliCatalog.Claude ? new ClaudeHolderCli(root, seams) : SessionClis.HostedFor(tool, root, seams) as HolderCli;
+        return SessionClis.HostedFor(tool, root, seams) as HolderCli;
     }
 
     /// <summary>

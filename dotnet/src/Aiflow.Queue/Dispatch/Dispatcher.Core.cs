@@ -37,19 +37,19 @@ public partial class Dispatcher
     private readonly Func<string, JsonObject, MergeCheck> _mergeInspect;
 
     /// <summary>
-    /// <paramref name="claude"/>, <paramref name="gh"/> and the background processes can be replaced (tests); by
-    /// default they are the real ones. A tool that the machine does not have is a <see cref="MissingTool"/>.
+    /// <paramref name="clis"/> (the session CLIs), <paramref name="gh"/> and the background processes can be replaced
+    /// (tests); by default they are the real ones. A machine without gh gets a <see cref="MissingTool"/>; a missing agent
+    /// CLI fails only the launch on it.
     /// <paramref name="mergeWorkflows"/> checks the workflows on the merge commit of a task of a neighbour project
     /// (root of that project, the task → status and note); by default <see cref="MergeWorkflows.Check"/>.
     /// </summary>
     /// <remarks>
     /// <paramref name="mergeInspect"/> reads the workflows of the merge commit of this project's last merged task for the
-    /// CD label (<see cref="CheckCd"/>); by default <see cref="MergeWorkflows.Inspect"/>. <paramref name="hosted"/> are the
-    /// session CLIs beside Claude Code (by default Codex in the aiflow host).
+    /// CD label (<see cref="CheckCd"/>); by default <see cref="MergeWorkflows.Inspect"/>.
     /// </remarks>
-    public Dispatcher(Store store, IClaude? claude = null, IGh? gh = null, DispatchSpawners? spawners = null,
+    public Dispatcher(Store store, SessionClis? clis = null, IGh? gh = null, DispatchSpawners? spawners = null,
         TimeProvider? clock = null, Func<string, JsonObject, (string State, string Note)>? mergeWorkflows = null,
-        Func<string, JsonObject, MergeCheck>? mergeInspect = null, IEnumerable<IAgentCli>? hosted = null)
+        Func<string, JsonObject, MergeCheck>? mergeInspect = null)
     {
         Store = store;
         Root = store.Root;
@@ -57,18 +57,15 @@ public partial class Dispatcher
         _mergeWorkflows = mergeWorkflows ?? ((root, task) => MergeWorkflows.Check(root, task, clock: _clock));
         _mergeInspect = mergeInspect ?? ((root, task) => MergeWorkflows.Inspect(root, task, clock: _clock));
         Spawners = spawners ?? new DispatchSpawners();
-        Claude = claude ?? Tool(() => Aiflow.Tools.Claude.Create(Root));
         Gh = gh ?? Tool(() => GH.Create(Root));
-        Clis = new SessionClis(Claude, hosted ?? SessionClis.HostedOf(Root));
+        Clis = clis ?? SessionClis.ForRoot(Root);
     }
 
     public Store Store { get; }
 
     public string Root { get; }
 
-    public IClaude Claude { get; }
-
-    /// <summary>The session CLIs: Claude Code and the hosted ones; a session goes to the CLI that owns it.</summary>
+    /// <summary>The session CLIs; a session goes to the CLI that owns it.</summary>
     public SessionClis Clis { get; }
 
     public IGh Gh { get; }
@@ -84,7 +81,7 @@ public partial class Dispatcher
     /// <summary>The queue (<c>queue.json</c>) of the current pass.</summary>
     public JsonObject Q { get; private set; } = [];
 
-    /// <summary>The sessions of the project by their short id (<c>claude agents</c>).</summary>
+    /// <summary>The sessions of the project by their short id, those of an older aiflow (<see cref="AddOldSessions"/>) too.</summary>
     public Dictionary<string, JsonObject> Sessions { get; private set; } = [];
 
     public Dictionary<string, JsonObject> ById { get; private set; } = [];
@@ -96,18 +93,6 @@ public partial class Dispatcher
 
     /// <summary>A worktree of this project is already being removed: one at a time.</summary>
     public bool Dropping { get; set; }
-
-    private static IClaude Tool(Func<IClaude> make)
-    {
-        try
-        {
-            return make();
-        }
-        catch (AiflowError e)
-        {
-            return new MissingTool(e);
-        }
-    }
 
     private static IGh Tool(Func<IGh> make)
     {
@@ -196,7 +181,7 @@ public partial class Dispatcher
     public static JsonObject? Cur(JsonObject t, string role) =>
         Py.Or((t["sessions"] as JsonObject)?[role], null) is JsonArray { Count: > 0 } list ? list[^1] as JsonObject : null;
 
-    /// <summary><c>sess</c>: the state of the session in <c>claude agents</c>.</summary>
+    /// <summary><c>sess</c>: the state of the session in this pass.</summary>
     public JsonObject? Sess(JsonObject? entry) =>
         entry is not null && Py.Truthy(entry["id"]) ? Sessions.GetValueOrDefault(Py.Str(entry["id"])) : null;
 

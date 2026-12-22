@@ -15,11 +15,11 @@ public partial class Dispatcher
         Events = [];
         Cfg = Store.Config();
         Q = Store.Queue();
-        var missing = (Claude as MissingTool ?? Gh as MissingTool)?.Error;
+        var missing = (Gh as MissingTool)?.Error;
         if (missing is not null)
         {
-            // no claude or gh (a node without Claude Code, a project without GitHub): the commands of the panel and
-            // of the server still run, and the service shows the failed pass with its cause
+            // no gh (a project without GitHub): the commands of the panel and of the server still run, and the service
+            // shows the failed pass with its cause
             Tasks = Store.Tasks();
             ById = ByIdOf(Tasks);
             ProcessCommands(ById);
@@ -42,6 +42,7 @@ public partial class Dispatcher
 
         var tasks = Tasks = Store.Tasks();
         var byId = ById = ByIdOf(tasks);
+        AddOldSessions(tasks);
         Gh.Prefetch(tasks.Where(t => !TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty))
             .Select(t => (int)(Py.Int(t["pr"]) ?? 0)));
         RecordPrStates(tasks);

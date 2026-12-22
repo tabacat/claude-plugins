@@ -123,7 +123,7 @@ public sealed class ReviewQueueTests : ProjectCase
     public void SessionStillWorkingIsNotWoken()
     {
         ToReady("a", 1, files: ["a.py"]);
-        Claude.Sessions["w-a"]["state"] = "working";
+        Claude.Sessions[WorkerSid("a")]["state"] = "working";
         Tick();
         Assert.Equal("ready", State("a"));
         Assert.Empty(Claude.Resumed);
@@ -290,7 +290,7 @@ public sealed class InReviewTests : ProjectCase
         Start();
         ToReady("b", 2, files: ["a.py"]);
         Report("a", "worker", "approved", 1);
-        Claude.FinishTurn("w-a");
+        Claude.FinishTurn(WorkerSid("a"));
         Tick();
         Assert.Equal("in_review", State("a")); // waits for the merge
         Patch("a", new JsonObject { ["approved_at"] = Ago(61) });
@@ -312,7 +312,7 @@ public sealed class InReviewTests : ProjectCase
         Tick();
         Assert.False(AwaitingMerge());
         Report("a", "worker", "approved", 1);
-        Claude.FinishTurn("w-a");
+        Claude.FinishTurn(WorkerSid("a"));
         Tick();
         Assert.True(AwaitingMerge()); // approved, waits for the merge
         Gh.Prs[1]["statusCheckRollup"] = new JsonArray(new JsonObject { ["name"] = "build", ["conclusion"] = "FAILURE" });
@@ -332,7 +332,7 @@ public sealed class InReviewTests : ProjectCase
     {
         Start();
         Report("a", "worker", "approved", 1);
-        Claude.FinishTurn("w-a");
+        Claude.FinishTurn(WorkerSid("a"));
         Gh.Prs[1]["statusCheckRollup"] = new JsonArray(new JsonObject { ["name"] = "build", ["conclusion"] = "FAILURE" });
         Tick();
         Tick();
@@ -345,7 +345,7 @@ public sealed class InReviewTests : ProjectCase
         Start();
         Store.Command(new JsonObject { ["cmd"] = "pause" });
         Report("a", "worker", "paused", 1, summary: "очередь на паузе");
-        Claude.FinishTurn("w-a");
+        Claude.FinishTurn(WorkerSid("a"));
         Tick();
         Assert.Equal("ready", State("a"));
         Assert.Empty(ReviewLocks);
@@ -359,7 +359,7 @@ public sealed class InReviewTests : ProjectCase
     {
         Start();
         Report("a", "worker", "ci_rerun", 1, summary: "CI упал не из-за кода: задания перезапущены");
-        Claude.FinishTurn("w-a");
+        Claude.FinishTurn(WorkerSid("a"));
         var before = Claude.Resumed.Count;
         var events = Tick();
         Assert.Contains("retry", Kinds(events));
@@ -462,7 +462,7 @@ public sealed class InReviewTests : ProjectCase
     public void ReviewTurnWithoutResultIsRemindedFirst()
     {
         Start();
-        Claude.FinishTurn("w-a", minutesAgo: 10);
+        Claude.FinishTurn(WorkerSid("a"), minutesAgo: 10);
         Age("a", 10);
         Tick();
         Assert.Equal("in_review", State("a"));
@@ -474,7 +474,7 @@ public sealed class InReviewTests : ProjectCase
     {
         // the session ended its turn and waits for a background command that hung: it counts as busy, the review stands
         Start();
-        Assert.Equal("working", Py.Str(Claude.Sessions["w-a"]["state"]));
+        Assert.Equal("working", Py.Str(Claude.Sessions[WorkerSid("a")]["state"]));
         Age("a", 90);
         Tick();
         Assert.Equal("in_review", State("a")); // the wait for CI and the reviewer can last that long
@@ -501,7 +501,7 @@ public sealed class InReviewTests : ProjectCase
     public void AmendmentDropsTheStoredApproval()
     {
         Start();
-        Claude.FinishTurn("w-a");
+        Claude.FinishTurn(WorkerSid("a"));
         var approved = Store.ApprovedPath("a");
         PyJson.Write(approved, new JsonObject { ["patch_id"] = "abc" });
         Store.Command(new JsonObject { ["cmd"] = "amend", ["id"] = "a", ["text"] = "ещё кнопку" });
@@ -516,7 +516,7 @@ public sealed class InReviewTests : ProjectCase
     {
         // the worker asked "is CI stuck?", the answer went to the hook mailbox, and a waiting session runs no hook
         Start();
-        Claude.FinishTurn("w-a", "blocked");
+        Claude.FinishTurn(WorkerSid("a"), "blocked");
         var before = Claude.Resumed.Count;
         Store.Command(new JsonObject { ["cmd"] = "amend", ["id"] = "a", ["text"] = "раннер освободился, повтори ревью" });
         Tick();
@@ -788,7 +788,7 @@ public sealed class ReviewStartedByTheWorkerTests : ProjectCase
     public void RunningReviewMovesTheTaskToReview()
     {
         ToReady("a", 5);
-        Claude.Sessions["w-a"]["state"] = "working"; // the session is busy: the review queue would not start it
+        Claude.Sessions[WorkerSid("a")]["state"] = "working"; // the session is busy: the review queue would not start it
         Tick();
         Assert.Equal("ready", State("a"));
         Running("a", Environment.ProcessId);
@@ -805,7 +805,7 @@ public sealed class ReviewStartedByTheWorkerTests : ProjectCase
     public void PhaseFileOfADeadProcessChangesNothing()
     {
         ToReady("a", 5);
-        Claude.Sessions["w-a"]["state"] = "working";
+        Claude.Sessions[WorkerSid("a")]["state"] = "working";
         Running("a", 0);
         Tick();
         Assert.Equal("ready", State("a"));

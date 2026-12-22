@@ -511,8 +511,8 @@ public partial class Dispatcher
             && AgeMinutes(lastReview) > 10)
         {
             Lost(t, "worker", "in_review", Lang.L("сессия пропала", "session gone"),
-                Lang.L("сессия worker'а пропала из claude agents во время ревью",
-                    "the worker session is gone from claude agents during the review"));
+                Lang.L("сессия worker'а пропала во время ревью",
+                    "the worker session is gone during the review"));
         }
         else if (s == "done" && AgeMinutes(lastReview) > 5 && AgeMinutes(t["state_at"]) > 5)
         {
