@@ -14,6 +14,7 @@ public static class PrGraphql
         "state isDraft headRefOid headRefName body additions deletions mergedAt "
         + "labels(first: 50) { nodes { name } } "
         + "comments(last: 100) { nodes { id author { login } authorAssociation body createdAt url } } "
+        + "reviews(last: 50) { nodes { id author { login } authorAssociation body state submittedAt } } "
         + "commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes { __typename "
         + "... on CheckRun { name conclusion status startedAt completedAt detailsUrl title checkSuite { workflowRun "
         + "{ databaseId event file { path } workflow { name } } } } "
@@ -64,6 +65,7 @@ public static class PrGraphql
             ["mergedAt"] = node["mergedAt"]?.DeepClone(),
             ["labels"] = Truthy(Obj(node["labels"])?["nodes"]),
             ["comments"] = Truthy(Obj(node["comments"])?["nodes"]),
+            ["reviews"] = Truthy(Obj(node["reviews"])?["nodes"]),
             ["statusCheckRollup"] = new JsonArray([.. Items(Obj(rollup?["contexts"])?["nodes"])
                 .Where(Py.Truthy)
                 .Select(x => x is JsonObject o ? CheckFromGraphql(o).DeepClone() : x!.DeepClone())]),

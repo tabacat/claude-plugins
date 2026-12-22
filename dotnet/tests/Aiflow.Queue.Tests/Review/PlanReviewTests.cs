@@ -36,6 +36,9 @@ internal sealed class PlanReviewFixture : IDisposable
     /// <summary>The attached folders each call of the reviewer may read.</summary>
     public List<IReadOnlyList<string>> Folders { get; } = [];
 
+    /// <summary>The base branch each call of the reviewer reads its instructions from.</summary>
+    public List<string?> Bases { get; } = [];
+
     public PlanReviewSeams Seams() => new()
     {
         RepoRoot = () => P.Root,
@@ -47,6 +50,7 @@ internal sealed class PlanReviewFixture : IDisposable
         {
             Calls.Add((brief, model, idle));
             Folders.Add(ctx.Folders);
+            Bases.Add(ctx.BaseBranch);
             return Answer is Exception e ? throw e : (JsonObject)((JsonNode)Answer).DeepClone();
         },
         Clock = Clock,
@@ -98,6 +102,7 @@ public sealed class PlanReviewMainTests : RussianTests
         var (code, res, _) = _f.Run();
         Assert.Equal((0, "ok", "[]"), (code, Py.Str(res["status"]), PyJson.Line(res["findings"])));
         Assert.Equal("ok", Py.Str(PyJson.Read(_f.P.Store.PlanReviewPath("a"))!["status"]));
+        Assert.Equal([Py.Str(_f.P.Store.Config()["base_branch"])], _f.Bases);
         var brief = _f.Calls[0].Brief;
         Assert.Contains("сделать экспорт в CSV", brief, StringComparison.Ordinal); // the reviewer checks the plan against it
         Assert.Contains("- b: Импорт", brief, StringComparison.Ordinal); // the tasks in work, for overlaps
@@ -194,9 +199,52 @@ public sealed class PlanReviewerFilesTests
     [Fact]
     public void ThePlanReviewerHasItsOwnInstructionsAndAgent()
     {
-        var text = Reviewer.ReviewerPrompt("/nonexistent", "plan-reviewer", FakeOpencode.Templates);
+        var r = new FakeRunner("/nonexistent");
+        var text = Reviewer.ReviewerPrompt(r, null, "plan-reviewer", FakeOpencode.Templates);
         Assert.Contains("findings", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("permission:", text, StringComparison.Ordinal); // the frontmatter is dropped
-        Assert.NotEqual(text, Reviewer.ReviewerPrompt("/nonexistent", templates: FakeOpencode.Templates));
+        Assert.DoesNotContain("mode: primary", text, StringComparison.Ordinal); // the frontmatter is dropped
+        Assert.NotEqual(text, Reviewer.ReviewerPrompt(r, null, templates: FakeOpencode.Templates));
+    }
+
+    [Theory]
+    [InlineData("reviewer")]
+    [InlineData("plan-reviewer")]
+    public void TheProjectsOwnInstructionsAreTheOnesOfTheBaseBranch(string name)
+    {
+        var repo = Directory.CreateTempSubdirectory("aiflow-instructions-").FullName;
+        try
+        {
+            void Git(params string[] args) =>
+                Assert.Equal(0, ProcessRunner.Start(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", .. args], repo).ExitCode);
+            void Commit(string text)
+            {
+                File.WriteAllText(Path.Combine(repo, ".opencode", $"aiflow-{name}.md"), text);
+                Git("add", ".");
+                Git("commit", "-q", "-m", text);
+            }
+
+            var r = new ReviewRunner("gh", "opencode", null, repo);
+            var template = Reviewer.ReviewerPrompt(r, null, name, FakeOpencode.Templates);
+            Git("init", "-q");
+            Directory.CreateDirectory(Path.Combine(repo, ".opencode"));
+            Git("commit", "-q", "--allow-empty", "-m", "start");
+            Git("update-ref", "refs/remotes/origin/bare", "HEAD");
+            Commit("of the base");
+            Git("update-ref", "refs/remotes/origin/main", "HEAD");
+            Commit("of the branch");
+
+            Assert.Equal("of the base\n", Reviewer.ReviewerPrompt(r, "main", name, FakeOpencode.Templates));
+            Assert.Equal(template, Reviewer.ReviewerPrompt(r, "bare", name, FakeOpencode.Templates)); // the base branch has no such file
+            Assert.Equal(template, Reviewer.ReviewerPrompt(r, "absent", name, FakeOpencode.Templates)); // no such branch on the remote
+        }
+        finally
+        {
+            foreach (var file in Directory.EnumerateFiles(repo, "*", SearchOption.AllDirectories))
+            {
+                File.SetAttributes(file, FileAttributes.Normal); // the objects of git are read-only
+            }
+
+            Directory.Delete(repo, true);
+        }
     }
 }

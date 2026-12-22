@@ -189,8 +189,24 @@ public sealed class ServiceCommandTests : CliCase
             + "Оно появится в меню «Пуск» со своим значком и окном.\n",
             output);
         Assert.Equal([true], Autostarts);
-        Assert.Equal(["tab " + Base], _desktop); // a normal tab: only there the browser offers the install
+        // a normal tab: only there the browser offers the install; it signs the browser in for the installed app
+        Assert.Matches("^tab " + SignInLink(8765) + "$", Assert.Single(_desktop));
     }
+
+    [Fact]
+    public void App_with_no_open_prints_the_sign_in_link_of_the_install_page()
+    {
+        var (_, output, _) = Run("app", "--no-open");
+
+        Assert.Matches($"Вход в браузере \\(одноразовая ссылка, действует 5 минут\\): {SignInLink(8765)}\n$", output);
+        Assert.Empty(_desktop);
+    }
+
+    private static string SignInLink(int port) => $@"http://127\.0\.0\.1:{port}/signin\?code=[A-Za-z0-9._-]+";
+
+    // what aiflow ui prints for a browser that it does not open itself
+    private static string UiOutput(int port) =>
+        $"^Панель aiflow: http://127\\.0\\.0\\.1:{port}/\nВход в браузере \\(одноразовая ссылка, действует 5 минут\\): {SignInLink(port)}\n$";
 
     [Fact]
     public void App_with_the_app_installed_opens_it()
@@ -406,7 +422,7 @@ public sealed class ServiceCommandTests : CliCase
         var (code, output, _) = Run("ui");
 
         Assert.Equal(0, code);
-        Assert.Equal("Панель aiflow: http://127.0.0.1:8765/\n", output);
+        Assert.Matches(UiOutput(8765), output);
     }
 
     [Fact]
@@ -418,7 +434,7 @@ public sealed class ServiceCommandTests : CliCase
 
         Assert.Equal(0, code);
         Assert.Single(_started);
-        Assert.Equal("Панель aiflow: http://127.0.0.1:8765/\n", output);
+        Assert.Matches(UiOutput(8765), output);
     }
 
     [Fact]
@@ -462,7 +478,7 @@ public sealed class ServiceCommandTests : CliCase
         var (code, output, _) = Run("ui");
 
         Assert.Equal(0, code);
-        Assert.Equal("Панель aiflow: http://127.0.0.1:8765/\n", output);
+        Assert.Matches(UiOutput(8765), output);
     }
 
     [Fact]
@@ -486,9 +502,10 @@ public sealed class ServiceCommandTests : CliCase
     {
         FakeRunning();
 
-        var (code, _, _) = Run("ui", "--open");
+        var (code, output, _) = Run("ui", "--open");
 
         Assert.Equal(0, code);
+        Assert.Equal("Панель aiflow: http://127.0.0.1:8765/ (открыта: окно aiflow)\n", output); // no link: the window is signed in
         Assert.Equal(["show http://127.0.0.1:8765/"], _desktop);
     }
 
@@ -513,7 +530,8 @@ public sealed class ServiceCommandTests : CliCase
 
         Assert.Equal(1, code); // ended by the test through the window seam
         Assert.Contains($"http://127.0.0.1:{port}/", output, StringComparison.Ordinal);
-        Assert.Equal([$"window http://127.0.0.1:{port}/"], _desktop);
+        Assert.DoesNotContain("/signin", output, StringComparison.Ordinal);
+        Assert.Matches($"^window {SignInLink(port)}$", Assert.Single(_desktop)); // a ready link: no service knows this panel
         Assert.DoesNotContain("show", _service!.Commands);
     }
 

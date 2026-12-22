@@ -32,13 +32,19 @@ internal sealed class FakeReviewRunner(string cwd) : IReviewRunner
         """{"state": "OPEN", "title": "t", "body": "", "comments": [], "headRefOid": "sha1", "author": {"login": "me"}}""")!;
 
     /// <summary>
-    /// The reviews of the PR. One without <c>user</c> is a round of the review account; one with <c>user: {login}</c> is
-    /// another account's, and only the query for other accounts gets it, through the projection of its jq.
+    /// The reviews of the PR, through the projection of the jq. One without <c>user</c> is of the review account; one with
+    /// <c>user: {login}</c> is another account's.
     /// </summary>
     public List<JsonObject> Reviews { get; set; } = [];
 
     /// <summary>The review comments of the PR as REST gives them (<c>user: {login}</c>), through the projection of the jq.</summary>
     public List<JsonObject> ReviewComments { get; set; } = [];
+
+    /// <summary>The threads GitHub knows: the first comment and whether the thread is resolved. The round resolves them too.</summary>
+    public SortedDictionary<long, bool> ThreadStates { get; } = [];
+
+    /// <summary>The replies posted into threads: the comment and the text.</summary>
+    public List<(string Comment, string Text)> Replies { get; } = [];
 
     public string DiffText { get; set; } = Diff;
 
@@ -142,7 +148,7 @@ internal sealed class FakeReviewRunner(string cwd) : IReviewRunner
 
         if (a.Take(2).SequenceEqual(["pr", "diff"]))
         {
-            return Out(a.Contains("--name-only") ? string.Join("\n", Files) + "\n" : DiffText);
+            return Out(DiffText);
         }
 
         if (a.Take(2).SequenceEqual(["pr", "checks"]))
@@ -200,6 +206,11 @@ internal sealed class FakeReviewRunner(string cwd) : IReviewRunner
             return Out(Jobs);
         }
 
+        if (path.EndsWith("/pulls/1/files", StringComparison.Ordinal))
+        {
+            return Out(string.Join("\n", Files.Select(f => PyJson.Line(new JsonObject { ["filename"] = f, ["status"] = "modified" }))));
+        }
+
         if (path.Contains("/compare/", StringComparison.Ordinal))
         {
             return Out($"{Behind}\n");
@@ -221,18 +232,14 @@ internal sealed class FakeReviewRunner(string cwd) : IReviewRunner
             return Out(string.Join("\n", ReviewComments.Select(x => PyJson.Line(Project(x, Jq(a))))));
         }
 
-        if (path.EndsWith("/reviews", StringComparison.Ordinal) && !a.Contains("--method") && Jq(a).Contains("select(.user.login != ", StringComparison.Ordinal))
-        {
-            // the reviews of other accounts: the select and the projection of the jq, as gh applies them
-            var login = Jq(a).Split('"')[1];
-            return Out(string.Join("\n", Reviews
-                .Where(x => x["user"] is JsonObject u && Py.Str(u["login"]) != login)
-                .Select(x => PyJson.Line(Project(x, Jq(a))))));
-        }
-
         if (path.EndsWith("/reviews", StringComparison.Ordinal) && !a.Contains("--method"))
         {
-            return Out(string.Join("\n", Reviews.Where(x => x["user"] is null).Select(x => PyJson.Line(x))));
+            return Out(string.Join("\n", Reviews.Select(x =>
+            {
+                var review = (JsonObject)x.DeepClone();
+                review["user"] ??= new JsonObject { ["login"] = "me" };
+                return PyJson.Line(Project(review, Jq(a)));
+            })));
         }
 
         if (path.EndsWith("/reviews", StringComparison.Ordinal))
@@ -243,6 +250,26 @@ internal sealed class FakeReviewRunner(string cwd) : IReviewRunner
 
         if (a[0] == "api" && a[1] == "graphql")
         {
+            if (a.FirstOrDefault(x => x.StartsWith("id=T", StringComparison.Ordinal)) is { } thread)
+            {
+                ThreadStates[long.Parse(thread["id=T".Length..], System.Globalization.CultureInfo.InvariantCulture)] = true;
+                return Out("{}");
+            }
+
+            var nodes = ThreadStates.Select(t => (JsonNode)new JsonObject
+            {
+                ["id"] = $"T{t.Key}",
+                ["isResolved"] = t.Value,
+                ["comments"] = new JsonObject { ["nodes"] = new JsonArray(new JsonObject { ["databaseId"] = t.Key }) },
+            });
+            var answer = (JsonObject)PyJson.Parse("""{"data": {"repository": {"pullRequest": {"reviewThreads": {}}}}}""")!;
+            answer["data"]!["repository"]!["pullRequest"]!["reviewThreads"]!["nodes"] = new JsonArray([.. nodes]);
+            return Out(PyJson.Line(answer));
+        }
+
+        if (path.EndsWith("/replies", StringComparison.Ordinal))
+        {
+            Replies.Add((path.Split('/')[^2], File.ReadAllText(a[^1]["body=@".Length..]).Replace("\r\n", "\n", StringComparison.Ordinal)));
             return Out("{}");
         }
 

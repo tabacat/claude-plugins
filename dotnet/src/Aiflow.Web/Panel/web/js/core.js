@@ -55,13 +55,13 @@ class ApiError extends Error {
 }
 
 // Все запросы панели — через этот помощник: токен, разбор ошибок, 401 на сервере (вход истёк — перезагрузка),
-// 403 у службы (страница со старым токеном — staleToken).
+// 403 у службы, и на чтение тоже (страница со старым токеном — staleToken).
 export async function api(method, path, body) {
   const opts = { method, cache: "no-store", headers: { "X-Aiflow-Token": TOKEN } };
   if (method !== "GET") { opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body || {}); }
   const r = await fetch(path, opts);
   if (r.status === 401 && SERVER) { location.reload(); throw new ApiError(T("Нужен вход", "Sign-in needed"), 401, true); }
-  if (r.status === 403 && !SERVER && method !== "GET") { staleToken(); throw new ApiError("forbidden", 403, true); }
+  if (r.status === 403 && !SERVER) { staleToken(); throw new ApiError("forbidden", 403, true); }
   let data = null;
   try { data = await r.json(); } catch (e) { /* не JSON */ }
   if (!r.ok) throw new ApiError((data && (data.message || data.error)) || r.statusText || String(r.status), r.status, false, data);

@@ -73,6 +73,7 @@ public sealed class FakeGh : IGh
             ["body"] = body,
             ["labels"] = new JsonArray(),
             ["comments"] = new JsonArray(),
+            ["reviews"] = new JsonArray(),
             ["statusCheckRollup"] = new JsonArray(),
         };
         Files[n] = [.. files ?? []];
@@ -116,11 +117,20 @@ public sealed class FakeGh : IGh
     /// <summary>Runs on each call through <see cref="Call"/>, e.g. to read a <c>--body-file</c> before it is removed.</summary>
     public Action<IReadOnlyList<string>>? OnCall { get; set; }
 
+    /// <summary>
+    /// <c>gh pr merge --disable-auto</c> fails: true, and auto-merge stays on; false, and it was not enabled; null: it works.
+    /// </summary>
+    public bool? DisableAutoFails { get; set; }
+
+    /// <summary>The calls that turn auto-merge off.</summary>
+    public int DisableAutoCalls => Calls.Count(c => c.Contains("--disable-auto"));
+
     public ProcessResult Call(IReadOnlyList<string> args, int timeout = 60)
     {
         Calls.Add([.. args]);
         OnCall?.Invoke(args);
-        return new ProcessResult(["gh", .. args], CallRc, string.Empty, CallRc != 0 ? CallError : string.Empty);
+        var rc = CallRc == 0 && DisableAutoFails is not null && args.Contains("--disable-auto") ? 1 : CallRc;
+        return new ProcessResult(["gh", .. args], rc, string.Empty, rc != 0 ? CallError : string.Empty);
     }
 
     public JsonNode? Json(params string[] args)
@@ -129,6 +139,15 @@ public sealed class FakeGh : IGh
         if (p.ExitCode != 0)
         {
             throw new AiflowError("gh " + string.Join(' ', args.Take(3)) + ": " + p.Stderr);
+        }
+
+        if (args.Contains("state,autoMergeRequest"))
+        {
+            return new JsonObject
+            {
+                ["state"] = Prs[int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture)]["state"]?.DeepClone(),
+                ["autoMergeRequest"] = DisableAutoFails == true ? new JsonObject { ["mergeMethod"] = "SQUASH" } : null,
+            };
         }
 
         return null;

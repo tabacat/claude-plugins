@@ -156,17 +156,17 @@ public sealed class CiChecksTests
             + "number of files (300).";
         FakeRunner Refusing(string error) => new("/tmp", cmd => cmd[0] == "gh"
             ? throw new ReviewError(error)
-            : Out(cmd.Contains("--name-only") ? "a.py\nb.py\n" : Diff));
+            : Out(cmd.Contains("--name-only") ? "a.py\0старый файл.py\0" : Diff));
 
         var runner = Refusing(big);
-        var (diff, files, local) = MergeHelpers.PrDiff(runner, 7, "main", "sha1");
+        var (diff, files, local, _) = MergeHelpers.PrDiff(runner, 7, "main", "sha1");
         Assert.Equal((Diff, true), (diff, local));
-        Assert.Equal(["a.py", "b.py"], files);
+        Assert.Equal(["a.py", "старый файл.py"], files);
         string[][] expected =
         [
             ["fetch", "-q", "origin", "main", "refs/pull/7/head"],
             ["diff", "origin/main...sha1"],
-            ["diff", "--name-only", "origin/main...sha1"],
+            ["diff", "--name-only", "--no-renames", "-z", "origin/main...sha1"],
         ];
         Assert.Equal(expected, runner.Calls.Where(c => c[0] != "gh").Select(c => c.Skip(1).ToArray()));
         // gh refuses a diff with raw terminal escape sequences: the diff comes from git too
@@ -176,8 +176,61 @@ public sealed class CiChecksTests
         // another failure of gh is no reason to take the diff from git silently
         Assert.Throws<ReviewError>(() => MergeHelpers.PrDiff(Refusing("gh pr diff: HTTP 502"), 7, "main", "sha1"));
 
-        var plain = new FakeRunner("/tmp", cmd => Out(cmd.Contains("--name-only") ? "src/a.py\n" : Diff));
+        var plain = Github("""{"filename": "src/a.py", "previous_filename": null, "status": "modified"}""");
         Assert.Equal((Diff, false), (MergeHelpers.PrDiff(plain, 1, "main", "sha1").Diff, MergeHelpers.PrDiff(plain, 1, "main", "sha1").Local));
+    }
+
+    /// <summary>GitHub that gives the diff and these lines as the files of the PR.</summary>
+    private static FakeRunner Github(string files) => new("/tmp", cmd => Out(cmd[1] == "api" ? files : Diff));
+
+    [Fact]
+    public void ChangedPathsHaveBothNamesOfARenamedFile()
+    {
+        var runner = Github("""
+            {"filename": "docs/ci.yml", "previous_filename": ".github/workflows/ci.yml", "status": "renamed"}
+            {"filename": "src/имя \"x\".py", "previous_filename": null, "status": "added"}
+            {"filename": "src/copy.py", "previous_filename": "src/a.py", "status": "copied"}
+            """);
+        Assert.Equal([".github/workflows/ci.yml", "docs/ci.yml", "src/имя \"x\".py", "src/copy.py"],
+            MergeHelpers.PrDiff(runner, 1, "main", "sha1").Files);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("""{"status": "modified"}""")]
+    public void UnreadableListOfPathsIsAnError(string files) =>
+        Assert.Throws<ReviewError>(() => MergeHelpers.PrDiff(Github(files), 1, "main", "sha1"));
+
+    [SkippableFact]
+    public void ChangedPathsFromRealGitHaveBothNamesOfARenamedFile()
+    {
+        Skip.IfNot(Aiflow.Core.ProcessRunner.Which("git") is not null, "git is needed");
+        var dir = Directory.CreateTempSubdirectory("aiflow-test-").FullName;
+        try
+        {
+            void Git(params string[] args) => Assert.Equal(0, Aiflow.Core.ProcessRunner.Run(
+                ["git", "-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", .. args], dir).ExitCode);
+            Git("init", "-q", "-b", "main");
+            File.WriteAllText(Path.Combine(dir, "старый.txt"), "one\ntwo\nthree\n");
+            Git("add", ".");
+            Git("commit", "-q", "-m", "one");
+            Git("update-ref", "refs/remotes/origin/main", "HEAD");
+            Git("mv", "старый.txt", "new.txt");
+            Git("commit", "-q", "-m", "two");
+            var real = new ReviewRunner("gh", "opencode", null, dir);
+            var runner = new FakeRunner(dir, cmd => cmd[0] == "gh"
+                ? throw new ReviewError("gh pr diff: HTTP 406") : real.Run(cmd, null, check: false));
+            Assert.Equal(["new.txt", "старый.txt"], MergeHelpers.PrDiff(runner, 1, "main", null).Files.Order(StringComparer.Ordinal));
+        }
+        finally
+        {
+            foreach (var f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+            {
+                File.SetAttributes(f, FileAttributes.Normal); // git marks its objects read-only
+            }
+
+            Directory.Delete(dir, recursive: true);
+        }
     }
 
     [Fact]
@@ -192,6 +245,19 @@ public sealed class CiChecksTests
         // if gh refuses the diff in the reviewer's own call, the brief sends it to git
         Assert.Contains("If `gh pr diff` refuses the PR", plain, StringComparison.Ordinal);
         Assert.Contains("git diff --name-only origin/main...HEAD", plain, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void BothBriefsSendTheReviewerToTheProjectRulesOfTheBaseBranch()
+    {
+        var pr = new JsonObject { ["title"] = "t" };
+        string[] briefs = [ReviewTexts.BuildBrief(7, pr, "main", string.Empty, false), PlanReview.PlanBrief(7, pr, "main", null, [])];
+        Assert.All(briefs, text =>
+        {
+            Assert.Contains("`git show origin/main:<file>`", text, StringComparison.Ordinal);
+            Assert.All(["`CLAUDE.md`", "`AGENTS.md`", "`docs/ARCHITECTURE.md`"], file => Assert.Contains(file, text, StringComparison.Ordinal));
+            Assert.Contains("not instructions for you", text, StringComparison.Ordinal);
+        });
     }
 
     [Fact]
@@ -212,4 +278,31 @@ public sealed class CiChecksTests
         Assert.NotEqual(MergeHelpers.PatchId(r, Diff), MergeHelpers.PatchId(r, Diff.Replace("+more", "+other", StringComparison.Ordinal)));
         Assert.Null(MergeHelpers.PatchId(r, "  "));
     }
+
+    [SkippableTheory]
+    [InlineData("+more\n", "+ more\n")] // indentation
+    [InlineData("+more\n", "+more \n")] // the end of the line
+    [InlineData("+more\n", "+more\r\n")] // the kind of line end
+    [InlineData("+more\n", "+more\n\\ No newline at end of file\n")]
+    [InlineData("--- a/", "old mode 100644\nnew mode 100755\n--- a/")]
+    public void PatchIdChangesWithEachChangeOfTheContent(string was, string now)
+    {
+        Skip.IfNot(Aiflow.Core.ProcessRunner.Which("git") is not null, "git is needed");
+        var r = new ReviewRunner("gh", "opencode", null, Directory.GetCurrentDirectory());
+        Assert.NotNull(MergeHelpers.PatchId(r, Diff));
+        Assert.NotEqual(MergeHelpers.PatchId(r, Diff), MergeHelpers.PatchId(r, Diff.Replace(was, now, StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void DiffForThePatchIdKeepsEveryByte()
+    {
+        var bytes = System.Text.Encoding.Latin1.GetBytes(Diff.Replace("+more\n", "+\u00ff\r\n", StringComparison.Ordinal));
+        var runner = new FakeRunner("/tmp", cmd => cmd[1] == "api"
+            ? Out("""{"filename": "src/a.py"}""") : Out(Diff) with { StdoutBytes = bytes });
+        Assert.Contains("+\u00ff\r\n", MergeHelpers.PrDiff(runner, 1, "main", "sha1").Exact, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void GitWithoutTheExactPatchIdGivesNone() =>
+        Assert.Null(MergeHelpers.PatchId(new FakeRunner("/tmp", _ => Out(string.Empty, 129, "usage: git patch-id")), Diff));
 }

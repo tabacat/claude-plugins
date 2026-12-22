@@ -366,6 +366,7 @@ public sealed class McpServerTests : CliCase
         var handler = new StubHandler(r =>
         {
             asked.Add(r.RequestUri!.ToString());
+            Assert.Equal(ServiceClient.PanelToken(), Assert.Single(r.Headers.GetValues("X-Aiflow-Token")));
             return Json("{\"projects\": [{\"name\": \"live\", \"key\": \"k\", \"tasks\": []}, 5]}");
         });
         var projects = new McpProjects(new ServiceClient(handler, () => Base), NoPanel.Instance, _clock, handler).Load();

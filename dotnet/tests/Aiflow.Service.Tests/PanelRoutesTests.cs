@@ -61,7 +61,7 @@ public sealed class PanelRoutesTests : PanelCase
         await using var _ = app;
         using var __ = client;
 
-        var (code, data) = await GetAsync(client, "/api/version", token: null);
+        var (code, data) = await GetAsync(client, "/api/version");
 
         Assert.Equal(HttpStatusCode.OK, code);
         Assert.Equal("1.0.5", data.GetProperty("version").GetProperty("build").GetString());
@@ -75,6 +75,11 @@ public sealed class PanelRoutesTests : PanelCase
         await using var _ = app;
         using var __ = client;
 
+        using var anonymous = await client.GetAsync("/app-preview?view=tasks");
+        Assert.Equal(HttpStatusCode.Forbidden, anonymous.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/app-data?view=tasks")).StatusCode);
+
+        client.DefaultRequestHeaders.Add(LocalAuth.TokenHeader, "tok");
         var page = await client.GetStringAsync("/app-preview?view=tasks");
         var (code, data) = await GetAsync(client, "/app-data?view=tasks", token: null);
 

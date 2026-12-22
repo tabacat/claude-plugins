@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Encodings.Web;
 using Aiflow.Core;
 using Aiflow.Server.Auth;
+using Aiflow.Server.Modes;
 using Aiflow.Server.Options;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.Extensions.Options;
@@ -19,17 +20,23 @@ public static class PanelEndpoints
     }
 
     /// <summary>
-    /// The local page (mode <c>local</c>, the panel token, the language of this machine) and the PWA files. The
-    /// local middleware already allowed the request; the page itself needs no sign-in. The manifest and the offline
-    /// page follow the current language of the service, and only here are the service worker and the offline page.
+    /// The local page (mode <c>local</c>, the panel token, the language of this machine), the sign-in and the PWA files.
+    /// The local middleware already checked the sign-in of the request (<see cref="LocalAuth"/>). The manifest and the
+    /// offline page follow the current language of the service, and only here are the service worker and the offline
+    /// page. <paramref name="signIn"/>: null for the demo panel, which has no sign-in.
     /// </summary>
-    public static IEndpointRouteBuilder MapLocalPanel(this IEndpointRouteBuilder app, string token)
+    public static IEndpointRouteBuilder MapLocalPanel(this IEndpointRouteBuilder app, string token, PanelSignIn? signIn)
     {
-        app.MapGet("/", (HttpContext context, PanelAssets assets) => LocalPage(context, assets, token, string.Empty));
+        if (signIn is not null)
+        {
+            app.MapGet(PanelSignIn.Path, (HttpContext context) => SignIn(context, signIn));
+        }
+
+        app.MapGet("/", (HttpContext context, PanelAssets assets) => LocalPage(context, assets, token, string.Empty, signIn));
         // A console torn off into its own window: the same page in console-only mode. The page checks the id against
         // /api/terminals itself. Its relative addresses (vendor/, fonts/, css/, js/) resolve under /terminal/, so they are
         // served there too.
-        app.MapGet("/terminal/{id}", (string id, HttpContext context, PanelAssets assets) => LocalPage(context, assets, token, id));
+        app.MapGet("/terminal/{id}", (string id, HttpContext context, PanelAssets assets) => LocalPage(context, assets, token, id, signIn));
         app.MapGet("/terminal/fonts/{file}", (string file, PanelAssets assets, HttpContext context) => Font(file, assets, context));
         app.MapGet("/terminal/vendor/{file}", (string file, PanelAssets assets, HttpContext context) => VendorFile(file, assets, context));
         app.MapGet("/terminal/css/{file}", (string file, PanelAssets assets, HttpContext context) => PageFile(context, assets.Css, file, CssType));
@@ -142,8 +149,43 @@ public static class PanelEndpoints
             context, assets, "server", AiflowOptions.EffectiveLang(options.Value.Lang), nonce, token, string.Empty, ContentSecurityPolicy(nonce));
     }
 
-    private static IResult LocalPage(HttpContext context, PanelAssets assets, string token, string terminal)
+    /// <summary>
+    /// The sign-in page of the local panel (401), in the language of this machine. <paramref name="stale"/>: the link of
+    /// the address was used already or is out of date.
+    /// </summary>
+    public static IResult SignInPage(HttpContext context, bool stale)
     {
+        var nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
+        context.Response.Headers.CacheControl = "no-store";
+        context.Response.Headers.ContentSecurityPolicy = "default-src 'none'; script-src 'nonce-" + nonce + "'; style-src 'unsafe-inline'; "
+            + "img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+        return Results.Content(PwaFiles.SignInPage(Lang.Current, HtmlEncoder.Default.Encode(nonce), stale), "text/html; charset=utf-8",
+            statusCode: StatusCodes.Status401Unauthorized);
+    }
+
+    // /signin?code=…: a valid code signs the browser in; a browser that is signed in already goes to the panel with any
+    // code. The browser keeps the #… of the address over the redirect
+    private static IResult SignIn(HttpContext context, PanelSignIn signIn)
+    {
+        var code = context.Request.Query["code"].LastOrDefault() ?? string.Empty;
+        if (!signIn.TryUse(code, context.Connection.LocalPort) && !signIn.SignedIn(context.Request))
+        {
+            return SignInPage(context, stale: code.Length > 0);
+        }
+
+        signIn.SetCookie(context.Response);
+        context.Response.Headers.CacheControl = "no-store";
+        context.Response.Headers.Location = "/";
+        return Results.StatusCode(StatusCodes.Status303SeeOther);
+    }
+
+    private static IResult LocalPage(HttpContext context, PanelAssets assets, string token, string terminal, PanelSignIn? signIn)
+    {
+        if (signIn is not null && signIn.SignedIn(context.Request))
+        {
+            signIn.SetCookie(context.Response); // a browser that is used stays signed in
+        }
+
         var nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
         return Page(context, assets, "local", Lang.Current, nonce, token, terminal, LocalContentSecurityPolicy(nonce));
     }

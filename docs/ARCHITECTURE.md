@@ -41,8 +41,11 @@
   (`/terminal/<id>`, `isTerminalWindow`), оно переживает главное. Закрытие главного окна его прячет (панель
   остаётся загруженной); спрятанная оболочка пингует службу и выходит, когда та не отвечает. CI кладёт её в пакет Velopack как
   `current\desktop\aiflow-desktop.exe`; `ServiceState.OpenWindow` открывает её первой.
+  Панель требует входа: перед каждой загрузкой оболочка берёт у службы одноразовую ссылку (`panel_link`), а ссылку
+  из `--url` (панель одного проекта) использует один раз.
   Одна служба на домашнюю папку: мьютекс `Global\aiflow-service-<ключ>` и канал `aiflow-<ключ>` (ключ — начало
-  SHA-256 пути домашней папки); клиенты и оболочка не открывают окно сами, а шлют службе `show` (`ping`, `stop`).
+  SHA-256 пути домашней папки); клиенты и оболочка не открывают окно сами, а шлют службе `show` (`ping`, `stop`,
+  `panel_link`).
 - `dotnet/protocol/` — контракт протокола нода ↔ сервер v1: JSON Schema, примеры, вектор подписи (проверяют тесты hub в `dotnet/tests`).
 - `plugins/aiflow/` — плагин, только тексты: без бинарника и скриптов, хуки и мониторы вызывают `aiflow` из PATH.
 - `plugins/aiflow/agents/` — агенты: orchestrator, planner, worker, session, explorer, researcher (`worker.md` встроен в приложение).
@@ -71,13 +74,23 @@
   (`Queue/Review/Reviewer.Hosted.cs`, `OpencodeCli.ReviewerLaunch`): права только на чтение, вопрос или запрос прав
   получает ответ очереди, после вердикта держатель закрывается; следующий раунд продолжает ту же сессию по
   `hosted_sid` из `reviewer.json`. Консоль ревьюера — `aiflow session-events <sid> --follow`. Ревьюер и проверка плана могут идти и на
-  другом агентском CLI. `qwen` и `cursor` — такая же сессия держателя (`QwenCli.ReviewerLaunch` с
-  `--approval-mode plan`, `CursorCli.ReviewerLaunch` без `--force` и правил). `claude` — тоже сессия держателя, через
+  другом агентском CLI. `qwen` — такая же сессия держателя (`QwenCli.ReviewerLaunch` с
+  `--approval-mode plan`). `claude` — тоже сессия держателя, через
   Claude Agent SDK (`ClaudeHolderCli.ReviewerLaunch`: режим `dontAsk` и список инструментов только для чтения; нужен
   Claude Code версии `MinVersion` или новее). `codex` и свой CLI — один
   неинтерактивный запуск только для чтения на раунд (`Queue/Review/OneShotCommand.cs`, `Reviewer.OneShot.cs`; Codex — через
-  `aiflow-holder once` с `codex app-server`, песочница `read-only`). Antigravity CLI ревьюером быть не
-  может (флаг `Reviews` каталога). Тесты настоящие CLI не запускают.
+  `aiflow-holder once` с `codex app-server`, песочница `read-only`). Antigravity CLI и Cursor CLI ревьюером быть не
+  могут (флаг `Reviews` каталога): они только для ролей с сессией. Тесты настоящие CLI не запускают.
+- Настройки ревьюера на Claude Code и opencode даёт aiflow и сам пользователь, но не проверяемая ветка (запуск на Qwen
+  Code, Codex и своём CLI настройки проекта не отключает). Claude Code не загружает файлы настроек
+  пользователя и проекта, серверы MCP и память (`launch.claude`: `settingSources: []`, `strictMcpConfig`); из
+  `settings.json` пользователя держатель берёт при старте CLI только настройки входа, провайдера и модели
+  (`withConnection` в `holder/src/claude.ts`), в запись сессии и логи они не попадают. opencode (и `opencode models`
+  ревью) не загружает конфиг, плагины и файлы инструкций проекта (`OpencodeCli.ReviewerVariables`); провайдер модели
+  ревьюера должен быть в конфиге пользователя. Команды обоих — точный список только для чтения
+  (`OpencodeCli.ReviewerCommands`, `ClaudeHolderCli.ReviewerTools`). Свои инструкции проекта
+  (`.opencode/aiflow-reviewer.md`, `.opencode/aiflow-plan-reviewer.md`) берутся из `origin/<base_branch>`, а правила
+  проекта ревьюер читает оттуда же: так велит бриф (`ReviewTexts.ProjectRules`).
 - `codex`, `qwen`, `agy` (Antigravity CLI), `opencode`, `cursor-agent` (Cursor CLI) и свои CLI с командой
   продолжения — роли с сессией (планировщик, исполнитель, сессия, обсуждение, вопрос, координатор, цель) при
   `*_tool: codex|qwen|antigravity|opencode|cursor|custom-…`. Сессию ведёт сам aiflow (`Aiflow.Tools/Sessions/`:

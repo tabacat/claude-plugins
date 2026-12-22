@@ -1042,8 +1042,6 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains("const RUNNING = \"running\";", chat, StringComparison.Ordinal);
         Assert.Contains("status(c.chat) === RUNNING", chat, StringComparison.Ordinal);
         Assert.DoesNotContain("\"working\"", chat, StringComparison.Ordinal);
-        // a refused token on the history load asks for a new one, as the other reads do
-        Assert.Matches(@"e\.status === 403\)[\s\S]{0,80}staleToken\(\)", chat);
         // the colours are the theme tokens: the avatar by a role class, no inline style, no fixed colour in the sheet
         var css = PanelFiles.Read("css/chat.css");
         Assert.DoesNotContain("style=", chat, StringComparison.Ordinal);
@@ -1098,6 +1096,46 @@ public sealed partial class PanelTests : IDisposable
 
         })().then(out => { process.stdout.write(JSON.stringify(out)); process.exit(0); });
         """, new JsonArray());
+
+    [Theory]
+    [InlineData("GET", false, 1)]
+    [InlineData("POST", false, 1)]
+    [InlineData("GET", true, 0)] // the hub: 403 there is an answer about rights, not an old page
+    public void A_refused_token_makes_the_local_page_stale_once_on_reads_too(string method, bool server, int stale)
+    {
+        var result = Node($$"""
+            let stale = 0;
+            const S = { LANG: "en" }, staleToken = () => { stale++; };
+            const fetch = async () => ({ status: 403, ok: false, statusText: "", json: async () => ({ error: "forbidden" }) });
+
+            """ + Module("js/core.js") + $$"""
+
+            SERVER = {{(server ? "true" : "false")}};
+            api("{{method}}", "/api/state").then(() => null, (e) => e.status).then((status) => {
+              process.stdout.write(JSON.stringify({ stale, status }));
+              process.exit(0);
+            });
+            """, new JsonArray());
+
+        Assert.Equal((stale, 403), (result["stale"]!.GetValue<int>(), result["status"]!.GetValue<int>()));
+    }
+
+    [Fact]
+    public void A_refused_history_of_a_chat_is_not_asked_again_with_the_same_token()
+    {
+        var result = Chat("""
+            const refused = tab("a"), failed = tab("b");
+            chatStart(refused);
+            chatStart(failed);
+            asked[0].fail({ status: 403 });
+            asked[1].fail({ status: 500 });
+            await settle();
+            return { phase: refused.chat.phase, again: !!refused.chat.retry, failedAgain: !!failed.chat.retry };
+            """);
+
+        Assert.Equal(("error", false, true),
+            (result["phase"]!.GetValue<string>(), result["again"]!.GetValue<bool>(), result["failedAgain"]!.GetValue<bool>()));
+    }
 
     [Fact]
     public void Only_the_chat_tab_on_screen_holds_an_event_stream()

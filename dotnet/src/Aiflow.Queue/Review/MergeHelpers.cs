@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Aiflow.Core;
@@ -56,34 +57,79 @@ public static partial class MergeHelpers
     /// the PR shows. So it was: a PR with the expected outputs of tests ended in "tool failure" and waited for a human.
     /// The same when gh refuses to print a diff with raw terminal escape sequences (a project about terminals keeps
     /// them in its test files): gh then asks for <c>--allow-escape-sequences</c>, which older gh does not know.
+    /// <c>Files</c> has every path the PR touches, a renamed file with its old and its new path; a list that cannot be
+    /// read is a <see cref="ReviewError"/>. <c>Exact</c> is the diff for <see cref="PatchId"/>: one character for each
+    /// byte, so that line ends and bytes that are not UTF-8 count too.
     /// </summary>
-    public static (string Diff, List<string> Files, bool Local) PrDiff(IReviewRunner r, long pr, string baseBranch, string? head)
+    public static (string Diff, List<string> Files, bool Local, string Exact) PrDiff(IReviewRunner r, long pr, string baseBranch,
+        string? head)
     {
         var number = pr.ToString(CultureInfo.InvariantCulture);
-        static List<string> Names(string text) =>
-            [.. Py.SplitLines(text).Where(f => f.Trim(Reviewer.PyWhitespace).Length > 0)];
+        static string Exact(ProcessResult p) => p.StdoutBytes is { } bytes ? Encoding.Latin1.GetString(bytes) : p.Stdout;
+        ProcessResult? diff = null;
         try
         {
-            var diff = r.GhRun(["pr", "diff", number]).Stdout;
-            return (diff, Names(r.GhRun(["pr", "diff", number, "--name-only"]).Stdout), false);
+            diff = r.GhRun(["pr", "diff", number]);
         }
         catch (ReviewError e) when (NoGhDiff.Any(mark => e.Message.Contains(mark, StringComparison.OrdinalIgnoreCase)))
         {
             // the diff comes from the working copy below
         }
 
+        if (diff is not null)
+        {
+            return (diff.Stdout, Listed(diff.Stdout, GhFiles(r, number)), false, Exact(diff));
+        }
+
         var git = ProcessRunner.Which("git") ?? "git";
         r.Run([git, "fetch", "-q", "origin", baseBranch, $"refs/pull/{number}/head"], r.PlainEnv, check: false, timeout: 300);
         var span = $"origin/{baseBranch}...{(string.IsNullOrEmpty(head) ? "HEAD" : head)}";
-        var local = r.Run([git, "diff", span], r.PlainEnv, timeout: 300).Stdout;
-        return (local, Names(r.Run([git, "diff", "--name-only", span], r.PlainEnv, timeout: 300).Stdout), true);
+        var local = r.Run([git, "diff", span], r.PlainEnv, timeout: 300);
+        // without the pairing of renames both paths are in the list; -z gives the names as they are, not quoted
+        var names = r.Run([git, "diff", "--name-only", "--no-renames", "-z", span], r.PlainEnv, timeout: 300).Stdout;
+        return (local.Stdout, Listed(local.Stdout, [.. names.Split('\0', StringSplitOptions.RemoveEmptyEntries)]), true, Exact(local));
     }
+
+    /// <summary>The changed paths by GitHub: JSON, so a name is never quoted or cut; a renamed file has both names.</summary>
+    private static List<string> GhFiles(IReviewRunner r, string number)
+    {
+        var text = r.GhRun(["api", $"repos/{r.Repo}/pulls/{number}/files", "--paginate",
+            "--jq", ".[] | {filename, previous_filename, status}"]).Stdout;
+        var files = new List<string>();
+        foreach (var line in text.Split('\n').Where(x => x.Trim(Reviewer.PyWhitespace).Length > 0))
+        {
+            if (PyJson.Parse(line) is not JsonObject f || Py.AsString(f["filename"]) is not { Length: > 0 } name)
+            {
+                throw NoFiles();
+            }
+
+            if (Py.AsString(f["previous_filename"]) is { Length: > 0 } old && Py.AsString(f["status"]) != "copied")
+            {
+                files.Add(old);
+            }
+
+            files.Add(name);
+        }
+
+        return files;
+    }
+
+    /// <summary>The list, checked: a diff without any path is a list that was not read.</summary>
+    private static List<string> Listed(string diff, List<string> files) =>
+        files.Count == 0 && diff.Trim().Length > 0 ? throw NoFiles() : [.. files.Distinct(StringComparer.Ordinal)];
+
+    private static ReviewError NoFiles() =>
+        new(Lang.L("не удалось прочитать список изменённых файлов PR", "could not read the list of changed files of the PR"));
 
     /// <summary>Marks of a gh refusal to give the diff: a PR too large for GitHub, or escape sequences in the diff.</summary>
     private static readonly string[] NoGhDiff =
         ["maximum number of files", "too_large", "diff exceeded", "http 406", "escape sequences", "allow-escape-sequences"];
 
-    /// <summary><c>patch_id</c>: the fingerprint of a diff that does not depend on line numbers or the base commit (<c>git patch-id --stable</c>).</summary>
+    /// <summary>
+    /// <c>patch_id</c>: the fingerprint of a diff that does not depend on line numbers or the base commit, and changes with
+    /// everything else, whitespace too (<c>git patch-id --verbatim</c>). Null: it cannot be computed, also with a git that
+    /// does not know the exact mode; an approval is not reused then.
+    /// </summary>
     public static string? PatchId(IReviewRunner r, string diff)
     {
         var git = ProcessRunner.Which("git");
@@ -92,9 +138,10 @@ public static partial class MergeHelpers
             return null;
         }
 
-        var proc = r.Run([git, "patch-id", "--stable"], r.PlainEnv, check: false, input: diff);
+        var proc = r.Run([git, "patch-id", "--verbatim"], r.PlainEnv, check: false, input: diff);
         var parts = proc.Stdout.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        return proc.ExitCode == 0 && parts.Length > 0 ? parts[0] : null;
+        // one id for the whole diff ("<patch id> <commit>"): several would mean that git read it as several patches
+        return proc.ExitCode == 0 && parts.Length == 2 ? parts[0] : null;
     }
 
     /// <summary><c>diff_lines</c>: the line numbers of the new version where GitHub takes inline comments.</summary>
@@ -189,6 +236,23 @@ public static partial class MergeHelpers
     }
 
     private static string StreakPath(string root, string tid) => Path.Combine(Store.StateDir(root), tid, "review_state.json");
+
+    /// <summary>
+    /// Turns the GitHub auto-merge of the PR off. True: it is off (also when it was not on); after a failed call the PR
+    /// itself decides, and no answer is false.
+    /// </summary>
+    public static bool AutoMergeOff(IReviewRunner r, long pr)
+    {
+        var number = pr.ToString(CultureInfo.InvariantCulture);
+        if (r.GhRun(["pr", "merge", number, "--disable-auto"], check: false).ExitCode == 0)
+        {
+            return true;
+        }
+
+        var view = r.GhRun(["pr", "view", number, "--json", "autoMergeRequest"], check: false);
+        return view.ExitCode == 0 && PyJson.TryParse(view.Stdout, out var data) && data is JsonObject o
+            && o.ContainsKey("autoMergeRequest") && o["autoMergeRequest"] is null;
+    }
 
     /// <summary><c>pr_conflicting</c>: the PR conflicts with the base branch (mergeable: CONFLICTING); UNKNOWN is not a conflict.</summary>
     public static bool PrConflicting(IReviewRunner r, long pr) => Conflicting(r, pr.ToString(CultureInfo.InvariantCulture));

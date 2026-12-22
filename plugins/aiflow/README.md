@@ -2,8 +2,8 @@
 
 A Claude Code plugin that takes a batch of tasks through the pipeline "plan → implementation →
 AI review → merge into `master`" in agent sessions. Each role (planner, worker, reviewer and the
-others) runs in the agent CLI you pick for it: Claude Code, opencode, Codex, Qwen Code, Cursor CLI or a
-CLI you add; Antigravity CLI works for the session roles but cannot review. You write the tasks in one
+others) runs in the agent CLI you pick for it: Claude Code, opencode, Codex, Qwen Code or a CLI you add;
+Antigravity CLI and Cursor CLI work for the session roles but cannot review. You write the tasks in one
 message to the orchestrator, discuss the plans in the PR or in the planner's session, approve them,
 and the rest goes by itself. The queue, the limits, the review order and the restarts are run by the
 `aiflow` program, not by a model: it works as a separate service and tells you what needs your
@@ -103,13 +103,16 @@ The plugin needs a minimum app version: when the app is older, every new session
    `docs/ARCHITECTURE.md`, adds permissions for the sessions to `.claude/settings.json`, and
    creates the labels `plan-approved`, `needs-human`, `retry`.
 4. **Settings.** Pick the reviewer's tool and model in the project settings of the panel (section
-   «Модели») or write `reviewer_tool` (default `opencode`; also `claude`, `codex`, `qwen`,
-   `cursor` or an added CLI connected in «Инструменты») and `reviewer_model` in `.aiflow/config.json`
-   (for opencode: `opencode models deepseek`). The reviewer on opencode, Claude Code, Qwen Code and Cursor CLI is a
+   «Модели») or write `reviewer_tool` (default `opencode`; also `claude`, `codex`, `qwen`
+   or an added CLI connected in «Инструменты») and `reviewer_model` in `.aiflow/config.json`
+   (for opencode: `opencode models deepseek`). The reviewer on opencode, Claude Code and Qwen Code is a
    read-only session that the panel shows as a chat; on Codex and an added CLI it is one non-interactive, read-only
    process per round, and a malformed answer is repaired by a new run. Claude Code must be 2.1.354 or newer for this
-   (`npm install -g @anthropic-ai/claude-code`). Optionally put your own
-   reviewer instructions in `.opencode/aiflow-reviewer.md` (the default is the plugin's
+   (`npm install -g @anthropic-ai/claude-code`). The reviewer on opencode and Claude Code runs with
+   aiflow's settings and your own login, provider and default model; the project's settings of that CLI do not apply
+   to it. On Qwen Code, Codex and an added CLI the reviewer still loads what that CLI reads in the repository. A
+   provider that only the project's `opencode.json` defines must be in your own opencode config. Optionally put your own
+   reviewer instructions in `.opencode/aiflow-reviewer.md` on the base branch (the default is the plugin's
    `templates/reviewer.md`; aiflow runs it as the `aiflow-reviewer` agent through a separate opencode
    config, so it does not mix with the project's agents). Fill in `ci.yml` and add allow rules for the
    project's build and tests to `.claude/settings.json` (otherwise the sessions wait for your
@@ -205,7 +208,9 @@ off). `source` and `key` identify the event: a repeat with the same pair is not 
 as each new annotation and each of your replies in its thread. The adapter subscribes to the event
 stream of the agentation server. Its address is `url` in the source, otherwise it is read from the
 MCP configuration of agentation (`--port`, `--http-url` in `~/.claude.json` or `.mcp.json`), otherwise
-`http://localhost:4747`. The server starts with any Claude Code session that has the agentation MCP
+`http://localhost:4747`. From the MCP configuration only an address of this computer counts
+(`127.0.0.1`, `localhost`, `[::1]`): a server on another computer is set with `url` in the source. The adapter
+does not follow redirects. The server starts with any Claude Code session that has the agentation MCP
 server. Without the server, use the webhooks of the toolbar: Webhook URL in its settings (or the
 `webhookUrl` prop) `http://127.0.0.1:8765/api/notify?source=agentation&token=<notify.token>`. Both ways
 give the same annotation once. The task is found by the port of the page and by an absolute
@@ -359,7 +364,14 @@ shortcut of the panel window) is removed by the installer and at every service s
 
 The service serves it: `http://127.0.0.1:8765/`. `aiflow ui --open --detach` (or `/aiflow:ui`) starts
 the service if needed and opens the panel in a separate window (Edge or Chrome app mode, otherwise a
-browser tab). The panel listens only on loopback; actions are protected by a page token.
+browser tab). The panel listens only on loopback, reading it requires a sign-in, and actions are also protected
+by a page token.
+
+**Sign-in.** `aiflow ui --open`, the tray, notifications and the aiflow window open the panel signed in. For another
+browser run `aiflow ui`: it prints a one-time link that works for 5 minutes; open it, or paste it on the page that the
+panel shows without a sign-in. A browser stays signed in for 400 days after its last visit, also after a restart of
+the service or an update. A script reads the panel API with the token of `~/.aiflow/panel.token` in the header
+`X-Aiflow-Token`. To sign every browser out, stop the service, delete that file and start the service again.
 
 The panel has tabs: **Tasks**, **Usage**, **Statistics**, **Events** and **Settings**. The “Tasks” tab
 carries a badge with the number of tasks that wait for you. The panel remembers the open tab, and the address shows it
@@ -494,7 +506,8 @@ aiflow app
 
 Once, from any folder. The command turns on the service autostart at login (the installer already did it on
 Windows) and opens the panel in a browser tab. In the panel press **“Install app”** (the button at the top right; the install icon in the
-address bar does the same). After that:
+address bar does the same). The app is signed in together with the browser it was installed from. If its window asks
+for a sign-in, run `aiflow ui` and paste the link there. After that:
 
 - **aiflow** is in the Start menu and the app list, with its own window and taskbar icon;
 - the icon shows the number of tasks waiting for you;
@@ -548,7 +561,7 @@ one on Windows, `~/.config/Claude` on Linux) and keeps the rest of the file; a s
 no config file exists yet, it lists the searched paths: open the app's Settings → Developer → Edit Config once and
 run it again. Restart the app right away after it: a running app overwrites the file when it saves its own
 settings. `aiflow mcp --config` only prints the entry, for an edit by hand. The same interface without the app:
-`http://127.0.0.1:8765/app-preview?view=tasks` and `?view=usage`.
+`http://127.0.0.1:8765/app-preview?view=tasks` and `?view=usage`, in a browser that is signed in to the panel.
 
 In Claude Code the plugin declares the server itself: `aiflow mcp install --harness claude-code` then says so and
 changes nothing. Without the plugin it runs `claude mcp add --scope user aiflow -- …`.
@@ -630,7 +643,7 @@ Status line in Claude Code (`~/.claude/settings.json`):
 | `aiflow plugin install --harness NAME` | Install the aiflow plugin in `codex`, `gemini`, `qwen` or `opencode` (section “Other agent CLIs”); `claude-code` and `claude-desktop` are refused with what to use instead |
 | `aiflow mcp install --harness NAME` | Add the MCP server to a harness: `claude-desktop` (its config files), `claude-code` or `opencode` (`mcp.aiflow` of its config); `codex`, `gemini`, `qwen` are refused: their MCP comes with the plugin |
 | `aiflow --version` | The app version |
-| `aiflow ui [--open] [--detach]` | Open the panel (as an app window with `--open`) |
+| `aiflow ui [--open] [--detach]` | Print the panel address and a one-time sign-in link, or open the panel (as an app window with `--open`) |
 | `aiflow chat` | Chat with the project's coordinator in this terminal; the tab is named after the project and is not renamed |
 | `aiflow tick` | One queue pass by hand |
 | `aiflow node join <origin> [--name N] [--new-key]` / `status [--json]` / `leave` | Make the service a node of aiflow-server (section “A node of aiflow-server”) |
@@ -702,7 +715,7 @@ reaches you in any case, including when the reviewer did not start or the planne
 within `plan_check_wait_minutes`. Later changes to the plan (your answers, comments, amendments) are
 not reviewed again: the plan waits for your approval. Settings in `.aiflow/config.json`: `plan_check`:
 `advisory` (default) or `off`; `plan_check_rounds`: how many times the reviewer looks at the plan (1 by
-default). Your own plan reviewer instructions: `.opencode/aiflow-plan-reviewer.md` (the default is the
+default). Your own plan reviewer instructions: `.opencode/aiflow-plan-reviewer.md` on the base branch (the default is the
 plugin's `templates/plan-reviewer.md`).
 
 The planner's questions. A decision only you can make (product behaviour, task boundaries) the planner
@@ -791,7 +804,7 @@ published only if CI is green; if the build failed, the reviewer is stopped, its
 (the run is paid for), and the worker gets `ci_failed` as before. To make the reviewer wait for CI to
 finish, set `"review_during_ci": false`.
 
-Rounds after the first go in the reviewer's session of the previous round (opencode, Claude Code, Qwen Code, Cursor CLI): the reviewer has already read
+Rounds after the first go in the reviewer's session of the previous round (opencode, Claude Code, Qwen Code): the reviewer has already read
 the plan, the diff and the code around the changes, so it gets only what changed since its previous
 round (`git diff <previous commit> <new>`), the worker's replies and the open threads. On a real PR the
 second round took 2 minutes and 7 steps this way, instead of 10 minutes and 52 steps in a new session,
@@ -901,7 +914,8 @@ CLI itself: when it is missing, the session fails with the command that logs you
   open the first message (long rules: the message names their file). The aiflow hooks and MCP server are the group `aiflow` of `.agents/hooks.json` and
   `.agents/mcp_config.json` in the working folder: aiflow merges the group (your groups stay), adds both files to
   `.git/info/exclude` unless the project tracks them, and the hooks have no opinion outside an aiflow session.
-  Antigravity CLI cannot be the reviewer (it has no read-only one-shot run); the panel and the settings refuse it.
+  Antigravity CLI (it has no read-only one-shot run) and Cursor CLI (its read-only run is not verified) cannot be
+  the reviewer; the panel and the settings refuse them.
 - On Qwen Code and Antigravity CLI the search guard is off; the write boundary, the test command and the amendments inbox run through
   `aiflow hook … --cli qwen|antigravity`.
 

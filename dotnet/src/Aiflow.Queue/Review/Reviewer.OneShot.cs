@@ -23,7 +23,7 @@ public static partial class Reviewer
         string? templates)
     {
         var (name, key) = plan ? ("plan-reviewer", "findings") : ("reviewer", "comments");
-        var prompt = ReviewerPrompt(r.Cwd, name, templates) + "\n" + OneShotRules + "\n\n# Task\n\n" + message + "\n\n" + brief;
+        var prompt = ReviewerPrompt(r, ctx.BaseBranch, name, templates) + "\n" + OneShotRules + "\n\n# Task\n\n" + message + "\n\n" + brief;
         var (env, _) = GhAccount.Env(["gh"], r.Cwd, r.PlainEnv);
         var file = Path.Combine(tmp, $"aiflow-{name}-prompt.md");
         var last = string.Empty;

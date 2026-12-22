@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { hashKey, homeKey, nextStep, parsePing, parseReply, pipePath, request } from "./channel";
+import { hashKey, homeKey, nextStep, parseLink, parsePing, parseReply, pipePath, plainAddress, ReadyLink, request, signInLink } from "./channel";
 
 // the same vector is in ServiceInstanceTests of the aiflow service: both sides find one pipe
 test("the key is the start of sha256 of the home path, shared with the service", () => {
@@ -39,6 +39,43 @@ test("the next step loads the panel, keeps an address of the same service, or wa
   assert.deepEqual(nextStep(undefined, undefined, false), { kind: "wait", startUp: false });
   // the service answers without its panel: nothing to start
   assert.deepEqual(nextStep({ pid: 1, version: "2.1.0" }, undefined, true), { kind: "wait", startUp: false });
+});
+
+test("panel_link gives the sign-in link of the same panel, else the plain address", () => {
+  const url = "http://127.0.0.1:8765/#open=p/t";
+  const link = "http://127.0.0.1:8765/signin?code=1.a.b#open=p/t";
+  assert.equal(parseLink({ ok: true, url: link }, url), link);
+  assert.equal(parseLink({ ok: true, url }, url), url);
+  // no answer, an older service, another panel, an address that is not local
+  assert.equal(parseLink(undefined, url), url);
+  assert.equal(parseLink({ ok: false, error: "unknown command: panel_link" }, url), url);
+  assert.equal(parseLink({ ok: true }, url), url);
+  assert.equal(parseLink({ ok: true, url: "http://127.0.0.1:9000/signin?code=1.a.b" }, url), url);
+  assert.equal(parseLink({ ok: true, url: "http://example.com/signin?code=1.a.b" }, url), url);
+});
+
+test("without a service the sign-in link is the plain address", async () => {
+  const home = join(tmpdir(), `aiflow-test-none-${process.pid}`);
+  assert.equal(await signInLink(home, "http://127.0.0.1:8765/", 1000), "http://127.0.0.1:8765/");
+});
+
+test("a sign-in link of --url is loaded once and only the plain address is remembered", () => {
+  const link = "http://127.0.0.1:9100/signin?code=1.a.b#open=p/t";
+  const plain = "http://127.0.0.1:9100/#open=p/t";
+  const ready = new ReadyLink();
+  assert.equal(ready.accept(link), plain);
+  assert.equal(ready.waits, true);
+  assert.equal(ready.take(plain), link);
+  assert.equal(ready.waits, false);
+  assert.equal(ready.take(plain), undefined);
+  // a plain address needs the service, and it drops a link that was not loaded
+  ready.accept(link);
+  assert.equal(ready.accept("http://127.0.0.1:8765/"), "http://127.0.0.1:8765/");
+  assert.equal(ready.waits, false);
+  // a link of another panel than the one that loads is not used
+  ready.accept(link);
+  assert.equal(ready.take("http://127.0.0.1:8765/"), undefined);
+  assert.equal(plainAddress("http://127.0.0.1:9100/signin?code=1.a.b"), "http://127.0.0.1:9100/");
 });
 
 function serve(onLine: (line: string, reply: (text: string) => void) => void): Promise<{ server: Server; path: string }> {

@@ -137,6 +137,10 @@ public partial class Dispatcher
                 {
                     FinishMerged(t);
                 }
+                else
+                {
+                    HoldAutoMerge(t);
+                }
 
                 Store.SaveTask(t);
                 return;
@@ -210,13 +214,14 @@ public partial class Dispatcher
     protected internal virtual void Advance(JsonObject t)
     {
         var st = Py.AsString(t["state"]) ?? "new";
-        if (Py.Truthy(t["retry_requested"]) && st == "needs_human")
+        if (Py.Truthy(t["retry_requested"]) && st == "needs_human"
+            && !(Py.Truthy(t["pr"]) && Py.AsString(Gh.Seen(PrNumber(t))?["state"]) == "MERGED")) // the stage finishes a merged one
         {
             DoRetry(t);
             return;
         }
 
-        if (HandleAmendments(t))
+        if (TellPaths(t) || HandleAmendments(t))
         {
             return; // the session was just woken with an amendment: its snapshot in this pass is old
         }

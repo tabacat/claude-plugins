@@ -19,28 +19,40 @@ public static class ReviewPublish
         ["minor"] = "nit",
     };
 
+    /// <summary>How much of a finding that cannot be read goes to the worker as it is.</summary>
+    public const int RawFindingChars = 1000;
+
     /// <summary>
     /// <c>normalize</c>: the verdict, the findings and the summary of the reviewer's answer. A nit is fixed too: the
     /// verdict is "approve" only without any finding. <paramref name="truncated"/>: the diff is large, and an answer
-    /// without <c>"diff_fully_read": true</c> gets a blocking finding.
+    /// without <c>"diff_fully_read": true</c> gets a blocking finding. An item that is not an object, or has no text, is a
+    /// blocking finding with the item itself as its text; only an empty item (null, an empty string, <c>{}</c>) is skipped.
     /// </summary>
     public static (string Verdict, List<JsonObject> Comments, string Summary) Normalize(JsonObject data, bool truncated)
     {
         var comments = new List<JsonObject>();
         foreach (var item in Py.Or(data["comments"], null) as JsonArray ?? [])
         {
-            if (item is not JsonObject c)
+            var c = item as JsonObject;
+            if (item is null || c is { Count: 0 }
+                || (Py.AsString(item) is { } s && s.Trim(Reviewer.PyWhitespace).Length == 0))
             {
                 continue;
             }
 
-            var sev = Severity.GetValueOrDefault(Text(c["severity"]).ToLowerInvariant(), "blocking");
-            long? line = c["line"] is JsonValue v && v.GetValueKind() != JsonValueKind.Null ? Py.Int(v) : null;
-            var text = Get(c, "text").Trim(Reviewer.PyWhitespace);
+            var text = (Py.AsString(c?["text"]) ?? string.Empty).Trim(Reviewer.PyWhitespace); // only a string is a text
+            var sev = "blocking";
             if (text.Length > 0)
             {
-                comments.Add(new JsonObject { ["severity"] = sev, ["file"] = Text(c["file"]), ["line"] = line, ["text"] = text });
+                sev = Severity.GetValueOrDefault(Text(c!["severity"]).ToLowerInvariant(), "blocking");
             }
+            else
+            {
+                text = ReviewRunner.Head((Py.AsString(item) ?? PyJson.Line(item)).Trim(Reviewer.PyWhitespace), RawFindingChars);
+            }
+
+            long? line = c?["line"] is JsonValue v && v.GetValueKind() != JsonValueKind.Null ? Py.Int(v) : null;
+            comments.Add(new JsonObject { ["severity"] = sev, ["file"] = Text(c?["file"]), ["line"] = line, ["text"] = text });
         }
 
         if (truncated && !(data["diff_fully_read"] is JsonValue read && read.GetValueKind() == JsonValueKind.True))

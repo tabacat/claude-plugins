@@ -1,7 +1,5 @@
 using System.Buffers.Text;
-using System.Security.AccessControl;
 using System.Security.Cryptography;
-using System.Security.Principal;
 using System.Text;
 using Aiflow.Core;
 using Aiflow.Server.Nodes;
@@ -33,45 +31,26 @@ public static class NodeIdentity
         var path = NodeFiles.KeyPath();
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var tmp = Path.Combine(Path.GetDirectoryName(path)!, ".key.pem.tmp");
-        File.Delete(tmp);
-        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
-        if (!OperatingSystem.IsWindows())
-        {
-            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        }
-
-        using (var stream = new FileStream(tmp, options))
-        {
-            stream.Write(Encoding.ASCII.GetBytes(pem));
-        }
-
-        Restrict(tmp);
+        OwnerFiles.Write(tmp, Encoding.ASCII.GetBytes(pem), NotRestricted);
         File.Move(tmp, path, overwrite: true);
     }
 
-    /// <summary><c>_restrict</c>: only the owner reads the key. A failure on Windows is logged, the key stays.</summary>
+    /// <summary><c>_restrict</c>: only the owner reads the key. A failure is logged, the key stays.</summary>
     public static void Restrict(string path)
     {
-        if (!OperatingSystem.IsWindows())
-        {
-            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            return;
-        }
-
         try
         {
-            var user = WindowsIdentity.GetCurrent().User!;
-            var security = new FileSecurity();
-            security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-            security.AddAccessRule(new FileSystemAccessRule(user, FileSystemRights.FullControl, AccessControlType.Allow));
-            new FileInfo(path).SetAccessControl(security);
+            OwnerFiles.Restrict(path);
         }
-        catch (Exception e) when (e is UnauthorizedAccessException or IOException or InvalidOperationException)
+        catch (Exception e) when (OwnerFiles.IsRefusal(e))
         {
-            Console.Error.WriteLine("node: " + L("права на ключ не ограничены: ", "key permissions were not restricted: ")
-                + NodeFiles.Cut(e.Message, 200));
+            NotRestricted(e);
         }
     }
+
+    private static void NotRestricted(Exception e) =>
+        Console.Error.WriteLine("node: " + L("права на ключ не ограничены: ", "key permissions were not restricted: ")
+            + NodeFiles.Cut(e.Message, 200));
 
     /// <summary><c>_key_id</c>: the node id of <c>key.pem</c>, or null when there is no key.</summary>
     public static string? KeyId() => File.Exists(NodeFiles.KeyPath()) ? NodeKey.ComputeNodeId(PublicDer()) : null;
