@@ -696,7 +696,7 @@ public static class WorktreeCommands
                 }
             }
 
-            var st = Git(real, "status", "--porcelain");
+            var st = Status(real);
             if (st.ExitCode != 0)
             {
                 return Finish("failed", error: "git status: " + Head(st));
@@ -706,15 +706,35 @@ public static class WorktreeCommands
             {
                 var msg = Lang.L($"aiflow: {id} — незакоммиченное из рабочей копии перед её удалением",
                     $"aiflow: {id}: uncommitted changes from the worktree before it was removed");
+                var before = StashTop(real);
                 var sp = Git(real, "stash", "push", "--include-untracked", "-m", msg);
                 if (sp.ExitCode != 0)
                 {
                     return Finish("failed", error: "git stash: " + Head(sp));
                 }
 
-                result["stashed"] = msg;
-                Print(stdout, $"{Time.Iso()} " + Lang.L($"незакоммиченное сохранено: git stash list → «{msg}»",
-                    $"uncommitted changes saved: git stash list → \"{msg}\""));
+                if (StashTop(real) != before)
+                {
+                    result["stashed"] = msg;
+                    Print(stdout, $"{Time.Iso()} " + Lang.L($"незакоммиченное сохранено: git stash list → «{msg}»",
+                        $"uncommitted changes saved: git stash list → \"{msg}\""));
+                }
+
+                // git stash succeeds and still leaves some things where they are (changes inside a submodule, a
+                // repository nested in the worktree): the folder is removed only when nothing is left to save
+                var left = Status(real);
+                if (left.ExitCode != 0)
+                {
+                    return Finish("failed", error: "git status: " + Head(left));
+                }
+
+                var paths = left.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                    .Where(l => l.Length > 3).Select(l => l[3..].TrimEnd('\r')).ToList();
+                if (paths.Count > 0)
+                {
+                    var shown = string.Join(", ", paths.Take(3)) + (paths.Count > 3 ? ", …" : string.Empty);
+                    return Finish("failed", error: Lang.L($"git stash не сохранил: {shown}", $"git stash did not save: {shown}"));
+                }
             }
         }
 
@@ -730,6 +750,12 @@ public static class WorktreeCommands
 
         return Finish("done", freed: total);
     }
+
+    // every change and new file, whatever the git settings of the user hide
+    private static ProcessResult Status(string cwd) =>
+        Git(cwd, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none");
+
+    private static string StashTop(string cwd) => Git(cwd, "rev-parse", "-q", "--verify", "refs/stash").Stdout.Trim();
 
     private static void WriteDeleting(string output, JsonObject result)
     {
