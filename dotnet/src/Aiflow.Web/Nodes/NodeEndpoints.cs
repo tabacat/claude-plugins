@@ -37,7 +37,7 @@ public static class NodeEndpoints
         }
 
         var nodeId = request.NodeId!;
-        if (!limits.TryAcquire(NodeRateLimits.ChallengePolicy, nodeId, out var retryAfter))
+        if (!limits.TryAcquire(NodeRateLimits.ChallengePolicy, nodeId, NodeRateLimits.ClientIp(context), out var retryAfter))
         {
             return await RateLimitedAsync(context, limits, registry, NodeRateLimits.ChallengePolicy, nodeId, retryAfter);
         }
@@ -75,12 +75,12 @@ public static class NodeEndpoints
 
         using (key)
         {
-            if (!limits.TryAcquire(NodeRateLimits.EnrollPolicy, nodeId, out var retryAfter))
+            var ip = NodeRateLimits.ClientIp(context);
+            if (!limits.TryAcquire(NodeRateLimits.EnrollPolicy, nodeId, ip, out var retryAfter))
             {
                 return await RateLimitedAsync(context, limits, registry, NodeRateLimits.EnrollPolicy, nodeId, retryAfter);
             }
 
-            var ip = NodeRateLimits.ClientIp(context);
             if (!challenges.TryConsume(request.Challenge!, nodeId))
             {
                 return await AuthFailedAsync(registry, nodeId, ip, "invalid_challenge", "The challenge is unknown, used, expired or issued for another node.");
@@ -121,14 +121,14 @@ public static class NodeEndpoints
         }
 
         var nodeId = request.NodeId!;
-        if (!limits.TryAcquire(NodeRateLimits.TokenPolicy, nodeId, out var retryAfter))
+        var ip = NodeRateLimits.ClientIp(context);
+        if (!limits.TryAcquire(NodeRateLimits.TokenPolicy, nodeId, ip, out var retryAfter))
         {
             return await RateLimitedAsync(context, limits, registry, NodeRateLimits.TokenPolicy, nodeId, retryAfter);
         }
 
         // The challenge is burnt before anything else, so a failed attempt cannot reuse it.
         var challengeValid = challenges.TryConsume(request.Challenge!, nodeId);
-        var ip = NodeRateLimits.ClientIp(context);
         var node = await registry.FindLiveAsync(nodeId, context.RequestAborted);
         if (node is null)
         {
@@ -183,9 +183,10 @@ public static class NodeEndpoints
     private static async Task<IResult> RateLimitedAsync(
         HttpContext context, NodeRateLimits limits, NodeRegistry registry, string policy, string nodeId, TimeSpan retryAfter)
     {
-        if (limits.ShouldAudit("node|" + policy + "|" + nodeId))
+        var ip = NodeRateLimits.ClientIp(context);
+        if (limits.ShouldAudit(NodeRateLimits.NodeKeyOf(policy, nodeId, ip)))
         {
-            await registry.AuditAsync("node.rate_limited", "node:" + nodeId, NodeRateLimits.ClientIp(context), new { limit = policy, per = "node" });
+            await registry.AuditAsync("node.rate_limited", "node:" + nodeId, ip, new { limit = policy, per = "node" });
         }
 
         return NodeRateLimits.Rejected(retryAfter, context);

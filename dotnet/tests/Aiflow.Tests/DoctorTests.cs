@@ -80,6 +80,13 @@ public sealed class DoctorTests : CliCase
     }
 
     [Fact]
+    public void TheBaseBranchIsLookedUpAsAFullRef()
+    {
+        Run("doctor");
+        Assert.Contains(Runner.Args, a => a.SequenceEqual(["ls-remote", "--heads", "origin", $"refs/heads/{BaseBranch}"]));
+    }
+
+    [Fact]
     public void UnreadableLabelsSayWhy()
     {
         Runner.Answer = call => call.Cmd is ["gh", "label", ..]

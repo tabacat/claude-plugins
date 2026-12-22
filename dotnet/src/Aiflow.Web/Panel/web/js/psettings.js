@@ -113,9 +113,9 @@ function refreshForm() {
 
 function repaintFolders(focus) {
   const fid = fidOfKey(FK);
-  if (!fid || !$("psbody").querySelector(`[data-fid="${fid}"]`)) return;  // поля папок нет на экране: окно не трогать
+  if (!fid || !$("psbody").querySelector(`[data-fid="${CSS.escape(fid)}"]`)) return;  // поля папок нет на экране: окно не трогать
   // фокус остаётся на том же элементе поля: ввод, кнопка формы или карточки
-  const a = document.activeElement, inField = a && a.closest && a.closest(`[data-fid="${fid}"]`);
+  const a = document.activeElement, inField = a && a.closest && a.closest(`[data-fid="${CSS.escape(fid)}"]`);
   let sel;
   if (inField) {
     for (const n of ["fp", "facc", "frole", "fopen", "fedit", "fdel", "fadd", "fsave", "fcancel", "fbrowse"]) {
@@ -147,9 +147,9 @@ async function openFolder(i) {
 
 function headHtml(f, fid) {
   const changed = f.kind !== "folders" && keysOf(f).some(k => J(cur[k].value) !== J(defs[k]));
-  return `<div class="ps-fh"><span class="ps-lbl" id="psl-${fid}">${esc(f.label)}</span>`
+  return `<div class="ps-fh"><span class="ps-lbl" id="psl-${esc(fid)}">${esc(f.label)}</span>`
     + (changed ? `<span class="ps-nd"><span class="dot" aria-hidden="true"></span>${isDef() ? T("не как в aiflow", "not as in aiflow") : T("не по умолчанию", "not default")}</span>`
-      + `<button type="button" class="ps-b link" data-reset="${fid}" aria-label="${esc(T(`Сбросить «${f.label}» к значению по умолчанию`, `Reset “${f.label}” to the default`))}">${T("Сбросить", "Reset")}</button>`
+      + `<button type="button" class="ps-b link" data-reset="${esc(fid)}" aria-label="${esc(T(`Сбросить «${f.label}» к значению по умолчанию`, `Reset “${f.label}” to the default`))}">${T("Сбросить", "Reset")}</button>`
       + `<span class="ps-def">${T("по умолчанию: ", "default: ")}${esc(defText(f))}</span>` : "")
     + `<code class="ps-keys">${keysOf(f).map(esc).join(" · ")}</code></div>`;
 }
@@ -164,12 +164,12 @@ function ctlHtml(c, f) {
   const cap = c.cap ? `<span class="ps-cap">${esc(c.cap)}</span>` : "";
   switch (c.kind) {
     case "seg": return `<div class="ps-w">${cap}${segsHtml(c, v, label)}</div>`;
-    case "num": return `<div class="ps-w">${cap}<input type="number" class="ps-in num${String(v ?? "").length > 4 ? " wide" : ""}" data-k="${esc(c.key)}" step="1" min="${c.min}" value="${esc(v)}" aria-label="${esc(label)}">`
+    case "num": return `<div class="ps-w">${cap}<input type="number" class="ps-in num${String(v ?? "").length > 4 ? " wide" : ""}" data-k="${esc(c.key)}" step="1" min="${esc(c.min)}" value="${esc(v)}" aria-label="${esc(label)}">`
       + (c.unit ? `<span class="ps-unit">${esc(c.unit)}</span>` : "") + `</div>`;
     case "bool": return `<div class="ps-w"><button type="button" class="ps-sw" role="switch" aria-checked="${!!v}" data-k="${esc(c.key)}" aria-label="${esc(label)}"><span></span></button>`
       + `<span class="ps-swl">${v ? T("Включено", "On") : T("Выключено", "Off")}</span></div>`;
-    default: return `<div class="ps-w txt" data-w="${c.width}">${cap}<input type="text" class="ps-in${c.mono ? " mono" : ""}" data-k="${esc(c.key)}" value="${esc(v)}"`
-      + ` placeholder="${esc(c.placeholder)}" maxlength="${c.max}" spellcheck="false" autocomplete="off" aria-label="${esc(label)}"></div>`;
+    default: return `<div class="ps-w txt" data-w="${esc(c.width)}">${cap}<input type="text" class="ps-in${c.mono ? " mono" : ""}" data-k="${esc(c.key)}" value="${esc(v)}"`
+      + ` placeholder="${esc(c.placeholder)}" maxlength="${esc(c.max)}" spellcheck="false" autocomplete="off" aria-label="${esc(label)}"></div>`;
   }
 }
 
@@ -178,13 +178,13 @@ function listHtml(f) {
   const items = v.length ? `<ul class="ps-items${v.length > 8 ? " two" : ""}">` + v.map((x, i) =>
     `<li><code>${esc(x)}</code><button type="button" class="ps-rm" data-rm="${esc(c.key)}" data-i="${i}" aria-label="${esc(T("Удалить ", "Remove ") + x)}">${CLOSE}</button></li>`).join("") + `</ul>`
     : `<p class="ps-empty">${esc(c.empty)}</p>`;
-  return `<div class="ps-list">${items}<div class="ps-add"><input type="text" class="ps-in mono" data-add="${esc(c.key)}" placeholder="${esc(c.placeholder)}" maxlength="${c.max}" spellcheck="false" autocomplete="off" aria-label="${esc(f.label)}">`
+  return `<div class="ps-list">${items}<div class="ps-add"><input type="text" class="ps-in mono" data-add="${esc(c.key)}" placeholder="${esc(c.placeholder)}" maxlength="${esc(c.max)}" spellcheck="false" autocomplete="off" aria-label="${esc(f.label)}">`
     + `<button type="button" class="ps-b" data-addbtn="${esc(c.key)}" disabled>${T("Добавить", "Add")}</button></div></div>`;
 }
 
 function fieldHtml(f, fid) {
   const body = f.kind === "role" ? roleHtml(f) : f.kind === "list" ? listHtml(f) : f.kind === "folders" ? foldersHtml() : `<div class="ps-ctl">${f.controls.map(c => ctlHtml(c, f)).join("")}</div>`;
-  return `<div class="ps-field" data-fid="${fid}">${headHtml(f, fid)}${body}${f.hint ? `<p class="ps-hint">${esc(f.hint)}</p>` : ""}${errHtml(f)}</div>`;
+  return `<div class="ps-field" data-fid="${esc(fid)}">${headHtml(f, fid)}${body}${f.hint ? `<p class="ps-hint">${esc(f.hint)}</p>` : ""}${errHtml(f)}</div>`;
 }
 
 const match = (f, q) => (f.label + "\n" + f.hint + "\n" + keysOf(f).join("\n")).toLowerCase().includes(q);
@@ -213,10 +213,10 @@ function widths(root) {
 }
 
 function repaint(fid, focus) {
-  const el = $("psbody").querySelector(`[data-fid="${fid}"]`);
+  const el = $("psbody").querySelector(`[data-fid="${CSS.escape(fid)}"]`);
   if (!el) return render();
   el.outerHTML = fieldHtml(fieldOf(fid), fid);
-  const now = $("psbody").querySelector(`[data-fid="${fid}"]`);
+  const now = $("psbody").querySelector(`[data-fid="${CSS.escape(fid)}"]`);
   widths(now);
   $("psnav").innerHTML = navHtml();
   foot();
@@ -226,7 +226,7 @@ function repaint(fid, focus) {
 
 // поле ввода не перерисовывается (курсор и выделение остаются): только строка заголовка, ошибки, меню и подвал
 function refreshHead(fid) {
-  const el = $("psbody").querySelector(`[data-fid="${fid}"]`);
+  const el = $("psbody").querySelector(`[data-fid="${CSS.escape(fid)}"]`);
   if (!el) return;
   const f = fieldOf(fid);
   el.querySelector(".ps-fh").outerHTML = headHtml(f, fid);

@@ -199,7 +199,7 @@ public static class DoctorCommand
         if (store.Initialized)
         {
             var b = Py.Str(store.Config()["base_branch"]);
-            var p = Call(seams, ["git", "ls-remote", "--heads", "origin", b], root, 30);
+            var p = Call(seams, ["git", "ls-remote", "--heads", "origin", BranchName.FullRef(b)], root, 30);
             res.Add(Check(L($"ветка {b} на origin", $"branch {b} on origin"), p.ExitCode == 0 && p.Stdout.Trim().Length > 0,
                 L($"git push origin {b} или поправьте base_branch в .aiflow/config.json",
                     $"git push origin {b} or correct base_branch in .aiflow/config.json")));

@@ -176,7 +176,7 @@ function goalCard(p, t, kind, showProj) {
   const g = t.goal_info, me = refOf(p.key, t.id), n = goalRound(t), cur = goalCur(p, t, n);
   const head = `<div class="s1"><span class="sdot"></span><button type="button" class="sid" data-goto="${esc(me)}" title="${T("Показать цель на доске", "Show the goal on the board")}">${esc(t.id)}</button>`
     + (showProj ? `<span class="sproj">· ${esc(pname(p))}</span>` : "")
-    + `<span class="sno" title="${esc(T(`Задач цели сделано: ${g.finished} из ${g.tasks}`, `Goal tasks done: ${g.finished} of ${g.tasks}`))}">${T("сделано", "done")} ${g.finished}/${g.tasks}</span></div>`;
+    + `<span class="sno" title="${esc(T(`Задач цели сделано: ${g.finished} из ${g.tasks}`, `Goal tasks done: ${g.finished} of ${g.tasks}`))}">${T("сделано", "done")} ${esc(g.finished)}/${esc(g.tasks)}</span></div>`;
   let name, when, note;
   if (g.state === "human") {
     name = T("Цели нужен человек", "The goal needs a human");
@@ -363,7 +363,7 @@ export const isEnded = t => (isClosed(t) && !t.scripts_pending) || t.state === "
 
 // задача цели, которой нет на этой доске: метка цели и круга (задачи своей цели — внутри её группы)
 export function goalTag(t) {
-  return t.goal ? `<span class="chip pill goal">${T("цель", "goal")} ${esc(t.goal)} · ${T("круг", "round")} ${t.goal_round || 1}</span>` : "";
+  return t.goal ? `<span class="chip pill goal">${T("цель", "goal")} ${esc(t.goal)} · ${T("круг", "round")} ${esc(t.goal_round || 1)}</span>` : "";
 }
 
 // The top-level statements of this part of the old script, in their order.

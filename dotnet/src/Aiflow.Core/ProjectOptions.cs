@@ -77,6 +77,9 @@ public sealed record ProjectOption(string Key, OptionKind Kind)
     /// <summary>Text: an empty value is refused.</summary>
     public bool Required { get; init; }
 
+    /// <summary>Text: a git branch name (<see cref="BranchName"/>).</summary>
+    public bool Branch { get; init; }
+
     /// <summary>Model and effort: the key of the tool option of the same row (<c>worker_tool.trivial</c>).</summary>
     public string ToolKey { get; init; } = string.Empty;
 
@@ -84,8 +87,8 @@ public sealed record ProjectOption(string Key, OptionKind Kind)
     public bool Session { get; init; }
 
     /// <summary>
-    /// A command that runs on the machine of the project: the aiflow server does not see or change it (like
-    /// <c>test_command</c> in <c>get_settings</c>).
+    /// A command that runs on the machine, or a rule of approval and merge: it is changed only on the machine of the
+    /// project, the aiflow server does not see or change it.
     /// </summary>
     public bool LocalOnly { get; init; }
 
@@ -383,6 +386,11 @@ public static partial class ProjectOptions
                     return Lang.L("не может быть пустым", "cannot be empty");
                 }
 
+                if (option.Branch && !BranchName.IsValid(line))
+                {
+                    return Lang.L("недопустимое имя ветки git", "not a valid git branch name");
+                }
+
                 normalized = line;
                 return null;
 
@@ -567,18 +575,18 @@ public static partial class ProjectOptions
             F("Базовая ветка", "Base branch",
                 "От неё ответвляются ветки задач ai/<id>, в неё мержатся их PR.",
                 "Task branches ai/<id> start from it, and their PRs merge into it.",
-                Txt("base_branch", 220, true, "master", "master") with { Required = true, MaxLength = 200 })
+                Txt("base_branch", 220, true, "master", "master") with { Required = true, MaxLength = 200, Branch = true, LocalOnly = true })
                 with { ProjectOnly = true },
             F("Аккаунт GitHub", "GitHub account",
                 "Логин GitHub, когда в gh их несколько: PR, ревью и мерж идут от него. Пусто — активный аккаунт gh. Git по SSH он не меняет: remote проекта должен вести на ключ того же аккаунта.",
                 "The GitHub login when gh has several: PRs, reviews and merges go from it. Empty: the active gh account. It does not change git over SSH: the project's remote must use a key of the same account.",
-                Txt("gh_account", 260, true, "активный аккаунт gh", "the active gh account") with { MaxLength = 39 })
+                Txt("gh_account", 260, true, "активный аккаунт gh", "the active gh account") with { MaxLength = 39, LocalOnly = true })
                 with { ProjectOnly = true },
             F("Разрешения сессий", "Session permissions",
                 "auto — безопасные действия одобряет классификатор Claude Code, без вопросов вам; запреты из .claude/settings.json действуют и в нём. acceptEdits — спрашивать о каждой команде вне allow.",
                 "auto: the Claude Code classifier approves safe actions without asking you; the denials of .claude/settings.json still apply. acceptEdits: ask about every command outside allow.",
                 Seg("permission_mode", C("auto", "auto — решает классификатор", "auto — the classifier decides"),
-                    C("acceptEdits", "acceptEdits — спрашивать", "acceptEdits — ask"))),
+                    C("acceptEdits", "acceptEdits — спрашивать", "acceptEdits — ask")) with { LocalOnly = true }),
             F("Задач одновременно", "Tasks at once",
                 "Столько сессий задач работают сразу. Интерактивная задача и обсуждение, которые ждут вас, слот не занимают.",
                 "This many task sessions work at once. An interactive task or a discussion that waits for you takes no slot.",
@@ -651,7 +659,7 @@ public static partial class ProjectOptions
             F("Планы задач цели одобряет очередь", "The queue approves the plans of goal tasks",
                 "Выключено — планы задач цели приходят на одобрение вам, как обычные.",
                 "Off: the plans of goal tasks come to you for approval, like any others.",
-                Sw("goal_auto_approve")),
+                Sw("goal_auto_approve") with { LocalOnly = true }),
         ]),
         new("review", "План и ревью", "Plan and review",
             "Проверка плана до вас и ревью PR. Модель ревьюера — в разделе «Модели».",
@@ -660,7 +668,7 @@ public static partial class ProjectOptions
             F("Проверка плана другой моделью", "Plan check by another model",
                 "Замечания ревьюера: ревьюер пишет замечания, планировщик один раз отвечает на них, и план идёт к вам в любом случае.",
                 "Reviewer notes: the reviewer writes notes, the planner answers them once, and the plan comes to you in any case.",
-                Seg("plan_check", C("advisory", "Замечания ревьюера", "Reviewer notes"), C("off", "Выключена", "Off"))),
+                Seg("plan_check", C("advisory", "Замечания ревьюера", "Reviewer notes"), C("off", "Выключена", "Off")) with { LocalOnly = true }),
             F("Сколько раз ревьюер смотрит план", "How many times the reviewer reads a plan", "На одну задачу.", "Per task.",
                 Num("plan_check_rounds", "раз", "times", 1)),
             F("Ждать ответа планировщика", "Wait for the planner's answer",
@@ -669,7 +677,8 @@ public static partial class ProjectOptions
                 Num("plan_check_wait_minutes", "мин", "min")),
             F("От чьего имени ревью и мерж", "Who reviews and merges",
                 "Бот — ревью и мерж от бота с токеном REVIEW_BOT_TOKEN.", "Bot: reviews and merges come from the bot with the REVIEW_BOT_TOKEN token.",
-                Seg("review_identity", C("self", "Мой gh", "My gh"), C("bot", "Бот — REVIEW_BOT_TOKEN", "Bot — REVIEW_BOT_TOKEN"))),
+                Seg("review_identity", C("self", "Мой gh", "My gh"), C("bot", "Бот — REVIEW_BOT_TOKEN", "Bot — REVIEW_BOT_TOKEN"))
+                    with { LocalOnly = true }),
             F("Раундов ревью", "Review rounds",
                 "Столько раундов ревью получает PR, потом он ждёт человека.", "A PR gets this many review rounds, then it waits for a human.",
                 Num("max_rounds", "раундов", "rounds", 1)),
@@ -679,7 +688,7 @@ public static partial class ProjectOptions
             F("Раундов, где nit блокирует", "Rounds where a nit blocks",
                 "В первых раундах nit блокирует одобрение; дальше PR одобряется, если blocking нет.",
                 "In the first rounds a nit blocks the approval; later a PR is approved when nothing is blocking.",
-                Num("nit_rounds", "раундов", "rounds")),
+                Num("nit_rounds", "раундов", "rounds") with { LocalOnly = true }),
             F("Сессия ревьюера в следующих раундах", "Reviewer session in later rounds",
                 "Продолжать: ревьюер уже прочитал план, дифф и код и смотрит только изменения — минуты вместо десяти. Новая: независимый взгляд, но раунд идёт как первый.",
                 "Continue: the reviewer has read the plan, the diff and the code and looks only at the changes, minutes instead of ten. New: a fresh look, but the round takes as long as the first.",
@@ -703,10 +712,11 @@ public static partial class ProjectOptions
             F("PR с общими файлами", "PRs with shared files",
                 "Одновременно: второй после мержа первого вливает базовую ветку, при том же диффе — без повторного ревью. По очереди: второй ждёт, пока первый смержится.",
                 "Together: after the first merges, the second merges the base branch in; with the same diff, without another review. In turn: the second waits until the first is merged.",
-                Seg("review_shared_files", C("together", "Одновременно", "Together"), C("in_turn", "По очереди", "In turn"))),
+                Seg("review_shared_files", C("together", "Одновременно", "Together"), C("in_turn", "По очереди", "In turn"))
+                    with { LocalOnly = true }),
             F("Предел диффа для ревьюера", "Diff limit for the reviewer",
                 "Самый большой дифф PR, который ревьюер получает целиком.", "The largest PR diff the reviewer gets whole.",
-                Num("max_diff_chars", "символов", "characters")),
+                Num("max_diff_chars", "символов", "characters") with { LocalOnly = true }),
         ]),
         new("ci", "CI и мерж", "CI and merge", "Проверки на PR, мерж и что делать, если базовая ветка покраснела.",
             "Checks on PRs, the merge, and what to do when the base branch turns red.",
@@ -714,11 +724,12 @@ public static partial class ProjectOptions
             F("Проверки CI обязательны", "CI checks are required",
                 "Если есть workflow — обязательны, когда в репозитории есть workflow GitHub Actions.",
                 "If there is a workflow: required when the repository has a GitHub Actions workflow.",
-                Seg("require_ci", C("auto", "Если есть workflow", "If there is a workflow"), C(true, "Всегда", "Always"), C(false, "Нет", "No"))),
+                Seg("require_ci", C("auto", "Если есть workflow", "If there is a workflow"), C(true, "Всегда", "Always"), C(false, "Нет", "No"))
+                    with { LocalOnly = true }),
             F("Ждать появления проверок", "Wait for the checks to appear",
                 "GitHub создаёт запуск не сразу, под нагрузкой — через несколько минут после push.",
                 "GitHub does not create the run at once; under load, minutes after the push.",
-                Num("ci_appear_minutes", "мин", "min")),
+                Num("ci_appear_minutes", "мин", "min") with { LocalOnly = true }),
             F("Ждать окончания CI", "Wait for CI to finish", "Дольше — CI считается зависшим.", "Longer: CI is taken as hung.",
                 Num("ci_timeout_minutes", "мин", "min", 1)),
             F("Попыток починить CI", "Attempts to fix CI",
@@ -732,11 +743,11 @@ public static partial class ProjectOptions
             F("Ждать workflow после мержа", "Wait for workflows after the merge",
                 "Задачи других проектов, поставленные «после» задачи этого, ждут и workflow на коммите мержа (публикацию пакета). Упали — задача уходит к человеку.",
                 "Tasks of other projects queued \"after\" a task of this one also wait for the workflows on the merge commit (a package release). If they fail, the task goes to a human.",
-                Sw("wait_workflows")),
+                Sw("wait_workflows") with { LocalOnly = true }),
             F("Следить за базовой веткой", "Watch the base branch",
                 "Проверять CI базовой ветки после мержей; покраснела — очередь на паузе, дальше по настройке ниже.",
                 "Check the CI of the base branch after merges; when it turns red, the queue pauses, then as set below.",
-                Sw("watch_integration")),
+                Sw("watch_integration") with { LocalOnly = true }),
             F("Базовая ветка покраснела после мержа", "The base branch turned red after a merge",
                 "Чинить самому: aiflow перезапускает упавшие задания сборки, а если они падают снова, ставит задачу на починку — она идёт несмотря на паузу.",
                 "Fix it myself: aiflow reruns the failed build jobs, and if they fail again, queues a fix task, which runs despite the pause.",
@@ -753,9 +764,9 @@ public static partial class ProjectOptions
                 Lst("after_merge", "например: docker compose up -d --build", "for example: docker compose up -d --build", "Команд нет.", "No commands.")
                     with { LocalOnly = true }),
             F("Метки PR", "PR labels", "Метки GitHub, которыми aiflow отмечает состояние PR.", "The GitHub labels aiflow marks the state of a PR with.",
-                Txt("labels.approved", 170, true) with { CapRu = "план одобрен", CapEn = "plan approved", Required = true, MaxLength = 50 },
-                Txt("labels.needs_human", 170, true) with { CapRu = "нужен человек", CapEn = "needs a human", Required = true, MaxLength = 50 },
-                Txt("labels.retry", 170, true) with { CapRu = "повторить", CapEn = "retry", Required = true, MaxLength = 50 }),
+                Txt("labels.approved", 170, true) with { CapRu = "план одобрен", CapEn = "plan approved", Required = true, MaxLength = 50, LocalOnly = true },
+                Txt("labels.needs_human", 170, true) with { CapRu = "нужен человек", CapEn = "needs a human", Required = true, MaxLength = 50, LocalOnly = true },
+                Txt("labels.retry", 170, true) with { CapRu = "повторить", CapEn = "retry", Required = true, MaxLength = 50, LocalOnly = true }),
         ]),
         new("sessions", "Сессии задач", "Task sessions", "Как сессии ищут по коду, запускают тесты и что делать с зависшими.",
             "How sessions search the code and run tests, and what to do with hung ones.",
@@ -805,7 +816,8 @@ public static partial class ProjectOptions
             F("Защищённые пути", "Protected paths",
                 "PR, который меняет эти пути, aiflow не мержит сам — он ждёт человека. «**/auth/**» здесь нет намеренно: он задевает и экран входа во фронтенде; серверную аутентификацию защищайте путём проекта.",
                 "A PR that changes these paths is not merged by aiflow itself: it waits for a human. \"**/auth/**\" is left out on purpose: it also hits the sign-in screen of a frontend; protect server authentication with a path of the project.",
-                Lst("protected_paths", "например: src/Server/Auth/**", "for example: src/Server/Auth/**", "Защищённых путей нет.", "No protected paths.")),
+                Lst("protected_paths", "например: src/Server/Auth/**", "for example: src/Server/Auth/**", "Защищённых путей нет.", "No protected paths.")
+                    with { LocalOnly = true }),
         ]),
         new("notify", "Уведомления", "Notifications", "Кого и о чём будит очередь.", "Whom the queue wakes, and about what.",
         [

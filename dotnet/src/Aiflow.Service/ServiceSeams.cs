@@ -5,6 +5,7 @@ using Aiflow.Service.Desktop;
 using Aiflow.Service.Node;
 using Aiflow.Tools;
 using Aiflow.Tools.Sessions;
+using Microsoft.AspNetCore.Builder;
 
 namespace Aiflow.Service;
 
@@ -102,6 +103,12 @@ public sealed record ServiceSeams
     /// (<see cref="Limits.ClaudeUsage"/>): <c>CLAUDE_CONFIG_DIR</c> or <c>~/.claude</c>; tests give a temporary folder.
     /// </summary>
     public Func<string> ClaudeConfigDir { get; init; } = () => Limits.ClaudeUsage.ConfigDir(Environment.GetEnvironmentVariable);
+
+    /// <summary>Starts the web server of a panel; throws when the port is busy or refused.</summary>
+    public Action<WebApplication> StartPanel { get; init; } = app => app.StartAsync().GetAwaiter().GetResult();
+
+    /// <summary>Stops the web server of a panel.</summary>
+    public Action<WebApplication> StopPanel { get; init; } = app => app.StopAsync().GetAwaiter().GetResult();
 
     /// <summary><c>_start_tray</c>: the tray icon of the panel port (0: no panel). False by default; the executable composes <see cref="Tray.Starter"/>.</summary>
     public Func<int, bool> StartTray { get; init; } = _ => false;

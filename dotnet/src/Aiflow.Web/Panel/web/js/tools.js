@@ -99,7 +99,7 @@ function row(t) {
   if (state === "error" && t.error) extra += `<div class="tl-errbox">${esc(t.error)}</div>`;
   return `<div class="tl-row" data-tool="${esc(t.id)}"><div class="tl-top">`
     + `<span class="tl-abbr" aria-hidden="true">${esc(t.abbr)}</span>`
-    + `<span class="tl-main"><span class="tl-name"><span>${esc(t.name)}</span><span class="tl-chip tl-${state}"><span class="tl-dot" aria-hidden="true"></span>${esc(T(chip[0], chip[1]))}</span></span>`
+    + `<span class="tl-main"><span class="tl-name"><span>${esc(t.name)}</span><span class="tl-chip tl-${esc(state)}"><span class="tl-dot" aria-hidden="true"></span>${esc(T(chip[0], chip[1]))}</span></span>`
     + `<span class="tl-detail">${esc(detail(t))}</span></span>`
     + `<span class="tl-acts">${actions(t, state).join("")}</span></div>${extra}</div>`;
 }

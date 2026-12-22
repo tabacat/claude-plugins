@@ -31,6 +31,11 @@ public static class ProjectSetup
     public static List<string> Init(string root, Store store, SetupTools tools, string? baseBranch = null, int? concurrency = null,
         ICollection<string>? failures = null, ICollection<string>? warnings = null)
     {
+        if (!string.IsNullOrEmpty(baseBranch) && !BranchName.IsValid(baseBranch))
+        {
+            throw new AiflowError(Lang.L($"недопустимое имя базовой ветки: {baseBranch}", $"not a valid base branch name: {baseBranch}"));
+        }
+
         Directory.CreateDirectory(store.Runs);
         var created = new List<string>();
         var configPath = Path.Combine(store.Runs, "config.json");
@@ -43,7 +48,7 @@ public static class ProjectSetup
             {
                 cfg["base_branch"] = baseBranch;
             }
-            else if (OriginHead(root, tools.Run) is { } head)
+            else if (OriginHead(root, tools.Run) is { } head && BranchName.IsValid(head))
             {
                 cfg["base_branch"] = head;
             }

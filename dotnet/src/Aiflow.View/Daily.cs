@@ -88,11 +88,11 @@ public static class Daily
 
         void SpendSession(string role, string? sessionId)
         {
-            foreach (var (mid, (model, usage, at)) in Transcripts.SessionMessages(sessionId, since, clock))
+            foreach (var (mid, message) in Transcripts.SessionMessages(sessionId, since, clock))
             {
                 if (seen.Add(mid))
                 {
-                    Spend(role, LocalDay(at, clock), model, Transcripts.MessageUsage(usage));
+                    Spend(role, LocalDay(message.At, clock), message.Model, message.Usage());
                 }
             }
         }

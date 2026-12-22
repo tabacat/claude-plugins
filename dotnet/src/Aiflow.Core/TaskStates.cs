@@ -120,9 +120,16 @@ public static partial class TaskStates
         { "cancelled", "снята", "cancelled" },
     };
 
-    /// <summary><c>TASK_ID_RE</c>: Latin letters, digits and hyphens, up to 48 characters.</summary>
-    [GeneratedRegex("^[a-z0-9][a-z0-9-]{0,47}$")]
+    /// <summary><c>TASK_ID_RE</c>: the id of a new task: Latin letters, digits and hyphens, up to 48 characters.</summary>
+    [GeneratedRegex(@"^[a-z0-9][a-z0-9-]{0,47}\z")]
     public static partial Regex TaskIdRegex();
+
+    /// <summary>
+    /// The id names one folder of <c>.aiflow</c>: one path segment, on every system. Wider than <see cref="TaskIdRegex"/>:
+    /// the folders of older tasks stay readable.
+    /// </summary>
+    public static bool IsTaskFolder(string? id) =>
+        !string.IsNullOrEmpty(id) && id is not ("." or "..") && !id.Any(c => c is '/' or '\\' or ':' || char.IsControl(c));
 
     /// <summary>
     /// <c>base_fix_mode</c>: what to do with a red base branch: <c>ask</c>, <c>auto</c> or <c>off</c>. An unknown

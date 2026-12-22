@@ -104,6 +104,50 @@ public sealed class ProjectOptionsTests : IDisposable
     }
 
     [Fact]
+    public void Options_that_the_aiflow_server_may_change()
+    {
+        // a new option needs a decision: a command of the machine or a rule of approval and merge is LocalOnly
+        string[] expected =
+        [
+            "description", "concurrency", "session_idle_minutes", "remote",
+            "planner_tool.complex", "planner_model.complex", "planner_effort.complex",
+            "planner_tool.simple", "planner_model.simple", "planner_effort.simple", "planner_context",
+            "worker_tool.trivial", "worker_model.trivial", "worker_effort.trivial",
+            "worker_tool.simple", "worker_model.simple", "worker_effort.simple",
+            "worker_tool.complex", "worker_model.complex", "worker_effort.complex", "worker_opus_effort", "worker_context",
+            "discuss_tool", "discuss_model", "discuss_effort", "ask_tool", "ask_model", "ask_effort",
+            "coordinator_tool", "coordinator_model", "coordinator_effort", "goal_tool", "goal_model", "goal_effort",
+            "reviewer_tool", "reviewer_model", "reviewer_effort",
+            "goal_max_rounds", "plan_check_rounds", "plan_check_wait_minutes", "max_rounds", "retry_rounds", "reviewer_session",
+            "reviewer_idle_minutes", "reviewer_timeout_minutes", "auto_review", "review_during_ci", "review_concurrency",
+            "ci_timeout_minutes", "max_ci_fixes", "merge_wait_minutes", "base_fix", "base_fix_reruns", "base_infra_rerun_minutes",
+            "explorer", "search_guard", "background_idle_minutes", "auto_resume", "rate_limit_pause_minutes", "answered_ttl_hours",
+            "notify", "desktop_notify", "worktree_keep_hours", "session_keep_days", "files_keep_days",
+        ];
+
+        Assert.Equal(expected.Order(StringComparer.Ordinal),
+            ProjectOptions.All.Where(o => !o.LocalOnly).Select(o => o.Key).Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("..")]
+    [InlineData("a..b")]
+    [InlineData("-x")]
+    [InlineData("refs/heads/main:refs/heads/x")]
+    [InlineData("HEAD")]
+    public void Base_branch_must_be_a_git_branch_name(string value)
+    {
+        Assert.True(ProjectOptions.TryGet("base_branch", out var o));
+
+        Assert.NotNull(ProjectOptions.Check(o, value, out _));
+        Assert.Null(ProjectOptions.Check(o, " release/1.x ", out var saved));
+        Assert.Equal("release/1.x", (string)saved!);
+        // other names are free text
+        Assert.True(ProjectOptions.TryGet("labels.retry", out var label));
+        Assert.Null(ProjectOptions.Check(label, "try again", out _));
+    }
+
+    [Fact]
     public void Folders_option_is_project_only_and_local_without_a_default()
     {
         Assert.True(ProjectOptions.TryGet(AttachedFolders.Key, out var o));

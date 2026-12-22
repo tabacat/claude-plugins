@@ -216,9 +216,8 @@ public static class SessionMeter
                 var main = mains.OrderBy(f => File.GetLastWriteTimeUtc(f)).Last();
                 if (Transcripts.MessagesOf(main).LastOrDefault() is { Value: { } last })
                 {
-                    var u = Transcripts.MessageUsage(last.Usage);
                     lastModel = last.Model;
-                    lastInput = Usage.Int(u["input"]) + Usage.Int(u["cache_read"]) + Usage.Int(u["cache_write"]);
+                    lastInput = last.Input + last.CacheRead + last.CacheWrite;
                 }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
