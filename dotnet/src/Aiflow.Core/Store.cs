@@ -527,13 +527,15 @@ public sealed class Store
     public List<JsonNode?> PendingCommands() => ParseLines(ReadLines(CommandsPath));
 
     /// <summary>
-    /// <c>take_commands</c>: takes every queued command and deletes the file. On Windows the file cannot be deleted
-    /// while another thread reads it: 20 tries; if it is still busy, the commands stay for the next pass (returning
-    /// them now would apply them twice).
+    /// <c>take_commands</c>: takes the queued commands, in their order: <c>commands.jsonl</c> becomes
+    /// <c>commands.taken.jsonl</c>, and each command stays there until <see cref="ConfirmCommand"/>. Commands left there by
+    /// a pass that stopped come first, alone; the new ones come with the next call. On Windows the file cannot be renamed
+    /// while another thread reads it: 20 tries; if it is still busy, the commands stay for the next pass. Only the queue
+    /// pass calls this (under its lock).
     /// </summary>
     public List<JsonNode?> TakeCommands()
     {
-        if (!File.Exists(CommandsPath))
+        if (!File.Exists(CommandsPath) && !File.Exists(TakenPath))
         {
             return [];
         }
@@ -546,25 +548,67 @@ public sealed class Store
 
         try
         {
-            var cmds = PendingCommands();
-            for (var attempt = 0; attempt < 20; attempt++)
+            if (File.Exists(TakenPath))
             {
-                try
+                if (Taken() is { Count: > 0 } left)
                 {
-                    File.Delete(CommandsPath);
-                    return cmds;
+                    return [.. left];
                 }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-                {
-                    Thread.Sleep(50);
-                }
+
+                File.Delete(TakenPath); // no command in it
             }
 
-            return [];
+            if (!File.Exists(CommandsPath) || !WhenFree(() => File.Move(CommandsPath, TakenPath)))
+            {
+                return [];
+            }
+
+            var cmds = Taken();
+            if (cmds.Count == 0)
+            {
+                File.Delete(TakenPath);
+            }
+
+            return [.. cmds];
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return []; // the taken file is busy: its commands stay in it for the next pass
         }
         finally
         {
             lockFile.Release();
+        }
+    }
+
+    /// <summary>
+    /// Removes a command of <see cref="TakeCommands"/> whose result is saved; the last one removes the file. False: the
+    /// file stays busy and the command is still in it, so the pass must not go on to the next one.
+    /// </summary>
+    public bool ConfirmCommand(JsonObject cmd)
+    {
+        try
+        {
+            var left = Taken();
+            var cid = Py.AsString(cmd["cid"]);
+            var i = left.FindIndex(c => string.IsNullOrEmpty(cid) ? JsonNode.DeepEquals(c, cmd) : Py.AsString(c["cid"]) == cid);
+            if (i >= 0)
+            {
+                left.RemoveAt(i);
+            }
+
+            if (left.Count == 0)
+            {
+                return WhenFree(() => File.Delete(TakenPath));
+            }
+
+            var tmp = Path.Combine(Runs, $".commands.taken.{Environment.ProcessId}.tmp");
+            File.WriteAllBytes(tmp, PyJson.TextModeBytes(string.Concat(left.Select(c => PyJson.Line(c) + "\n"))));
+            return WhenFree(() => File.Move(tmp, TakenPath, overwrite: true));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 
@@ -647,6 +691,30 @@ public sealed class Store
         }
 
         return output;
+    }
+
+    // the commands a pass took and has not confirmed yet
+    private string TakenPath => Path.Combine(Runs, "commands.taken.jsonl");
+
+    private List<JsonObject> Taken() => [.. ParseLines(ReadLines(TakenPath)).OfType<JsonObject>()];
+
+    // On Windows a file cannot be renamed or deleted while another handle reads it: 20 tries, 50 ms apart.
+    private static bool WhenFree(Action change)
+    {
+        for (var attempt = 0; attempt < 20; attempt++)
+        {
+            try
+            {
+                change();
+                return true;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Thread.Sleep(50);
+            }
+        }
+
+        return false;
     }
 
     // Writing, taking and dropping commands go under one lock: otherwise a drop that rewrites the file could bring back

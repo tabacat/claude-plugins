@@ -203,9 +203,49 @@ public sealed class StoreTests : IDisposable
 
         var taken = _p.Store.TakeCommands();
         Assert.Equal(second, (string)Assert.Single(taken)!["cid"]!);
-        Assert.Empty(_p.Store.TakeCommands());
         Assert.Empty(_p.Store.PendingCommands());
+        Assert.Null(_p.Store.DropCommand(second)); // a pass has it: too late to take it back
+
+        // a pass that stopped before it confirmed the command: the next one gets it again
+        var again = Assert.IsType<JsonObject>(Assert.Single(_p.Store.TakeCommands()));
+        Assert.Equal(second, (string)again["cid"]!);
+        Assert.True(_p.Store.ConfirmCommand(again));
+        Assert.Empty(_p.Store.TakeCommands());
+        Assert.False(File.Exists(Path.Combine(_p.Store.Runs, "commands.taken.jsonl")));
         Assert.False(File.Exists(Path.Combine(_p.Store.Runs, "commands.lock")));
+    }
+
+    [Fact]
+    public void LeftCommandsOfAStoppedPassComeBeforeTheNewOnes()
+    {
+        string Kinds() => string.Join(' ', _p.Store.TakeCommands().Select(c => (string)c!["cmd"]!));
+        _p.Store.Command(new JsonObject { ["cmd"] = "pause" });
+        _p.Store.Command(new JsonObject { ["cmd"] = "hold" });
+        var taken = _p.Store.TakeCommands();
+        _p.Store.Command(new JsonObject { ["cmd"] = "resume" });
+
+        Assert.Equal("pause hold", Kinds());
+        Assert.True(_p.Store.ConfirmCommand((JsonObject)taken[0]!));
+        Assert.Equal("hold", Kinds());
+        Assert.True(_p.Store.ConfirmCommand((JsonObject)taken[1]!));
+        Assert.Equal("resume", Kinds());
+    }
+
+    [Fact]
+    public void ACommandThatCannotBeConfirmedStays()
+    {
+        _p.Store.Command(new JsonObject { ["cmd"] = "pause" });
+        _p.Store.Command(new JsonObject { ["cmd"] = "hold" });
+        var taken = _p.Store.TakeCommands();
+        var blocked = Path.Combine(_p.Store.Runs, $".commands.taken.{Environment.ProcessId}.tmp");
+        Directory.CreateDirectory(blocked); // the rest of the commands cannot be written
+
+        Assert.False(_p.Store.ConfirmCommand((JsonObject)taken[0]!));
+        Assert.Equal(2, _p.Store.TakeCommands().Count);
+
+        Directory.Delete(blocked);
+        Assert.True(_p.Store.ConfirmCommand((JsonObject)taken[0]!));
+        Assert.Single(_p.Store.TakeCommands());
     }
 
     [Fact]
@@ -370,4 +410,79 @@ public sealed class StoreTests : IDisposable
         Assert.True(fileLock.Acquire());
         fileLock.Release();
     }
+
+    [Fact]
+    public void AnAbandonedLockIsTakenOverByOneOfManyAtATime()
+    {
+        const int takers = 8;
+        var path = Path.Combine(_p.Tmp, "many.lock");
+        for (var round = 0; round < 20; round++)
+        {
+            File.WriteAllText(path, Abandoned);
+            var locks = Enumerable.Range(0, takers).Select(_ => new FileLock(path)).ToList();
+            using var start = new Barrier(takers);
+            var threads = locks.Select(l => new Thread(() =>
+            {
+                start.SignalAndWait();
+                l.Acquire(); // the winner keeps it until every other one has tried
+            })).ToList();
+            threads.ForEach(t => t.Start());
+            threads.ForEach(t => t.Join());
+
+            var owner = Assert.Single(locks, l => l.Held);
+            Assert.True(File.Exists(path));
+            owner.Release();
+            Assert.False(File.Exists(path));
+        }
+    }
+
+    [Fact]
+    public void AnAbandonedLockIsLeftToTheOneThatTakesItOverNow()
+    {
+        var path = Path.Combine(_p.Tmp, "guarded.lock");
+        File.WriteAllText(path, Abandoned);
+        var fileLock = new FileLock(path);
+        using (new FileStream(path + ".takeover", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.False(fileLock.Acquire());
+            Assert.Equal(Abandoned, File.ReadAllText(path));
+        }
+
+        Assert.True(fileLock.Acquire());
+        fileLock.Release();
+    }
+
+    [Fact]
+    public void ReleaseKeepsTheLockOfAnotherOwner()
+    {
+        var path = Path.Combine(_p.Tmp, "foreign.lock");
+        var fileLock = new FileLock(path);
+        Assert.True(fileLock.Acquire());
+        var foreign = $"{{\"pid\": {Environment.ProcessId}, \"at\": \"{Time.Iso()}\", \"key\": \"other\"}}";
+        File.WriteAllText(path, foreign);
+
+        fileLock.Release();
+
+        Assert.False(fileLock.Held);
+        Assert.Equal(foreign, File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void ALockFileThatCannotBeReadIsHeld()
+    {
+        var path = Path.Combine(_p.Tmp, "unreadable.lock");
+        File.WriteAllText(path, Abandoned);
+        var fileLock = new FileLock(path);
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.False(fileLock.Acquire()); // the owner is not known: it may be alive
+        }
+
+        Assert.Equal(Abandoned, File.ReadAllText(path));
+        Assert.True(fileLock.Acquire());
+        fileLock.Release();
+    }
+
+    /// <summary>The lock file of a process that is gone.</summary>
+    private const string Abandoned = "{\"pid\": 0, \"at\": \"2026-12-13T12:00:00+00:00\"}";
 }

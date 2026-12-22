@@ -311,86 +311,151 @@ public partial class Dispatcher
         }
     }
 
-    /// <summary><c>process_commands</c>: the commands of the panel and the CLI (<c>commands.jsonl</c>).</summary>
+    /// <summary>The key of <c>queue.json</c>: the <c>cid</c> of the last command whose result is saved.</summary>
+    private const string LastCommandKey = "last_command";
+
+    /// <summary>
+    /// <c>process_commands</c>: the commands of the panel and the CLI (<c>commands.jsonl</c>). A command stays on disk until
+    /// its result is: the queue is saved after each one, then the command is confirmed, so a pass that fails or stops later
+    /// loses nothing. A stop between the two repeats only this command, and its <c>cid</c> in the queue tells that it is
+    /// done. A command that throws is reported and not repeated; the ones after it still run.
+    /// </summary>
     internal void ProcessCommands(Dictionary<string, JsonObject> byId)
     {
-        foreach (var node in Store.TakeCommands())
+        while (Store.TakeCommands() is { Count: > 0 } batch)
         {
-            if (node is not JsonObject c)
+            foreach (var c in batch.OfType<JsonObject>())
             {
-                continue;
-            }
-
-            var kind = Py.AsString(c["cmd"]);
-            var t = Py.AsString(c["id"]) is { } cid ? byId.GetValueOrDefault(cid) : null;
-            switch (kind)
-            {
-                case "pause":
-                    Pause("manual", null, Lang.L("очередь поставлена на паузу вручную", "queue paused manually"),
-                        note: Py.AsString(c["reason"]) ?? string.Empty);
-                    break;
-                case "resume":
-                    Resume();
-                    break;
-                case "limit_pause" when Time.ParseIso(Py.AsString(c["until"])) is { } until:
-                    // the service saw the Claude limit used up: the queue waits for its reset
-                    LimitPause(until);
-                    break;
-                case "accept_red":
-                    AcceptRed();
-                    break;
-                case "fix_base":
-                    WantBaseFix();
-                    break;
-                case "amend" when t is not null:
-                    Amend(t, c);
-                    break;
-                case "retry" when t is not null:
-                    t["retry_requested"] = true;
-                    Store.SaveTask(t);
-                    break;
-                case "hold" or "unhold" when t is not null:
-                    Hold(t, kind == "hold", Py.AsString(Py.Or(c["reason"], null)) ?? string.Empty);
-                    break;
-                case "approve" when t is not null:
-                    // the approval by the button of a notification waits for the pass, so that it can be taken back
+                var cid = Py.AsString(c["cid"]);
+                if (string.IsNullOrEmpty(cid) || Py.AsString(Q[LastCommandKey]) != cid)
+                {
+                    var t = Py.AsString(c["id"]) is { } id ? byId.GetValueOrDefault(id) : null;
                     try
                     {
-                        PlanApproval.ApprovePlan(Store, Py.Str(t["id"]), Gh);
+                        ApplyCommand(c, t, byId);
                     }
-                    catch (AiflowError e)
+                    catch (Exception e) when (e is not OutOfMemoryException)
                     {
-                        var id = Py.Str(t["id"]);
-                        Emit(t, "error", Lang.L($"{id}: план не одобрен — {e.Message}",
-                            $"{id}: the plan is not approved: {e.Message}"));
+                        CommandFailed(c, t, e);
                     }
 
-                    break;
-                case "allow_paths" when t is not null:
-                    AllowPaths(t, c);
-                    break;
-                case "rerun_script" when t is not null:
-                    // the rerun of the step scripts from the panel: the conditions are checked again under the pass lock
-                    var cmds = (Py.Or(Cfg["after_merge"], null) as JsonArray ?? [])
-                        .Select(x => Py.Str(x)).Where(x => x.Trim().Length > 0).ToList();
-                    var (why, am) = AfterMerge.AfterMergeRerun(t, cmds, c["index"], _clock);
-                    if (why.Length == 0)
+                    if (!string.IsNullOrEmpty(cid))
                     {
-                        t["after_merge"] = am;
-                        Store.SaveTask(t);
+                        Q[LastCommandKey] = cid;
                     }
 
-                    break;
-                case "paths_allowed" when t is not null:
-                    PathsAllowed(t, [.. (Py.Or(c["paths"], null) as JsonArray ?? []).Select(x => Py.Str(x))]);
-                    break;
-                case "goal_rounds" when t is not null:
-                    GoalRounds(t, Py.Int(c["n"]) ?? 0);
-                    break;
-                case "cancel" when t is not null:
-                    CancelQueued(t, c, byId);
-                    break;
+                    Store.SaveQueue(Q);
+                }
+
+                if (!Store.ConfirmCommand(c))
+                {
+                    return; // the command is still in the file: the next pass removes it and applies the rest
+                }
             }
+        }
+    }
+
+    // one command of the panel or the CLI; t: its task, null when the command has none or the task is gone
+    private void ApplyCommand(JsonObject c, JsonObject? t, Dictionary<string, JsonObject> byId)
+    {
+        var kind = Py.AsString(c["cmd"]);
+        switch (kind)
+        {
+            case "pause":
+                Pause("manual", null, Lang.L("очередь поставлена на паузу вручную", "queue paused manually"),
+                    note: Py.AsString(c["reason"]) ?? string.Empty);
+                break;
+            case "resume":
+                Resume();
+                break;
+            case "limit_pause" when Time.ParseIso(Py.AsString(c["until"])) is { } until:
+                // the service saw the Claude limit used up: the queue waits for its reset
+                LimitPause(until);
+                break;
+            case "accept_red":
+                AcceptRed();
+                break;
+            case "fix_base":
+                WantBaseFix();
+                break;
+            case "amend" when t is not null:
+                Amend(t, c);
+                break;
+            case "retry" when t is not null:
+                t["retry_requested"] = true;
+                Store.SaveTask(t);
+                break;
+            case "hold" or "unhold" when t is not null:
+                Hold(t, kind == "hold", Py.AsString(Py.Or(c["reason"], null)) ?? string.Empty);
+                break;
+            case "approve" when t is not null:
+                // the approval by the button of a notification waits for the pass, so that it can be taken back
+                try
+                {
+                    PlanApproval.ApprovePlan(Store, Py.Str(t["id"]), Gh);
+                }
+                catch (AiflowError e)
+                {
+                    var id = Py.Str(t["id"]);
+                    Emit(t, "error", Lang.L($"{id}: план не одобрен — {e.Message}",
+                        $"{id}: the plan is not approved: {e.Message}"));
+                }
+
+                break;
+            case "allow_paths" when t is not null:
+                AllowPaths(t, c);
+                break;
+            case "rerun_script" when t is not null:
+                // the rerun of the step scripts from the panel: the conditions are checked again under the pass lock
+                var cmds = (Py.Or(Cfg["after_merge"], null) as JsonArray ?? [])
+                    .Select(x => Py.Str(x)).Where(x => x.Trim().Length > 0).ToList();
+                var (why, am) = AfterMerge.AfterMergeRerun(t, cmds, c["index"], _clock);
+                if (why.Length == 0)
+                {
+                    t["after_merge"] = am;
+                    Store.SaveTask(t);
+                }
+
+                break;
+            case "paths_allowed" when t is not null:
+                PathsAllowed(t, [.. (Py.Or(c["paths"], null) as JsonArray ?? []).Select(x => Py.Str(x))]);
+                break;
+            case "goal_rounds" when t is not null:
+                GoalRounds(t, c);
+                break;
+            case "cancel" when t is not null:
+                CancelQueued(t, c, byId);
+                break;
+        }
+    }
+
+    // A command that threw: the user sees which one and why, and its task goes back to its state on disk. A failure to
+    // write that goes up: the pass fails and the command stays for the next one.
+    private void CommandFailed(JsonObject c, JsonObject? t, Exception e)
+    {
+        var kind = Py.Str(Py.Or(c["cmd"], "?"));
+        var why = Head(e is AiflowError ? e.Message : $"{e.GetType().Name}: {e.Message}", 300);
+        var prefix = string.Empty;
+        if (t is not null)
+        {
+            RestoreTask(t);
+            prefix = $"{Py.Str(t["id"])}: ";
+            Store.Log(Py.Str(t["id"]), new JsonObject { ["command_failed"] = kind, ["traceback"] = Tail(e.ToString(), 4000) });
+        }
+
+        Emit(t, "error", Lang.L($"{prefix}команда «{kind}» не выполнена — {why}", $"{prefix}the command \"{kind}\" failed: {why}"));
+    }
+
+    // The command already changed the task, and the pass stopped before it saved the queue. The mark is written together
+    // with the effect of the command (MarkCommand).
+    private static bool CommandApplied(JsonObject t, JsonObject c) =>
+        Py.AsString(c["cid"]) is { Length: > 0 } cid && Py.AsString(t[TaskKeys.LastCommand]) == cid;
+
+    private static void MarkCommand(JsonObject t, JsonObject c)
+    {
+        if (Py.AsString(c["cid"]) is { Length: > 0 } cid)
+        {
+            t[TaskKeys.LastCommand] = cid;
         }
     }
 
@@ -424,13 +489,15 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>goal_rounds</c> from the panel: <paramref name="n"/> more rounds for a goal. A goal whose rounds ran out goes on
-    /// as by "Retry"; the rounds given here are enough, so the retry does not add its own.
+    /// <c>goal_rounds</c> from the panel: <c>n</c> of the command more rounds for a goal. A goal whose rounds ran out goes
+    /// on as by "Retry"; the rounds given here are enough, so the retry does not add its own.
     /// </summary>
-    private void GoalRounds(JsonObject t, long n)
+    private void GoalRounds(JsonObject t, JsonObject c)
     {
         var id = Py.Str(t["id"]);
-        if (Py.AsString(t["kind"]) != "goal" || n < 1 || TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty))
+        var n = Py.Int(c["n"]) ?? 0;
+        if (Py.AsString(t["kind"]) != "goal" || n < 1 || TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty)
+            || CommandApplied(t, c))
         {
             return;
         }
@@ -442,6 +509,7 @@ public partial class Dispatcher
             t["retry_requested"] = true;
         }
 
+        MarkCommand(t, c);
         Store.SaveTask(t);
         Emit(t, "goal_rounds_added", Lang.L($"{id}: ещё кругов: {n}", $"{id}: {n} more rounds"));
     }
@@ -473,13 +541,15 @@ public partial class Dispatcher
         }
 
         var text = Py.AsString(Py.Or(c["text"], null)) ?? string.Empty;
-        if (text.Trim().Length == 0)
+        if (text.Trim().Length == 0 || CommandApplied(t, c))
         {
             return;
         }
 
         var source = Py.AsString(Py.Or(c["source"], null)) ?? "cli";
         var item = AddAmendment(t, text, source, author: Py.AsString(c["author"]));
+        MarkCommand(t, c);
+        Store.SaveTask(t); // before the slow gh call: a stop during it must not add the amendment again
 
         try
         {
@@ -488,8 +558,9 @@ public partial class Dispatcher
                 PostAmendment(t, item); // external events keep their history in their source
             }
         }
-        catch (Exception e) when (e is AiflowError or IOException)
+        catch (Exception e) when (e is not OutOfMemoryException)
         {
+            // the amendment is accepted already: only its comment is missing in the PR
             Store.Log(id, new JsonObject { ["amend_comment_failed"] = Head(e.Message, 300) });
         }
 
