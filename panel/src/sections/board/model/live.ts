@@ -5,7 +5,7 @@ import { isEnded, projectName } from "../../../lib/tasks.ts";
 import type { PanelState, Project, ProjectGroup, Task } from "../../../lib/types.ts";
 import { type ProjectSort, sortProjects } from "../../../lib/ui.svelte.ts";
 import { Deps, type Ref, refOf } from "./deps.ts";
-import { goalNeedsYou, isGoal } from "./goals.ts";
+import { currentRound, goalNeedsYou, type GoalTask, isGoal, isGoalChild, roundCount } from "./goals.ts";
 import { lookOf, type TaskKind, type TaskLook } from "./look.ts";
 
 const DEPS = new WeakMap<PanelState, Deps>();
@@ -46,6 +46,44 @@ export function liveTasks(deps: Deps, project: Project): LiveTask[] {
 }
 
 export const newestFirst = (a: Task, b: Task): number => (b.created_at || b.updated_at || "").localeCompare(a.created_at || a.updated_at || "");
+
+const lastChangedFirst = (a: Task, b: Task): number => (b.updated_at || b.created_at || "").localeCompare(a.updated_at || a.created_at || "");
+
+/** The rows of a project: a task of a goal is inside the row of the goal. */
+export function boardRows(project: Project): { active: Task[]; ended: Task[]; endedText: string } {
+  const top = (project.tasks ?? []).filter((task) => !isGoalChild(project, task));
+  // By creation: by the last change the rows would jump at each new step.
+  const active = top.filter((task) => !isEnded(task)).sort((a, b) => Number(isGoal(b)) - Number(isGoal(a)) || newestFirst(a, b));
+  const ended = top.filter(isEnded).sort(lastChangedFirst);
+  const words = { merged: T("смержено", "merged"), done: T("выполнено", "done"), answered: T("ответ дан", "answered"), cancelled: T("снято", "cancelled") };
+  const parts = Object.entries(words).flatMap(([state, word]) => {
+    const count = ended.filter((task) => task.state === state).length;
+    return count ? `${word} ${count}` : [];
+  });
+  return { active, ended, endedText: T(`Завершённые задачи: ${ended.length} (${parts.join(", ")})`, `Finished tasks: ${ended.length} (${parts.join(", ")})`) };
+}
+
+/** The rows of the current round, with the tasks of earlier rounds that still run; `none` says why there are no rows. */
+export function goalTasks(project: Project, goal: GoalTask): { tasks: Task[]; none: string } {
+  const round = currentRound(goal);
+  const tasks = (project.tasks ?? [])
+    .filter((task) => task.goal === goal.id && isGoalChild(project, task) && ((task.goal_round || 1) === round || !isEnded(task)))
+    .sort(newestFirst);
+  switch (goal.goal_info.state) {
+    case "reached":
+      return { tasks, none: T("Все круги закрыты.", "All rounds are closed.") };
+    case "human":
+      return { tasks, none: T(`Круг ${round} начнётся после вашего ответа.`, `Round ${round} starts after your answer.`) };
+    case "deciding":
+      return { tasks, none: T(`Задачи круга ${round} появятся, когда сессия цели их поставит.`, `The tasks of round ${round} appear when the goal session queues them.`) };
+    case "waiting": {
+      const { running } = roundCount(project, goal, round);
+      return { tasks, none: T(`Задачи круга ${round} идут: ${running}.`, `The tasks of round ${round} are running: ${running}.`) };
+    }
+    default:
+      return { tasks, none: T("Задач в этом круге нет.", "No tasks in this round.") };
+  }
+}
 
 export interface Selection {
   scoped: boolean;

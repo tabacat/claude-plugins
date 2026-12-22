@@ -44,5 +44,6 @@
 <style>
   .paths { display: flex; flex-direction: column; gap: 6px; max-height: 280px; overflow-y: auto; }
   .paths code { font-size: 12.5px; line-height: normal; }
-  .hint { color: var(--muted); font-size: 13px; }
+  p { font-size: 13px; }
+  .hint { color: var(--muted); }
 </style>

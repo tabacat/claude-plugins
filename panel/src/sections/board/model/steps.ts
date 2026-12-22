@@ -173,6 +173,12 @@ function whenOn(task: Task, step: number): string {
   return [minutes ? duration(minutes) : "", !task.rounds && task.review_lock ? T("на ревью", "in review") : ""].filter(Boolean).join(" · ");
 }
 
+/** The time in "Current steps": how long the step lasts, or when it began if that is not known. */
+export function stepSince(task: Task): string {
+  const minutes = Number.isInteger(task.stage) ? minutesOn(task, task.stage) : 0;
+  return minutes ? duration(minutes) : time(task.state_at || task.updated_at);
+}
+
 // ---- the card of the current step ----
 
 export interface StepCard {

@@ -15,7 +15,7 @@
 
 <Dialog title={T(`Убрать проект ${project?.name ?? key} из службы?`, `Remove project ${project?.name ?? key} from the service?`)} submit={T("Убрать проект", "Remove project")} danger {onclose}
   onsubmit={() => void actions.act({ action: "forget", project: key })}>
-  <p>
+  <p class="lead">
     {T("Очередь проекта перестанет обрабатываться, задачи и PR не трогаются.", "Its queue will no longer be processed; tasks and PRs are not touched.")}
     {#if working}
       {T(
@@ -29,5 +29,6 @@
 
 <style>
   div { background: var(--surface-2); border-radius: 8px; padding: 10px 12px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  .lead { line-height: 1.55; }
   code { font-size: 12px; }
 </style>

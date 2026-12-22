@@ -117,7 +117,7 @@
   }
 </script>
 
-<Dialog title={T("Добавить проект", "Add project")} submit={T("Добавить проект", "Add project")} {ready} width={560} {onclose} onsubmit={submit}>
+<Dialog title={T("Добавить проект", "Add project")} submit={T("Добавить проект", "Add project")} {ready} form width={560} {onclose} onsubmit={submit}>
   <div class="folder">
     <label for="add-project-folder">{T("Папка с репозиторием", "Repository folder")}</label>
     <div class="line">
@@ -169,4 +169,5 @@
   .grid :is(input, select) { height: 34px; padding: 0 10px; width: 100%; min-width: 0; }
   .grid input { background: var(--surface-2); }
   .foot { font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+  .foot code { color: var(--ink); }
 </style>

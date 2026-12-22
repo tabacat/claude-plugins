@@ -9,6 +9,7 @@ import { type Panel, perPanel } from "../../lib/panel.svelte.ts";
 import { readJson, writeJson } from "../../lib/storage.ts";
 import { findProject, isEnded } from "../../lib/tasks.ts";
 import type { ActionRequest, PanelState } from "../../lib/types.ts";
+import { openProjectChat } from "../console/index.ts";
 import { type Access, accessOf } from "./model/access.ts";
 import { afterMerge, type CiTarget } from "./model/ci.ts";
 import { type Ref, refOf } from "./model/deps.ts";
@@ -53,7 +54,7 @@ export class BoardState {
   /** The task whose card in "Current steps" is under the pointer. */
   hovered = $state<Ref | null>(null);
   /** The open window of a row: "All steps" or the round log. One at a time. */
-  popup = $state.raw<{ kind: "steps" | "rounds"; ref: Ref } | null>(null);
+  popup = $state.raw<{ kind: "steps" | "rounds"; ref: Ref; opener: HTMLElement } | null>(null);
   ci = $state.raw<CiWindowState | null>(null);
   dialog = $state.raw<BoardDialog | null>(null);
   /** The cards of "Current steps" that show their whole text. */
@@ -129,13 +130,47 @@ export class BoardState {
     if (!this.expanded.delete(ref)) this.expanded.add(ref);
   }
 
-  togglePopup(kind: "steps" | "rounds", ref: Ref): void {
-    this.popup = this.popup?.kind === kind && this.popup.ref === ref ? null : { kind, ref };
+  isPopupOpen(kind: "steps" | "rounds", ref: Ref): boolean {
+    return this.popup?.kind === kind && this.popup.ref === ref;
   }
 
-  toggleHighlight(ref: Ref): void {
+  togglePopup(kind: "steps" | "rounds", ref: Ref, opener: HTMLElement): void {
+    this.popup = this.isPopupOpen(kind, ref) ? null : { kind, ref, opener };
+  }
+
+  closePopup(back = false): void {
+    const opener = this.popup?.opener;
+    this.popup = null;
+    if (back) opener?.focus();
+  }
+
+  /** `from`: the row that asks. The highlighted task comes into view when it is another one. */
+  toggleHighlight(ref: Ref, from: Ref): void {
     clearTimeout(this.#flash);
     this.highlight = this.highlight === ref ? null : ref;
+    if (this.highlight && ref !== from) rowOf(ref)?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+
+  /** How a row looks while the dependencies of one task stand out. */
+  emphasis(ref: Ref): "focus" | "dim" | "" {
+    if (!this.highlight) return "";
+    if (this.highlight === ref) return "focus";
+    return depsOf(this.#panel.store.state).related(this.highlight).has(ref) ? "" : "dim";
+  }
+
+  /** Escape outside a dialog and a menu: what is on top closes. False: there was nothing to close. */
+  escape(): boolean {
+    if (this.ci) this.closeCi(true);
+    else if (this.popup) this.closePopup(true);
+    else if (this.highlight) this.highlight = null;
+    else return false;
+    return true;
+  }
+
+  /** The local panel has a chat for it, the server a form. */
+  giveTask(project: string): void {
+    if (this.access.sessions) openProjectChat(this.#panel, project);
+    else this.dialog = { kind: "enqueue", project };
   }
 
   /** Shows the tab, the project and the row of a task, wherever it is on the board. */

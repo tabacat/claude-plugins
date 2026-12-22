@@ -139,6 +139,21 @@ export function goalWord(goal: GoalTask): { word: string; tone: WordTone } {
 
 const waitedMinutes = (task: Task): number => Math.max(0, (Date.now() - Date.parse(task.state_at || task.updated_at)) / 60_000) || 0;
 
+/** The card of a goal in "Current steps": how far it is. */
+export function goalStep(project: Project, goal: GoalTask): { name: string; when: string; note: string } {
+  const { state, max, log, text } = goal.goal_info;
+  const card = goalCard(project, goal);
+  if (state === "out") return card;
+  if (state === "human") return { ...card, name: T("Цели нужен человек", "The goal needs a human") };
+  const now = currentRound(goal);
+  const { running } = roundCount(project, goal, now);
+  return {
+    name: T(`Круг ${now} из ${max}`, `Round ${now} of ${max}`),
+    when: state === "waiting" ? T(`идут ${tasksWord(running)}`, `${tasksWord(running)} running`) : T("решает круг", "deciding the round"),
+    note: (log ?? []).toSorted((a, b) => a.round - b.round).findLast((one) => one.summary)?.summary || text || "",
+  };
+}
+
 /** The card of the goal session: what it does now. */
 export function goalCard(project: Project, goal: GoalTask): { name: string; when: string; note: string } {
   const { state, round, max, log } = goal.goal_info;
