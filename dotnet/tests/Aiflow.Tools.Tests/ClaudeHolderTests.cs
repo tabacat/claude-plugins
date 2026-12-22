@@ -43,9 +43,34 @@ public sealed class ClaudeHolderTests : IDisposable
         var denied = Texts(options["settings"]!["permissions"]!["deny"]);
         Assert.Contains("Write", denied);
         Assert.Contains("PowerShell", denied);
-        // a project that allows these to its working sessions does not allow them to the reviewer
-        Assert.All(["Bash(git push:*)", "Bash(git commit:*)", "Bash(gh pr edit:*)", "Bash(aiflow:*)"], rule => Assert.Contains(rule, denied));
+        Assert.All(["Bash(git push:*)", "Bash(git commit:*)", "Bash(gh pr edit:*)", "Bash(aiflow:*)", "Bash(git *--output*)"],
+            rule => Assert.Contains(rule, denied));
         Assert.Empty(allowed.Intersect(denied));
+    }
+
+    [Fact]
+    public void A_reviewer_loads_no_settings_file_no_mcp_server_and_no_memory()
+    {
+        var launch = ((HolderCli)Fake().Cli).ReviewerLaunch(Spec())!;
+
+        // an empty list, not an absent one: without the list the holder loads every settings file
+        Assert.Empty(Assert.IsType<JsonArray>(launch["claude"]!["settingSources"]));
+        Assert.True((bool)launch["claude"]!["strictMcpConfig"]!);
+        Assert.Equal("1", Py.Str(launch["env"]!["CLAUDE_CODE_DISABLE_AUTO_MEMORY"]));
+    }
+
+    [Fact]
+    public void A_session_of_a_task_keeps_the_settings_files_of_the_user_and_the_project()
+    {
+        var fake = Fake();
+        _env.Trust(_env.Dir);
+        var (sid, output) = fake.Cli.Launch(new LaunchSpec { Agent = "aiflow:worker", Name = "worker: a", Prompt = "do it" });
+
+        Assert.True(sid is not null, output);
+        var launch = Assert.Single(fake.Turns)["launch"]!;
+        Assert.False(((JsonObject)launch["claude"]!).ContainsKey("settingSources"));
+        Assert.False(((JsonObject)launch["claude"]!).ContainsKey("strictMcpConfig"));
+        Assert.False(((JsonObject)launch["env"]!).ContainsKey("CLAUDE_CODE_DISABLE_AUTO_MEMORY"));
     }
 
     [Fact]
