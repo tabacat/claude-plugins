@@ -109,16 +109,16 @@ public sealed class AgentCliSessionTests : ProjectCase
         Tick();
         var sid = Py.Str(Entry("live", "worker")["id"]);
         Agy.Finish(sid); // the turn runs up to the ask
-        Tick();
 
-        Assert.Equal("blocked", Py.AsString(Entry("live", "worker")["state"]));
+        Assert.Contains("needs_input", Kinds(Tick()));
+        Assert.Equal("blocked", Py.AsString(Agy.Cli.Sessions()[sid]["state"]));
         Assert.Single(Agy.Turns); // nobody wakes a session that waits for the user
 
         Assert.True(((HolderCli)Agy.Cli).Answer(sid, "a1", JsonValue.Create("once"), null).Ok);
         Tick();
 
         Assert.Equal(HostedSessions.Idle, Py.AsString(HostedSessions.Read(sid)!["status"]));
-        Assert.NotEqual("blocked", Py.AsString(Entry("live", "worker")["state"]));
+        Assert.Equal("done", Py.AsString(Agy.Cli.Sessions()[sid]["state"]));
     }
 
     [Fact]

@@ -257,7 +257,7 @@ public sealed partial class AntigravityCli(string root, HostedSeams? seams = nul
     [GeneratedRegex(@"\d+\.\d+\.\d+")]
     private static partial Regex VersionRegex();
 
-    // the command in the list of the help
-    [GeneratedRegex(@"^\s*(agy\s+)?acp\b", RegexOptions.Multiline)]
+    // the command in the help, wherever it is listed
+    [GeneratedRegex(@"\bacp\b")]
     private static partial Regex AcpRegex();
 }

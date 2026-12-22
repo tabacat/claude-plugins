@@ -304,6 +304,16 @@ test("the mode, the model and the effort are set before the first prompt; the mo
   ]);
 });
 
+test("the effort xhigh is found under the name Extra", async () => {
+  const r = rig({ effort: "xhigh" }, { pending_prompt: "do it" });
+  const effort = select("thought_level", "low", [{ value: "low", name: "Low" }, { value: "e3", name: "Extra" }]);
+  r.fake.opened = { ...r.fake.opened, configOptions: [effort] };
+  r.fake.routes.set("session/set_config_option", () => ({ configOptions: [effort] }));
+  await r.holder.start();
+  await ended(r);
+  expect(r.fake.params("session/set_config_option")).toEqual([{ sessionId: "acp_1", configId: "thought_level", value: "e3" }]);
+});
+
 test.each([
   [{ mode: "auto" }, 'no mode "auto"'],
   [{ model: "other" }, 'does not offer the model "other" (offered: flash)'],
