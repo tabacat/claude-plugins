@@ -76,7 +76,7 @@ public static class AmendCommand
         TickCommand.QueueOrApply(c, store, new JsonObject { ["cmd"] = "amend", ["id"] = tid, ["text"] = text, ["source"] = "cli" });
         EnqueueCommand.ForgetUserPrompts(c.Root);
         var who = state is "discussing" or "answered" ? L("сессия вопроса или обсуждения", "question or discussion session")
-            : state is "new" or "planning" or "plan_check" or "plan_review" && !Py.Truthy(t["plan_approved"]) ? L("планировщик", "planner")
+            : state is "new" or "planning" or "plan_check" or "plan_review" && !TaskApproval.Of(t).Plan ? L("планировщик", "planner")
             : L("исполнитель", "worker");
         c.Print(L($"{id}: дополнение принято — его получит ", $"{id}: the amendment is accepted; it goes to the ") + who + ".");
         return 0;

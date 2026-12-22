@@ -87,7 +87,7 @@ public static partial class ViewState
             }
         }
 
-        if (Py.Truthy(t["approved_sha"]))
+        if (TaskApproval.Of(t).Reviewed)
         {
             return Lang.L("одобрен, ждёт мержа", "approved, waiting for merge") + ciTail;
         }
@@ -316,7 +316,7 @@ public static partial class ViewState
         {
             stage = station["in_progress"];
         }
-        else if (st == "in_review" && (merging || Py.Truthy(t["awaiting_merge"])))
+        else if (st == "in_review" && (merging || TaskApproval.Of(t).AwaitsMerge))
         {
             stage = station["merged"];
         }
