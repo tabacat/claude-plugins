@@ -22,6 +22,9 @@
   const LONG = Array.from({ length: 600 }, (_, i) => `test ${i + 1} passed`).join("\n");
   const MARKDOWN = "## What I did\n\nThe suggestions are in `search/suggest.py`, **sorted by popularity**.\n\n- two letters or more\n- at most eight rows\n\n```python\n"
     + "def suggest(prefix, limit=8):\n    return rank(index.prefix(prefix))[:limit]\n```\n\n1. tests\n2. docs, see [the guide](https://example.com)\n\n<b>Markup stays text</b>";
+  const picture = (width: number, height: number, color: string) =>
+    new File([`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="${color}"/></svg>`],
+      "image.svg", { type: "image/svg+xml" });
 </script>
 
 <Story name="Question of two parts" />
@@ -33,6 +36,10 @@
     { kind: "tool", id: "a3", name: "bash", title: "npm run build", status: "running" },
   ], { status: "running", turn_at: new Date(Date.now() - 95_000).toISOString() }),
   prepare: (chat) => ["itool:a1", "itool:prt_t2"].forEach((key) => chat.open.add(key)),
+}} />
+<Story name="Attached pictures and a file" args={{
+  history: after([]),
+  prepare: (chat) => (chat.files = [picture(320, 200, "teal"), picture(90, 300, "peru"), picture(1600, 200, "slateblue"), new File(["abc"], "server.log")]),
 }} />
 <Story name="Permission" args={{ history: after([{ kind: "ask", id: "q1", ask_kind: "permission", text: "Run `rm -r build`?" }], { status: "waiting" }) }} />
 <Story name="Answered question" args={{ history: after([QUESTION, { kind: "answer", ask_id: "q2", reply: ["The new one"], text: "and drop the old one" }]) }} />

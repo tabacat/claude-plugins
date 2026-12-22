@@ -8,6 +8,7 @@ import { T } from "../../../lib/lang.svelte.ts";
 import type { Panel } from "../../../lib/panel.svelte.ts";
 import { parseJson } from "../../../lib/storage.ts";
 import type { SessionFile, SessionRequest } from "../../../lib/types.ts";
+import { readUrl } from "../read-url.ts";
 import { HOME } from "../session.ts";
 import { answerValue, emptyDraft, pick, questionsOf, stepOf, writeOwn, type Draft } from "./answers.ts";
 import { contextInfo } from "./context.ts";
@@ -18,13 +19,7 @@ const HISTORY_RETRY_MS = 3000;
 const STREAM_RETRY_MS = 2000;
 
 /** The base64 of a file, without the head of the data URL. */
-const readFile = (file: File): Promise<SessionFile> =>
-  new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve({ name: file.name, data: String(reader.result).replace(/^data:[^,]*,/, "") });
-    reader.onerror = () => reject(reader.error ?? new Error(file.name));
-    reader.readAsDataURL(file);
-  });
+const readFile = async (file: File): Promise<SessionFile> => ({ name: file.name, data: (await readUrl(file)).replace(/^data:[^,]*,/, "") });
 
 export class Chat {
   sid = $state<string | null>(null);
