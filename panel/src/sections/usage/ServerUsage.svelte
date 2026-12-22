@@ -70,13 +70,14 @@
 {/if}
 
 <style>
+  section { margin-bottom: 36px; }
   .empty { color: var(--muted); margin: 0; }
   h2 { font-size: 15px; font-weight: 650; margin: 0 0 10px; }
   .cost { font-weight: 600; }
   .project td, .sum td { font-weight: 650; }
   .project { background: color-mix(in srgb, var(--rule) 35%, transparent); }
   .project button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
-  .project i { font-style: normal; display: inline-block; transition: transform .15s; }
+  .project i { font-style: normal; display: inline-block; width: 1em; transition: transform .15s; }
   .project i.open { transform: rotate(90deg); }
   .task td:first-child { padding-left: 26px; font-weight: 500; }
   .sum td:first-child { color: var(--muted); }

@@ -167,10 +167,12 @@
   }
   .note :global(svg) { margin-top: 2px; color: var(--run); }
 
+  .window :global(::placeholder) { color: var(--faint); }
+  .window :global(:is(input, textarea):focus-visible) { outline-offset: 1px; }
   .main { flex: 1; min-height: 0; display: flex; }
   nav { flex: none; width: 232px; padding: 12px; border-right: 1px solid var(--step); display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
   nav button {
-    font: inherit; font-size: 13.5px; line-height: 19px; font-weight: 500; display: flex; align-items: center; gap: 8px; text-align: left; padding: 8px 10px;
+    font: inherit; font-size: 13.5px; line-height: 19px; font-weight: 500; display: flex; align-items: center; gap: 8px; text-align: left; white-space: nowrap; padding: 8px 10px;
     border: 0; border-radius: 6px; color: var(--ink); background: transparent; cursor: pointer;
   }
   nav button:hover { background: var(--line); }

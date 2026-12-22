@@ -106,11 +106,9 @@
         <tr>
           <td>
             {#if renaming === node.id}
-              <span class="edit">
-                <input maxlength={NAME_MAX} bind:value={name} aria-label={T("Имя ноды", "Node name")} onkeydown={keydown} {@attach select} />
-                <Button variant="primary" onclick={saveName}>{T("Сохранить", "Save")}</Button>
-                <Button onclick={() => (renaming = null)}>{T("Отмена", "Cancel")}</Button>
-              </span>
+              <input maxlength={NAME_MAX} bind:value={name} aria-label={T("Имя ноды", "Node name")} onkeydown={keydown} {@attach select} />
+              <Button variant="primary" onclick={saveName}>{T("Сохранить", "Save")}</Button>
+              <Button onclick={() => (renaming = null)}>{T("Отмена", "Cancel")}</Button>
             {:else}
               {node.name || node.id}
             {/if}
@@ -120,11 +118,11 @@
           <td><span class={["dot", node.online && "on"]}></span> {seen(node)}</td>
           <td>{node.plugin_version || "—"}</td>
           <td>{#if node.created_at}<div>{fullTime(node.created_at)}</div>{/if}{#if node.approved_at}<div>{approved(node)}</div>{/if}</td>
-          <td class="actions">
+          <td><div class="actions">
             {#if node.status === "pending"}<Button variant="primary" onclick={() => act("approve", node.id)}>{T("Одобрить", "Approve")}</Button>{/if}
             {#if node.status === "approved"}<Button variant="danger" onclick={() => (revoking = node)}>{T("Отозвать", "Revoke")}</Button>{/if}
             {#if renaming !== node.id}<Button onclick={() => rename(node)}>{T("Переименовать", "Rename")}</Button>{/if}
-          </td>
+          </div></td>
         </tr>
       {/each}
     </DataTable>
@@ -147,11 +145,10 @@
 <style>
   h2 { font-size: 15px; font-weight: 650; margin: 0 0 10px; }
   section > p { color: var(--muted); }
-  .edit { display: flex; align-items: center; gap: 6px; }
   input { font-size: 14px; border-color: var(--rule); border-radius: 6px; padding: 3px 8px; width: 14em; }
   .mono { font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; }
   .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--track); }
   .on { background: var(--done); }
-  tr td.actions { white-space: nowrap; }
+  .actions { display: flex; }
   .actions :global(button) { margin-right: 6px; }
 </style>
