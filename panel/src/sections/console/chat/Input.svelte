@@ -2,6 +2,7 @@
   import Button from "../../../kit/Button.svelte";
   import { T } from "../../../lib/lang.svelte.ts";
   import Glyph from "../Glyph.svelte";
+  import Attachment from "./Attachment.svelte";
   import type { Chat } from "./chat.svelte.ts";
 
   /** The message to the session. An ended session has a button that continues it instead; a read-only one, a line that says so. */
@@ -21,6 +22,13 @@
     chat.files = [...chat.files, ...(event.currentTarget.files ?? [])];
     event.currentTarget.value = ""; // the same file can be picked again
   }
+  function paste(event: ClipboardEvent) {
+    const images = [...(event.clipboardData?.files ?? [])].filter((file) => file.type.startsWith("image/"));
+    // office programs put a picture of the copied text next to the text: the user wants the text
+    if (!images.length || event.clipboardData!.getData("text/plain")) return;
+    event.preventDefault();
+    chat.files = [...chat.files, ...images];
+  }
 </script>
 
 {#if chat.readOnly}
@@ -37,12 +45,12 @@
     {#if chat.files.length}
       <div class="files">
         {#each chat.files as file (file)}
-          <span class="file">{file.name}<button type="button" aria-label={T("Убрать файл", "Remove the file")}
-            onclick={() => (chat.files = chat.files.filter((other) => other !== file))}>×</button></span>
+          <Attachment {file} onremove={() => (chat.files = chat.files.filter((other) => other !== file))} />
         {/each}
       </div>
     {/if}
-    <textarea rows="2" disabled={none} {placeholder} aria-label={T("Сообщение в сессию", "Message to the session")} bind:value={chat.text} onkeydown={keydown}></textarea>
+    <textarea rows="2" disabled={none} {placeholder} aria-label={T("Сообщение в сессию", "Message to the session")} bind:value={chat.text} onkeydown={keydown}
+      onpaste={paste}></textarea>
     <div class="row">
       <button type="button" class="square attach" disabled={none} onclick={() => picker?.click()} aria-label={T("Приложить файл", "Attach a file")}
         title={T("Приложить файл", "Attach a file")}><Glyph name="attach" /></button>
@@ -78,7 +86,5 @@
   .stop { border: 1px solid var(--line-strong); background: var(--surface); }
   .stop:hover { background: var(--surface-2); }
   .stop i { width: 10px; height: 10px; border-radius: 2px; background: var(--ink); }
-  .files { display: flex; flex-wrap: wrap; gap: 4px; }
-  .file { display: inline-flex; align-items: center; gap: 4px; background: var(--surface-2); border-radius: 6px; padding: 2px 4px 2px 8px; font-size: 12px; }
-  .file button { width: 18px; height: 18px; line-height: 1; border: 0; border-radius: 4px; background: transparent; color: var(--muted); }
+  .files { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; max-height: 170px; overflow-y: auto; padding: 1px; }
 </style>

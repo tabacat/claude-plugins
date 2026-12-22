@@ -229,6 +229,33 @@ describe("the chat", () => {
     expect(service.actions).toMatchObject([{}, { action: "session_interrupt" }]);
   });
 
+  describe("a paste into the field", () => {
+    const picture = () => new File(["abc"], "image.png", { type: "image/png" });
+    const paste = (files: File[], text = "") =>
+      fireEvent.paste(screen.getByRole("textbox", { name: "Message to the session" }), { clipboardData: { files, getData: () => text } });
+
+    test("a picture shows above the field and goes with the message", async () => {
+      await open(history([], { status: "running" }));
+      expect(await paste([picture()])).toBe(false); // the browser does not paste it as well
+      await paste([picture()]);
+      await settle(100); // the file reader of jsdom has timers
+      expect(screen.getAllByRole("img", { name: "image.png" }).map((img) => img.getAttribute("src"))).toEqual(Array(2).fill("data:image/png;base64,YWJj"));
+      await fireEvent.click(screen.getAllByRole("button", { name: "Remove the file" })[0]!);
+      expect(screen.getAllByRole("img", { name: "image.png" })).toHaveLength(1);
+      await fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await settle(100);
+      expect(service.actions).toMatchObject([{ action: "session_send", value: { text: "", files: [{ name: "image.png", data: "YWJj" }] } }]);
+      expect(screen.queryByRole("img", { name: "image.png" })).toBeNull();
+    });
+
+    test("text stays a paste of text, also with its picture beside it", async () => {
+      await open(history([], { status: "running" }));
+      expect(await paste([], "hello")).toBe(true);
+      expect(await paste([picture()], "hello")).toBe(true);
+      expect(chat.files).toEqual([]);
+    });
+  });
+
   test("the text of a model and of a tool never becomes markup", async () => {
     const evil = "<img src=x onerror=alert(1)><b>b</b>";
     await open(history([
