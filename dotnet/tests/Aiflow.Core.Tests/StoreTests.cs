@@ -337,6 +337,26 @@ public sealed class StoreTests : IDisposable
     }
 
     [Fact]
+    public async Task ALockFileThatIsOpenForAMomentIsStillReleased()
+    {
+        var path = Path.Combine(_p.Tmp, "open.lock");
+        var fileLock = new FileLock(path);
+        Assert.True(fileLock.Acquire());
+        var reader = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite); // no delete on Windows
+        var closing = Task.Run(async () =>
+        {
+            await Task.Delay(300);
+            await reader.DisposeAsync();
+        });
+
+        fileLock.Release();
+
+        Assert.False(fileLock.Held);
+        Assert.False(File.Exists(path));
+        await closing;
+    }
+
+    [Fact]
     public void AnOldEmptyLockFileIsStale()
     {
         var path = Path.Combine(_p.Tmp, "empty.lock");

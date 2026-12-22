@@ -2,8 +2,10 @@ import {
   type Adapter,
   type Ask,
   CompactionStopped,
+  DefaultRequestTimeouts,
   Http,
   keepStreaming,
+  type RequestTimeouts,
   type Server,
   type Sink,
   sleep,
@@ -42,8 +44,9 @@ export class Opencode2 implements Adapter {
   constructor(
     readonly launch: Launch,
     server: Server,
+    readonly timeouts: RequestTimeouts = DefaultRequestTimeouts,
   ) {
-    this.http = new Http(server.url, server.password);
+    this.http = new Http(server.url, server.password, timeouts.call);
     this.stepModel = launch.model ?? null;
   }
 
@@ -67,7 +70,7 @@ export class Opencode2 implements Adapter {
     });
     const state: Compaction = { outcome: null, error: "", since: Date.now(), finish };
     this.compaction = state;
-    const limit = setTimeout(finish, CompactionLimitMs);
+    const limit = setTimeout(finish, this.timeouts.compact); // a compaction that never reports its end is given up
     try {
       // the request only queues the compaction, its end comes with the events
       await this.http.call("POST", `/api/session/${this.session}/compact`, {});
@@ -109,7 +112,7 @@ export class Opencode2 implements Adapter {
   async open(threadId: string | null): Promise<string> {
     if (threadId) {
       const path = `/api/session/${encodeURIComponent(threadId)}`;
-      const info = obj(obj(await this.http.call("GET", path)).data);
+      const info = obj(obj(await this.http.call("GET", path, undefined, this.timeouts.open)).data);
       this.session = threadId;
       await this.follow(path, info);
       return threadId;
@@ -122,7 +125,7 @@ export class Opencode2 implements Adapter {
     if (this.launch.agent) {
       body.agent = this.launch.agent;
     }
-    const created = obj(obj(await this.http.call("POST", "/api/session", body)).data);
+    const created = obj(obj(await this.http.call("POST", "/api/session", body, this.timeouts.open)).data);
     this.session = str(created.id);
     if (!this.session) {
       throw new Error("opencode did not return a session id");
@@ -138,12 +141,12 @@ export class Opencode2 implements Adapter {
   /** The session keeps the model and the agent it was created with: moves it to the ones of this launch. */
   private async follow(path: string, info: Obj): Promise<void> {
     if (this.launch.agent && this.launch.agent !== info.agent) {
-      await this.http.call("POST", `${path}/agent`, { agent: this.launch.agent });
+      await this.http.call("POST", `${path}/agent`, { agent: this.launch.agent }, this.timeouts.open);
     }
     const model = this.model();
     const now = obj(info.model);
     if (model && (model.id !== now.id || model.providerID !== now.providerID || str(model.variant) !== str(now.variant))) {
-      await this.http.call("POST", `${path}/model`, { model });
+      await this.http.call("POST", `${path}/model`, { model }, this.timeouts.open);
     }
   }
 
@@ -156,7 +159,7 @@ export class Opencode2 implements Adapter {
   async send(text: string, _busy: boolean): Promise<"sent"> {
     void this.loadLimits().catch(() => {});
     // steer: a message to a running turn goes into it at the next step; to an idle session it starts a turn
-    await this.http.call("POST", `/api/session/${this.session}/prompt`, { text, delivery: "steer" });
+    await this.http.call("POST", `/api/session/${this.session}/prompt`, { text, delivery: "steer" }, this.timeouts.accept);
     return "sent";
   }
 
@@ -238,9 +241,11 @@ export class Opencode2 implements Adapter {
       }
       case "session.tool.success":
         this.tool(str(data.id), "done", this.toolInputs.get(str(data.id)), contentText(data.content), data.metadata);
+        this.toolInputs.delete(str(data.id)); // it is in the log now
         break;
       case "session.tool.failed":
         this.tool(str(data.id), "error", this.toolInputs.get(str(data.id)), errorText(data.error), undefined);
+        this.toolInputs.delete(str(data.id));
         break;
       case "session.step.started": {
         const model = obj(data.model);
@@ -382,9 +387,6 @@ export class Opencode2 implements Adapter {
     }
   }
 }
-
-/** A compaction that never reports its end is given up after this time. */
-const CompactionLimitMs = 10 * 60_000;
 
 interface Compaction {
   outcome: "ended" | "failed" | null;

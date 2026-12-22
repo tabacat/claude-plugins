@@ -116,27 +116,33 @@ public sealed class FileLock(string path, double staleMinutes = 10, TimeProvider
 
     /// <summary>
     /// <c>release</c>: deletes the file if this object holds it. A file with the <c>key</c> of another acquisition is the
-    /// lock of its new owner and stays.
+    /// lock of its new owner and stays. On Windows a program that reads the file can refuse the delete for a moment: it is
+    /// tried again for 2 s, because a lock left by a live process keeps everyone out.
     /// </summary>
     public void Release()
     {
-        if (!Held)
+        if (Held && ReadFile().Body?["key"] is { } key && Py.AsString(key) != _key)
         {
+            Held = false;
             return;
         }
 
-        if (ReadFile().Body is not { } body || body["key"] is not { } key || Py.AsString(key) == _key)
+        for (var attempt = 0; Held; attempt++)
         {
             try
             {
                 File.Delete(Path);
+                Held = false;
             }
             catch (DirectoryNotFoundException)
             {
+                Held = false;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException && attempt < 39)
+            {
+                Thread.Sleep(50);
             }
         }
-
-        Held = false;
     }
 
     /// <summary><c>owner</c>: the pid of the live owner, or 0.</summary>

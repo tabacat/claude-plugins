@@ -1,7 +1,7 @@
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ClaudeOptions } from "./claude";
-import { withLock } from "./lock";
+import { whileInUse, withLock } from "./lock";
 
 /** What the service writes for the holder: how to start the agent's server and the session in it. */
 export interface Launch {
@@ -55,6 +55,13 @@ export interface WaitingFor {
   options: string[];
 }
 
+/** A message that the agent has not accepted yet. */
+export interface PendingMessage {
+  id: string;
+  text: string;
+  source: string;
+}
+
 /** The session record `<home>/sessions/hosted/<sid>.json`; only the fields that the holder reads or writes. */
 export interface SessionRecord {
   sid: string;
@@ -63,6 +70,11 @@ export interface SessionRecord {
   status?: string;
   thread_id?: string | null;
   launch?: Launch;
+  /** The claim of a start: only the holder that got this `id` as `--start` may take the session. */
+  starting?: { id: string; pid: number; at: string } | null;
+  /** The messages that the agent has not accepted yet, in order (`pendingOf`). */
+  pending?: PendingMessage[] | null;
+  /** The first message of a record of an older aiflow. */
   pending_prompt?: string | null;
   pending_source?: string | null;
   holder?: { pid: number; channel: string; protocol: number; exe: string; token: string } | null;
@@ -91,6 +103,22 @@ export interface SessionRecord {
 
 export const Stopped = "stopped";
 
+/** The unsent messages of the record; the one of an older aiflow counts as the first. */
+export function pendingOf(record: SessionRecord): PendingMessage[] {
+  const list = Array.isArray(record.pending) ? record.pending : [];
+  return record.pending_prompt
+    ? [{ id: "pending_prompt", text: record.pending_prompt, source: record.pending_source ?? "queue" }, ...list]
+    : list;
+}
+
+export function setPending(record: SessionRecord, messages: PendingMessage[]): void {
+  record.pending = messages;
+  if (record.pending_prompt) {
+    record.pending_prompt = null; // `messages` has it, unless it was accepted
+    record.pending_source = null;
+  }
+}
+
 export class RecordStore {
   constructor(
     readonly home: string,
@@ -109,32 +137,44 @@ export class RecordStore {
     return join(this.dir, `${this.sid}.jsonl`);
   }
 
+  /** The record; null only when there is no file. A file that stays in use or is not JSON is an error. */
   read(): SessionRecord | null {
     try {
-      return JSON.parse(readFileSync(this.path, "utf8")) as SessionRecord;
-    } catch {
-      return null;
+      return JSON.parse(whileInUse(() => readFileSync(this.path, "utf8"))) as SessionRecord;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") {
+        return null;
+      }
+      throw e;
     }
   }
 
   /**
-   * Changes the record under the lock that the service also takes. A record that the user stopped keeps its status:
-   * the holder may still write other fields while it ends.
+   * Changes the record under the lock that the service also takes; null when there is no record, or when `change`
+   * returned false: then nothing is written. A record that the user stopped keeps its status: the holder may still
+   * write other fields while it ends. Rejects when the change could not be written.
    */
-  async update(change: (record: SessionRecord) => void): Promise<SessionRecord | null> {
+  async update(change: (record: SessionRecord) => void | false): Promise<SessionRecord | null> {
     return withLock(`${this.path}.lock`, () => {
       const record = this.read();
       if (!record) {
         return null;
       }
       const stopped = record.status === Stopped;
-      change(record);
+      if (change(record) === false) {
+        return null;
+      }
       if (stopped) {
         record.status = Stopped;
       }
       const tmp = `${this.path}.${process.pid}.tmp`;
       writeFileSync(tmp, JSON.stringify(record, null, 2), "utf8");
-      renameSync(tmp, this.path);
+      try {
+        whileInUse(() => renameSync(tmp, this.path)); // Windows refuses it while another process reads the record
+      } catch (e) {
+        rmSync(tmp, { force: true });
+        throw e;
+      }
       return record;
     });
   }

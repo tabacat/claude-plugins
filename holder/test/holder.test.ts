@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -58,6 +58,32 @@ describe("event log", () => {
     expect(log.write({ kind: "text", id: "x", text: "a" })).toBe(false);
     expect(log.write({ kind: "text", id: "x", text: "ab" })).toBe(true);
     expect(new EventLog(join(dir, "s.jsonl")).write({ kind: "text", id: "x", text: "ab" })).toBe(false);
+  });
+
+  test("what it keeps of a part does not grow with the part", () => {
+    const log = new EventLog(join(mkdtempSync(join(tmpdir(), "aiflow-log-")), "s.jsonl"));
+    const tool = (id: string, output: string) => ({ kind: "tool", id, name: "shell", title: "ls", input: {}, status: "done", output }) as const;
+    log.write(tool("a", "x"));
+    log.write(tool("b", "x".repeat(1 << 20)));
+    const kept = [...(log as unknown as { seen: Map<string, string> }).seen.values()];
+    expect(kept).toHaveLength(2);
+    expect(kept[1].length).toBe(kept[0].length);
+    expect(log.write(tool("b", "x".repeat(1 << 20)))).toBe(false);
+    expect(log.write(tool("b", `${"x".repeat(1 << 20)}y`))).toBe(true);
+  });
+
+  test("a log read in parts gives the same parts, also when a part ends inside a character or a line", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "aiflow-log-")), "s.jsonl");
+    const first = new EventLog(path);
+    first.turn = 3;
+    const texts = ["привет, 世界 🙂", "two\nlines", "x".repeat(50)];
+    texts.forEach((text, i) => first.write({ kind: "text", id: `t${i}`, text }));
+    appendFileSync(path, '{"v":1,"seq":9'); // a torn last line
+    for (const chunk of [1, 2, 3, 7, 64, 1 << 20]) {
+      const again = new EventLog(path, chunk);
+      expect({ chunk, seq: again.seq, turn: again.turn }).toEqual({ chunk, seq: 3, turn: 3 });
+      expect(texts.map((text, i) => again.write({ kind: "text", id: `t${i}`, text }))).toEqual([false, false, false]);
+    }
   });
 });
 
@@ -147,4 +173,50 @@ describe("lock", () => {
     expect(JSON.parse(readFileSync(path, "utf8")).pid).toBe(process.pid);
     expect(await acquire(path, 0.6)).toBe(false); // held by this live process
   });
+
+  test("a change waits for a lock that is held for a few seconds", async () => {
+    const r = rig(2);
+    const lock = `${r.store.path}.lock`;
+    expect(await acquire(lock, 1)).toBe(true);
+    setTimeout(() => unlinkSync(lock), 5500);
+    await r.store.update((x) => {
+      x.error = "mark";
+    });
+    expect(r.record().error).toBe("mark");
+    expect(existsSync(lock)).toBe(false);
+    r.fake.stop();
+  }, 15_000);
+
+  test("a record that is not readable is an error, not a missing record", async () => {
+    const r = rig(2);
+    writeFileSync(r.store.path, "{ torn");
+    expect(() => r.store.read()).toThrow();
+    await expect(r.store.update(() => {})).rejects.toThrow();
+    unlinkSync(r.store.path);
+    expect(r.store.read()).toBeNull();
+    r.fake.stop();
+  });
+
+  test.if(process.platform === "win32")("a program that has the record and the lock open for a moment does not lose a change", async () => {
+    const r = rig(2);
+    const lock = `${r.store.path}.lock`;
+    writeFileSync(lock, JSON.stringify({ pid: 999999 })); // of a dead owner: it is removed first
+    const script = [
+      `$a=[IO.File]::Open('${r.store.path}','Open','Read','ReadWrite')`,
+      `$b=[IO.File]::Open('${lock}','Open','Read','ReadWrite')`,
+      "[Console]::WriteLine('open')",
+      "Start-Sleep -Milliseconds 700",
+      "$b.Dispose()",
+      "Start-Sleep -Milliseconds 500",
+      "$a.Dispose()",
+    ].join(";");
+    const reader = Bun.spawn(["powershell", "-NoProfile", "-Command", script], { stdout: "pipe" });
+    await reader.stdout.getReader().read();
+    await r.store.update((x) => {
+      x.error = "mark";
+    });
+    expect(r.record().error).toBe("mark");
+    expect(existsSync(lock)).toBe(false);
+    r.fake.stop();
+  }, 20_000);
 });

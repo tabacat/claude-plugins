@@ -80,32 +80,99 @@ public static partial class HostedSessions
         PyJson.Write(RecordPath(Py.Str(record["sid"]), home), record);
     }
 
+    /// <summary>How long a change waits for the lock of the record.</summary>
+    public const double LockWaitSeconds = 15;
+
     /// <summary>
-    /// Changes the record under a lock between processes (the host, the queue and the commands write it); null when
-    /// there is no record.
+    /// Changes the record under a lock between processes (the host, the holder, the queue and the commands write it); null
+    /// when there is no record. An <see cref="AiflowError"/>: the record stayed busy, nothing is written.
     /// </summary>
-    public static JsonObject? Update(string sid, Action<JsonObject> change, string? home = null)
+    public static JsonObject? Update(string sid, Action<JsonObject> change, string? home = null, double waitSeconds = LockWaitSeconds) =>
+        UpdateIf(sid, r =>
+        {
+            change(r);
+            return true;
+        }, home, waitSeconds);
+
+    /// <summary><see cref="Update"/> that writes only when <paramref name="change"/> returns true; the record in both cases.</summary>
+    public static JsonObject? UpdateIf(string sid, Func<JsonObject, bool> change, string? home = null, double waitSeconds = LockWaitSeconds)
     {
-        var gate = new FileLock(RecordPath(sid, home) + ".lock");
-        var held = gate.Acquire(5);
+        if (ToolOf(sid) is null)
+        {
+            return null;
+        }
+
+        var path = RecordPath(sid, home);
+        var gate = new FileLock(path + ".lock");
         try
         {
-            var record = Read(sid, home);
-            if (record is null)
+            if (!gate.Acquire(waitSeconds))
             {
-                return null;
+                throw Busy(sid, null);
             }
 
-            change(record);
-            Write(record, home);
+            if (Read(sid, home) is not { } record)
+            {
+                return File.Exists(path) ? throw Busy(sid, null) : null;
+            }
+
+            if (change(record))
+            {
+                Write(record, home);
+            }
+
             return record;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw Busy(sid, e.Message);
         }
         finally
         {
-            if (held)
-            {
-                gate.Release();
-            }
+            Release(gate);
+        }
+    }
+
+    /// <summary><see cref="Update"/> that a caller can skip: null also when the record is busy.</summary>
+    public static JsonObject? TryUpdate(string sid, Action<JsonObject> change, string? home = null, double waitSeconds = LockWaitSeconds)
+    {
+        try
+        {
+            return Update(sid, change, home, waitSeconds);
+        }
+        catch (AiflowError)
+        {
+            return null;
+        }
+    }
+
+    private static AiflowError Busy(string sid, string? why) => new(
+        Lang.L($"запись сессии {sid} занята другим процессом", $"another process keeps the record of session {sid} busy")
+        + (why is null ? string.Empty : ": " + why));
+
+    private static void Release(FileLock gate)
+    {
+        try
+        {
+            gate.Release();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // the change is written, and the lock is free again when this process ends
+        }
+    }
+
+    /// <summary>A line for the user in <c>host.log</c>, for what happens where nobody sees an error.</summary>
+    public static void HostLog(string text, string? home = null)
+    {
+        try
+        {
+            Directory.CreateDirectory(Dir(home));
+            File.AppendAllText(Path.Combine(Dir(home), "host.log"), $"{Time.Iso()} {text}\n");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // a log that cannot be written does not stop the work
         }
     }
 
