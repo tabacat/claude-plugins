@@ -160,6 +160,7 @@ public sealed class SessionActionsTests : PanelCase
             ("session_interrupt", []),
             ("session_continue", []),
             ("session_window", new() { ["tokens"] = 150_000 }),
+            ("session_unsend", new() { ["id"] = "m1" }),
         })
         {
             value["sid"] = Sid;

@@ -14,8 +14,10 @@
     {#each queued as message (message.id)}
       <div class="message">
         <span class="text">{message.text}</span>
-        <button type="button" disabled={chat.unsending !== null} onclick={() => void chat.unsend(message)}
-          title={T("Вернуть текст в поле ввода", "Return the text into the input field")}>{T("Отозвать", "Take back")}</button>
+        {#if !chat.readOnly}
+          <button type="button" disabled={chat.unsending !== null} onclick={() => void chat.unsend(message)}
+            title={T("Вернуть текст в поле ввода", "Return the text into the input field")}>{T("Отозвать", "Take back")}</button>
+        {/if}
       </div>
     {/each}
   </div>
