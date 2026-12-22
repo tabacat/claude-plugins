@@ -269,7 +269,7 @@ prints a link for each. An unknown name gives the scenario of the command. The f
 
 ## Build and test
 
-Needs the .NET SDK of `global.json` and Node 24 with npm: `dotnet build` and `dotnet run` build the page in `panel/` themselves,
+Needs the .NET SDK of `global.json` and Node 24.2 or newer with npm: `dotnet build` and `dotnet run` build the page in `panel/` themselves,
 the first time and after a change there. `-p:PanelDist=<folder>` embeds a ready `panel/dist` and needs no Node (the
 Dockerfiles do so). To work on the page with instant updates, use its dev server or Storybook: [`panel/README.md`](../panel/README.md).
 

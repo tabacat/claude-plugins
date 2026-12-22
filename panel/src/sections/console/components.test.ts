@@ -117,6 +117,16 @@ describe("the console on the page", () => {
     expect(reload).toHaveBeenCalledOnce();
   });
 
+  test("the coordinator that waits for trust says so too: there is no console to answer in", async () => {
+    await open();
+    page.fails = true;
+    service.action = ({ action }) => (action === "home_trusted" ? { trusted: false } : { terminal: "t-trust", kind: "trust", trust: true });
+    openCoordinator(service.panel);
+    await settle();
+    expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
+    expect(screen.queryByText(/answer the prompt in the console below/)).toBeNull();
+  });
+
   test("a task that has not started says what it waits for", async () => {
     await open();
     Object.assign(service.task("dark-mode"), { state: "new", session: null, sessions: [], session_steps: { items: [], rounds: [] }, waits_for: ["csv-export (merge)"] });

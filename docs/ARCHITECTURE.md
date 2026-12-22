@@ -44,7 +44,7 @@
   Одна служба на домашнюю папку: мьютекс `Global\aiflow-service-<ключ>` и канал `aiflow-<ключ>` (ключ — начало
   SHA-256 пути домашней папки); клиенты и оболочка не открывают окно сами, а шлют службе `show` (`ping`, `stop`,
   `panel_link`).
-- `panel/` — страница панели на Svelte 5 (TypeScript, Vite, Storybook). Сборка `Aiflow.Web` сама собирает её на Node 24 и
+- `panel/` — страница панели на Svelte 5 (TypeScript, Vite, Storybook). Сборка `Aiflow.Web` сама собирает её на Node 24.2+ и
   встраивает `panel/dist` в приложение (`Aiflow.Web/Panel.targets`; повторно — только после изменений в `panel/`; готовую
   сборку даёт `-p:PanelDist=<папка>`, так делают Dockerfile). Команды, папки, правила разделов и Storybook — в `panel/README.md`.
 - `tools/readme-shots/` — скрипт, который снимает скриншоты панели для README с демо-панели.

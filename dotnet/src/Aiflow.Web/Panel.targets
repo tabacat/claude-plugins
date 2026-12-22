@@ -2,7 +2,7 @@
   <!-- The panel page (panel/ of the repository, Svelte) as embedded files of this assembly: panel/index.html, panel/assets/*
        and panel/licenses/*.
 
-       The build makes panel/dist itself with Node 24 and npm, only when a file of panel/ has changed, appeared or gone since
+       The build makes panel/dist itself with Node 24.2 or newer and npm, only when a file of panel/ has changed, appeared or gone since
        the last good build: the script writes the list of the files and their hashes into dist/.inputs as its last step.
        -p:PanelDist=<folder> (absolute, or relative to the current directory) embeds a ready build and needs no Node: the
        Dockerfiles use it.
@@ -44,12 +44,12 @@
       <Output TaskParameter="ConsoleOutput" PropertyName="_PanelNode" />
     </Exec>
     <PropertyGroup>
-      <_PanelNodeOk>$([System.Text.RegularExpressions.Regex]::IsMatch('$(_PanelNode)', '^v(2[4-9]|[3-9]\d|\d{3,})\.'))</_PanelNodeOk>
+      <_PanelNodeOk>$([System.Text.RegularExpressions.Regex]::IsMatch('$(_PanelNode)', '^v(24\.([2-9]|\d\d)|2[5-9]\.|[3-9]\d\.|\d{3,}\.)'))</_PanelNodeOk>
       <_PanelNodeFound>none</_PanelNodeFound>
       <_PanelNodeFound Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(_PanelNode)', '^v\d'))">$(_PanelNode)</_PanelNodeFound>
     </PropertyGroup>
     <Error Condition="'$(_PanelNodeOk)' != 'True'"
-           Text="The build of the panel needs Node.js 24 or newer with npm (found: $(_PanelNodeFound)). Install it from https://nodejs.org and build again, or give a ready build of panel/ with -p:PanelDist=&lt;folder&gt;." />
+           Text="The build of the panel needs Node.js 24.2 or newer with npm (found: $(_PanelNodeFound)). Install it from https://nodejs.org and build again, or give a ready build of panel/ with -p:PanelDist=&lt;folder&gt;." />
     <Message Importance="high" Text="Building the panel in $(PanelRoot)" />
     <Exec Command="node scripts/build-for-app.ts &quot;$(_PanelInputs)&quot;" WorkingDirectory="$(PanelRoot)" ConsoleToMSBuild="true" IgnoreExitCode="true"
           IgnoreStandardErrorWarningFormat="true" StandardOutputImportance="low" StandardErrorImportance="low">

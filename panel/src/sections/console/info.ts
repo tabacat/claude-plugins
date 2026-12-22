@@ -85,12 +85,13 @@ export interface Note {
 
 /** What a console says while it has nothing to show, or when the user has to do something. */
 export function tabNote(tab: Tab): Note | null {
-  if (tab.kind === "trust" && tab.state === "running")
-    return { text: T("Claude Code ещё не доверяет папке aiflow: ответьте на запрос в консоли ниже — координатор откроется сам",
-      "Claude Code does not trust the aiflow folder yet: answer the prompt in the console below — the coordinator opens by itself") };
+  // First: without the terminal there is no prompt to answer and no session to continue.
   if (tab.conn === "stale")
     return { text: T("Панель обновилась, пока эта страница была открыта. Перезагрузите её, чтобы открыть консоль.",
       "The panel was updated while this page was open. Reload it to open the console."), reload: true };
+  if (tab.kind === "trust" && tab.state === "running")
+    return { text: T("Claude Code ещё не доверяет папке aiflow: ответьте на запрос в консоли ниже — координатор откроется сам",
+      "Claude Code does not trust the aiflow folder yet: answer the prompt in the console below — the coordinator opens by itself") };
   if (tab.state === "none") {
     const names = blockers(tab.taskData);
     if (names.length) return { text: T("Не начнётся, пока не готова: ", "Does not start until this is ready: ") + names.join(", "), blocked: true };

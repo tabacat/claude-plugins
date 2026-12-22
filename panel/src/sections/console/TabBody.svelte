@@ -37,11 +37,11 @@
 <style>
   .terminal { position: absolute; inset: 0; }
   .terminal :global(> div) { position: absolute; inset: 12px 14px 8px; overflow: hidden; }
-  .note { position: absolute; inset: 0; padding: 12px 14px; font: 12.5px/1.55 "JetBrains Mono", var(--mono); color: #AEB6AF; white-space: pre-line; }
+  .note { position: absolute; inset: 0; padding: 12px 14px; font: 12.5px/1.55 "JetBrains Mono", var(--mono); color: var(--term-muted); white-space: pre-line; }
   button {
-    display: block; margin-top: 12px; font: inherit; line-height: 1; min-height: 28px; padding: 0 10px; border: 1px solid #4A534C; border-radius: 6px; background: none;
-    color: #E3E7E3; cursor: pointer;
+    display: block; margin-top: 12px; font: inherit; line-height: 1; min-height: 28px; padding: 0 10px; border: 1px solid var(--term-line); border-radius: 6px; background: none;
+    color: var(--term-ink); cursor: pointer;
   }
-  button:hover { background: #262C27; }
-  .blocked { color: #B49CE8; }
+  button:hover { background: var(--term-hover); }
+  .blocked { color: var(--term-blocked); }
 </style>

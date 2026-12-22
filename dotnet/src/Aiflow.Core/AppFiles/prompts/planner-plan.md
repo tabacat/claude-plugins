@@ -190,7 +190,7 @@ The design system is in `design/` and `components/ui/`.
 - If there is no design, the task draws a new screen or changes the look, and the project has a
   tracked `.storybook/` folder for that interface: make a draft as Storybook stories (section
   "UI draft in Storybook"). Do not make a Design artifact too.
-- If there is no design and no such Storybook, make a mockup with the design system as a Design
+- In every other case without a design, make a mockup with the design system as a Design
   artifact (private) and refer to its link in the section "UI". This is the only thing that you may
   publish.
 - If the artifact cannot be read or published (no claude.ai login, artifacts disabled, an old

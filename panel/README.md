@@ -9,7 +9,7 @@ backend serves `dist/index.html` with its values in place of `__AIFLOW_*__`, `di
 
 ## Commands
 
-Node 24. All commands run in `panel/`, after `npm ci`.
+Node 24.2 or newer. All commands run in `panel/`, after `npm ci`.
 
 | Command | What it does |
 | --- | --- |
