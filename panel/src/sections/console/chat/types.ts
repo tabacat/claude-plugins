@@ -1,0 +1,112 @@
+// What /api/session/<sid>/history and /api/session/<sid>/events send: dotnet/protocol/session-events.
+
+/** GET /api/session/<sid>/history */
+export interface History {
+  sid: string;
+  status: SessionStatus;
+  events: SessionEvent[];
+}
+
+export interface SessionStatus {
+  status: "running" | "waiting" | "idle" | "stopped" | "failed" | (string & {});
+  model?: string | null;
+  effort?: string | null;
+  /** When the current turn started. */
+  turn_at?: string | null;
+  /** The session compacts its context by itself at a threshold. */
+  compact?: boolean;
+  /** It does this now. */
+  compacting?: boolean;
+  /** The threshold in tokens: the one in force, the one without a choice, and the choice as text ("": none). */
+  window?: number | null;
+  window_default?: number | null;
+  window_setting?: string | null;
+  [more: string]: unknown;
+}
+
+export interface FileDiff {
+  path: string;
+  added: number;
+  removed: number;
+  patch?: string;
+}
+
+export interface AskQuestion {
+  key: string;
+  header?: string;
+  text: string;
+  options: string[];
+  multiple?: boolean;
+  /** An answer in the user's own words is possible. */
+  custom?: boolean;
+}
+
+export interface ToolEvent {
+  kind: "tool";
+  name: string;
+  title?: string | null;
+  input?: Record<string, unknown> | null;
+  output?: string | null;
+  status: "running" | "done" | "error" | (string & {});
+  diff?: FileDiff[];
+}
+
+export interface AskEvent {
+  kind: "ask";
+  id: string;
+  ask_kind: "permission" | "question";
+  text: string;
+  options?: string[];
+  questions?: AskQuestion[];
+}
+
+export interface AnswerEvent {
+  kind: "answer";
+  ask_id: string;
+  reply?: string | string[] | null;
+  text?: string | null;
+}
+
+export interface ContextEvent {
+  kind: "context";
+  used: number;
+  window?: number | null;
+  threshold?: number | null;
+  categories: { key: string; tokens: number }[];
+  groups?: Record<string, ContextGroupRow[]>;
+}
+
+/** A row of a group has a name under the key of its group: a server, a file, an agent or a skill. */
+export interface ContextGroupRow {
+  server?: string;
+  path?: string;
+  name?: string;
+  tools?: number;
+  tokens?: number;
+}
+
+export interface UsageEvent {
+  kind: "usage";
+  input?: number;
+  output?: number;
+  cost?: number | null;
+  context?: number | null;
+  window?: number | null;
+  [more: string]: unknown;
+}
+
+type EventBody =
+  | { kind: "turn_start"; model?: string | null; effort?: string | null; agent?: string | null }
+  | { kind: "user"; text: string; source?: string }
+  | { kind: "text" | "reasoning"; text: string }
+  | ToolEvent
+  | AskEvent
+  | AnswerEvent
+  | { kind: "system"; text: string; code?: string }
+  | { kind: "turn_end"; reason: "stop" | "interrupted" | "error" | (string & {}); error?: string | null }
+  | UsageEvent
+  | ContextEvent
+  | { kind: "plan"; entries: unknown[] };
+
+/** One line of the history. A later line with the same kind and `id` replaces the earlier one. */
+export type SessionEvent = { v: number; seq: number; at: string; turn: number; id?: string } & EventBody;

@@ -3,7 +3,9 @@ import { writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-const SCENARIOS = ["board", "noprojects"];
+const SCENARIOS = ["board", "console", "noprojects"];
+/** The chat of the scenario "console". */
+const CHAT = "opencode-5e1a2b3c";
 const backend = process.env.AIFLOW_PANEL_URL || "http://127.0.0.1:8766";
 
 /** The demo names a folder in the home of the person who runs it: the fixtures are public. */
@@ -14,18 +16,28 @@ function withoutHome(value: unknown): unknown {
   return value;
 }
 
-for (const name of SCENARIOS) {
-  const answer = await fetch(`${backend}/api/state`, { headers: { cookie: `aiflow_demo=${name}` } });
-  if (!answer.ok) throw new Error(`${backend}/api/state: ${answer.status}`);
-  const state = JSON.stringify(withoutHome(await answer.json()), null, 1);
-  const file = path.join(import.meta.dirname, "..", "src", "fixtures", `${name}.ts`);
-  await writeFile(
-    file,
-    `// Captured from the demo panel by \`npm run fixtures\`: do not edit.
-import type { PanelState } from "../lib/types.ts";
+async function ask(url: string, headers: Record<string, string>): Promise<Response> {
+  const answer = await fetch(backend + url, { headers });
+  if (!answer.ok) throw new Error(`${backend}${url}: ${answer.status}`);
+  return answer;
+}
 
-export default ${state} satisfies PanelState as PanelState;
+/** Writes an answer as a module whose default export has the type `type` of the module `from`. */
+async function capture(name: string, answer: Response, type: string, from: string): Promise<void> {
+  const text = JSON.stringify(withoutHome(await answer.json()), null, 1);
+  await writeFile(
+    path.join(import.meta.dirname, "..", "src", "fixtures", `${name}.ts`),
+    `// Captured from the demo panel by \`npm run fixtures\`: do not edit.
+import type { ${type} } from "${from}";
+
+export default ${text} satisfies ${type} as ${type};
 `,
   );
-  console.log(`${path.basename(file)}: ${Math.round(state.length / 1024)} kB`);
+  console.log(`${name}.ts: ${Math.round(text.length / 1024)} kB`);
 }
+
+for (const name of SCENARIOS) await capture(name, await ask("/api/state", { cookie: `aiflow_demo=${name}` }), "PanelState", "../lib/types.ts");
+
+const cookie = "aiflow_demo=console";
+const token = (await (await ask("/", { cookie })).text()).match(/"aiflow-token" content="([^"]*)"/)?.[1] ?? "";
+await capture("chat", await ask(`/api/session/${CHAT}/history`, { cookie, "X-Aiflow-Token": token }), "History", "../sections/console/chat/types.ts");

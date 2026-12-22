@@ -1,0 +1,70 @@
+<script lang="ts">
+  import Button from "../../../kit/Button.svelte";
+  import { T } from "../../../lib/lang.svelte.ts";
+  import { answerText, isReady, PERMISSIONS, questionsOf, stepOf } from "./answers.ts";
+  import type { Chat } from "./chat.svelte.ts";
+  import type { AnswerEvent, AskEvent } from "./types.ts";
+
+  /** A question of the session: open while the session waits for it, then with the answer. */
+  let { chat, ask, answer }: { chat: Chat; ask: AskEvent; answer: AnswerEvent | undefined } = $props();
+  const uid = $props.id();
+  const questions = $derived(questionsOf(ask));
+  const waits = $derived(!answer && chat.pending?.id === ask.id);
+  const draft = $derived(chat.draftOf(ask));
+  const step = $derived(stepOf(ask, draft));
+  const question = $derived(questions[step]!);
+  const ready = $derived(isReady(draft, step));
+  const options = $derived(ask.ask_kind === "permission" ? PERMISSIONS.map(({ reply, label }) => ({ value: reply, label: label() }))
+    : (question.options ?? []).map((option) => ({ value: option, label: option })));
+</script>
+
+<div class={["card", { done: !waits }]}>
+  <div class="mark">{T("Сессия спрашивает", "The session asks")}</div>
+  {#if !waits}
+    {#each questions as one, i (i)}<div class="question">{one.text || one.header}</div>{/each}
+    {#if answer}<div class="answer">{T("Ответ: ", "Answer: ")}{answerText(answer) || "—"}</div>{/if}
+  {:else}
+    {#if questions.length > 1}
+      <div class="step">{T(`${step + 1} из ${questions.length}`, `${step + 1} of ${questions.length}`)}{question.header ? ` · ${question.header}` : ""}</div>
+    {/if}
+    <div class="question" id="{uid}-q">{question.text || question.header}</div>
+    <div class="options" role="group" aria-labelledby="{uid}-q">
+      {#each options as { value, label } (`${step}:${value}`)}
+        <label>
+          <input type={question.multiple ? "checkbox" : "radio"} name="{uid}-{step}" checked={draft.picked[step]?.includes(value) ?? false}
+            onchange={(event) => chat.pick(ask, value, event.currentTarget.checked)} />
+          {label}
+        </label>
+      {/each}
+      {#if question.custom}
+        <input type="text" placeholder={T("Свой вариант", "Your own answer")} aria-label={T("Свой вариант", "Your own answer")} value={draft.own[step] ?? ""}
+          oninput={(event) => chat.writeOwn(ask, event.currentTarget.value)} />
+      {/if}
+    </div>
+    <div class="buttons">
+      {#if step > 0}<Button size="s" onclick={() => chat.move(ask, -1)}>{T("Назад", "Back")}</Button>{/if}
+      {#if step === questions.length - 1}
+        <Button size="s" disabled={!ready || chat.sending} onclick={() => void chat.answer(ask)}>{T("Ответить", "Answer")}</Button>
+      {:else}
+        <Button size="s" disabled={!ready} onclick={() => chat.move(ask, 1)}>{T("Далее", "Next")}</Button>
+      {/if}
+    </div>
+  {/if}
+</div>
+
+<style>
+  .card {
+    flex: none; margin-left: 30px; background: var(--surface); border-radius: 10px; box-shadow: 0 0 0 1.5px var(--wait-ring); padding: 10px 12px; display: flex;
+    flex-direction: column; gap: 8px;
+  }
+  .done { box-shadow: 0 0 0 1px var(--line-strong); }
+  .mark { align-self: flex-start; background: var(--wait-fill); color: var(--wait-text); border-radius: 4px; padding: 1px 6px; font-size: 11.5px; font-weight: 600; }
+  .done .mark { background: var(--surface-2); color: var(--muted); }
+  .step { font-size: 11.5px; color: var(--muted); }
+  .question { font-weight: 600; }
+  .options { display: flex; flex-direction: column; gap: 4px; }
+  label { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+  input[type="text"] { min-height: 30px; padding: 0 8px; border-radius: 6px; font-size: 13px; }
+  .buttons { display: flex; justify-content: flex-end; gap: 6px; }
+  .answer { color: var(--ink-2); }
+</style>
