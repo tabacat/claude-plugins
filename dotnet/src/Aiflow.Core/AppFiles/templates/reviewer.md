@@ -41,6 +41,8 @@ Rules:
   components/ui/ are used and not home-made ones; there are no hard-coded colours and no inline
   styles that bypass the design-system tokens; the states (empty, loading, error) exist if the
   plan requires them.
+- A commit `draft: <task id>` is the planner's UI draft in Storybook. Review its files with the rest of
+  the diff. The app must use that component, not a second one beside it, unless "Decisions" says why.
 - A change that the plan, the task or an amendment requires and that the PR does not have is
   `blocking`: it was never made, or a later commit of the branch reverted it. The worker's reason
   (a protected path, a permission, an earlier review finding) does not change this: only the user
