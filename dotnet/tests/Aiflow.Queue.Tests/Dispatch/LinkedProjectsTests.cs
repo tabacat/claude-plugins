@@ -5,8 +5,8 @@ using static Aiflow.Queue.Prompts.Prompts;
 namespace Aiflow.Queue.Tests.Dispatch;
 
 /// <summary>
-/// <c>LinkedProjects</c> of <c>test_dispatcher.py</c>: a task waits for a task of another project of the service, until
-/// it is merged and its workflows after the merge (publish) have passed.
+/// A task waits for a task of another project of the service, until it is merged and its workflows after the merge
+/// (publish) have passed.
 /// </summary>
 public sealed class LinkedProjectsTests : ProjectCase
 {
@@ -169,7 +169,7 @@ public sealed class LinkedProjectsTests : ProjectCase
     [Fact]
     public void TaskInTheOtherProjectWaitsForThisOne()
     {
-        // the dispatcher half of test_task_in_the_other_project_can_wait_for_this_one: the task of lib waits for repo/a
+        // the task of lib waits for repo/a
         Add("a", new JsonObject { ["state"] = "plan_review", ["pr"] = 3 });
         var y = TaskIntake.NormalizeTask(new JsonObject { ["id"] = "y", ["text"] = "use the new api", ["depends_on"] = new JsonArray("repo/a") });
         Other.SaveTask(y);

@@ -17,15 +17,15 @@ public sealed class NoPanel : IPanelLinks
 }
 
 /// <summary>
-/// <c>ProjectCase</c> of <c>tests/helpers.py</c> for the Dispatcher: a temporary project, <see cref="FakeClaude"/> and
-/// <see cref="FakeGh"/> in place of claude and gh, and the background processes recorded in lists. Each
-/// <see cref="Tick"/> is a new Dispatcher, as a pass of the service.
+/// A test of the <see cref="Dispatcher"/>: a temporary project, <see cref="FakeClaude"/> and <see cref="FakeGh"/> in
+/// place of claude and gh, and the background processes recorded in lists. Each <see cref="Tick"/> is a new Dispatcher,
+/// as a pass of the service.
 /// </summary>
 public abstract class ProjectCase : PromptTests
 {
     private static readonly HashSet<string> Normalized = ["depends_on", "kind", "complexity"];
 
-    /// <summary>The base branch is on origin: a pass runs no <c>git ls-remote</c> (the <c>_BASE_SEEN</c> seed of Python).</summary>
+    /// <summary>The base branch is on origin: a pass runs no <c>git ls-remote</c>.</summary>
     protected ProjectCase() => Dispatcher.SeeBase(Store.Root, "master", true, DateTimeOffset.UtcNow);
 
     protected FakeClaude Claude { get; } = new();
@@ -35,24 +35,24 @@ public abstract class ProjectCase : PromptTests
     /// <summary>The session CLIs of the project: the fake Claude Code alone.</summary>
     protected virtual SessionClis Clis => new([Claude]);
 
-    /// <summary><c>setups</c>: the <c>aiflow setup-worktree</c> runs: task and worktree folder.</summary>
+    /// <summary>The <c>aiflow setup-worktree</c> runs: task and worktree folder.</summary>
     protected List<(string Task, string Cwd)> Setups { get; } = [];
 
-    /// <summary><c>drops</c>: the <c>aiflow drop-worktree</c> runs: task and worktree folder.</summary>
+    /// <summary>The <c>aiflow drop-worktree</c> runs: task and worktree folder.</summary>
     protected List<(string Task, string Dir)> Drops { get; } = [];
 
-    /// <summary><c>after_merges</c>: the <c>aiflow after-merge</c> runs: task ids.</summary>
+    /// <summary>The <c>aiflow after-merge</c> runs: task ids.</summary>
     protected List<string> AfterMerges { get; } = [];
 
-    /// <summary><c>plan_checks</c>: the <c>aiflow review-plan</c> runs: task, PR and folder.</summary>
+    /// <summary>The <c>aiflow review-plan</c> runs: task, PR and folder.</summary>
     protected List<(string Task, long? Pr, string Cwd)> PlanChecks { get; } = [];
 
-    /// <summary><c>spawned</c>: the <c>aiflow review</c> runs that aiflow started itself: task, PR and folder.</summary>
+    /// <summary>The <c>aiflow review</c> runs that aiflow started itself: task, PR and folder.</summary>
     protected List<(string Task, long? Pr, string Cwd)> Spawned { get; } = [];
 
     /// <summary>
-    /// <c>spawn_pid</c>: the pid the review and the plan check get; a dead pid or null tests a reviewer that died or
-    /// never started.
+    /// The pid the review, the plan check and the other background processes get; a dead pid or null tests a reviewer
+    /// that died or never started.
     /// </summary>
     protected long? SpawnPid { get; set; } = Environment.ProcessId;
 
@@ -85,11 +85,11 @@ public abstract class ProjectCase : PromptTests
         },
     };
 
-    /// <summary><c>ago</c>: the time <paramref name="minutes"/> minutes ago.</summary>
+    /// <summary>The time <paramref name="minutes"/> minutes ago.</summary>
     protected static string Ago(double minutes) => Time.Iso(DateTimeOffset.UtcNow - TimeSpan.FromMinutes(minutes));
 
     /// <summary>
-    /// <c>add</c>: <c>depends_on</c>, <c>kind</c> and <c>complexity</c> go through the normalization of the task, the
+    /// Saves a task: <c>depends_on</c>, <c>kind</c> and <c>complexity</c> go through the normalization of the task, the
     /// other fields are set as they are.
     /// </summary>
     protected new JsonObject Add(string tid, JsonObject? fields = null)
@@ -116,7 +116,7 @@ public abstract class ProjectCase : PromptTests
         return t;
     }
 
-    /// <summary><c>set_config</c>: changes the given settings and keeps the others.</summary>
+    /// <summary>Changes the given settings and keeps the others.</summary>
     protected void SetConfig(JsonObject values)
     {
         var path = Path.Combine(Project.Root, ".aiflow", "config.json");
@@ -164,7 +164,7 @@ public abstract class ProjectCase : PromptTests
     protected string Sid(string tid, string role) => JsonRead.Str(((JsonArray)Task(tid)["sessions"]![role]!)[^1]!["id"]);
 
     /// <summary>
-    /// <c>age</c>: the task (and the last session of the role) gets older: the "ended the turn" and "just woken" counts.
+    /// The task (and the last session of the role) gets older, for the "ended the turn" and "just woken" counts.
     /// </summary>
     protected void Age(string tid, double minutes, string? role = null)
     {
@@ -188,7 +188,7 @@ public abstract class ProjectCase : PromptTests
         }
     }
 
-    /// <summary>The sessions of the fake claude as the live sessions <c>build_state</c> takes.</summary>
+    /// <summary>The sessions of the fake claude as the live sessions of <see cref="ViewState.BuildState"/>.</summary>
     protected JsonObject Live()
     {
         var sessions = new JsonObject();
@@ -200,11 +200,11 @@ public abstract class ProjectCase : PromptTests
         return sessions;
     }
 
-    /// <summary>The panel state (<c>build_state</c>) with the given live sessions (default: none).</summary>
+    /// <summary>The panel state with the given live sessions (default: none).</summary>
     protected JsonObject PanelState(JsonObject? sessions = null) =>
         ViewState.BuildState(Store, sessions, links: NoPanel.Instance, version: "test");
 
-    /// <summary>The row of a task in <c>build_state</c>, with the given live sessions (default: none).</summary>
+    /// <summary>The row of a task in the panel state, with the given live sessions (default: none).</summary>
     protected JsonObject Row(string tid = "a", JsonObject? sessions = null) =>
         (JsonObject)((JsonArray)PanelState(sessions)["tasks"]!).First(r => (string?)r!["id"] == tid)!;
 
@@ -217,7 +217,7 @@ public abstract class ProjectCase : PromptTests
 
     protected JsonObject LastLaunched => Claude.Launched[^1];
 
-    /// <summary><c>to_plan_review</c>: a task whose plan waits for approval.</summary>
+    /// <summary>A task whose plan waits for approval.</summary>
     protected void ToPlanReview(string tid, int pr)
     {
         Add(tid);
@@ -228,7 +228,7 @@ public abstract class ProjectCase : PromptTests
         Tick();
     }
 
-    /// <summary><c>to_ready</c>: a task whose PR waits for the review queue (the worker ended its turn).</summary>
+    /// <summary>A task whose PR waits for the review queue (the worker ended its turn).</summary>
     protected void ToReady(string tid, int pr, IEnumerable<string>? files = null, double readyMinutesAgo = 0)
     {
         var t = Add(tid);
@@ -261,7 +261,7 @@ public abstract class ProjectCase : PromptTests
         Store.SaveTask(t);
     }
 
-    /// <summary>The worker entry of the task's last session (<c>t["sessions"]["worker"][-1]</c>).</summary>
+    /// <summary>The entry of the task's last worker session.</summary>
     protected static JsonObject LastWorker(JsonObject t) => (JsonObject)((JsonArray)t["sessions"]!["worker"]!)[^1]!;
 
     /// <summary>The events of the kind, their texts.</summary>

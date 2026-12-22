@@ -5,7 +5,7 @@ using Aiflow.Tools;
 
 namespace Aiflow.Queue.Tests.Dispatch;
 
-/// <summary><c>Pauses</c> of <c>test_dispatcher.py</c>: the reasons to pause the queue.</summary>
+/// <summary>The reasons to pause the queue.</summary>
 public sealed class PausesTests : ProjectCase
 {
     private List<string> PauseNames() => [.. ((JsonObject)Store.Queue()["pauses"]!).Select(p => p.Key).Order(StringComparer.Ordinal)];
@@ -60,7 +60,7 @@ public sealed class PausesTests : ProjectCase
     }
 }
 
-/// <summary><c>RateLimit</c> of <c>test_dispatcher.py</c>: the usage limit told by the session log.</summary>
+/// <summary>The usage limit told by the session log.</summary>
 public sealed class RateLimitTests : ProjectCase
 {
     private string Start()
@@ -110,8 +110,8 @@ public sealed class RateLimitTests : ProjectCase
     [Fact]
     public void BlockedSessionWithAQuestionWaitsForTheUser()
     {
-        // test_session_that_only_ended_its_turn_is_not_shown_as_waiting. This happened: the planner reported its plan,
-        // its session became "blocked", and until the pass that read the report "Waiting for you" showed a question
+        // this happened: the planner reported its plan, its session became "blocked", and until the pass that read the
+        // report "Waiting for you" showed a question
         var sid = Start();
         Assert.Null(Row(sessions: new JsonObject { [sid] = new JsonObject { ["state"] = "blocked" } })["needs"]);
         // no report, the session stands: the pass records its question, now the task waits for the user
@@ -126,7 +126,6 @@ public sealed class RateLimitTests : ProjectCase
     [Fact]
     public void AnsweredQuestionIsForgottenWhenTheSessionGoesOn()
     {
-        // test_answered_question_is_not_shown_again_when_the_session_ends_its_next_turn
         var sid = Start();
         Claude.Sessions[sid]["state"] = "blocked";
         Says(sid, "Which layout?");
@@ -209,8 +208,8 @@ public sealed class RateLimitTests : ProjectCase
 }
 
 /// <summary>
-/// <c>UsageLimitInTheJournal</c> of <c>test_dispatcher.py</c>: the five-hour limit, as Claude Code writes it in the
-/// session journal (an API error record with <c>rate_limit</c> and status 429).
+/// The five-hour limit, as Claude Code writes it in the session journal (an API error record with <c>rate_limit</c> and
+/// status 429).
 /// </summary>
 public sealed class UsageLimitInTheJournalTests : ProjectCase
 {
@@ -401,7 +400,6 @@ public sealed class UsageLimitInTheJournalTests : ProjectCase
     }
 }
 
-/// <summary><c>Dependencies</c> of <c>test_dispatcher.py</c>.</summary>
 public sealed class DependenciesTests : ProjectCase
 {
     [Fact]
@@ -450,10 +448,10 @@ public sealed class DependenciesTests : ProjectCase
     }
 }
 
-/// <summary><c>PauseTheButtonCannotLift</c> of <c>test_dispatcher.py</c>: "Resume queue" does not lift a kept pause.</summary>
+/// <summary>"Resume queue" does not lift a kept pause.</summary>
 public sealed class PauseTheButtonCannotLiftTests : ProjectCase
 {
-    /// <summary><c>no_base</c>: what check_base found on origin, then a pass.</summary>
+    /// <summary>The base branch is missing on origin (or is there again), then a pass.</summary>
     private void NoBase(bool missing = true)
     {
         Dispatcher.SeeBase(Store.Root, "master", !missing, DateTimeOffset.UtcNow);
@@ -493,7 +491,7 @@ public sealed class PauseTheButtonCannotLiftTests : ProjectCase
     }
 }
 
-/// <summary><c>Models</c> of <c>test_dispatcher.py</c>: the model named for a task.</summary>
+/// <summary>The model named for a task.</summary>
 public sealed class ModelsTests : ProjectCase
 {
     private Dictionary<string, JsonObject> ByName() => Claude.Launched.ToDictionary(x => JsonRead.Str(x["name"]));
@@ -535,7 +533,6 @@ public sealed class ModelsTests : ProjectCase
     [Fact]
     public void BadValuesAreRejected()
     {
-        // the normalize_task and check_model_field parts; set_models → dotnet-cli
         var e = Assert.Throws<AiflowError>(() => TaskIntake.NormalizeTask(new JsonObject
         {
             ["id"] = "a",
@@ -555,8 +552,8 @@ public sealed class ModelsTests : ProjectCase
 }
 
 /// <summary>
-/// <c>ModelCycles</c> of <c>test_dispatcher.py</c>: a model cycle is one trip of the whole context to the server and
-/// back; the count shows where the task spends its time.
+/// A model cycle is one trip of the whole context to the server and back; the count shows where the task spends its
+/// time.
 /// </summary>
 public sealed class ModelCyclesTests : ProjectCase
 {
@@ -655,7 +652,7 @@ public sealed class ModelCyclesTests : ProjectCase
     }
 }
 
-/// <summary><c>Misc</c> of <c>test_dispatcher.py</c>: the end of a batch.</summary>
+/// <summary>The end of a batch.</summary>
 public sealed class BatchDoneTests : ProjectCase
 {
     [Fact]

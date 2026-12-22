@@ -3,7 +3,7 @@ using static Aiflow.Queue.Prompts.Prompts;
 
 namespace Aiflow.Queue.Tests.Prompts;
 
-/// <summary><c>MovedIsIgnored.test_launch_and_unplanned</c> of <c>test_amend_moved.py</c>: a moved amendment is not delivered.</summary>
+/// <summary>A moved amendment is not delivered.</summary>
 public sealed class MovedAmendmentTests : PromptTests
 {
     [Fact]
@@ -42,7 +42,6 @@ public sealed class MovedAmendmentTests : PromptTests
         Assert.Equal("launch", JsonRead.Str(t["amendments"]![1]!["via"]));
     }
 
-    /// <summary><c>amendment</c> of <c>test_amend_moved.py</c>.</summary>
     private static JsonObject Amendment(int n, string text, JsonObject? extra = null)
     {
         var a = new JsonObject

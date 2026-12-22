@@ -4,8 +4,8 @@ using static Aiflow.Queue.Prompts.Prompts;
 namespace Aiflow.Queue.Tests.Prompts;
 
 /// <summary>
-/// <c>SearchRule</c> of <c>test_dispatcher.py</c>, tests 1–4: who searches the code, the aiflow subagent or the
-/// project (setting <c>explorer</c>), and where the rule stands in the first message.
+/// Who searches the code, the aiflow subagent or the project (setting <c>explorer</c>), and where the rule stands in
+/// the first message.
 /// </summary>
 public sealed class SearchRuleTests : PromptTests
 {

@@ -11,7 +11,7 @@ public abstract class BaseCase : ProjectCase
 
     protected const string RunUrl = "https://example.test/runs/7";
 
-    /// <summary><c>red</c>: the last build of the base branch failed.</summary>
+    /// <summary>The last build of the base branch failed.</summary>
     protected void Red(int attempt = 1, string? sha = null) => Gh.PushRun = new JsonObject
     {
         ["status"] = "completed",
@@ -23,10 +23,10 @@ public abstract class BaseCase : ProjectCase
         ["displayTitle"] = "Merge ui",
     };
 
-    /// <summary><c>fix</c>: <c>q["base_fix"]</c>, or an empty object.</summary>
+    /// <summary>The repair record <c>base_fix</c> of the queue, or an empty object.</summary>
     protected JsonObject Fix() => Store.Queue()["base_fix"] as JsonObject ?? [];
 
-    /// <summary><c>pauses</c>: the reasons to pause, sorted.</summary>
+    /// <summary>The reasons to pause, sorted.</summary>
     protected List<string> Pauses() =>
         [.. (Store.Queue()["pauses"] as JsonObject ?? []).Select(p => p.Key).Order(StringComparer.Ordinal)];
 
@@ -48,7 +48,7 @@ public abstract class BaseCase : ProjectCase
     }
 }
 
-/// <summary>The red base branch of <c>Pauses</c> of <c>test_dispatcher.py</c>.</summary>
+/// <summary>The pause of a red base branch.</summary>
 public sealed class RedBranchPausesTests : BaseCase
 {
     [Fact]
@@ -89,7 +89,7 @@ public sealed class RedBranchPausesTests : BaseCase
     }
 }
 
-/// <summary><c>BaseBranchCi</c> of <c>test_dispatcher.py</c>: the CI of the base branch in the project header.</summary>
+/// <summary>The CI of the base branch in the project header.</summary>
 public sealed class BaseBranchCiTests : BaseCase
 {
     private static JsonObject RunOf(string name, string? conclusion = "success", string status = "completed") => new()
@@ -231,7 +231,7 @@ public sealed class BaseBranchCiTests : BaseCase
     }
 }
 
-/// <summary><c>RedBaseHoldsOnlyReviews</c> of <c>test_dispatcher.py</c>: tasks are planned and written, only review and merge wait.</summary>
+/// <summary>With a red base branch tasks are planned and written, only review and merge wait.</summary>
 public sealed class RedBaseHoldsOnlyReviewsTests : BaseCase
 {
     private const string Url = "https://example.test/runs/1";
@@ -318,8 +318,8 @@ public sealed class RedBaseHoldsOnlyReviewsTests : BaseCase
 }
 
 /// <summary>
-/// <c>BaseFix</c> of <c>test_dispatcher.py</c>: the base branch turned red after a merge: aiflow reruns the failed jobs,
-/// and when they fail again it adds a fix task, which goes through the pause.
+/// The base branch turned red after a merge: aiflow reruns the failed jobs, and when they fail again it adds a fix
+/// task, which goes through the pause.
 /// </summary>
 public sealed class BaseFixTests : BaseCase
 {
@@ -419,7 +419,7 @@ public sealed class BaseFixTests : BaseCase
         Gh.RunnerState = (0, ["home-server-1"]);
         Tick();
         Gh.RunnerState = (1, []);
-        Tick(); // the runner is back: read at once, not after RUNNERS_CHECK_MINUTES
+        Tick(); // the runner is back: read at once, not after RunnersCheckMinutes
         var q = Store.Queue();
         Assert.DoesNotContain("runners_offline", Pauses());
         Assert.False(q.ContainsKey("runners_offline_since"));
@@ -440,7 +440,7 @@ public sealed class BaseFixTests : BaseCase
         Assert.Equal([7L], Gh.Reruns);
         Assert.Contains("home-server-1", Joined(events, "base_fix"));
         Red(attempt: 2);
-        Tick(); // failed the same way again: no task, and a rerun at most every BASE_INFRA_RERUN_WAIT
+        Tick(); // failed the same way again: no task, and a rerun at most every BaseInfraRerunWait minutes
         Assert.Equal([7L], Gh.Reruns);
         Assert.Empty(TaskIds());
         Assert.Contains("home-server-1", ViewState.BaseFixNote(Store.Queue(), new JsonObject { ["base_fix"] = "auto" },
@@ -781,12 +781,12 @@ public sealed class BaseFixTests : BaseCase
     }
 }
 
-/// <summary><c>RedBaseAsksTheUser</c> of <c>test_base_red.py</c>: with base_fix "ask" the queue asks the user and adds no task itself.</summary>
+/// <summary>With <c>base_fix</c> "ask" the queue asks the user and adds no task itself.</summary>
 public sealed class RedBaseAsksTheUserTests : BaseCase
 {
     public RedBaseAsksTheUserTests() => SetConfig(new JsonObject { ["base_fix"] = "ask" });
 
-    /// <summary><c>asked</c>: two builds in a row failed: the rerun did not help, the queue asked the user.</summary>
+    /// <summary>Two builds in a row failed: the rerun did not help, the queue asked the user.</summary>
     private List<JsonObject> Asked()
     {
         Red();
@@ -984,7 +984,7 @@ public sealed class RedBaseAsksTheUserTests : BaseCase
     }
 }
 
-/// <summary><c>EnglishBaseFix</c> of <c>test_lang_dispatcher.py</c>: the texts of the repair in English.</summary>
+/// <summary>The texts of the repair in English.</summary>
 public sealed class EnglishBaseFixTests : BaseCase
 {
     public EnglishBaseFixTests()

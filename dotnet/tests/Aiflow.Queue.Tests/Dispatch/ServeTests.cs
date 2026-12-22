@@ -6,9 +6,8 @@ using Aiflow.Queue.Dispatch;
 namespace Aiflow.Queue.Tests.Dispatch;
 
 /// <summary>
-/// <c>Serve</c> of <c>test_session.py</c>: the processes of <c>aiflow serve</c> that the pass keeps. The process is
-/// started by <see cref="ServeProcesses.Spawn"/> and written to serve.json by the test (the command
-/// <c>aiflow serve</c> is <c>dotnet-service</c>'s); the server is <see cref="FakeServer"/>.
+/// The processes of <c>aiflow serve</c> that the pass keeps. The process is started by
+/// <see cref="ServeProcesses.Spawn"/> and written to serve.json by the test; the server is <see cref="FakeServer"/>.
 /// </summary>
 public sealed class ServeTests : ProjectCase
 {
@@ -71,7 +70,7 @@ public sealed class ServeTests : ProjectCase
 
     private void Write(JsonObject entry) => AiflowJson.Write(ServePath, new JsonObject { ["dev"] = entry.DeepClone() });
 
-    /// <summary>A server on a free port, started and recorded as <c>start</c> does it.</summary>
+    /// <summary>A server on a free port, started and recorded as <see cref="ServeProcesses.Start"/> does it.</summary>
     private (int Port, int Pid) StartServer()
     {
         var port = FreePort();
@@ -131,7 +130,6 @@ public sealed class ServeTests : ProjectCase
     [Fact]
     public void StopEndsTheProcessesAndDropsTheFile()
     {
-        // the serve half of test_cancel_stops_the_processes: cancel_tasks → the task that ports `aiflow cancel`
         var (port, _) = StartServer();
         Assert.Equal(["dev"], ServeProcesses.Stop(Store, Tid));
         Assert.True(WaitPort(port, open: false, 10));
