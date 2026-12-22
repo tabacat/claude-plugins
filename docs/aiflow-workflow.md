@@ -116,14 +116,17 @@ An interactive session (`kind: session`) goes from `new` straight to `in_progres
 | `in_progress` | `ready` | worker report `ready_for_review` | check the PR (open, not draft, branch `ai/<id>`), put it into the review queue (by readiness), free the slot |
 | `ready` | `in_review` | a review place is free (`review_concurrency`); with `in_turn`, also no shared files with PRs in review or waiting before it | `auto_review` (default on) and the branch is not behind the base: aiflow runs `aiflow review` itself without waking the worker, and wakes it with the result only if work is needed. Otherwise: wake the worker to merge the base branch, push and run `aiflow review` |
 | `in_review` | `ready` | `aiflow review` returned `paused` | the PR goes back to its place in the queue; the worker is woken after the pause |
-| `in_review` | `in_progress` | a user amendment reached the worker | disable auto-merge, drop the approval, free the review place |
+| `in_review` | `ready` | an approved PR gets a new commit, or a new review or line comment of a trusted person; the `approved` report is not for the current commit | turn auto-merge off, start a new review round |
+| `in_review` | `in_progress` | a user amendment reached the worker | turn auto-merge off, drop the approval, free the review place |
 | `in_review` | `merged` | PR merged | free the review place, unblock dependants |
-| `in_review` | `needs_human` | `limit_reached`, `no_ci`, a second `error` in a row (the first is retried automatically), session failed, label `needs-human`, approved PR not merged within `merge_wait_minutes` (60) | free the review place, explain the cause |
+| `in_review` | `needs_human` | `limit_reached`, `no_ci`, a second `error` in a row (the first is retried automatically), session failed, label `needs-human`, `blocked` (a person's "changes requested" is in force on an approved PR), approved PR not merged within `merge_wait_minutes` (60) | free the review place, explain the cause |
 | any with a session | same | the session ended its turn without a report | remind it once to report; if that fails, `needs_human` |
 | `new`, `planning`, `plan_check`, `plan_review`, `approved` | `needs_human` | a dependency was cancelled or its publish workflow failed | name it; the plan PR stays open |
 | `needs_human` | previous stage (`planning` / `in_progress` / `ready`) | label `retry`, panel button or `aiflow retry` | resume the same session with its context; if that fails, a new worker on the same branch (`approved`) or a new planner (`new`). After the round limit, retry gives `retry_rounds` (2) more rounds |
 | queue | paused | usage limit, no base branch on origin, untrusted folder, `aiflow pause` | start no new sessions, take no PRs into review, merge nothing. Reasons are independent; the queue runs only when none is left. `aiflow resume` lifts the manual, limit and folder-trust pauses; the others lift when their condition goes |
 | queue | review and merge wait | red `master` after a merge | tasks are still planned and implemented; PRs are not reviewed or merged until the `master` build is green. The task that fixes `master` is not held |
+
+**An approval covers one commit, one diff and the input of people known at that moment** (`.aiflow/<id>/approved.json`). Before the worker of an approved PR gets new work (a CI fix, an amendment, allowed paths, a session you continued), aiflow turns GitHub auto-merge off and drops the approval. Hold, retry and a new human review turn auto-merge off too, but keep the record: the same diff needs no second review. If auto-merge cannot be turned off, the action waits, an event tells you once for each commit, and every pass tries again.
 
 `concurrency` (default 2) limits planning and implementation sessions. Review runs on top of that limit, up to `review_concurrency` PRs. A session that waits in `ready` takes no slot. A discussion takes no slot.
 
@@ -197,21 +200,21 @@ After a chat discussion, ask the planner to update the PR and report: until it r
 
 | Step | Check | If it fails |
 | --- | --- | --- |
-| 1 | PR is open | `already_closed` |
+| 1 | PR is open; auto-merge from an earlier round is turned off | `already_closed`; `error` if auto-merge stays on |
 | 2 | Queue is not paused (red `master` does not hold a `base_fix` task) | `paused`: the worker ends its turn, the PR goes back to the review queue |
-| 3 | The diff is the one the reviewer already approved (`git patch-id`, e.g. after merging the base) | the round limit and the reviewer are skipped; the other checks and the merge run as usual |
+| 3 | The diff is byte for byte the one the reviewer already approved, apart from line positions (`git patch-id --verbatim`, e.g. after merging the base), and there is no newer amendment | the round limit and the reviewer are skipped; the other checks and the merge run as usual |
 | 4 | AI reviews with `<!-- ai-review -->` are fewer than `max_rounds` (plus rounds given by retry) | label `needs-human`, `limit_reached` |
-| 5 | No unanswered human comments | `human_input`, no round used; the same unanswered comment more than three times — `error` |
+| 5 | No unanswered input of trusted people: PR comments, review texts, comments in review threads. A PR comment starting with `<!-- ai-review-reply -->` answers comments and reviews; a thread is answered by a reply in it or by "Resolve" | `human_input`, no round used; the same unanswered input more than three times — `error` |
 | 6 | CI: wait for checks to appear on the fresh commit (`ci_appear_minutes`, 10). No checks at all is not "passed": with `require_ci` (`auto` — if the repository has workflows) it is `no_ci`. A job skipped by an `if` condition is not a check | — |
 | 7 | Changed files are outside protected paths (except `allowed_protected_paths`) | blocking review without a model call |
 | 8 | Reviewer brief on stdin: PR number, round history with threads, amendments, open threads; for a task without a plan, its text and the planner's instructions. The reviewer reads the plan (`gh pr view`) and the diff (`gh pr diff`) itself; only these commands and read-only git are open to it. With opencode, rounds after the first continue the reviewer's session of the last round and get only `git diff <last commit> <new>` (`reviewer_session: continue`; `fresh` — read the PR from scratch every round). Any other `reviewer_tool` CLI runs one read-only one-shot process per round | — |
 | 9 | The reviewer runs while CI runs (`review_during_ci`); for opencode: `opencode run --agent aiflow-reviewer --format json`. Events are read live: session id, usage and cost (`.aiflow/<id>/reviewer.json`), current action for the panel. No events for `reviewer_idle_minutes` (5) — stop. A reply not in the form: ask the same session to resend it (a one-shot CLI: a new run); up to three attempts | `error` |
 | 10 | CI result. The reviewer's answer is published only on green CI; on red CI it is discarded | `ci_failed` with job names and log tails, no round used; `max_ci_fixes` (5) times in a row — `limit_reached` |
-| 11 | Normalization: unknown severity → blocking; a diff over 30,000 characters without `diff_fully_read: true` → blocking | — |
+| 11 | Normalization: unknown severity → blocking; a finding that cannot be read → blocking, with its raw text; a diff over 30,000 characters without `diff_fully_read: true` → blocking | — |
 | 12 | `nit` alone blocks only in the first `nit_rounds` rounds (1) and never in the last round; after that the PR is approved with optional nits | — |
-| 13 | Before an approve: human comments that came during the review | `human_input` |
+| 13 | Before an approve: input of people and amendments that came during the review | `human_input`, nothing is published |
 | 14 | Review in the PR: inline comments on diff lines; a finding outside the diff is attached to the whole file if the file is in the PR. `review_identity: self` — from your account as `COMMENT` (GitHub does not let you approve your own PR); `bot` — from the bot with `APPROVE` / `REQUEST_CHANGES` | — |
-| 15 | On approve, under the shared merge lock: queue not paused (`paused`), branch not behind the base (`merge_conflict`: merge the base, push, review again; no second review for the same changes). Then `gh pr merge --auto --squash --match-head-commit <checked commit>`; without branch protection, `gh pr merge --squash` at once | `merge_conflict` |
+| 15 | On approve, under the shared merge lock: queue not paused (`paused`), branch not behind the base (`merge_conflict`: merge the base, push, review again; no second review for the same changes), no new input of people (`human_input`), no "changes requested" of a person in force (`blocked`). Then `gh pr merge --auto --squash --match-head-commit <checked commit>`; without branch protection, `gh pr merge --squash` at once. After auto-merge is enabled the input is read once more, and new input turns it off | `merge_conflict` |
 
 **Statuses for the worker:**
 
@@ -221,8 +224,9 @@ After a chat discussion, ask the planner to update the PR and report: until it r
 | `changes_requested` | Fix all findings (blocking and nit) and the threads in `open_threads`; reply to each: in its thread with `aiflow reply`, otherwise a comment starting with `<!-- ai-review-reply -->` ("fixed: how" or "disagree: why"); review again |
 | `merge_conflict` | Conflict, or the base moved ahead: merge the base branch, resolve, push, review again (the same changes get no second review) |
 | `paused` | Queue paused: end the turn, aiflow wakes the worker later |
-| `human_input` | Do what the human comment asks, reply, review again |
+| `human_input` | Do what each item asks (a PR comment, a review, a thread, an amendment); reply in the thread for an item with a `comment_id`, otherwise in a PR comment; review again |
 | `approved` | Done |
+| `blocked` | Approved, but a person requested changes on GitHub: stop. That person approves the PR or dismisses the review, then the task is retried |
 | `limit_reached`, `already_closed`, `no_ci`, `error` | Stop, list the open findings and the likely cause |
 
 **Reviewer rules:** blocking is only for bugs, differences from the plan and acceptance criteria, security, data loss, broken contracts, missing behaviour tests for new logic; nits are fixed too but block only in the first round; open threads from earlier rounds get "Accepted: …" (thread closed) or "Not accepted: …"; decisions in "Decisions" are not disputed unless they contradict the plan or cause a bug; a finding rejected with arguments is not raised again without new arguments; tests check behaviour, not the implementation; changes to protected paths outside the plan are always blocking; user amendments are part of the task; UI is not compared with the mockup.
@@ -318,7 +322,7 @@ claude plugin install aiflow@aiflow-local
 3. On "plan ready", discuss the plan, answer its open questions and approve it.
 4. A question about the code ("where do we …", "how does … work"): a `kind: ask` task; a planner session (`ask_model`, Sonnet) answers, the answer comes as an event and is in the panel. Ask for a change after that and the orchestrator passes it to the same session (`aiflow amend`), which writes the plan. Stay silent and the question closes after `answered_ttl_hours` (24).
 5. Discuss an idea before a plan ("let us discuss how to …"): a `kind: discuss` task in an Opus session (`discuss_model`, `discuss_effort`). Talk to it in its session ("Open session" in the panel). It creates a PR only when you agree: a plan, several tasks through `aiflow enqueue`, or a result without a task.
-6. During the work: ask the orchestrator ("how is the batch?"). Amend a running task through the orchestrator, the "Amend" button, `aiflow amend <id> …` or a PR comment. In the plan stage the planner gets it. During implementation and review the worker gets it: mid-turn after its next tool call (plugin hook), or by a wake-up, and then a task in review goes back to implementation (auto-merge is disabled). `aiflow review` checks human comments before the round and again before an approve, so an amendment that arrives during review cannot be merged past. If the PR merged before the amendment arrived, an event tells you: queue it as a new task.
+6. During the work: ask the orchestrator ("how is the batch?"). Amend a running task through the orchestrator, the "Amend" button, `aiflow amend <id> …` or a PR comment. In the plan stage the planner gets it. During implementation and review the worker gets it: mid-turn after its next tool call (plugin hook), or by a wake-up, and then a task in review goes back to implementation (auto-merge is disabled). `aiflow review` checks the input of people before the round, before an approve and at the merge, so an amendment that arrives during review cannot be merged past. If the PR merged before the amendment arrived, an event tells you: queue it as a new task.
 7. On "needs human" the orchestrator and the panel explain the cause: fix the plan and retry, or settle the disagreement with the reviewer yourself.
 8. Check `master` after merges; findings become a new batch.
 9. After a reboot: with autostart nothing is needed; without it, `aiflow up` or `/aiflow:resume`. The monitor resumes interrupted sessions itself.

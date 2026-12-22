@@ -218,6 +218,11 @@ public partial class Dispatcher
         var s = SState(e);
         var (inbox, _) = AiflowPaths.InboxDirs();
         var sid = SessionUuid(e);
+        if (role == "worker" && s is "working" or "done" or "blocked" && !Withdraw(t))
+        {
+            return false; // the approval did not see the amendment: it is delivered in the pass that withdraws the approval
+        }
+
         // The hook takes the inbox, and only a working session runs the hook. A session that waits for an answer
         // (blocked) has already ended its turn: the user's answer stayed in the inbox and the session kept waiting
         // for it. It is woken as a finished one.
@@ -287,14 +292,6 @@ public partial class Dispatcher
         }
         else
         {
-            if (st == "in_review" && Py.Truthy(t["pr"]))
-            {
-                Gh.Call(["pr", "merge", Py.Str(t["pr"]), "--disable-auto"]);
-            }
-
-            t.Remove("approved_sha");
-            t.Remove("approved_at");
-            Unlink(Store.ApprovedPath(id)); // the old approval did not see the amendment
             ReleaseLock(t);
             SetState(t, "in_progress", Lang.L("дополнение пользователя", "addition from the user"));
         }

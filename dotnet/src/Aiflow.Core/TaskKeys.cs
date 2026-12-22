@@ -181,7 +181,7 @@ public static class TaskKeys
     /// <summary>The planner's open questions from the plan: the plan is not approved with them.</summary>
     public const string PlanQuestions = "plan_questions";
 
-    /// <summary>The task pause (aiflow hold): at, reason; the queue does not move it.</summary>
+    /// <summary>The task pause (aiflow hold): at, reason, auto_merge_on (not turned off yet); the queue does not move it.</summary>
     public const string Hold = "hold";
 
     /// <summary>The time of the planner's last plan_ready report.</summary>
@@ -268,7 +268,7 @@ public static class TaskKeys
     /// <summary>The commit whose red CI already woke the worker.</summary>
     public const string CiWake = "ci_wake";
 
-    /// <summary>The commit the reviewer approved.</summary>
+    /// <summary>The commit the reviewer approved: the <c>head</c> of approved.json.</summary>
     public const string ApprovedSha = "approved_sha";
 
     public const string ApprovedAt = "approved_at";
@@ -301,6 +301,9 @@ public static class TaskKeys
 
     /// <summary>The session asked for a protected path: the panel shows "Allow paths…".</summary>
     public const string PathAsked = "path_asked";
+
+    /// <summary>Protected paths the user allowed, not told to the session yet.</summary>
+    public const string PathsToTell = "paths_to_tell";
 
     // -- notifications and cleanup
 
@@ -335,6 +338,7 @@ public static class TaskKeys
         ReadyAt, ReviewWait, AutoReview, ReviewRetried, ExtraRounds, FilesCache, Ci, CiChecks, PrLines, PrState,
         CiWake, ApprovedSha, ApprovedAt, AwaitingMerge,
         HumanReason, HumanAction, HumanWatch, RetryRequested, RetryPending, RetryNote, PathRequest, PathAsked,
+        PathsToTell,
         Notified, BatchAnnounced, Cleaned, WorktreeDrop, WorktreeDropped,
     ];
 

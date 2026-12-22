@@ -247,16 +247,17 @@ public sealed class GhTests
             {"state": "OPEN", "isDraft": true, "headRefOid": "abc", "headRefName": "ai/a", "body": "b", "additions": 1,
              "deletions": 2, "mergedAt": null, "labels": {"nodes": [{"name": "x"}, null]},
              "comments": {"nodes": [{"author": {"login": "me"}, "body": "hi", "createdAt": "t"}]},
+             "reviews": {"nodes": [{"author": {"login": "me"}, "state": "COMMENTED", "submittedAt": "t"}, null]},
              "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": [
                {"__typename": "CheckRun", "name": "build", "checkSuite": {"workflowRun": {"databaseId": 9, "event": "pull_request",
                 "file": {"path": ".github/workflows/ci.yml"}, "workflow": {"name": "ci"}}}},
                {"__typename": "StatusContext", "context": "ext", "state": "SUCCESS"}, null]}}}}]}}
             """)!.AsObject();
         Assert.Equal(
-            """{"state": "OPEN", "isDraft": true, "headRefOid": "abc", "headRefName": "ai/a", "body": "b", "additions": 1, "deletions": 2, "mergedAt": null, "labels": [{"name": "x"}], "comments": [{"author": {"login": "me"}, "body": "hi", "createdAt": "t"}], "statusCheckRollup": [{"__typename": "CheckRun", "name": "build", "runId": 9, "event": "pull_request", "workflowFile": ".github/workflows/ci.yml", "workflowName": "ci"}, {"__typename": "StatusContext", "context": "ext", "state": "SUCCESS"}]}""",
+            """{"state": "OPEN", "isDraft": true, "headRefOid": "abc", "headRefName": "ai/a", "body": "b", "additions": 1, "deletions": 2, "mergedAt": null, "labels": [{"name": "x"}], "comments": [{"author": {"login": "me"}, "body": "hi", "createdAt": "t"}], "reviews": [{"author": {"login": "me"}, "state": "COMMENTED", "submittedAt": "t"}], "statusCheckRollup": [{"__typename": "CheckRun", "name": "build", "runId": 9, "event": "pull_request", "workflowFile": ".github/workflows/ci.yml", "workflowName": "ci"}, {"__typename": "StatusContext", "context": "ext", "state": "SUCCESS"}]}""",
             PyJson.Line(PrGraphql.PrFromGraphql(node)));
         Assert.Equal(
-            """{"state": null, "isDraft": false, "headRefOid": null, "headRefName": null, "body": "", "additions": null, "deletions": null, "mergedAt": null, "labels": [], "comments": [], "statusCheckRollup": []}""",
+            """{"state": null, "isDraft": false, "headRefOid": null, "headRefName": null, "body": "", "additions": null, "deletions": null, "mergedAt": null, "labels": [], "comments": [], "reviews": [], "statusCheckRollup": []}""",
             PyJson.Line(PrGraphql.PrFromGraphql([])));
     }
 

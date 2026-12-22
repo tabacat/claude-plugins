@@ -18,15 +18,24 @@ public partial class Dispatcher
             return;
         }
 
-        var pr = Gh.Pr(PrNumber(t), "state,labels");
+        var pr = Gh.Pr(PrNumber(t), "state,labels,reviews");
         if (Py.AsString(pr["state"]) == "MERGED")
         {
             FinishMerged(t);
             return;
         }
 
+        // An approved PR that was not merged in time: GitHub can still merge it, so new input of people goes to a round
+        // here too, as from the stage in_review.
+        var input = false;
+        if (Py.Truthy(t["approved_sha"]))
+        {
+            ScanComments(t);
+            input = ReviewedAfterApproval(t, pr) || Amendments.Active(t).Any(a => !Py.Truthy(a["delivered_at"]));
+        }
+
         var labels = (pr["labels"] as JsonArray ?? []).Select(lb => Py.AsString(lb?["name"])).ToHashSet();
-        if (labels.Contains(Label("retry")))
+        if (input || labels.Contains(Label("retry")))
         {
             t["retry_requested"] = true;
             DoRetry(t);
@@ -62,6 +71,13 @@ public partial class Dispatcher
 
         if (!(woke || newReport))
         {
+            return false;
+        }
+
+        // The approval did not see what the human told the session. A report "approved" is of a round after that.
+        if (role == "worker" && !(newReport && Py.AsString(rep["status"]) == "approved") && !Withdraw(t))
+        {
+            w["woke"] = true;
             return false;
         }
 
@@ -146,6 +162,11 @@ public partial class Dispatcher
     /// </summary>
     public void DoRetry(JsonObject t)
     {
+        if (!Withdraw(t, keepRecord: true))
+        {
+            return; // retry_requested stays: the next pass tries again
+        }
+
         var id = Py.Str(t["id"]);
         t["retry_requested"] = false;
         LiftReviewLimit(t);
@@ -177,8 +198,7 @@ public partial class Dispatcher
         ReleaseLock(t);
         foreach (var key in new[]
         {
-            "auto_resumed", "nudged", "bounced", "limit_hits", "api_retries", "approved_sha", "approved_at",
-            "auto_review", "review_retried",
+            "auto_resumed", "nudged", "bounced", "limit_hits", "api_retries", "auto_review", "review_retried",
         })
         {
             t.Remove(key);

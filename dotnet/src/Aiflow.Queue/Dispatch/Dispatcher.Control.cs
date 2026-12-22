@@ -133,6 +133,11 @@ public partial class Dispatcher
             return true; // wait: the connection may not be back yet
         }
 
+        if (role == "worker" && !Withdraw(t, keepRecord: true))
+        {
+            return true; // the next pass wakes it
+        }
+
         tries[eid] = new JsonObject { ["n"] = n + 1, ["error_at"] = hit["at"]?.DeepClone() };
         var text = Py.Str(hit["text"]);
         Store.Log(Py.Str(t["id"]), new JsonObject { ["api_error"] = Head(text, 200), ["role"] = role });
@@ -202,15 +207,25 @@ public partial class Dispatcher
                 continue; // a held task: its session is woken after "Resume"
             }
 
-            t.Remove("limit_stopped");
             var role = Py.AsString(Py.Or(ls["role"], null)) ?? "worker";
             var e = Cur(t, role);
             if (TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty) || e is null || e.Count == 0
-                || !JsonNode.DeepEquals(e["id"], ls["sid"]) || SState(e) == "working")
+                || !JsonNode.DeepEquals(e["id"], ls["sid"]) || SState(e) == "working"
+                || (role == "worker" && Py.Truthy(t["approved_sha"])))
             {
-                Store.SaveTask(t); // the task moved on, or the session is awake already
+                // the task moved on, the session is awake already, or its PR is approved and only waits for the merge
+                t.Remove("limit_stopped");
+                Store.SaveTask(t);
                 continue;
             }
+
+            if (role == "worker" && !Withdraw(t, keepRecord: true))
+            {
+                Store.SaveTask(t);
+                continue; // the next pass wakes it
+            }
+
+            t.Remove("limit_stopped");
 
             // limit_hits stay: if the "limit" was words of the task itself, the session stops with them again, and
             // after LimitHitsMax times it is no longer a limit (only a new report resets them)
@@ -266,26 +281,15 @@ public partial class Dispatcher
                 hold["reason"] = reason;
             }
 
+            if (Py.Truthy(t["pr"]) && Py.AsString(t["pr_state"]) is not ("draft" or "merged" or "closed"))
+            {
+                hold[HoldAutoMergeOn] = true;
+            }
+
             t["hold"] = hold;
             Emit(t, "held", Lang.L($"{id}: задача на паузе", $"{id}: task paused") + (reason.Length > 0 ? $" — {reason}" : ""));
             Store.SaveTask(t); // aiflow review sees the pause at once, before the slow gh call
-            if (Py.Truthy(t["pr"]) && Py.AsString(t["pr_state"]) is not ("draft" or "merged" or "closed"))
-            {
-                // auto-merge enabled before would merge the PR on GitHub while the task is held
-                try
-                {
-                    var p = Gh.Call(["pr", "merge", Py.Str(t["pr"]), "--disable-auto"]);
-                    if (p.ExitCode != 0)
-                    {
-                        var why = (p.Stderr.Length > 0 ? p.Stderr : p.Stdout).Trim();
-                        Store.Log(id, new JsonObject { ["disable_auto_failed"] = Head(why, 300) });
-                    }
-                }
-                catch (Exception e) when (e is AiflowError or IOException)
-                {
-                    Store.Log(id, new JsonObject { ["disable_auto_failed"] = Head(e.Message, 300) });
-                }
-            }
+            HoldAutoMerge(t);
         }
         else if (!on && t.Remove("hold", out var was) && Py.Truthy(was))
         {
@@ -293,6 +297,18 @@ public partial class Dispatcher
         }
 
         Store.SaveTask(t);
+    }
+
+    /// <summary>The key of <c>hold</c>: the auto-merge of the PR is not turned off yet; each pass tries it while the task is held.</summary>
+    private const string HoldAutoMergeOn = "auto_merge_on";
+
+    // auto-merge enabled before would merge the PR on GitHub while the task is held
+    private void HoldAutoMerge(JsonObject t)
+    {
+        if (t["hold"] is JsonObject hold && Py.Truthy(hold[HoldAutoMergeOn]) && AutoMergeOff(t))
+        {
+            hold.Remove(HoldAutoMergeOn);
+        }
     }
 
     /// <summary><c>process_commands</c>: the commands of the panel and the CLI (<c>commands.jsonl</c>).</summary>
@@ -503,18 +519,53 @@ public partial class Dispatcher
 
     /// <summary>
     /// <c>paths_allowed</c>: the task is not in "needs human": its session asked for a permission and waits for the
-    /// answer in the chat, so it is told.
+    /// answer in the chat. The step of the task tells it (<see cref="TellPaths"/>).
     /// </summary>
     internal void PathsAllowed(JsonObject t, IReadOnlyList<string> paths)
     {
-        var role = Cur(t, "worker") is not null ? "worker" : "planner";
-        if (!TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty) && SState(Cur(t, role)) != "working")
+        if (paths.Count == 0 || TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty))
         {
-            Wake(t, role, $"The user allowed these protected paths for task {Py.Str(t["id"])}: "
-                + string.Join(", ", paths) + ". You can change them now. Continue the work.", why: "paths");
-            t.Remove("waits");
-            Store.SaveTask(t);
+            return;
         }
+
+        var all = (Py.Or(t[TaskKeys.PathsToTell], null) as JsonArray ?? []).Select(Py.Str).Concat(paths).Distinct();
+        t[TaskKeys.PathsToTell] = new JsonArray([.. all.Select(p => (JsonNode)p)]);
+        Store.SaveTask(t);
+    }
+
+    /// <summary>
+    /// Tells the session which protected paths the user allowed; a session that works finds it out itself. True: the
+    /// session was woken in this pass.
+    /// </summary>
+    private bool TellPaths(JsonObject t)
+    {
+        if (Py.Or(t[TaskKeys.PathsToTell], null) is not JsonArray paths)
+        {
+            return false;
+        }
+
+        var role = Cur(t, "worker") is not null ? "worker" : "planner";
+        if (TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty) || SState(Cur(t, role)) == "working")
+        {
+            t.Remove(TaskKeys.PathsToTell);
+            return false;
+        }
+
+        if (role == "worker" && !Withdraw(t))
+        {
+            return false; // the next pass tells it
+        }
+
+        t.Remove(TaskKeys.PathsToTell);
+        t.Remove("waits");
+        if (!Wake(t, role, $"The user allowed these protected paths for task {Py.Str(t["id"])}: "
+            + string.Join(", ", paths.Select(Py.Str)) + ". You can change them now. Continue the work.", why: "paths"))
+        {
+            return false;
+        }
+
+        Touch(t, role);
+        return true;
     }
 
     /// <summary><c>float(x)</c> of a config value; null when it is empty or not a number.</summary>
