@@ -5,7 +5,7 @@ export default {
  "version": "0.0.0",
  "lang": "ru",
  "service": true,
- "now": "2026-12-22T09:39:16+00:00",
+ "now": "2026-12-22T11:14:12+00:00",
  "node": null,
  "limits": {
   "warn_percent": 90,
@@ -18,16 +18,16 @@ export default {
     "status": "ok",
     "reason": null,
     "note": null,
-    "fetched_at": "2026-12-22T09:38:16+00:00",
+    "fetched_at": "2026-12-22T11:13:12+00:00",
     "state": "pace",
     "windows": [
      {
       "id": "five_hour",
       "state": "ok",
       "used_percent": 34,
-      "resets_at": "2026-12-22T11:39:16+00:00",
+      "resets_at": "2026-12-22T13:14:12+00:00",
       "window_seconds": 18000,
-      "started_at": "2026-12-22T06:39:16+00:00",
+      "started_at": "2026-12-22T08:14:12+00:00",
       "elapsed": 0.6,
       "target_percent": 60,
       "runs_out_at": null
@@ -36,12 +36,12 @@ export default {
       "id": "week",
       "state": "pace",
       "used_percent": 62,
-      "resets_at": "2026-12-26T06:03:16+00:00",
+      "resets_at": "2026-12-26T07:38:12+00:00",
       "window_seconds": 604800,
-      "started_at": "2026-12-19T06:03:16+00:00",
+      "started_at": "2026-12-19T07:38:12+00:00",
       "elapsed": 0.45,
       "target_percent": 45,
-      "runs_out_at": "2026-12-24T18:39:16+00:00"
+      "runs_out_at": "2026-12-24T20:14:12+00:00"
      }
     ]
    },
@@ -53,16 +53,16 @@ export default {
     "status": "ok",
     "reason": null,
     "note": null,
-    "fetched_at": "2026-12-22T09:36:16+00:00",
+    "fetched_at": "2026-12-22T11:11:12+00:00",
     "state": "out",
     "windows": [
      {
       "id": "five_hour",
       "state": "high",
       "used_percent": 93,
-      "resets_at": "2026-12-22T11:09:16+00:00",
+      "resets_at": "2026-12-22T12:44:12+00:00",
       "window_seconds": 18000,
-      "started_at": "2026-12-22T06:09:16+00:00",
+      "started_at": "2026-12-22T07:44:12+00:00",
       "elapsed": 0.7,
       "target_percent": 70,
       "runs_out_at": null
@@ -71,9 +71,9 @@ export default {
       "id": "week",
       "state": "out",
       "used_percent": 100,
-      "resets_at": "2026-12-23T19:15:16+00:00",
+      "resets_at": "2026-12-23T20:50:12+00:00",
       "window_seconds": 604800,
-      "started_at": "2026-12-16T19:15:16+00:00",
+      "started_at": "2026-12-16T20:50:12+00:00",
       "elapsed": 0.8,
       "target_percent": 80,
       "runs_out_at": null

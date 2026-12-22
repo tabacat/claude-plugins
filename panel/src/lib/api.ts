@@ -1,7 +1,7 @@
 // Requests to the backend. The transport is `fetch`, or a fake one in stories and tests.
 import { T } from "./lang.svelte.ts";
-import { toast } from "../kit/toast.svelte.ts";
-import type { ActionRequest, ActionResult, Command, ErrorBody, Mode, PanelState, WaitAnswer } from "./types.ts";
+import { toast, toastError } from "../kit/toast.svelte.ts";
+import type { ActionRequest, ActionResult, AnyActionRequest, Command, ErrorBody, Mode, PanelState, WaitAnswer } from "./types.ts";
 
 const COMMAND_POLL_MS = 2000;
 
@@ -20,6 +20,11 @@ export class ApiError extends Error {
 }
 
 export const isSilent = (error: unknown): boolean => error instanceof ApiError && error.silent;
+
+/** Tells the user that an action did not work. */
+export function toastFailure(error: unknown): void {
+  if (!isSilent(error)) toastError(T("Не получилось: ", "Failed: ") + (error as Error).message);
+}
 
 export interface ApiOptions {
   mode: Mode;
@@ -82,8 +87,8 @@ export class Api {
    * An action. The server only queues it for the project's node (202): the result then is the result of the command.
    * `queued` runs when that wait starts.
    */
-  async action<R extends ActionResult>(request: ActionRequest, queued?: () => void): Promise<R> {
-    const { status, data } = await this.request<R>("POST", "/api/action", request);
+  async action<R extends object = ActionResult>(request: ActionRequest | AnyActionRequest, queued?: () => void): Promise<R> {
+    const { status, data } = await this.request<R & ActionResult>("POST", "/api/action", request);
     if (status !== 202 || !data.queued || !data.command) return data;
     queued?.();
     return (await this.#commandResult(data.command)) as R;

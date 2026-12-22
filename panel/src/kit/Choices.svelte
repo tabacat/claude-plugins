@@ -5,6 +5,8 @@
     title?: string;
     /** Shown, but cannot be selected (dashed). */
     off?: boolean;
+    /** Selected, but it no longer exists. */
+    warn?: boolean;
   }
 </script>
 
@@ -25,7 +27,7 @@
 <div role="radiogroup" tabindex="-1" aria-label={label} onkeydown={(event) => moveChoice(event, "[role=radio]")}>
   {#each options as option (option.value)}
     <button type="button" role="radio" aria-checked={option.value === value} tabindex={option.value === reachable ? 0 : -1} title={option.title}
-      class={{ off: option.off }} disabled={option.off} onclick={() => option.value !== value && onchange(option.value)}>{option.label}</button>
+      class={{ off: option.off, warn: option.warn }} disabled={option.off} onclick={() => option.value !== value && onchange(option.value)}>{option.label}</button>
   {/each}
 </div>
 
@@ -38,4 +40,5 @@
   button:hover { background: var(--row-hover); }
   button[aria-checked="true"] { background: var(--st-badge); border-color: var(--run); color: var(--seg-on-ink); font-weight: 600; }
   .off, .off:hover { background: var(--row-soft); border-style: dashed; color: var(--faint); cursor: default; }
+  .warn[aria-checked="true"] { background: var(--surface); border-color: var(--st-warn); color: var(--st-warn); }
 </style>
