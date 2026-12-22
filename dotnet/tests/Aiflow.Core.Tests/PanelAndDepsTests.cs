@@ -145,7 +145,7 @@ public sealed class PanelAndDepsTests : IDisposable
     [Fact]
     public void ProjectKeyIsTheStartOfTheSha1OfTheResolvedRoot()
     {
-        // hashlib.sha1(os.path.normcase(str(Path(root).resolve())).encode()).hexdigest()[:10], computed by Python
+        // the first 10 hex digits of SHA-1 over the full path in UTF-8; on Windows in lower case with backslashes
         if (OperatingSystem.IsWindows())
         {
             Assert.Equal("2cc117b49c", PanelLinks.ProjectKey(@"C:\Work\Repo"));

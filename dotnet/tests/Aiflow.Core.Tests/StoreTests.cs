@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 
 namespace Aiflow.Core.Tests;
 
-/// <summary>Store, FileLock, write_report and normalize_task on a temporary project.</summary>
+/// <summary>The store, the file lock, the report of a role and the normalization of a task.</summary>
 public sealed class StoreTests : IDisposable
 {
     private static readonly DateTimeOffset Noon = new(2026, 12, 13, 12, 0, 0, TimeSpan.Zero);
@@ -157,8 +157,7 @@ public sealed class StoreTests : IDisposable
         store.Event("start", null, "0");
         var path = Path.Combine(store.Runs, "events.jsonl");
 
-        // Python's open("a") shares reading and writing, not deleting: an open appender must not stop a read, and a
-        // read must not stop the appender.
+        // The appender shares reading and writing, not deleting: it must not stop a read, and a read must not stop it.
         using (var appender = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite))
         {
             var writer = Task.Run(() =>
