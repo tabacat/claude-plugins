@@ -195,6 +195,85 @@ public sealed class AgentationTests : IDisposable
         Assert.Equal(Agentation.DefaultUrl, Agentation.DiscoverUrl([], [claudeJson]));
     }
 
+    [Theory]
+    [InlineData("--http-url", "http://192.0.2.10:4747", null)]
+    [InlineData("--http-url", "https://agentation.example.com", null)]
+    [InlineData("--http-url", "http://localhost.example.com:5000", null)]
+    [InlineData("--http-url", "http://user@127.0.0.1:5000", null)]
+    [InlineData("--http-url", "ftp://127.0.0.1:5000", null)]
+    [InlineData("--http-url", "not an address", null)]
+    [InlineData("--port", "4800@example.com", null)]
+    [InlineData("--port", "4800.example.com", null)]
+    [InlineData("--port", "x", null)]
+    [InlineData("--port", "4800", "http://localhost:4800")]
+    [InlineData("--http-url", "http://127.0.0.1:5000/", "http://127.0.0.1:5000")]
+    [InlineData("--http-url", "http://[::1]:5000", "http://[::1]:5000")]
+    [InlineData("--http-url", "https://LOCALHOST:5000", "https://LOCALHOST:5000")]
+    public void OnlyALoopbackAddressOfTheMcpConfigIsUsed(string flag, string value, string? expected)
+    {
+        var mcp = Path.Combine(_p.Root, ".mcp.json");
+        var claudeJson = Path.Combine(_p.Tmp, ".claude.json");
+        PyJson.Write(mcp, Mcp("agentation-mcp", "server", flag, value));
+        PyJson.Write(claudeJson, Mcp("agentation-mcp", "server", flag, value));
+        Assert.Equal(expected ?? Agentation.DefaultUrl, Agentation.DiscoverUrl([_p.Root], []));
+        Assert.Equal(expected ?? Agentation.DefaultUrl, Agentation.DiscoverUrl([], [claudeJson]));
+
+        // the next configured server is used when the first one is skipped
+        PyJson.Write(mcp, Mcp("agentation-mcp", "server", "--port", "4900"));
+        Assert.Equal(expected ?? "http://localhost:4900", Agentation.DiscoverUrl([_p.Root], [claudeJson]));
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task AnExplicitUrlOfTheSourceIsNotLimited()
+    {
+        var logged = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var stop = new CancellationTokenSource();
+        var run = System.Threading.Tasks.Task.Run(() => Agentation.Run(new JsonObject { ["url"] = "http://agentation.invalid:4747" },
+            () => [_p.Root], ev => ev, line => logged.TrySetResult(line), stop.Token));
+        Assert.StartsWith("agentation: http://agentation.invalid:4747 unavailable (", await logged.Task.WaitAsync(TimeSpan.FromSeconds(60)));
+        stop.Cancel();
+        await run.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task ARedirectOfTheServerIsNotFollowed()
+    {
+        using var target = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        using var server = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        target.Start();
+        server.Start();
+        var body = "{\"url\": \"http://localhost:5175/\"}";
+        var answers = new[]
+        {
+            AnswerAsync(server, $"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{Port(target)}/sessions/S1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
+            AnswerAsync(target, $"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n{body}"),
+        };
+
+        var watcher = new Watcher(() => $"http://127.0.0.1:{Port(server)}", Submit, _ => { });
+        Assert.Throws<HttpRequestException>(() => watcher.Handle(Created()));
+
+        await answers[0].WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.False(answers[1].IsCompleted); // the second address got no request
+    }
+
+    private static int Port(System.Net.Sockets.TcpListener listener) => ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+
+    // one request, one answer; a listener that is stopped before a request ends quietly
+    private static async System.Threading.Tasks.Task AnswerAsync(System.Net.Sockets.TcpListener listener, string answer)
+    {
+        try
+        {
+            using var client = await listener.AcceptTcpClientAsync();
+            var stream = client.GetStream();
+            var buffer = new byte[4096];
+            _ = await stream.ReadAsync(buffer);
+            await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes(answer));
+        }
+        catch (Exception e) when (e is System.Net.Sockets.SocketException or ObjectDisposedException or IOException)
+        {
+        }
+    }
+
     [Fact]
     public void LongTextsAreCutByCharactersNotByUtf16Units()
     {

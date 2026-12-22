@@ -2,7 +2,7 @@
 // the xterm terminal. The feed is built from /api/session/{sid}/history, then follows /api/session/{sid}/events (SSE).
 // A line with a known id replaces its earlier line. The service decides chat or terminal (open_* answers kind "chat").
 import { $, T, TOKEN, api, esc, postAction, toast, toastErr } from "./core.js";
-import { ROLE_NAME, staleToken } from "./dialogs.js";
+import { ROLE_NAME } from "./dialogs.js";
 import { closeContext, contextButton, contextClick, contextState, isContextClick, kTok, paintContext } from "./chat-context.js";
 
 // Чат сессии в держателе. Состояние вкладки — c.chat: события по ключу (id, иначе seq) в порядке прихода, последний
@@ -96,8 +96,8 @@ async function chatLoad(c) {
   try { d = (await api("GET", `/api/session/${encodeURIComponent(sid)}/history`)).data; }
   catch (e) {
     if (ch.run !== run) return;
-    // 403: страница со старым токеном — общий путь staleToken, без повторов тем же токеном
-    if (e.status === 403) { ch.phase = "error"; chatPaint(c); return staleToken(); }
+    // 403: страница со старым токеном — её уже перезагружает api(), без повторов тем же токеном
+    if (e.status === 403) { ch.phase = "error"; chatPaint(c); return; }
     ch.phase = e.status === 404 ? "gone" : "error";
     chatPaint(c);
     if (ch.phase === "error") ch.retry = setTimeout(() => chatLoad(c), 3000);

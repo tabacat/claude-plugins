@@ -119,9 +119,12 @@ only read the request and call it).
 - Local (`AuthMode.Local(token, port)`, for the local service of `dotnet-service`): Kestrel listens on
   `127.0.0.1:<port>` only. A request whose `Host` (without the port) is not `127.0.0.1` or `localhost` gets `403`
   (`{"error":"forbidden"}` on `/api/*`, the text `forbidden` elsewhere); a `POST` without the header `X-Aiflow-Token`
-  equal to the token of the service gets `403 {"error":"forbidden"}`. `GET /` is anonymous: `ui.html` in `local` mode
-  with the token, the language of this machine (`AIFLOW_LANG`, else `lang` of `~/.aiflow/config.json`) and the CSP
-  with `worker-src 'self'`. No sign-in, database, health check, rate limits or node routes: they answer `404`. The
+  equal to the token of the service gets `403 {"error":"forbidden"}`. Every other request needs the sign-in cookie or
+  that header (`PanelSignIn`): without them a page (`/`, `/terminal/{id}`) answers `401` with the sign-in page, the
+  rest `403`; the static files, the PWA files and `/signin` are public. `/signin?code=…` takes a one-time code (5
+  minutes, one use, signed with the token and bound to the port) and sets the cookie. `GET /` is `ui.html` in `local`
+  mode with the token, the language of this machine (`AIFLOW_LANG`, else `lang` of `~/.aiflow/config.json`) and the CSP
+  with `worker-src 'self'`. No accounts, database, health check, rate limits or node routes: they answer `404`. The
   body of `/api/action` has no 64 KB cap; bad JSON is `400 {"error": "<parser message>"}`. The projects come from
   their folders (`LocalProjects`, the panel state of `Aiflow.View`), the actions run in-process (`LocalActions`:
   errors are `{"error": "<text>"}` in the language of the machine; the handlers are `PanelActions` of

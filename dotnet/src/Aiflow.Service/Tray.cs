@@ -87,7 +87,10 @@ function Sync-Url {
 
 function Get-Tray {
   Sync-Url
-  try { return ((Invoke-Web 'GET' "$Url/api/tray" '' '') | ConvertFrom-Json) } catch { return $null }
+  try {
+    $token = (Get-Content -Raw -Encoding UTF8 (Join-Path $HomeDir 'panel.token')).Trim()
+    return ((Invoke-Web 'GET' "$Url/api/tray" '' $token) | ConvertFrom-Json)
+  } catch { return $null }
 }
 
 function Send-Action($body) {
