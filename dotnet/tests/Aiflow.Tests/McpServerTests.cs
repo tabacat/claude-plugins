@@ -64,7 +64,7 @@ public sealed class McpServerTests : CliCase
     [InlineData("-5", 1)]
     [InlineData("\"x\"", 14)]
     [InlineData("[1]", 14)]
-    public void DaysFollowPythonRules(string days, int expected)
+    public void DaysOfAnyJsonKindBecomeANumberInTheAllowedRange(string days, int expected)
     {
         var args = new JsonObject { ["days"] = AiflowJson.Parse(days) };
         var data = (JsonObject)Server.CallTool("aiflow_usage", args)["structuredContent"]!;

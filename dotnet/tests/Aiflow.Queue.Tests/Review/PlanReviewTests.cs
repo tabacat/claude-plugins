@@ -173,7 +173,7 @@ public sealed class PlanReviewMainTests : RussianTests
     }
 
     [Fact]
-    public void WrongArgumentsAreAnArgparseError()
+    public void WrongArgumentsAreAUsageError()
     {
         var stderr = new StringWriter();
         Assert.Equal(2, PlanReview.Main([], new StringWriter(), stderr, _f.Seams()));

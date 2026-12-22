@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 namespace Aiflow.Core.Tests;
 
 /// <summary>JSON exactly as Python's <c>json.dumps</c> writes it; the expected strings are Python's output.</summary>
-public sealed class PyJsonTests : IDisposable
+public sealed class AiflowJsonTests : IDisposable
 {
     // U+2028 is a line break for the C# compiler: the sample and the expected text name it by a placeholder.
     private static readonly string LineSeparator = ((char)0x2028).ToString();
@@ -15,12 +15,12 @@ public sealed class PyJsonTests : IDisposable
 
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "aiflow-json-" + Guid.NewGuid().ToString("N"));
 
-    public PyJsonTests() => Directory.CreateDirectory(_dir);
+    public AiflowJsonTests() => Directory.CreateDirectory(_dir);
 
     public void Dispose() => Directory.Delete(_dir, recursive: true);
 
     [Fact]
-    public void IndentedTextIsPythons()
+    public void TextHasATwoSpaceIndentAndAFinalNewline()
     {
         // json.dumps(data, ensure_ascii=False, indent=2) + "\n"
         var expected = """
@@ -70,7 +70,7 @@ public sealed class PyJsonTests : IDisposable
     }
 
     [Fact]
-    public void IndentedOfAnyWidthIsPythons()
+    public void IndentedTakesAnyWidthAndAddsNoFinalNewline()
     {
         // json.dumps(data, ensure_ascii=False, indent=1): opencode.json of the reviewer; no final newline
         var data = AiflowJson.Parse("""
@@ -100,7 +100,7 @@ public sealed class PyJsonTests : IDisposable
     }
 
     [Fact]
-    public void LineAndAsciiDumpsArePythons()
+    public void LineKeepsNonAsciiAndDumpsEscapesIt()
     {
         Assert.Equal("{\"a\": [1, 2.5, \"я\"], \"b\": {}, \"c\": null}",
             AiflowJson.Line(AiflowJson.Parse("{\"a\":[1,2.5,\"я\"],\"b\":{},\"c\":null}")));
@@ -128,7 +128,7 @@ public sealed class PyJsonTests : IDisposable
     [InlineData(5e-324, "5e-324")]
     [InlineData(double.NaN, "NaN")]
     [InlineData(double.PositiveInfinity, "Infinity")]
-    public void FloatsAreWrittenAsPythonRepr(double value, string expected) =>
+    public void FloatsHaveTheShortestDigitsAndAPointOrAnExponent(double value, string expected) =>
         Assert.Equal(expected, AiflowJson.FloatText(value));
 
     [Fact]

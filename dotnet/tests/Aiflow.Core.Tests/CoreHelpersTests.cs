@@ -242,7 +242,7 @@ public sealed class CoreHelpersTests : IDisposable
     }
 
     [Fact]
-    public void CloseMatchesRepeatDifflib()
+    public void CloseMatchesAreTheBestCandidatesFirst()
     {
         string[] known = ["opencode-go/deepseek-v4.1-flash", "opencode-go/deepseek-v4-pro", "opencode/deepseek-v4.1-flash"];
         Assert.Equal(["opencode-go/deepseek-v4.1-flash", "opencode/deepseek-v4.1-flash"],

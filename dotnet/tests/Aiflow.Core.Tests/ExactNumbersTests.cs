@@ -3,7 +3,7 @@ using System.Globalization;
 namespace Aiflow.Core.Tests;
 
 /// <summary><c>round(x, n)</c> and <c>f"{x:.Nf}"</c> as Python does them: half to even on the exact binary value.</summary>
-public sealed class PyNumberTests
+public sealed class ExactNumbersTests
 {
     [Theory]
     [InlineData(0.5, 0, "0")]
@@ -25,7 +25,7 @@ public sealed class PyNumberTests
         Assert.Equal(expected, ExactNumbers.Fixed(x, digits));
 
     [Fact]
-    public void FixedPrintsSpecialValuesAsPythonDoes()
+    public void FixedPrintsNanAndInfinityAsWords()
     {
         Assert.Equal("nan", ExactNumbers.Fixed(double.NaN, 1));
         Assert.Equal("inf", ExactNumbers.Fixed(double.PositiveInfinity, 1));

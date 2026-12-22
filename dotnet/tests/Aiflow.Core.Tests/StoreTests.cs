@@ -289,7 +289,7 @@ public sealed class StoreTests : IDisposable
     }
 
     [Fact]
-    public void LogAndReportWritePythonsKeysInOrder()
+    public void LogAndReportHaveTheirKeysInOrder()
     {
         var clock = new FixedClock(Noon);
         _p.Store.SaveTask(TaskIntake.NormalizeTask(new JsonObject { ["id"] = "a", ["text"] = "x" }, clock));
@@ -309,7 +309,7 @@ public sealed class StoreTests : IDisposable
     }
 
     [Fact]
-    public void NormalizeTaskBuildsPythonsTask()
+    public void NormalizeTaskCleansTheValuesAndFillsTheDefaults()
     {
         var t = TaskIntake.NormalizeTask(new JsonObject
         {

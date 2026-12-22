@@ -143,7 +143,7 @@ public sealed class PanelAndDepsTests : IDisposable
     }
 
     [Fact]
-    public void ProjectKeyIsTheSha1OfTheResolvedRootAsPythonCountsIt()
+    public void ProjectKeyIsTheStartOfTheSha1OfTheResolvedRoot()
     {
         // hashlib.sha1(os.path.normcase(str(Path(root).resolve())).encode()).hexdigest()[:10], computed by Python
         if (OperatingSystem.IsWindows())

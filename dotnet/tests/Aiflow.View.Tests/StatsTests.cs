@@ -144,7 +144,7 @@ public sealed class StatsTests : ViewCase
     }
 
     [Fact]
-    public void IntegersAndFloatsAreWrittenAsPythonWritesThem()
+    public void IntegersHaveNoPointAndFloatsAlwaysHaveOne()
     {
         Add("m1", new JsonObject
         {

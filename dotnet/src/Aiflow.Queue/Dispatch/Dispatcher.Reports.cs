@@ -137,7 +137,7 @@ public partial class Dispatcher
     /// </summary>
     public void SaveNotes(JsonObject t, JsonObject rep)
     {
-        var notes = PyStrip(JsonRead.AsString(JsonRead.Or(rep["details"], null)) ?? string.Empty);
+        var notes = Trimmed(JsonRead.AsString(JsonRead.Or(rep["details"], null)) ?? string.Empty);
         if (notes.Length > 0)
         {
             var path = Store.NotesPath(JsonRead.Str(t["id"]));
@@ -308,7 +308,7 @@ public partial class Dispatcher
     }
 
     // str.strip(): Python strips every whitespace character
-    private static string PyStrip(string s) => s.Trim();
+    private static string Trimmed(string s) => s.Trim();
 
     [GeneratedRegex(@"allow-path\s+[\w.\-]+\s+[`""']?([^`""'\s]+)", RegexOptions.CultureInvariant)]
     private static partial Regex AllowPathArg();

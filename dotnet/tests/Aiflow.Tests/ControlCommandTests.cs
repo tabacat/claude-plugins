@@ -573,7 +573,7 @@ public sealed class AttachCommandTests : ControlCase
     }
 
     [Fact]
-    public void KeepDaysAreWrittenAsPythonWritesThem() =>
+    public void AFractionOfAKeepDayIsWrittenWithAPoint() =>
         Assert.EndsWith("Файлы удалятся через 0.5 дн. после конца задачи.", TaskControl.FilesAmendment(["x"], "", 0.5));
 }
 

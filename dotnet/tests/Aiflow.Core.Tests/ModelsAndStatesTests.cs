@@ -137,7 +137,7 @@ public sealed class ModelsAndStatesTests
     }
 
     [Fact]
-    public void DefaultConfigIsAFreshCopyWithPythonsKeyOrder()
+    public void DefaultConfigIsAFreshCopyWithAFixedKeyOrder()
     {
         var a = Settings.DefaultConfig();
         a["concurrency"] = 9;

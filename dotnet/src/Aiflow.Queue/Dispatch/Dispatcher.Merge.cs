@@ -125,7 +125,7 @@ public partial class Dispatcher
         }
 
         var (add, dele, at) = (pr["additions"], pr["deletions"], pr["mergedAt"]);
-        if (!IsPyInt(add) || !IsPyInt(dele) || !JsonRead.Truthy(at))
+        if (!IsInteger(add) || !IsInteger(dele) || !JsonRead.Truthy(at))
         {
             return false;
         }
@@ -274,7 +274,7 @@ public partial class Dispatcher
     }
 
     // isinstance(x, int) of a JSON value: a number without a fraction or an exponent
-    private static bool IsPyInt(JsonNode? x) =>
+    private static bool IsInteger(JsonNode? x) =>
         x is JsonValue v && v.GetValueKind() == JsonValueKind.Number
         && long.TryParse(AiflowJson.NumberText(v), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out _);
 }

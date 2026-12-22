@@ -140,7 +140,7 @@ public sealed class DailyTests : ViewCase
     }
 
     [Fact]
-    public void TheRowsAreOrderedAndNamedAsPythonWritesThem()
+    public void TheRowsAndTheirKeysAreInOrder()
     {
         var d = Daily.Build(Store, 2, null, Clock);
         Assert.Equal("""{"days":2,"rows":[""", Compact(d).Split("{\"date\"")[0]);

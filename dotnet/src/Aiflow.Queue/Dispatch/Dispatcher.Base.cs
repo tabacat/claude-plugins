@@ -379,9 +379,9 @@ public partial class Dispatcher
     private static string RunSha(JsonObject r) => JsonRead.Str(JsonRead.Or(r["headSha"], JsonRead.Or(r["url"], string.Empty)));
 
     // r.get(key, "") in an f-string: "" without the key, the value as Python prints it otherwise
-    private static string Get(JsonObject r, string key) => r.ContainsKey(key) ? PyText(r[key]) : string.Empty;
+    private static string Get(JsonObject r, string key) => r.ContainsKey(key) ? TextOf(r[key]) : string.Empty;
 
-    private static string PyText(JsonNode? v) => v is null ? "None" : JsonRead.Str(v);
+    private static string TextOf(JsonNode? v) => v is null ? "None" : JsonRead.Str(v);
 
     // x == n of Python for a JSON value and an int: only a number equals a number
     private static bool SameNumber(JsonNode? x, long n) =>
