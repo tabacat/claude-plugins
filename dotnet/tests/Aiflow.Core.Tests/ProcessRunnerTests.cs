@@ -48,6 +48,40 @@ public sealed class ProcessRunnerTests
     }
 
     [Fact]
+    public void InputThatTheProgramDoesNotReadCountsForTheTimeLimit()
+    {
+        string[] cmd = OperatingSystem.IsWindows() ? ["ping", "-n", "60", "127.0.0.1"] : ["sleep", "60"];
+        var watch = Stopwatch.StartNew();
+        Assert.Throws<RunTimeoutException>(() => ProcessRunner.RunTree(cmd, timeoutSeconds: 1, input: new string('x', 1_000_000)));
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(20), watch.Elapsed.ToString());
+    }
+
+    [Fact]
+    public void LargeInputAndOutputPassAtTheSameTime()
+    {
+        var text = string.Concat(Enumerable.Range(0, 50_000).Select(i => $"line {i}\n"));
+        string[] echo = OperatingSystem.IsWindows() ? ["findstr", "^"] : ["cat"];
+        var r = ProcessRunner.RunTree(echo, timeoutSeconds: 60, input: text);
+        Assert.Equal(0, r.ExitCode);
+        Assert.Equal(text, r.Stdout);
+    }
+
+    [Fact]
+    public void ABackgroundChildThatHoldsTheOutputDoesNotHoldTheCall()
+    {
+        // the program ends at once, its child keeps the output open for about 40 s
+        string[] cmd = OperatingSystem.IsWindows()
+            ? ["cmd", "/c", "echo hi& start /b ping -n 40 127.0.0.1"]
+            : ["sh", "-c", "echo hi; sleep 40 &"];
+        var watch = Stopwatch.StartNew();
+        var r = ProcessRunner.RunTree(cmd, timeoutSeconds: 120);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(25), watch.Elapsed.ToString());
+        Assert.Equal(0, r.ExitCode);
+        Assert.StartsWith("hi\n", r.Stdout, StringComparison.Ordinal);
+        Assert.Equal("hi"u8.ToArray(), r.StdoutBytes!.Take(2));
+    }
+
+    [Fact]
     public void StaleShellDirectoryIsNotPassedToChildPrograms()
     {
         // a shell that started aiflow left its folder in PWD: a child program run in another folder must not get it
