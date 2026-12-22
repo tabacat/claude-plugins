@@ -768,7 +768,8 @@ build output and `node_modules` a copy takes gigabytes. An hour after a task end
 cancelled), when none of its sessions is working and no review is running, aiflow removes the copy in
 a background process, one at a time per project. The `ai/<id>` branch stays. Uncommitted work (and new
 files, except ignored ones) goes to `git stash` with the message "aiflow: <id>: uncommitted changes
-from the worktree before it was removed". The session's
+from the worktree before it was removed". If the stash cannot
+save everything (changes inside a submodule, a repository nested in the copy), the copy stays. The session's
 conversation stays: “Open chat” in the panel continues it with `claude --resume <id>` from the
 repository root. How long to wait: `worktree_keep_hours` in `.aiflow/config.json` (`0`: at once; below
 zero: never remove). If the copy's files are held by another program, the removal is retried after

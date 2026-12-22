@@ -611,6 +611,17 @@ public static class WorktreeCommands
         var output = Path.Combine(store.Runs, id, "worktree.json");
         var prev = PyJson.Read(output) as JsonObject ?? [];
         var result = new JsonObject { ["at"] = Time.Iso(), ["dir"] = dir };
+        if (Py.AsString(prev["dir"]) == dir)
+        {
+            // what the earlier tries did stays in the result, also when this one fails early
+            foreach (var key in new[] { "started", "stashed", "freed" })
+            {
+                if (prev[key] is { } value)
+                {
+                    result[key] = value.DeepClone();
+                }
+            }
+        }
 
         int Finish(string status, string? error = null, long? freed = null)
         {
@@ -655,25 +666,37 @@ public static class WorktreeCommands
         if (!Directory.Exists(real))
         {
             Git(root, "worktree", "prune");
-            return Finish("done", freed: 0);
+            return Finish("done", freed: Py.Int(Py.Or(prev["freed"], null)) ?? 0);
         }
 
-        var started = Py.Truthy(prev["started"]) && Py.AsString(prev["dir"]) == dir;
-        if (!started && !IsWorktreeRoot(real))
+        var started = Py.Truthy(result["started"]);
+        if (!IsWorktreeRoot(real))
         {
-            // The folder is there, and the git worktree in it is not (its .git is gone: an empty folder that a removal left behind).
-            // git status and git stash here would go up to the main folder of the project: so it was, stash
-            // --include-untracked took .aiflow/ from it (the queue decided the project was removed), .claude/launch.json
-            // and other untracked files
-            result["not_a_worktree"] = true;
-            result["started"] = true;
-            WriteDeleting(output, result);
+            // The folder is there, and the git worktree in it is not (its .git is gone: an empty folder that a removal left
+            // behind, or the rest of a half-removed one). git status and git stash here would go up to the main folder of
+            // the project: so it was, stash --include-untracked took .aiflow/ from it (the queue decided the project was
+            // removed), .claude/launch.json and other untracked files
+            if (!started)
+            {
+                result["not_a_worktree"] = true;
+            }
         }
-        else if (!started)
+        else
         {
-            // the last try removed nothing yet: save the uncommitted work. A retry does not: in a half-removed worktree
-            // git would see the "deleted" files as changes
-            var st = Git(real, "status", "--porcelain");
+            if (started)
+            {
+                // the last try removed a part of the files: bring them back, or git would take them for changes.
+                // checkout-index creates only the missing files (its exit code is 1 when a changed file is there
+                // already), and with .gitignore back the ignored files stay ignored
+                Git(real, "checkout-index", "--all", "--quiet", "--index");
+                var gone = Git(real, "ls-files", "--deleted");
+                if (gone.ExitCode != 0 || gone.Stdout.Trim().Length > 0)
+                {
+                    return Finish("failed", error: "git checkout-index: " + Head(gone));
+                }
+            }
+
+            var st = Status(real);
             if (st.ExitCode != 0)
             {
                 return Finish("failed", error: "git status: " + Head(st));
@@ -683,26 +706,40 @@ public static class WorktreeCommands
             {
                 var msg = Lang.L($"aiflow: {id} — незакоммиченное из рабочей копии перед её удалением",
                     $"aiflow: {id}: uncommitted changes from the worktree before it was removed");
+                var before = StashTop(real);
                 var sp = Git(real, "stash", "push", "--include-untracked", "-m", msg);
                 if (sp.ExitCode != 0)
                 {
                     return Finish("failed", error: "git stash: " + Head(sp));
                 }
 
-                result["stashed"] = msg;
-                Print(stdout, $"{Time.Iso()} " + Lang.L($"незакоммиченное сохранено: git stash list → «{msg}»",
-                    $"uncommitted changes saved: git stash list → \"{msg}\""));
+                if (StashTop(real) != before)
+                {
+                    result["stashed"] = msg;
+                    Print(stdout, $"{Time.Iso()} " + Lang.L($"незакоммиченное сохранено: git stash list → «{msg}»",
+                        $"uncommitted changes saved: git stash list → \"{msg}\""));
+                }
+
+                // git stash succeeds and still leaves some things where they are (changes inside a submodule, a
+                // repository nested in the worktree): the folder is removed only when nothing is left to save
+                var left = Status(real);
+                if (left.ExitCode != 0)
+                {
+                    return Finish("failed", error: "git status: " + Head(left));
+                }
+
+                var paths = left.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                    .Where(l => l.Length > 3).Select(l => l[3..].TrimEnd('\r')).ToList();
+                if (paths.Count > 0)
+                {
+                    var shown = string.Join(", ", paths.Take(3)) + (paths.Count > 3 ? ", …" : string.Empty);
+                    return Finish("failed", error: Lang.L($"git stash не сохранил: {shown}", $"git stash did not save: {shown}"));
+                }
             }
-
-            result["started"] = true;
-            WriteDeleting(output, result);
-        }
-        else
-        {
-            result["started"] = true;
-            result["stashed"] = prev["stashed"]?.DeepClone();
         }
 
+        result["started"] = true;
+        WriteDeleting(output, result);
         var (freedNow, wipeError) = WipeTree(real);
         Git(root, "worktree", "prune");
         var total = freedNow + (Py.Int(Py.Or(prev["freed"], null)) ?? 0);
@@ -713,6 +750,12 @@ public static class WorktreeCommands
 
         return Finish("done", freed: total);
     }
+
+    // every change and new file, whatever the git settings of the user hide
+    private static ProcessResult Status(string cwd) =>
+        Git(cwd, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none");
+
+    private static string StashTop(string cwd) => Git(cwd, "rev-parse", "-q", "--verify", "refs/stash").Stdout.Trim();
 
     private static void WriteDeleting(string output, JsonObject result)
     {

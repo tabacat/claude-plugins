@@ -7,8 +7,8 @@ using Aiflow.Core;
 namespace Aiflow.Hooks;
 
 /// <summary>
-/// <c>search_guard.py</c>: the <c>aiflow hook search-guard</c> hook (PreToolUse and PostToolUse; Bash, Grep and the
-/// write tools). In the main session of an aiflow task it stops a search for a symbol over the code tree (deny) or
+/// <c>search_guard.py</c>: the <c>aiflow hook search-guard</c> hook (PreToolUse and PostToolUse; Bash, PowerShell, Grep
+/// and the write tools). In the main session of an aiflow task it stops a search for a symbol over the code tree (deny) or
 /// adds a reminder after it (note), as the <c>mode</c> of the session's guard file says. In every task session, its
 /// subagents included, it keeps writes inside the worktree (<see cref="WriteFence"/>) and, when the project has a
 /// <c>test_command</c>, refuses a direct run of a test runner. Anything unclear lets the call through.
@@ -17,8 +17,6 @@ public static partial class SearchGuard
 {
     /// <summary>The comment that lets a search through: the subagent did not answer.</summary>
     public const string Mark = "explore failed";
-
-    private static readonly HashSet<string> Operators = new(StringComparer.Ordinal) { ";", "&&", "||", "&", "(", ")", "|", "|&" };
 
     // the options of grep and rg that take a value, not a pattern or a path
     private static readonly HashSet<string> ValueOptions = new(StringComparer.Ordinal)
@@ -61,7 +59,7 @@ public static partial class SearchGuard
     };
 
     /// <summary>The bodies of the heredocs of a shell line removed: they are data, not commands.</summary>
-    public static string StripHeredocs(string line) => Heredoc().Replace(line, string.Empty);
+    public static string StripHeredocs(string line) => Heredocs.Strip(line);
 
     /// <summary>
     /// <c>symbol_like</c>: the search pattern is a name from the code (a class, a method, a function, a property), not a
@@ -133,7 +131,7 @@ public static partial class SearchGuard
                     words.RemoveAt(words.Count - 1); // the stream number before `>`
                 }
             }
-            else if (Operators.Contains(tok))
+            else if (IsOperator(tok))
             {
                 if (words.Count > 0)
                 {
@@ -141,7 +139,9 @@ public static partial class SearchGuard
                 }
 
                 words = [];
-                piped = tok is "|" or "|&";
+                var joint = tok.TrimEnd('(');
+                piped = joint.EndsWith("|&", StringComparison.Ordinal)
+                    || (joint.EndsWith('|') && !joint.EndsWith("||", StringComparison.Ordinal));
             }
             else
             {
@@ -317,7 +317,7 @@ public static partial class SearchGuard
         }
 
         var line = HookIO.StrOr(toolInput, "command");
-        if (tool != "Bash" || line.Contains(Mark, StringComparison.Ordinal))
+        if (!IsShell(tool) || line.Contains(Mark, StringComparison.Ordinal))
         {
             return null;
         }
@@ -404,12 +404,18 @@ public static partial class SearchGuard
     /// <summary><c>test_offending</c>: the text of a direct run of a test runner in this call; null when there is none.</summary>
     public static string? TestOffending(string tool, JsonObject toolInput)
     {
-        if (tool != "Bash")
+        if (!IsShell(tool))
         {
             return null;
         }
 
-        foreach (var (words, _) in Commands(HookIO.StrOr(toolInput, "command")))
+        var line = HookIO.StrOr(toolInput, "command");
+        if (tool == "PowerShell")
+        {
+            line = line.Replace('\\', '/'); // a separator of paths there, an escape for the lexer
+        }
+
+        foreach (var (words, _) in Commands(line))
         {
             if (TestRun(words))
             {
@@ -478,7 +484,7 @@ public static partial class SearchGuard
     public static JsonObject? Answer(JsonObject data, string home)
     {
         var tool = HookIO.Get(data, "tool_name") is JsonValue tv && Py.AsString(tv) is { } t ? t : null;
-        if (tool is null || (tool is not "Bash" and not "Grep" && !WriteFence.WriteTools.ContainsKey(tool)))
+        if (tool is null || (!IsShell(tool) && tool != "Grep" && !WriteFence.WriteTools.ContainsKey(tool)))
         {
             return null;
         }
@@ -530,7 +536,7 @@ public static partial class SearchGuard
             }
         }
 
-        if (tool is not "Bash" and not "Grep")
+        if (!IsShell(tool) && tool != "Grep")
         {
             return null;
         }
@@ -607,6 +613,12 @@ public static partial class SearchGuard
 
     internal static bool IsSessionId(string id) => SessionId().IsMatch(id);
 
+    // the tools that run a command line, in tool_input.command
+    internal static bool IsShell(string tool) => tool is "Bash" or "PowerShell";
+
+    // the lexer joins a run of punctuation into one token: `);` and `&&(` separate commands too
+    internal static bool IsOperator(string token) => token.Length > 0 && token.All(c => ";&|()".Contains(c));
+
     internal static bool IsReadError(Exception e) =>
         e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or DecoderFallbackException
             or ArgumentException;
@@ -649,9 +661,6 @@ public static partial class SearchGuard
 
     private static bool IsUpperWord(string s) => s.Any(char.IsLetter) && !s.Any(char.IsLower);
 
-    [GeneratedRegex(@"<<-?\s*(['""]?)(\w+)\1.*?^\s*\2\s*$", RegexOptions.Singleline | RegexOptions.Multiline)]
-    private static partial Regex Heredoc();
-
     [GeneratedRegex(@"^\w+=")]
     private static partial Regex Assignment();
 
@@ -660,7 +669,8 @@ public static partial class SearchGuard
     private static partial Regex FileName();
 
     // where a search is allowed: logs and temporary folders are not the project's code
-    [GeneratedRegex(@"JOB_DIR|TEMP|TMP|/tmp\b|\\tmp\b|\.log$|\.aiflow\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"JOB_DIR|\$(?:env:|\{)?(?:TEMP|TMP|TMPDIR)\b|%(?:TEMP|TMP)%|(?:^|[/\\])(?:tmp|temp)(?:[/\\]|$)|\.log$|\.aiflow\b",
+        RegexOptions.IgnoreCase)]
     private static partial Regex Scratch();
 
     // the declaration words before a name: `class Foo`, `export function bar`
