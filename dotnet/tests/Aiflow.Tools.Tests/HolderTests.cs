@@ -226,6 +226,31 @@ public sealed class HolderTests : IDisposable
     }
 
     [Fact]
+    public void A_reviewer_launch_keeps_the_config_the_user_named_in_the_environment()
+    {
+        try
+        {
+            var fake = Fake("1.19.5");
+            var own = Path.Combine(_env.Dir, "own.json");
+            File.WriteAllText(own, """{"provider": {"acme": {"name": "Acme"}}}""");
+            var spec = Spec(HostedSessions.NewSid("opencode")) with
+            {
+                UserEnv = new Dictionary<string, string> { [OpencodeCli.ConfigVariable] = own },
+            };
+
+            var launch = ((HolderCli)fake.Cli).ReviewerLaunch(spec)!;
+
+            var config = (JsonObject)PyJson.Read(Py.Str(launch["env"]![OpencodeCli.ConfigVariable]))!;
+            Assert.Equal("Acme", Py.Str(config["provider"]!["acme"]!["name"]));
+            Assert.NotNull(config["agent"]!["aiflow-reviewer"]);
+        }
+        finally
+        {
+            Opencode.ForgetMajors();
+        }
+    }
+
+    [Fact]
     public void A_fixed_launch_survives_a_message_and_a_continue()
     {
         try

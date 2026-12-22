@@ -836,6 +836,20 @@ public sealed class ReviewMainTests : RussianTests
         Assert.Contains("Read yourself: the PR description", calls[0].Brief, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void SecondRoundOfAnotherCliGoesOnInItsHolderSession()
+    {
+        GlobalSettings.EditTools(tools =>
+        {
+            tools["qwen"] = new JsonObject { ["enabled"] = true };
+            return null;
+        });
+        Config("""{"reviewer_tool": "qwen"}""");
+        var calls = SecondRound("qwen-0000abcd");
+        Assert.Equal("approved", Status());
+        Assert.Equal("qwen-0000abcd", calls[0].Resume!.Value.HostedSid);
+    }
+
     /// <summary>A folder attached for the reviewer, changed after the plan, and one for the worker only.</summary>
     private string AttachFolders()
     {

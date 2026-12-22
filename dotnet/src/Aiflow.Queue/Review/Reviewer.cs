@@ -396,13 +396,20 @@ public static partial class Reviewer
         var name = plan ? "plan-reviewer" : "reviewer";
         if ((holder ?? ReviewerHolder(r, ctx, hosted)) is { } cli)
         {
+            if (resume is { } back && Resumable(cli, back.HostedSid, r.Cwd))
+            {
+                // the CLI has a reviewer in a holder: the session of the last round is one
+                return CallHosted(r, ctx, cli, null, pr, rnd, maxRounds, model, message, brief, idleMinutes, timeoutMinutes, plan,
+                    cancel, resume, templates, sleep);
+            }
+
             // the sid first: the launch writes the reviewer's files into its job folder
             var sid = HostedSessions.NewSid(cli.Tool);
             var (launch, error) = HostedLaunch(cli, HostedSpec(r, ctx, sid, name, model, templates));
             if (launch is not null || error is not null)
             {
                 return CallHosted(r, ctx, cli, (sid, launch, error), pr, rnd, maxRounds, model, message, brief, idleMinutes,
-                    timeoutMinutes, plan, cancel, resume, templates, sleep);
+                    timeoutMinutes, plan, cancel, null, templates, sleep);
             }
         }
 

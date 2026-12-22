@@ -169,7 +169,7 @@ public sealed class OpencodeCli(string root, HostedSeams? seams = null) : Holder
         Directory.CreateDirectory(job);
         var prompt = Path.Combine(job, spec.Agent + ".md");
         File.WriteAllText(prompt, spec.Instructions.Replace("\r\n", "\n", StringComparison.Ordinal), new System.Text.UTF8Encoding(false));
-        var config = ReviewerConfig(UserConfig(spec.UserConfig), spec.Agent, prompt, spec.Instructions, spec.Folders, job, major >= 2);
+        var config = ReviewerConfig(UserConfig(spec.UserEnv?.GetValueOrDefault(ConfigVariable)), spec.Agent, prompt, spec.Instructions, spec.Folders, job, major >= 2);
         var path = Path.Combine(job, "opencode.json");
         PyJson.Write(path, config);
         var env = new JsonObject();

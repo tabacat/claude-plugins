@@ -719,8 +719,8 @@ public static class ReviewRound
             var commitExists = seams.CommitExists
                 ?? ((runner, sha) => ReviewTexts.CommitExists(runner, sha, seams.Which("git")));
             var sessionMode = cfg.ContainsKey("reviewer_session") ? cfg["reviewer_session"] : JsonValue.Create("continue");
-            // a session is kept only by a reviewer in a holder (OpenCode): another CLI starts each round anew
-            var earlier = Py.AsString(sessionMode) == "continue" && ctx.Tool?.IsOpencode != false
+            // only a round in a session holder has a session to go on with; CallReviewer checks that it is of this CLI
+            var earlier = Py.AsString(sessionMode) == "continue"
                 ? ReviewTexts.EarlierRound(root, task, prNumber, done, reviews, sha => commitExists(r, sha))
                 : null;
             if (earlier is { } e)

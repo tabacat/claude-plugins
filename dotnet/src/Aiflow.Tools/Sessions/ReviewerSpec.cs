@@ -14,9 +14,11 @@ namespace Aiflow.Tools.Sessions;
 /// differ, "" for a key it must not have.
 /// </param>
 /// <param name="Cwd">The working copy it reviews.</param>
-/// <param name="UserConfig">The user's own config file of the CLI (<c>OPENCODE_CONFIG</c>); null: none.</param>
+/// <param name="UserEnv">
+/// The user's whole environment: a CLI takes from it what its launch replaces (the user's own config file); null: none.
+/// </param>
 public sealed record ReviewerSpec(string Sid, string Name, string Instructions, IReadOnlyList<string> Folders, string Model,
-    string Effort, IReadOnlyDictionary<string, string> Env, string Cwd, string? UserConfig = null)
+    string Effort, IReadOnlyDictionary<string, string> Env, string Cwd, IReadOnlyDictionary<string, string>? UserEnv = null)
 {
     /// <summary>The agent of the reviewer.</summary>
     public string Agent => "aiflow-" + Name;

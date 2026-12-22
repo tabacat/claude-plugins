@@ -263,9 +263,10 @@ public sealed class SessionTabsTests : PanelCase
         var terminals = new FakeTerminals();
         var actions = PanelActions(terminals);
 
-        // the last run, and the same run by its opencode session id
-        foreach (var request in (JsonObject[])[new() { ["id"] = "a", ["target"] = "panel" }, new() { ["id"] = "a", ["sid"] = "ses_new", ["target"] = "panel" }])
+        // the last run, and the same run by its opencode session id and by its holder session
+        foreach (var want in (string?[])[null, "ses_new", Sid])
         {
+            var request = new JsonObject { ["id"] = "a", ["sid"] = want, ["target"] = "panel" };
             var (status, body) = Run("open_reviewer", request, actions: actions);
             Assert.Equal((200, "reviewer", Sid), (status, Py.AsString(body["kind"]), Py.AsString(body["sid"])));
             Assert.Equal(["session-events", Sid, "--follow"], terminals.Opened[^1].Command.TakeLast(3));
@@ -279,6 +280,32 @@ public sealed class SessionTabsTests : PanelCase
         // the run before the holder keeps opencode itself
         Run("open_reviewer", new JsonObject { ["id"] = "a", ["sid"] = "ses_old", ["target"] = "panel" }, actions: actions);
         Assert.Equal(["opencode", "-s", "ses_old"], terminals.Opened[^1].Command);
+    }
+
+    [Fact]
+    public void Running_first_turn_of_the_reviewer_opens_its_events()
+    {
+        const string Sid = "opencode-0000abcd";
+        Add("a", new JsonObject { ["state"] = "in_review" });
+        Directory.CreateDirectory(Path.Combine(Store.Runs, "a"));
+        // the run gets into reviewer.json only when its turn ends
+        File.WriteAllText(Path.Combine(Store.Runs, "a", "phase.json"), new JsonObject
+        {
+            ["pid"] = Environment.ProcessId,
+            ["at"] = Time.Iso(),
+            ["phase"] = "reviewer",
+            ["session"] = "ses_live",
+            ["hosted_sid"] = Sid,
+        }.ToJsonString());
+        var terminals = new FakeTerminals();
+        var actions = PanelActions(terminals);
+
+        foreach (var want in (string[])["ses_live", Sid])
+        {
+            var (status, body) = Run("open_reviewer", new JsonObject { ["id"] = "a", ["sid"] = want, ["target"] = "panel" }, actions: actions);
+            Assert.Equal((200, Sid), (status, Py.AsString(body["sid"])));
+            Assert.Equal(["session-events", Sid, "--follow"], terminals.Opened[^1].Command.TakeLast(3));
+        }
     }
 
     [Fact]

@@ -67,9 +67,8 @@ public static partial class Reviewer
         string? templates)
     {
         var (env, _) = GhAccount.Env(["gh"], r.Cwd, r.PlainEnv);
-        r.PlainEnv.TryGetValue(OpencodeCli.ConfigVariable, out var user);
         return new ReviewerSpec(sid, name, ReviewerPrompt(r.Cwd, name, templates), ctx.Folders, model, ctx.Tool?.Effort ?? string.Empty,
-            Overlay(env ?? r.PlainEnv), r.Cwd, user is { Length: > 0 } ? user : null);
+            Overlay(env ?? r.PlainEnv), r.Cwd, r.PlainEnv);
     }
 
     // the launch of the reviewer with its files, or why there is none; both null: the CLI has no reviewer in a holder
@@ -89,8 +88,9 @@ public static partial class Reviewer
         }
     }
 
-    // the reviewer's call in holder sessions: the first attempt's sid and launch (or its error) are made by the caller
-    private static JsonObject CallHosted(IReviewRunner r, ReviewContext ctx, HolderCli cli, (string Sid, JsonObject? Launch, string? Error) first,
+    // the reviewer's call in holder sessions. `first`: the sid and the launch (or its error) of the first new session,
+    // made by the caller; null: made here when a new session is needed. `resume`: a session that is `Resumable`
+    private static JsonObject CallHosted(IReviewRunner r, ReviewContext ctx, HolderCli cli, (string Sid, JsonObject? Launch, string? Error)? first,
         long pr, long rnd, long maxRounds, string model, string message, string brief, double idleMinutes, double timeoutMinutes,
         bool plan, Func<bool>? cancel, (string HostedSid, string Input)? resume, string? templates, Action<TimeSpan>? sleep)
     {
@@ -168,7 +168,7 @@ public static partial class Reviewer
         // a new session of the reviewer: the sid first, then its files, then the record; the holder starts with the message
         string? NewSession(int attempt)
         {
-            var (sid, launch, error) = attempt == 1 ? first : (HostedSessions.NewSid(cli.Tool), null, null);
+            var (sid, launch, error) = attempt == 1 && first is { } made ? made : (HostedSessions.NewSid(cli.Tool), null, null);
             if (launch is null && error is null)
             {
                 (launch, error) = HostedLaunch(cli, HostedSpec(r, ctx, sid, name, model, templates));
@@ -226,11 +226,6 @@ public static partial class Reviewer
                 record["effort"] = effort.Length > 0 ? effort : null;
             }, home);
             return sid;
-        }
-
-        if (resume is { } back && !Resumable(cli, back.HostedSid, r.Cwd))
-        {
-            resume = null; // a new session with the full brief
         }
 
         var attempts = new List<int>();

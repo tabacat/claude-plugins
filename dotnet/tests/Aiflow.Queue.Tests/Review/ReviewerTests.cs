@@ -230,6 +230,9 @@ public sealed class ReviewerTests : RussianTests
         Assert.DoesNotContain("full brief", prompt, StringComparison.Ordinal); // the full brief does not go to its own session
         Assert.Equal("m/y", Py.Str(fake.Turns[1]["launch"]!["model"])); // the launch is made again for this round
         Assert.True(Py.Truthy(Usage.ReviewerRuns(_p.Store, "a")[^1]["resumed"]));
+        // the second round made no files of a session that never was
+        var jobs = Path.GetDirectoryName(HostedSessions.JobDir(first, _p.Home))!;
+        Assert.Equal([HostedSessions.JobDir(first, _p.Home)], Directory.GetDirectories(jobs, "*.job"));
     }
 
     [Fact]

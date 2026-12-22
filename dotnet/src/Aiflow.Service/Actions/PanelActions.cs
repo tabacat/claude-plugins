@@ -766,8 +766,11 @@ public sealed partial class PanelActions
         var want = Py.Truthy(body["sid"]) ? Py.Str(body["sid"]) : null;
         if (want is not null && t is not null)
         {
-            // a reviewer session of a step; the folder is the one of the run where it went
-            if (!ViewState.ReviewerSessions(store, tid).Any(s => Py.AsString(s["id"]) == want))
+            // a reviewer session of a step, by the CLI's own id or by its holder session (a running first turn is in
+            // phase.json only); the folder is the one of the run where it went
+            var entry = ViewState.ReviewerSessions(store, tid)
+                .FirstOrDefault(s => Py.AsString(s["id"]) == want || Py.AsString(s["hosted_sid"]) == want);
+            if (entry is null)
             {
                 return Error(400, L("такой сессии ревьюера у задачи нет", "the task has no such reviewer session"));
             }
@@ -775,17 +778,12 @@ public sealed partial class PanelActions
             var mine = Usage.ReviewerRuns(store, tid)
                 .Where(r => Py.AsString(r["session"]) == want || Py.AsString(r["hosted_sid"]) == want).ToList();
             var dirs = mine.Where(r => Py.Truthy(r["dir"])).Select(r => Py.Str(r["dir"])).ToList();
-            var hostedSid = mine.Select(r => Py.AsString(r["hosted_sid"])).LastOrDefault(s => s is { Length: > 0 });
-            if (hostedSid is null && Aiflow.Tools.Sessions.HostedSessions.ToolOf(want) is not null)
-            {
-                hostedSid = want; // the running session: in phase.json, not in reviewer.json yet
-            }
-
             run = new JsonObject
             {
-                ["session"] = want,
+                ["session"] = entry["id"]?.DeepClone(),
                 ["dir"] = dirs.Count > 0 ? dirs[^1] : run?["dir"]?.DeepClone(),
-                ["hosted_sid"] = hostedSid,
+                ["hosted_sid"] = mine.Select(r => Py.AsString(r["hosted_sid"])).LastOrDefault(s => s is { Length: > 0 })
+                    ?? Py.AsString(entry["hosted_sid"]),
             };
         }
 
