@@ -7,7 +7,8 @@ namespace Aiflow.Hooks;
 /// <c>write_fence.py</c>: the write fence of the <c>aiflow-guard</c> hook (PreToolUse). A task session and its
 /// subagents write only inside their worktree and the temporary folders. Checked: the file of Write, Edit, MultiEdit,
 /// NotebookEdit; the paths a Bash line writes to (redirections, the arguments of rm, mv, cp, mkdir, touch, tee, …,
-/// <c>dd of=</c>, <c>sed -i</c>; a <c>cd</c> moves the base of relative paths). Allowed: the worktree, <c>TEMP</c>,
+/// <c>dd of=</c>, <c>sed -i</c>; a <c>cd</c> moves the base of relative paths) and those a PowerShell line writes to
+/// (redirections, the same commands and the cmdlets that write files). Allowed: the worktree, <c>TEMP</c>,
 /// <c>TMP</c>, <c>TMPDIR</c>, <c>CLAUDE_JOB_DIR</c>, the system temp folder, <c>jobs</c>, <c>plans</c>, <c>projects</c>
 /// of the Claude folder, <c>/dev/null</c>. A path of a variable or a pattern, and what cannot be parsed, passes.
 /// </summary>
@@ -32,6 +33,22 @@ public static partial class WriteFence
     };
 
     private static readonly string[] Prefixes = ["sudo", "command", "env", "time", "nohup", "timeout"];
+
+    // the cmdlets of PowerShell that write or move the base, by their names and aliases
+    private static readonly Dictionary<string, string> Cmdlets = new[]
+    {
+        "set-content sc", "add-content ac", "clear-content clc", "out-file", "tee-object tee", "new-item ni md mkdir",
+        "remove-item ri rm rmdir rd del erase", "move-item mi mv move", "copy-item ci cpi cp copy", "rename-item rni ren",
+        "set-location cd sl chdir", "push-location pushd", "pop-location popd",
+    }.Select(x => x.Split(' ')).SelectMany(names => names.Select(n => (Name: n, Cmdlet: names[0])))
+        .ToDictionary(x => x.Name, x => x.Cmdlet, StringComparer.OrdinalIgnoreCase);
+
+    // the parameters of those cmdlets that take no value
+    private static readonly HashSet<string> Switches = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "-force", "-recurse", "-passthru", "-nonewline", "-append", "-noclobber", "-confirm", "-whatif", "-verbose", "-debug",
+        "-asbytestream", "-nooverwrite", "-container",
+    };
 
     /// <summary>
     /// <c>tempfile.gettempdir()</c>: the system temp folder, without the final separator. Tests replace it, as the
@@ -99,8 +116,13 @@ public static partial class WriteFence
     }
 
     /// <summary><c>bash_targets</c>: the absolute paths a shell line writes to.</summary>
-    public static List<string> BashTargets(string command, string cwd)
+    public static List<string> BashTargets(string command, string cwd, bool powershell = false)
     {
+        if (powershell)
+        {
+            command = command.Replace('\\', '/'); // a separator of paths there, an escape for the lexer
+        }
+
         var baseDir = cwd;
         var output = new List<string>();
 
@@ -113,6 +135,7 @@ public static partial class WriteFence
         }
 
         var outer = new Stack<string>(); // the bases outside the open parentheses
+        var locations = new Stack<string>(); // Push-Location
         foreach (var words in SplitCommands(command))
         {
             if (words is ["("])
@@ -123,7 +146,8 @@ public static partial class WriteFence
 
             if (words is [")"])
             {
-                baseDir = outer.Count > 0 ? outer.Pop() : baseDir; // a subshell ends: its cd with it
+                // a subshell ends and its cd with it; in PowerShell parentheses keep the location
+                baseDir = outer.Count > 0 && !powershell ? outer.Pop() : baseDir;
                 continue;
             }
 
@@ -174,8 +198,45 @@ public static partial class WriteFence
                 continue;
             }
 
+            if (powershell)
+            {
+                rest = PowerShellWords(rest);
+                if (rest.Count == 0)
+                {
+                    continue;
+                }
+            }
+
             var name = Path.GetFileName(rest[0]);
             var args = rest.Skip(1).ToList();
+            if (powershell && Cmdlets.TryGetValue(name, out var cmdlet))
+            {
+                if (cmdlet == "pop-location")
+                {
+                    baseDir = locations.Count > 0 ? locations.Pop() : baseDir;
+                    continue;
+                }
+
+                var paths = CmdletPaths(cmdlet, args);
+                if (cmdlet is not ("set-location" or "push-location"))
+                {
+                    paths.ForEach(Add);
+                    continue;
+                }
+
+                if (cmdlet == "push-location")
+                {
+                    locations.Push(baseDir);
+                }
+
+                if (paths.Count > 0 && Resolve(paths[0], baseDir) is { } location)
+                {
+                    baseDir = location;
+                }
+
+                continue;
+            }
+
             switch (name)
             {
                 case "cd":
@@ -232,9 +293,9 @@ public static partial class WriteFence
             return p is not null && !Inside(p, roots) ? p : null;
         }
 
-        if (tool == "Bash")
+        if (SearchGuard.IsShell(tool))
         {
-            foreach (var p in BashTargets(HookIO.StrOr(toolInput, "command"), cwd))
+            foreach (var p in BashTargets(HookIO.StrOr(toolInput, "command"), cwd, tool == "PowerShell"))
             {
                 if (!Inside(p, roots))
                 {
@@ -298,6 +359,73 @@ public static partial class WriteFence
         return cmds;
     }
 
+    // the braces of script blocks dropped, a list `a, b` joined to one word
+    private static List<string> PowerShellWords(List<string> words)
+    {
+        var output = new List<string>();
+        foreach (var word in words.Select(w => w.Trim('{', '}')).Where(w => w.Length > 0))
+        {
+            if (output.Count > 0 && (output[^1].EndsWith(',') || word.StartsWith(',')))
+            {
+                output[^1] += word;
+            }
+            else
+            {
+                output.Add(word);
+            }
+        }
+
+        return output;
+    }
+
+    // the paths a cmdlet writes to (for set-location: goes to), by name or by position. The values of its other
+    // parameters are not paths of writing, and the source of a copy is only read
+    private static List<string> CmdletPaths(string cmdlet, List<string> args)
+    {
+        string? item = null;
+        string? destination = null;
+        var positional = new Queue<string>();
+        for (var i = 0; i < args.Count; i++)
+        {
+            var a = args[i];
+            if (a.Length < 2 || a[0] != '-')
+            {
+                positional.Enqueue(a);
+                continue;
+            }
+
+            var colon = a.IndexOf(':');
+            var name = (colon < 0 ? a : a[..colon]).ToLowerInvariant();
+            if (Switches.Contains(name))
+            {
+                continue;
+            }
+
+            var value = colon >= 0 ? a[(colon + 1)..] : i + 1 < args.Count ? args[++i] : string.Empty;
+            if (name is "-path" or "-literalpath" or "-lp" or "-pspath" or "-filepath")
+            {
+                item = value;
+            }
+            else if (name == "-destination")
+            {
+                destination = value;
+            }
+        }
+
+        if (item is null)
+        {
+            positional.TryDequeue(out item);
+        }
+
+        if (destination is null && cmdlet is "copy-item" or "move-item")
+        {
+            positional.TryDequeue(out destination);
+        }
+
+        var written = cmdlet == "copy-item" ? [destination] : new[] { item, destination };
+        return [.. written.OfType<string>().SelectMany(p => p.Split(',', StringSplitOptions.RemoveEmptyEntries))];
+    }
+
     /// <summary><c>Path.home()</c>.</summary>
     internal static string Home() => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
@@ -340,10 +468,11 @@ public static partial class WriteFence
         return p;
     }
 
-    [GeneratedRegex(@"^(?:\d*|&)>>?\|?$")]
+    // `*>` is the redirection of all streams in PowerShell
+    [GeneratedRegex(@"^(?:\d*|&|\*)>>?\|?$")]
     private static partial Regex Redirect();
 
-    [GeneratedRegex(@"^(?:\d*|&)>>?\|?(.+)$")]
+    [GeneratedRegex(@"^(?:\d*|&|\*)>>?\|?(.+)$")]
     private static partial Regex RedirectGlued();
 
     [GeneratedRegex(@"^\w+=")]

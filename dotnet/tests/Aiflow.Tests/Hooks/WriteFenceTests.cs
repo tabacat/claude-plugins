@@ -147,6 +147,43 @@ public sealed class WriteFenceTests : HookCase
     }
 
     [Fact]
+    public void PowerShellWritesAreCheckedToo()
+    {
+        GuardOfTheWorktree();
+        var file = Path.Combine(Root, "README.md");
+        var dir = Root;
+        JsonObject? Shell(string command) => Hook("search-guard", Payload("PowerShell", new JsonObject { ["command"] = command }));
+
+        foreach (var cmd in new[]
+        {
+            $"echo x > {file}", $"'x' *> '{file}'", $"Set-Content -Path {file} -Value x", $"set-content '{file}' 'x'",
+            $"Get-Content a | Out-File -FilePath:{file}", $"ac {file} x", $"New-Item -ItemType File -Force {file}",
+            $"Remove-Item -Recurse -Force {file}", $"del a.txt, {file}", $"Move-Item a.txt {file}", $"mv {file} a.txt",
+            $"Copy-Item -Path a.txt -Destination {file}", $"cpi a.txt {file}", $"Rename-Item {file} b.md",
+            $"Get-Content a | Tee-Object {file}", $"Set-Location {dir}; Set-Content README.md x",
+            $"Push-Location -Path {dir}; ri README.md", $"(Set-Location {dir}); ni x.txt",
+            $"if ($true) {{ Clear-Content {file} }}", $"mkdir {Path.Combine(dir, "new")}",
+        })
+        {
+            Assert.True(Shell(cmd) is not null, cmd);
+        }
+
+        foreach (var cmd in new[]
+        {
+            "Set-Content out.txt x", $"Set-Content -Path a.txt -Value '{file}'", $"Set-Content -Path a.txt '{file}'",
+            $"Copy-Item {file} a.txt", $"Copy-Item -Path {file} -Destination .\\a.txt", $"Get-Content {file}",
+            "'x' > $env:TEMP\\a.txt", "Set-Content $env:TEMP\\a.txt x", "Remove-Item -Recurse .\\bin, .\\obj",
+            $"Push-Location {dir}; Pop-Location; ni x.txt", "New-Item -ItemType Directory -Path sub 2>$null",
+        })
+        {
+            Assert.True(Shell(cmd) is null, cmd);
+        }
+
+        // the names of PowerShell do not count in Bash
+        Assert.Null(WriteFence.Offending("Bash", new JsonObject { ["command"] = $"sc {file.Replace('\\', '/')}" }, Wt, Wt));
+    }
+
+    [Fact]
     public void ReasonNamesThePathAndTheWorktree()
     {
         var why = WriteFence.Reason(_outside, _root);

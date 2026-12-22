@@ -275,6 +275,17 @@ public sealed class SearchGuardHookTests : HookCase
     }
 
     [Fact]
+    public void PowerShellCallsAreCheckedLikeBash()
+    {
+        GuardOf(mode: "deny", tests: "docker run --rm t {args}");
+        foreach (var command in new[] { "dotnet test", @"& C:\tools\dotnet.exe test", Search })
+        {
+            var extra = new JsonObject { ["tool_name"] = "PowerShell", ["tool_input"] = new JsonObject { ["command"] = command } };
+            Assert.Equal("deny", Py.Str(Specific(Before(extra))["permissionDecision"]));
+        }
+    }
+
+    [Fact]
     public void SearchGuardOffStillGuardsTheTests()
     {
         GuardOf(mode: "off", tests: "docker run --rm t");
