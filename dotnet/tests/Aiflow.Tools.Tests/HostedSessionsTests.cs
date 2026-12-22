@@ -89,7 +89,8 @@ public sealed class HostedSessionsTests : IDisposable
         Assert.Equal(string.Empty, output);
         Assert.StartsWith("codex-", sid, StringComparison.Ordinal);
         var first = Assert.Single(_codex.Turns);
-        Assert.Equal([FakeCodex.HolderExe, "--home", _env.AiflowHome, "--sid", sid!], ((JsonArray)first["argv"]!).Select(a => Py.Str(a)));
+        var argv = ((JsonArray)first["argv"]!).Select(a => Py.Str(a)).ToList();
+        Assert.Equal([FakeCodex.HolderExe, "--home", _env.AiflowHome, "--start", argv[4], "--sid", sid!], argv);
         Assert.Equal("do it", Py.Str(first["prompt"]));
         var launch = Launch(first);
         Assert.Equal(("codex", "codex-cli 0.179.0", 0L), (Py.AsString(launch["harness"]), Py.AsString(launch["version"]), Py.Int(launch["major"])));

@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { Holder, runOnce } from "./holder";
+import { defaultDeps, Holder, runOnce } from "./holder";
 import { alive } from "./lock";
 import { type Launch, RecordStore } from "./record";
 import { Version } from "./version";
@@ -51,7 +51,7 @@ async function main(): Promise<number> {
   const home = arg("--home");
   const sid = arg("--sid");
   if (!home || !sid) {
-    console.error("usage: aiflow-holder --home <aiflow home> --sid <session id>");
+    console.error("usage: aiflow-holder --home <aiflow home> [--start <claim id>] --sid <session id>");
     return 2;
   }
   const store = new RecordStore(home, sid);
@@ -65,7 +65,7 @@ async function main(): Promise<number> {
     console.error(`session ${sid} already has a holder (pid ${other})`);
     return 1;
   }
-  const holder = new Holder(store);
+  const holder = new Holder(store, defaultDeps, arg("--start"));
   const stop = () => void holder.end("signal");
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);

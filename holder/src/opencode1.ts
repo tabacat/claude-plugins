@@ -2,9 +2,11 @@ import {
   type Adapter,
   type Ask,
   CompactionStopped,
+  DefaultRequestTimeouts,
   Http,
   keepStreaming,
   num,
+  type RequestTimeouts,
   type Server,
   type Sink,
   sleep,
@@ -44,8 +46,9 @@ export class Opencode1 implements Adapter {
   constructor(
     readonly launch: Launch,
     server: Server,
+    readonly timeouts: RequestTimeouts = DefaultRequestTimeouts,
   ) {
-    this.http = new Http(server.url, server.password);
+    this.http = new Http(server.url, server.password, timeouts.call);
     this.model = launch.model ?? null;
   }
 
@@ -77,7 +80,8 @@ export class Opencode1 implements Adapter {
     this.compaction = state;
     try {
       // the answer comes when the summary is ready (or the session was aborted); the session's idle follows at once
-      await this.http.call("POST", `/session/${this.session}/summarize${this.q()}`, { providerID: model.provider, modelID: model.id });
+      const body = { providerID: model.provider, modelID: model.id };
+      await this.http.call("POST", `/session/${this.session}/summarize${this.q()}`, body, this.timeouts.compact);
       await Promise.race([ended, sleep(2000)]);
       if (state.error) {
         await sleep(300); // an abort reports idle twice
@@ -97,11 +101,11 @@ export class Opencode1 implements Adapter {
 
   async open(threadId: string | null): Promise<string> {
     if (threadId) {
-      await this.http.call("GET", `/session/${encodeURIComponent(threadId)}${this.q()}`);
+      await this.http.call("GET", `/session/${encodeURIComponent(threadId)}${this.q()}`, undefined, this.timeouts.open);
       this.session = threadId;
       return threadId;
     }
-    const created = obj(await this.http.call("POST", `/session${this.q()}`, {}));
+    const created = obj(await this.http.call("POST", `/session${this.q()}`, {}, this.timeouts.open));
     this.session = str(created.id);
     if (!this.session) {
       throw new Error("opencode did not return a session id");
@@ -130,7 +134,7 @@ export class Opencode1 implements Adapter {
     if (this.launch.variant) {
       body.variant = this.launch.variant;
     }
-    await this.http.call("POST", `/session/${this.session}/prompt_async${this.q()}`, body);
+    await this.http.call("POST", `/session/${this.session}/prompt_async${this.q()}`, body, this.timeouts.accept);
     return "sent";
   }
 

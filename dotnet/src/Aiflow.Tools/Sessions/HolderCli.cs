@@ -9,12 +9,13 @@ namespace Aiflow.Tools.Sessions;
 /// An agent CLI whose sessions run in <c>aiflow-holder</c>: one detached holder per session owns the CLI's own server
 /// (opencode, codex) or its stdio process (agy, Cursor CLI, Qwen Code, Claude Code; <c>launch.harness</c> names which),
 /// writes the unified event log (<see cref="HolderEvents"/>) and the status into the record, and takes commands over its
-/// channel (<see cref="HolderChannel"/>). The service writes <c>launch</c> (what the holder starts) and
-/// <c>pending_prompt</c> (the first message, which the holder sends and clears); the holder writes <c>holder</c>,
-/// <c>server_pid</c>, <c>status</c> (with <c>waiting</c> and <c>waiting_for</c>), <c>thread_id</c>, <c>turn_at</c>,
-/// <c>ended_at</c> and <c>error</c>. A message to a live holder goes into its session at once (also mid-turn; while
-/// the session waits for an answer, the message answers it); to a session without a holder it starts one on the same
-/// thread. An idle holder closes itself after <c>session_idle_minutes</c>.
+/// channel (<see cref="HolderChannel"/>). The service writes <c>launch</c> (what the holder starts), the claim of the
+/// start and the messages for it (<see cref="HolderStart"/>); the holder writes <c>holder</c> once the agent has accepted
+/// those messages, <c>server_pid</c>, <c>status</c> (with <c>waiting</c> and <c>waiting_for</c>), <c>thread_id</c>,
+/// <c>turn_at</c>, <c>ended_at</c> and <c>error</c>. A message to a live holder goes into its session at once (also
+/// mid-turn; while the session waits for an answer, the message answers it); during a start it joins the messages of the
+/// record; to a session without a holder it starts one on the same thread. An idle holder closes itself after
+/// <c>session_idle_minutes</c>.
 /// </summary>
 public abstract class HolderCli(string root, HostedSeams? seams = null) : HostedCli(root, seams)
 {
@@ -93,38 +94,34 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
     public bool Live(JsonObject record) =>
         record["holder"] is JsonObject holder && Py.Int(holder["pid"]) is { } pid && Seams.Alive(pid);
 
+    /// <summary>A holder of <paramref name="record"/> is being started: it takes the messages from the record.</summary>
+    public bool Starting(JsonObject record) => !Live(record) && HolderStart.Valid(record, Seams.Alive);
+
     protected override (string? Sid, string Output) Turn(string sid, string prompt) => Send(sid, prompt, "queue");
 
     public override (string? Sid, string Output) Resume(string sessionId, string? prompt, LaunchSpec spec)
     {
-        if (HostedSessions.Read(sessionId, Home) is null)
+        try
         {
-            return (null, Lang.L($"нет сессии {sessionId}", $"there is no session {sessionId}"));
+            if (HostedSessions.Update(sessionId, r => Apply(r, spec), Home) is null)
+            {
+                return (null, Lang.L($"нет сессии {sessionId}", $"there is no session {sessionId}"));
+            }
+        }
+        catch (AiflowError e)
+        {
+            return (null, e.Message);
         }
 
-        HostedSessions.Update(sessionId, r => Apply(r, spec), Home);
         return prompt is null ? Continue(sessionId, refuseRunning: false) : Send(sessionId, prompt, "queue");
     }
 
     /// <summary>
-    /// A message of the user (<paramref name="source"/> <c>queue</c>, <c>panel</c>): to a live holder at once, else a
-    /// new holder with the message as its first turn.
+    /// A message of the user (<paramref name="source"/> <c>queue</c>, <c>panel</c>): to a live holder at once, to a holder
+    /// that is being started through the record, else a new holder with the message in its first turn.
     /// </summary>
-    public (string? Sid, string Output) Send(string sid, string text, string source)
-    {
-        if (HostedSessions.Read(sid, Home) is not { } record)
-        {
-            return (null, Lang.L($"нет сессии {sid}", $"there is no session {sid}"));
-        }
-
-        if (Live(record))
-        {
-            var reply = Call(record, new JsonObject { ["cmd"] = "send", ["text"] = text, ["source"] = source });
-            return Ok(reply) ? (sid, string.Empty) : (null, ErrorOf(reply));
-        }
-
-        return Start(record, text, source);
-    }
+    public (string? Sid, string Output) Send(string sid, string text, string source) =>
+        Open(sid, new PendingMessage(HolderStart.NewId(), text, source), refuseRunning: false);
 
     /// <summary>The answer to the pending ask <paramref name="askId"/>: <c>once</c>, <c>always</c>, <c>reject</c> or labels.</summary>
     public (bool Ok, string? Error) Answer(string sid, string askId, JsonNode? reply, string? text)
@@ -179,34 +176,28 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
             return Ok(reply) ? (true, null) : (false, ErrorOf(reply));
         }
 
-        HostedSessions.Update(sid, r =>
+        try
         {
-            r["window"] = tokens;
-            r["window_source"] = "session";
-        }, Home);
+            HostedSessions.Update(sid, r =>
+            {
+                r["window"] = tokens;
+                r["window_source"] = "session";
+            }, Home);
+        }
+        catch (AiflowError e)
+        {
+            return (false, e.Message);
+        }
+
         return (true, null);
     }
 
     /// <summary>
-    /// Opens a closed, stopped or failed session again without a turn: a holder on the same thread, status idle. With
-    /// <paramref name="refuseRunning"/> a session whose turn runs is an error; an open idle one is left as it is.
+    /// Opens a closed, stopped or failed session again: a holder on the same thread, status idle, or a turn with the
+    /// messages that the last holder did not deliver. With <paramref name="refuseRunning"/> a session whose turn runs is an
+    /// error; an open idle one is left as it is.
     /// </summary>
-    public (string? Sid, string Output) Continue(string sid, bool refuseRunning = true)
-    {
-        if (HostedSessions.Read(sid, Home) is not { } record)
-        {
-            return (null, Lang.L($"нет сессии {sid}", $"there is no session {sid}"));
-        }
-
-        if (Live(record))
-        {
-            return refuseRunning && Py.AsString(record["status"]) is HostedSessions.Running or HostedSessions.Waiting
-                ? (null, Lang.L("ход сессии ещё идёт", "a turn of the session is still running"))
-                : (sid, string.Empty);
-        }
-
-        return Start(record, null, null);
-    }
+    public (string? Sid, string Output) Continue(string sid, bool refuseRunning = true) => Open(sid, null, refuseRunning);
 
     /// <summary>Closes the live holder of the session (the session stays, a later message opens it again).</summary>
     public (bool Ok, string? Error) Close(string sid)
@@ -236,20 +227,102 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
             }
         }
 
-        HostedSessions.Update(sid, r =>
+        // a holder that is being started finds no claim and ends without a turn
+        return HostedSessions.TryUpdate(sid, r =>
         {
+            HolderStart.Clear(r);
             r["status"] = HostedSessions.Stopped;
             r["holder"] = null;
             r["server_pid"] = null;
             r["waiting_for"] = null;
-        }, Home);
-        return true;
+        }, Home) is not null;
     }
 
-    // a new holder for the record: the launch and the first message into the record, then the holder
-    private (string? Sid, string Output) Start(JsonObject current, string? prompt, string? source)
+    private enum Found
     {
-        var sid = Py.Str(current["sid"]);
+        /// <summary>No holder, and the launch of one is not made yet.</summary>
+        Nothing,
+        Holder,
+        Start,
+
+        /// <summary>No holder: the claim of a new one is in the record now.</summary>
+        Claimed,
+    }
+
+    // what a holder start needs; made before the claim, because it takes time and writes files
+    private sealed record Prepared(string Exe, JsonObject Launch, int? LegacyTurns);
+
+    // delivers the message (null: only opens the session): one locked change of the record decides whether it goes to the
+    // holder, to a start in progress or to a new holder
+    private (string? Sid, string Output) Open(string sid, PendingMessage? message, bool refuseRunning)
+    {
+        Prepared? ready = null;
+        var claim = HolderStart.NewId();
+        while (true)
+        {
+            var found = Found.Nothing;
+            JsonObject? record;
+            try
+            {
+                record = HostedSessions.UpdateIf(sid, r =>
+                {
+                    found = Live(r) ? Found.Holder : Starting(r) ? Found.Start : ready is null ? Found.Nothing : Found.Claimed;
+                    if (found == Found.Claimed)
+                    {
+                        Claim(r, ready!, claim, message);
+                        return true;
+                    }
+
+                    if (found != Found.Start || message is null)
+                    {
+                        return false;
+                    }
+
+                    HolderStart.SetPending(r, [.. HolderStart.Pending(r), message]);
+                    if (Py.AsString(r["status"]) == HostedSessions.Idle)
+                    {
+                        Working(r); // the start was without a turn
+                    }
+
+                    return true;
+                }, Home);
+            }
+            catch (AiflowError e)
+            {
+                return (null, e.Message);
+            }
+
+            if (record is null)
+            {
+                return (null, Lang.L($"нет сессии {sid}", $"there is no session {sid}"));
+            }
+
+            switch (found)
+            {
+                case Found.Claimed:
+                    return Spawn(record, ready!, claim, message);
+                case Found.Nothing:
+                    (ready, var error) = Prepare(sid, record);
+                    if (ready is null)
+                    {
+                        return (null, error);
+                    }
+
+                    continue;
+                case Found.Holder when message is not null:
+                    // the lock is free: the holder writes the record while it takes the message
+                    var reply = Call(record, new JsonObject { ["cmd"] = "send", ["text"] = message.Text, ["source"] = message.Source });
+                    return Ok(reply) ? (sid, string.Empty) : (null, ErrorOf(reply));
+                default:
+                    return message is null && refuseRunning && Py.AsString(record["status"]) is HostedSessions.Running or HostedSessions.Waiting
+                        ? (null, Lang.L("ход сессии ещё идёт", "a turn of the session is still running"))
+                        : (sid, string.Empty);
+            }
+        }
+    }
+
+    private (Prepared? Ready, string Error) Prepare(string sid, JsonObject current)
+    {
         if (TurnError(current) is { } turnError)
         {
             return (null, turnError);
@@ -290,69 +363,122 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
         var legacyTurns = !HolderEvents.IsFormat(current) && File.Exists(HostedSessions.EventLog(sid, Home))
             ? HostedSessions.Events(sid, Home).Count(e => Py.AsString(e["aiflow"]) == "turn")
             : (int?)null;
-        var record = HostedSessions.Update(sid, r =>
-        {
-            if (legacyTurns is not null && !HolderEvents.IsFormat(r))
-            {
-                r[LegacyLog] = true;
-            }
+        return (new Prepared(exe, launch, legacyTurns), string.Empty);
+    }
 
-            // written by an older aiflow: this thread has no message yet, so it does not know the rules of the agent
-            if (r.Remove("first_message_due", out var due) && Py.Truthy(due))
-            {
-                r["thread_id"] = null;
-            }
-
-            Stamp(r);
-            r["launch"] = launch;
-            r["pending_prompt"] = prompt;
-            r["pending_source"] = source;
-            r["status"] = prompt is null ? HostedSessions.Idle : HostedSessions.Running;
-            r["error"] = null;
-            r.Remove(HostedSessions.CrashedMark);
-            r["waiting_for"] = null;
-            r["holder"] = null;
-            r["pid"] = null;
-            if (prompt is not null)
-            {
-                r["turn_at"] = Time.Iso();
-                r["ended_at"] = null;
-            }
-        }, Home);
-        if (record is null)
+    // the record of a session whose holder is about to start; the messages of an earlier start that failed stay
+    private void Claim(JsonObject r, Prepared ready, string claim, PendingMessage? message)
+    {
+        if (ready.LegacyTurns is not null && !HolderEvents.IsFormat(r))
         {
-            return (null, Lang.L("нет такой сессии", "there is no such session"));
+            r[LegacyLog] = true;
         }
 
-        if (legacyTurns is { } turns)
+        // written by an older aiflow: this thread has no message yet, so it does not know the rules of the agent
+        if (r.Remove("first_message_due", out var due) && Py.Truthy(due))
         {
-            // the holder takes seq and turn from the last line of the log: its turns follow the old ones
-            HostedSessions.Append(sid, PyJson.Line(new JsonObject
-            {
-                ["v"] = 1,
-                ["seq"] = 1,
-                ["at"] = Time.Iso(),
-                ["turn"] = turns,
-                ["kind"] = "system",
-                ["code"] = "format",
-                ["text"] = Lang.L("сессия продолжается в держателе сессий", "the session goes on in the session holder"),
-            }), Home);
+            r["thread_id"] = null;
         }
 
-        var pid = Seams.Spawn([exe, "--home", Home, "--sid", sid], Py.Str(record["cwd"]), HostedSessions.Dir(Home));
-        HostedSessions.Update(sid, r =>
+        Stamp(r);
+        HolderStart.Claim(r, claim);
+        var messages = HolderStart.Pending(r);
+        if (message is not null)
         {
+            messages.Add(message);
+        }
+
+        HolderStart.SetPending(r, messages);
+        r["launch"] = ready.Launch;
+        r["error"] = null;
+        r.Remove(HostedSessions.CrashedMark);
+        r["waiting_for"] = null;
+        r["holder"] = null;
+        r["pid"] = null;
+        if (messages.Count > 0)
+        {
+            Working(r);
+        }
+        else
+        {
+            r["status"] = HostedSessions.Idle;
+        }
+    }
+
+    private static void Working(JsonObject r)
+    {
+        r["status"] = HostedSessions.Running;
+        r["turn_at"] = Time.Iso();
+        r["ended_at"] = null;
+    }
+
+    private (string? Sid, string Output) Spawn(JsonObject record, Prepared ready, string claim, PendingMessage? message)
+    {
+        var sid = Py.Str(record["sid"]);
+        long? pid = null;
+        var error = Lang.L("держатель сессии не запустился", "the session holder did not start");
+        try
+        {
+            if (ready.LegacyTurns is { } turns)
+            {
+                // the holder takes seq and turn from the last line of the log: its turns follow the old ones
+                HostedSessions.Append(sid, PyJson.Line(new JsonObject
+                {
+                    ["v"] = 1,
+                    ["seq"] = 1,
+                    ["at"] = Time.Iso(),
+                    ["turn"] = turns,
+                    ["kind"] = "system",
+                    ["code"] = "format",
+                    ["text"] = Lang.L("сессия продолжается в держателе сессий", "the session goes on in the session holder"),
+                }), Home);
+            }
+
+            pid = Seams.Spawn([ready.Exe, "--home", Home, "--start", claim, "--sid", sid], Py.Str(record["cwd"]), HostedSessions.Dir(Home));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            error += ": " + e.Message;
+        }
+
+        var stopped = false;
+        // a busy record does not change the result: the holder runs, and it has its claim
+        HostedSessions.TryUpdate(sid, r =>
+        {
+            stopped = Py.AsString(r["status"]) == HostedSessions.Stopped;
+            if (!HolderStart.Is(r, claim))
+            {
+                return; // stopped, or the holder is up or has failed already
+            }
+
             if (pid is null)
             {
+                // the caller sees the error and sends its message again; the messages of others wait for the next start
+                r["starting"] = null;
+                HolderStart.SetPending(r, HolderStart.Pending(r).Where(m => m.Id != message?.Id));
                 r["status"] = HostedSessions.Failed;
-                r["error"] = Lang.L("держатель сессии не запустился", "the session holder did not start");
+                r["error"] = error;
+                return;
             }
-            else if (!Py.Truthy(r["pid"]))
+
+            r["starting"]!["pid"] = pid;
+            if (!Py.Truthy(r["pid"]))
             {
                 r["pid"] = pid; // the holder writes its own pid when it is up
             }
         }, Home);
-        return pid is null ? (null, Lang.L("держатель сессии не запустился", "the session holder did not start")) : (sid, string.Empty);
+        if (pid is null)
+        {
+            return (null, error);
+        }
+
+        if (stopped)
+        {
+            Seams.Kill(pid.Value); // Stop did not know this process
+            return (null, Lang.L("сессию остановили во время запуска", "the session was stopped during the start"));
+        }
+
+        return (sid, string.Empty);
     }
 
     /// <summary>The minutes after which an idle holder of this project closes (<see cref="IdleSetting"/>).</summary>

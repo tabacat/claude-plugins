@@ -1,4 +1,5 @@
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { appendFileSync, closeSync, existsSync, openSync, readSync } from "node:fs";
 
 /** The version of the event format; the record names it as `format: "aiflow-events/1"`. */
 export const FormatVersion = 1;
@@ -85,39 +86,45 @@ export interface Question {
 /**
  * Appends events to `<sid>.jsonl`. `seq` goes on from the last line of the file, so it keeps rising across holder
  * restarts; `turn` too. A part with an id is written again only when it changed: a later line with the same id
- * replaces the earlier one for the reader.
+ * replaces the earlier one for the reader. Only a digest of each part stays in memory, for the life of the holder: a
+ * reconnect reads the whole session again.
  */
 export class EventLog {
   seq = 0;
   turn = 0;
   private readonly seen = new Map<string, string>();
 
-  constructor(readonly path: string) {
-    if (!existsSync(path)) {
-      return;
-    }
-    for (const line of readFileSync(path, "utf8").split("\n")) {
-      if (!line.trim()) {
-        continue;
-      }
-      try {
-        const row = JSON.parse(line);
-        if (typeof row.seq === "number" && row.seq > this.seq) {
-          this.seq = row.seq;
-        }
-        if (typeof row.turn === "number" && row.turn > this.turn) {
-          this.turn = row.turn;
-        }
-        if (typeof row.id === "string") {
-          this.seen.set(row.id, signature(row));
-        }
-      } catch {
-        // a torn last line
-      }
+  /** `chunk`: how many bytes of the existing log are read at once. */
+  constructor(
+    readonly path: string,
+    chunk = 1 << 20,
+  ) {
+    if (existsSync(path)) {
+      readLines(path, chunk, (line) => this.known(line));
     }
   }
 
-  /** Whether a part with this id was already written. */
+  private known(line: string): void {
+    if (!line.trim()) {
+      return;
+    }
+    try {
+      const row = JSON.parse(line);
+      if (typeof row.seq === "number" && row.seq > this.seq) {
+        this.seq = row.seq;
+      }
+      if (typeof row.turn === "number" && row.turn > this.turn) {
+        this.turn = row.turn;
+      }
+      if (typeof row.id === "string") {
+        this.seen.set(row.id, digest(row));
+      }
+    } catch {
+      // a torn last line
+    }
+  }
+
+  /** Whether an event with this id was already written. */
   has(id: string): boolean {
     return this.seen.has(id);
   }
@@ -127,11 +134,11 @@ export class EventLog {
     const row: Record<string, unknown> = { v: FormatVersion, seq: 0, at: new Date().toISOString(), turn: this.turn };
     Object.assign(row, event);
     if (typeof row.id === "string") {
-      const sig = signature(row);
-      if (this.seen.get(row.id) === sig) {
+      const now = digest(row);
+      if (this.seen.get(row.id) === now) {
         return false;
       }
-      this.seen.set(row.id, sig);
+      this.seen.set(row.id, now);
     }
     row.seq = ++this.seq;
     appendFileSync(this.path, `${JSON.stringify(row)}\n`, "utf8");
@@ -139,7 +146,38 @@ export class EventLog {
   }
 }
 
-function signature(row: Record<string, unknown>): string {
+/** The content of a line without the fields of the writer, as a string of one length for any content. */
+function digest(row: Record<string, unknown>): string {
   const { v: _v, seq: _seq, at: _at, turn: _turn, ...rest } = row;
-  return JSON.stringify(rest);
+  return createHash("sha256").update(JSON.stringify(rest)).digest("base64");
+}
+
+/** The lines of a file, read in parts: only one part and one line are in memory. */
+function readLines(path: string, chunk: number, take: (line: string) => void): void {
+  const fd = openSync(path, "r");
+  try {
+    const buffer = Buffer.alloc(chunk);
+    let open: Buffer[] = []; // the start of a line whose end is in a later part; decoded only when it is whole
+    for (;;) {
+      const size = readSync(fd, buffer, 0, chunk, null);
+      if (size === 0) {
+        break;
+      }
+      let from = 0;
+      let end = buffer.indexOf(10);
+      while (end >= 0 && end < size) {
+        open.push(buffer.subarray(from, end));
+        take(Buffer.concat(open).toString("utf8"));
+        open = [];
+        from = end + 1;
+        end = buffer.indexOf(10, from);
+      }
+      if (from < size) {
+        open.push(Buffer.from(buffer.subarray(from, size)));
+      }
+    }
+    take(Buffer.concat(open).toString("utf8"));
+  } finally {
+    closeSync(fd);
+  }
 }

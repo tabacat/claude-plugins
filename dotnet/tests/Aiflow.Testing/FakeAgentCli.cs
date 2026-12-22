@@ -181,7 +181,22 @@ public sealed class FakeAgentCli
     /// <summary>The commands the holders of opencode sessions got over their channel.</summary>
     public List<JsonObject> Channel { get; } = [];
 
-    /// <summary>Runs the pending turn of <paramref name="sid"/> (after a start with <see cref="RunTurns"/> false).</summary>
+    /// <summary>A started holder does not come up (its agent is still opening) until <see cref="Finish"/>.</summary>
+    public bool Opening { get; set; }
+
+    /// <summary>The program of the holder does not start.</summary>
+    public bool FailSpawn { get; set; }
+
+    /// <summary>Runs when a holder of the session is spawned, before anything else of it.</summary>
+    public Action<string>? Spawning { get; set; }
+
+    // the messages that a holder has accepted, whose turn runs until Finish
+    private readonly Dictionary<string, (string? Text, string Source)> _accepted = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Runs the pending turn of <paramref name="sid"/> (after a start with <see cref="RunTurns"/> false or
+    /// <see cref="Opening"/>).
+    /// </summary>
     public JsonObject? Finish(string sid)
     {
         if (Cli is not HolderCli)
@@ -189,8 +204,13 @@ public sealed class FakeAgentCli
             return HostedTurn.Run(sid, Seams.Home, Exec);
         }
 
+        if (!_accepted.Remove(sid, out var message))
+        {
+            message = Publish(sid, Py.Int(HostedSessions.Read(sid, Seams.Home)?["pid"]) ?? _nextPid++);
+        }
+
         var record = HostedSessions.Read(sid, Seams.Home);
-        var ended = HolderTurn(sid, Py.AsString(record?["pending_prompt"]), Py.AsString(record?["pending_source"]) ?? "queue");
+        var ended = HolderTurn(sid, message.Text, message.Source);
         if (ended && !KeepHolder && Py.Int(record?["pid"]) is { } pid)
         {
             Live.Remove(pid);
@@ -199,13 +219,37 @@ public sealed class FakeAgentCli
         return HostedSessions.Read(sid, Seams.Home);
     }
 
+    // the holder is up: the agent has accepted the messages of the record, the claim of the start is done
+    private (string? Text, string Source) Publish(string sid, long pid)
+    {
+        List<PendingMessage> messages = [];
+        HostedSessions.Update(sid, r =>
+        {
+            messages = HolderStart.Pending(r);
+            HolderStart.Clear(r);
+            r["pid"] = pid;
+            r["holder"] = new JsonObject { ["pid"] = pid, ["channel"] = "fake-" + sid, ["protocol"] = 1, ["exe"] = HolderExe, ["token"] = "t" };
+        }, Seams.Home);
+        return Joined(messages);
+    }
+
+    /// <summary>The messages of a record as the one message the holder sends.</summary>
+    internal static (string? Text, string Source) Joined(List<PendingMessage> messages) =>
+        messages.Count == 0 ? (null, "queue") : (string.Join("\n\n", messages.Select(m => m.Text)), messages[0].Source);
+
     // the holder of a session: it is up, writes its own fields, runs the first message and closes
     private long? SpawnHolder(IReadOnlyList<string> cmd, string cwd)
     {
         var sid = cmd[^1];
+        Spawning?.Invoke(sid);
+        if (FailSpawn)
+        {
+            return null;
+        }
+
         var record = HostedSessions.Read(sid, Seams.Home)!;
         var launch = record["launch"] as JsonObject;
-        var prompt = Py.AsString(record["pending_prompt"]);
+        var prompt = Joined(HolderStart.Pending(record)).Text;
         Turns.Add(new JsonObject
         {
             ["sid"] = sid,
@@ -217,17 +261,19 @@ public sealed class FakeAgentCli
         });
         var pid = _nextPid++;
         Live.Add(pid);
-        HostedSessions.Update(sid, r =>
-        {
-            r["pid"] = pid;
-            r["holder"] = new JsonObject { ["pid"] = pid, ["channel"] = "fake-" + sid, ["protocol"] = 1, ["exe"] = cmd[0], ["token"] = "t" };
-        }, Seams.Home);
-        if (prompt is null || !RunTurns)
+        if (Opening)
         {
             return pid;
         }
 
-        if (HolderTurn(sid, prompt, Py.AsString(record["pending_source"]) ?? "queue") && !KeepHolder)
+        var message = Publish(sid, pid);
+        if (message.Text is null || !RunTurns)
+        {
+            _accepted[sid] = message;
+            return pid;
+        }
+
+        if (HolderTurn(sid, message.Text, message.Source) && !KeepHolder)
         {
             CloseHolder(sid, pid);
         }
@@ -326,8 +372,6 @@ public sealed class FakeAgentCli
             _asking[sid] = turn;
             HostedSessions.Update(sid, r =>
             {
-                r["pending_prompt"] = null;
-                r["pending_source"] = null;
                 r["status"] = HostedSessions.Waiting;
                 r["thread_id"] ??= "ses_" + sid;
             }, Seams.Home);
@@ -392,8 +436,6 @@ public sealed class FakeAgentCli
         var at = Time.Iso();
         HostedSessions.Update(sid, r =>
         {
-            r["pending_prompt"] = null;
-            r["pending_source"] = null;
             r["status"] = FailTurn ? HostedSessions.Failed : HostedSessions.Idle;
             r["error"] = FailTurn ? "model refused" : null;
             r["thread_id"] ??= "ses_" + sid;

@@ -235,6 +235,51 @@ public sealed class ReviewerTests : RussianTests
         Assert.Equal([HostedSessions.JobDir(first, _p.Home)], Directory.GetDirectories(jobs, "*.job"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NextRoundDropsTheUnsentMessagesAndAStartOfTheLastOne(bool starting)
+    {
+        var fake = Fake();
+        Hosted(fake, 1, "m/x", "full brief");
+        var first = Py.Str(fake.Turns[0]["sid"]);
+        fake.Live.Add(4321);
+        HostedSessions.Update(first, r =>
+        {
+            HolderStart.SetPending(r, [new PendingMessage("old", "of the last round", "queue")]);
+            if (starting)
+            {
+                HolderStart.Claim(r, "old-start");
+                r["starting"]!["pid"] = 4321;
+                r["pid"] = 4321;
+            }
+        }, _p.Home);
+
+        Hosted(fake, 2, "m/y", "full brief", (first, "what changed"));
+
+        Assert.Equal((2, first), (fake.Turns.Count, Py.Str(fake.Turns[1]["sid"])));
+        Assert.DoesNotContain("of the last round", Py.Str(fake.Turns[1]["prompt"]), StringComparison.Ordinal);
+        Assert.Equal("m/y", Py.Str(fake.Turns[1]["launch"]!["model"]));
+        Assert.Equal(starting, fake.Killed.Contains(4321));
+    }
+
+    [Fact]
+    public void BusyRecordOfTheLastRoundGivesANewSessionWithTheFullBrief()
+    {
+        var fake = Fake();
+        Hosted(fake, 1, "m/x", "full brief");
+        var first = Py.Str(fake.Turns[0]["sid"]);
+        var gate = new FileLock(HostedSessions.RecordPath(first, _p.Home) + ".lock");
+        Assert.True(gate.Acquire());
+
+        var data = Hosted(fake, 2, "m/x", "full brief", (first, "what changed"));
+
+        gate.Release();
+        Assert.Equal("ок", Py.Str(data["summary"]));
+        Assert.NotEqual(first, Py.Str(fake.Turns[1]["sid"]));
+        Assert.EndsWith("full brief", Py.Str(fake.Turns[1]["prompt"]), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void FilesOfTheReviewerOutliveTheRoundAndFollowTheNextOne()
     {

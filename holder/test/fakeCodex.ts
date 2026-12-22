@@ -11,7 +11,8 @@ type Handler = (params: Obj) => unknown;
 
 /**
  * A fake `codex app-server` on the other end of the holder's JSON-RPC connection: records each message of the holder,
- * answers requests from a table (a thrown error is a JSON-RPC error) and sends notifications and requests of its own.
+ * answers requests from a table (a thrown error is a JSON-RPC error, a promise answers when it resolves) and sends
+ * notifications and requests of its own.
  */
 export class FakeAppServer {
   /** The holder's requests and notifications, in order. */
@@ -73,12 +74,18 @@ export class FakeAppServer {
       return;
     }
     const handler = this.routes.get(message.method);
+    const refuse = (e: unknown) =>
+      this.toHolder(JSON.stringify({ id, error: { code: -32600, message: e instanceof Error ? e.message : String(e) } }));
     queueMicrotask(() => {
       try {
         const result = handler ? handler(params) : {};
+        if (result instanceof Promise) {
+          result.then((late) => this.toHolder(JSON.stringify({ id, result: late })), refuse);
+          return;
+        }
         this.toHolder(JSON.stringify({ id, result }));
       } catch (e) {
-        this.toHolder(JSON.stringify({ id, error: { code: -32600, message: e instanceof Error ? e.message : String(e) } }));
+        refuse(e);
       }
     });
   }

@@ -79,7 +79,7 @@ public sealed class OtherCliSessionsTests : IDisposable
         var record = HostedSessions.Read(sid!)!;
         Assert.Equal((HostedSessions.Idle, $"ses_{sid}"), (Py.AsString(record["status"]), Py.AsString(record["thread_id"])));
         Assert.Equal((HolderCli.Runner, HolderEvents.Format), (Py.AsString(record["runner"]), Py.AsString(record["format"])));
-        Assert.Null(record["pending_prompt"]);
+        Assert.Empty(HolderStart.Pending(record));
         Assert.Equal("done", HostedSessions.LastWords(sid!));
         Assert.Contains("$ git status", HostedSessions.Shown(sid!));
         Assert.Contains("> do it", HostedSessions.Shown(sid!));

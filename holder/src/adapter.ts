@@ -30,6 +30,8 @@ export interface Sink {
   reconnecting(error: string): void;
   /** The number of the current turn of the log (ids of parts that must not collide across turns use it). */
   readonly turn: number;
+  /** Whether the log of the session, with the turns of earlier holders, already has an event with this id. */
+  logged(id: string): boolean;
   /** State of the adapter to keep across holder restarts; merged into `adapter_state` of the record. */
   state(patch: Record<string, unknown>): void;
   /** A message that `send` queued went to the agent now: it is logged and starts a turn. */
@@ -83,11 +85,44 @@ export interface Server {
 /** Makes the adapter of a launch for its started server; `state` is `adapter_state` of the record. */
 export type AdapterFactory = (launch: Launch, server: Server, state: Record<string, unknown>) => Adapter;
 
-/** A JSON client of the agent's server with basic auth. */
+/** How long the server of codex or opencode may take to answer a request, in ms. */
+export interface RequestTimeouts {
+  /** codex `initialize`. */
+  handshake: number;
+  /** Creating, reading or setting up a session. */
+  open: number;
+  /** Taking a user message. */
+  accept: number;
+  /** Any other short request, and the headers of the event stream. */
+  call: number;
+  /** A whole compaction of opencode. */
+  compact: number;
+}
+
+export const DefaultRequestTimeouts: RequestTimeouts = {
+  handshake: 60_000,
+  open: 180_000,
+  accept: 60_000,
+  call: 60_000,
+  compact: 10 * 60_000,
+};
+
+/** A server that did not answer a request in time; it may still act on it. */
+export class NoAnswer extends Error {
+  constructor(what: string, ms: number) {
+    super(`${what}: no answer in ${ms / 1000} s`);
+  }
+}
+
+// the runtime has a limit of its own for a silent connection, shorter than a compaction or a quiet event stream
+const NoRuntimeLimit = { timeout: false } as RequestInit;
+
+/** A JSON client of the agent's server with basic auth; `limitMs` is the time for an answer. */
 export class Http {
   constructor(
     readonly base: string,
     readonly password: string | null,
+    readonly limitMs = DefaultRequestTimeouts.call,
     readonly user = "opencode",
   ) {}
 
@@ -99,13 +134,23 @@ export class Http {
     return h;
   }
 
-  async call(method: string, path: string, body?: unknown): Promise<unknown> {
-    const res = await fetch(this.base + path, {
-      method,
-      headers: this.headers(body === undefined ? {} : { "content-type": "application/json" }),
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    const text = await res.text();
+  /** Rejects with `NoAnswer` when the whole answer is not there in `ms`. */
+  async call(method: string, path: string, body?: unknown, ms = this.limitMs): Promise<unknown> {
+    const late = AbortSignal.timeout(ms);
+    let res: Response;
+    let text: string;
+    try {
+      res = await fetch(this.base + path, {
+        ...NoRuntimeLimit,
+        method,
+        headers: this.headers(body === undefined ? {} : { "content-type": "application/json" }),
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: late,
+      });
+      text = await res.text();
+    } catch (e) {
+      throw late.aborted ? new NoAnswer(`${method} ${path}`, ms) : e;
+    }
     if (!res.ok) {
       throw new Error(`${method} ${path}: HTTP ${res.status} ${text.slice(0, 300)}`);
     }
@@ -121,10 +166,24 @@ export class Http {
 
   /**
    * Reads a server-sent event stream until it ends or `signal` aborts; calls `onData` with each event's data.
-   * Resolves when the stream ends; rejects on a connection error.
+   * Resolves when the stream ends; rejects on a connection error. Only the headers have a time limit: an open stream
+   * may be silent for as long as the agent has nothing to say.
    */
   async stream(path: string, onOpen: () => void, onData: (data: string) => void, signal: AbortSignal): Promise<void> {
-    const res = await fetch(this.base + path, { headers: this.headers({ accept: "text/event-stream" }), signal });
+    const late = new AbortController();
+    const timer = setTimeout(() => late.abort(), this.limitMs);
+    let res: Response;
+    try {
+      res = await fetch(this.base + path, {
+        ...NoRuntimeLimit,
+        headers: this.headers({ accept: "text/event-stream" }),
+        signal: AbortSignal.any([signal, late.signal]),
+      });
+    } catch (e) {
+      throw late.signal.aborted ? new NoAnswer(`GET ${path}`, this.limitMs) : e;
+    } finally {
+      clearTimeout(timer);
+    }
     if (!res.ok || !res.body) {
       throw new Error(`GET ${path}: HTTP ${res.status}`);
     }
