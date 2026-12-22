@@ -337,6 +337,35 @@ public sealed class AgentCliSessionsTests : IDisposable
         Assert.Equal("and more", Py.Str(agy.Channel[^1]["text"]));
     }
 
+    [Fact]
+    public void A_holder_that_closed_before_its_first_message_leaves_the_rules_to_the_next_holder()
+    {
+        var agy = new FakeAgentCli(CliCatalog.Antigravity, _root) { RunTurns = false, KeepHolder = true };
+        var (sid, _) = agy.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" });
+        var cli = (HolderCli)agy.Cli;
+        void Close()
+        {
+            agy.Live.Clear();
+            HostedSessions.Update(sid!, r => r["holder"] = null);
+        }
+
+        Close();
+        cli.Continue(sid!);
+        HostedSessions.Update(sid!, r => r["thread_id"] = "conv-new"); // from init, before any message
+        Close();
+        cli.Continue(sid!); // opened and closed again without a message
+        Close();
+
+        Assert.Equal((sid, string.Empty), cli.Send(sid!, "from the panel", "panel"));
+        var first = Py.Str(agy.Turns[^1]["prompt"]);
+        Assert.StartsWith("<aiflow-instructions>", first);
+        Assert.EndsWith("from the panel", first);
+
+        Close();
+        Assert.Equal((sid, string.Empty), cli.Send(sid!, "and more", "panel"));
+        Assert.Equal("and more", Py.Str(agy.Turns[^1]["prompt"]));
+    }
+
     // a session of agent-host: no format in the record, the log has the lines of agy -p
     private string OlderAgySession()
     {
