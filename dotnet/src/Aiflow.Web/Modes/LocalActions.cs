@@ -13,7 +13,7 @@ public delegate (int Status, JsonObject Body) ActionHandler(Store? store, JsonOb
 /// <summary>
 /// The actions of the local panel (origin <see cref="Panel"/>): the project is found and checked as
 /// <see cref="ActionRegistry"/> says, then the handler of the action runs. An action of the registry without a handler
-/// answers 501.
+/// answers like an unknown one.
 /// <paramref name="handled"/>: the service panel is told (project key, task id) when an action of
 /// <see cref="HandlesTask"/> succeeded: the user took up the task, its desktop notifications are no longer needed.
 /// </summary>
@@ -32,10 +32,10 @@ public sealed class LocalActions(IReadOnlyDictionary<string, ActionHandler> hand
     /// <summary>
     /// The status and the JSON answer of the action in <paramref name="body"/>. An <paramref name="origin"/>
     /// other than <see cref="Panel"/> (<c>remote:&lt;user&gt;</c>, a command through the server) gets fixed, untranslated
-    /// codes: <c>bad_command</c> (400) for a body that is not an object, an unknown action or an <c>id</c> that is not one
-    /// name (<see cref="TaskStates.IsTaskFolder"/>), <c>local_only</c> (403) for an action of this machine only,
-    /// <c>unknown_project</c> (404) when the project is not named, not initialized or closed to the server
-    /// (<c>"remote": false</c>), also for an action that needs no project.
+    /// codes: <c>bad_command</c> (400) for a body that is not an object, an unknown action, an action without a handler or
+    /// an <c>id</c> that is not one name (<see cref="TaskStates.IsTaskFolder"/>), <c>local_only</c> (403) for an action of
+    /// this machine only, <c>unknown_project</c> (404) when the project is not named, not initialized or closed to the
+    /// server (<c>"remote": false</c>), also for an action that needs no project.
     /// </summary>
     public (int Status, JsonObject Body) Run(JsonNode? body, string origin = Panel)
     {
@@ -99,15 +99,9 @@ public sealed class LocalActions(IReadOnlyDictionary<string, ActionHandler> hand
                 }
             }
 
-            if (entry is null)
+            if (entry is null || !handlers.TryGetValue(entry.Name, out var handler))
             {
-                return Unknown();
-            }
-
-            if (!handlers.TryGetValue(entry.Name, out var handler))
-            {
-                return Error(501, Lang.L(
-                    $"действие «{entry.Name}» ещё не перенесено в .NET", $"action \"{entry.Name}\" is not ported to .NET yet"));
+                return remote ? Error(400, "bad_command") : Unknown();
             }
 
             var reply = handler(store, request, origin);
