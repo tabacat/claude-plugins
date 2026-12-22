@@ -2,21 +2,22 @@ using System.Text;
 
 namespace Aiflow.Hooks;
 
-/// <summary>A line of the shell that the lexer cannot split: Python's <c>ValueError</c> of <c>shlex</c>.</summary>
+/// <summary>A line of the shell that the lexer cannot split: an unclosed quote or an escape at the end.</summary>
 public sealed class ShellSyntaxError(string message) : Exception(message);
 
 /// <summary>
-/// <c>shlex.shlex(text, posix=True, punctuation_chars=…)</c> with <c>whitespace_split = True</c> and
-/// <c>commenters = ""</c>, as both hooks set it: words, quotes and escapes as in POSIX mode, runs of punctuation
-/// characters as their own tokens, <c>#</c> an ordinary character. An unclosed quote or an escape at the end throws
-/// <see cref="ShellSyntaxError"/> ("No closing quotation", "No escaped character").
+/// Splits a shell line into tokens: words between white space, and runs of punctuation characters as their own tokens.
+/// Quotes and escapes are those of a POSIX shell: the quotes are dropped, a backslash takes the next character as it
+/// is, in double quotes only before a double quote or a backslash, in single quotes never. <c>#</c> is an ordinary
+/// character. An unclosed quote or an escape at the end throws <see cref="ShellSyntaxError"/> ("No closing quotation",
+/// "No escaped character").
 /// </summary>
 public static class ShellLexer
 {
-    /// <summary><c>punctuation_chars=True</c>: the search guard.</summary>
+    /// <summary>The punctuation characters of the search guard.</summary>
     public const string AllPunctuation = "();<>|&";
 
-    /// <summary><c>punctuation_chars=";&amp;|()"</c>: the write fence (<c>&gt;</c> and <c>&lt;</c> stay in words).</summary>
+    /// <summary>The punctuation characters of the write fence (<c>&gt;</c> and <c>&lt;</c> stay in words).</summary>
     public const string FencePunctuation = ";&|()";
 
     private const string Whitespace = " \t\r\n";
@@ -31,7 +32,7 @@ public static class ShellLexer
         var state = ' ';
         var ended = false;
 
-        // read_token of shlex; the state '\0' is Python's None (past the end of the input)
+        // the state '\0' is past the end of the input
         char Next() => pushback.Count > 0 ? pushback.Pop() : text[pos++];
 
         while (!ended)
@@ -185,7 +186,7 @@ public static class ShellLexer
                 }
             }
 
-            // posix: an empty token that was not quoted is the end of the input
+            // an empty token that was not quoted is the end of the input
             if (token.Length == 0 && !quoted)
             {
                 ended = true;

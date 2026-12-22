@@ -5,7 +5,7 @@ using static Aiflow.Core.Lang;
 
 namespace Aiflow.Commands;
 
-/// <summary><c>aiflow model</c>: the planner and worker model, effort and context window of a task (<c>set_models</c>, <c>cmd_model</c>).</summary>
+/// <summary><c>aiflow model</c>: the planner and worker model, effort and context window of a task.</summary>
 public static class ModelCommand
 {
     public static int Run(CliContext c)
@@ -38,7 +38,7 @@ public static class ModelCommand
     }
 
     /// <summary>
-    /// <c>set_models</c>: sets the model, effort and context window of the planner and worker of a task (<c>default</c>: back to the
+    /// Sets the model, effort and context window of the planner and worker of a task (<c>default</c>: back to the
     /// project settings). Works for the sessions that are not started yet. Returns the settings and the warnings.
     /// </summary>
     public static (JsonObject Settings, List<string> Notes) SetModels(Store store, string tid,

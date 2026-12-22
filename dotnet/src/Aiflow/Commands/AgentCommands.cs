@@ -10,11 +10,11 @@ namespace Aiflow.Commands;
 
 /// <summary>
 /// The short commands of the sessions: <c>report</c>, <c>status</c>, <c>stats</c>, <c>after</c>, <c>approve</c>,
-/// <c>reply</c> (<c>cmd_*</c> of <c>aiflow.py</c>).
+/// <c>reply</c>.
 /// </summary>
 public static class AgentCommands
 {
-    /// <summary><c>cmd_report</c>: writes the report; pokes the service when it runs the passes.</summary>
+    /// <summary>Writes the report; pokes the service when it runs the passes.</summary>
     public static int Report(CliContext c)
     {
         var a = c.Args;
@@ -32,7 +32,7 @@ public static class AgentCommands
         return 0;
     }
 
-    /// <summary><c>cmd_status</c>: the state of the queue as text or JSON; <c>--project</c>: another project of the service.</summary>
+    /// <summary>The state of the queue as text or JSON; <c>--project</c>: another project of the service.</summary>
     public static int Status(CliContext c)
     {
         var root = c.Root;
@@ -90,7 +90,7 @@ public static class AgentCommands
         return 0;
     }
 
-    /// <summary><c>cmd_stats</c>: the statistics of the tasks created in the last <c>--days</c>.</summary>
+    /// <summary>The statistics of the tasks created in the last <c>--days</c>.</summary>
     public static int Stats(CliContext c)
     {
         var store = c.Store(c.Root);
@@ -112,7 +112,7 @@ public static class AgentCommands
         return 0;
     }
 
-    /// <summary><c>cmd_after</c>: a task waits for another (or no longer waits).</summary>
+    /// <summary>A task waits for another (or no longer waits).</summary>
     public static int After(CliContext c)
     {
         var id = c.Args.Str("id")!;
@@ -133,7 +133,7 @@ public static class AgentCommands
         return 0;
     }
 
-    /// <summary><c>cmd_approve</c>: approves the plan of a task (label plan-approved).</summary>
+    /// <summary>Approves the plan of a task (label plan-approved).</summary>
     public static int Approve(CliContext c)
     {
         var id = c.Args.Str("id")!;
@@ -145,8 +145,8 @@ public static class AgentCommands
     }
 
     /// <summary>
-    /// <c>cmd_reply</c>: a reply in a review thread of a PR, from the current folder. The marker on its first line shows
-    /// that the worker answered the thread.
+    /// A reply in a review thread of a PR, from the current folder. The marker on its first line shows that the worker
+    /// answered the thread.
     /// </summary>
     public static int Reply(CliContext c)
     {

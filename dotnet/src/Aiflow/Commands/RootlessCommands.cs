@@ -10,19 +10,19 @@ namespace Aiflow.Commands;
 /// <summary>One run of a command that works outside a git repository: <see cref="Root"/> is null there.</summary>
 public sealed record RootlessContext(ParsedArgs Args, string? Root, Stream Stdin, TextWriter Stdout, TextWriter Stderr, CliSeams Seams)
 {
-    /// <summary><c>print</c>: one line with <c>\n</c>.</summary>
+    /// <summary>Writes one line to stdout, ended with <c>\n</c> on every system.</summary>
     public void Print(string line) => Stdout.Write(line + "\n");
 
     /// <summary>The context of a command in the project <paramref name="root"/>.</summary>
     public CliContext In(string root) => new(Args, root, Stdin, Stdout, Stderr, Seams);
 }
 
-/// <summary><c>aiflow notify</c> and <c>aiflow statusline</c> (<c>cmd_notify</c>, <c>cmd_statusline</c>).</summary>
+/// <summary><c>aiflow notify</c> and <c>aiflow statusline</c>.</summary>
 public static class RootlessCommands
 {
     /// <summary>
-    /// <c>cmd_notify</c>: the event goes to the service (<c>POST /api/notify</c>: it wakes the session at once); without
-    /// an answer of the service it is delivered here, and a pass runs when the monitor of the project does not.
+    /// The event goes to the service (<c>POST /api/notify</c>: it wakes the session at once); without an answer of the
+    /// service it is delivered here, and a pass runs when the monitor of the project does not.
     /// </summary>
     public static int Notify(RootlessContext c)
     {
@@ -99,7 +99,7 @@ public static class RootlessCommands
         return 0;
     }
 
-    /// <summary><c>cmd_statusline</c>: one line for the status line; nothing outside a set-up repository.</summary>
+    /// <summary>One line for the status line; nothing outside a set-up repository.</summary>
     public static int Statusline(RootlessContext c)
     {
         if (c.Root is null)

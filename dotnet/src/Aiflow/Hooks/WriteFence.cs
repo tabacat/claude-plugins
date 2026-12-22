@@ -4,17 +4,17 @@ using System.Text.RegularExpressions;
 namespace Aiflow.Hooks;
 
 /// <summary>
-/// <c>write_fence.py</c>: the write fence of the <c>aiflow-guard</c> hook (PreToolUse). A task session and its
-/// subagents write only inside their worktree and the temporary folders. Checked: the file of Write, Edit, MultiEdit,
-/// NotebookEdit; the paths a Bash line writes to (redirections, the arguments of rm, mv, cp, mkdir, touch, tee, …,
-/// <c>dd of=</c>, <c>sed -i</c>; a <c>cd</c> moves the base of relative paths) and those a PowerShell line writes to
-/// (redirections, the same commands and the cmdlets that write files). Allowed: the worktree, <c>TEMP</c>,
-/// <c>TMP</c>, <c>TMPDIR</c>, <c>CLAUDE_JOB_DIR</c>, the system temp folder, <c>jobs</c>, <c>plans</c>, <c>projects</c>
-/// of the Claude folder, <c>/dev/null</c>. A path of a variable or a pattern, and what cannot be parsed, passes.
+/// The write fence of the <c>aiflow hook search-guard</c> hook (PreToolUse). A task session and its subagents write
+/// only inside their worktree and the temporary folders. Checked: the file of Write, Edit, MultiEdit, NotebookEdit; the
+/// paths a Bash line writes to (redirections, the arguments of rm, mv, cp, mkdir, touch, tee, …, <c>dd of=</c>,
+/// <c>sed -i</c>; a <c>cd</c> moves the base of relative paths) and those a PowerShell line writes to (redirections,
+/// the same commands and the cmdlets that write files). Allowed: the worktree, <c>TEMP</c>, <c>TMP</c>,
+/// <c>TMPDIR</c>, <c>CLAUDE_JOB_DIR</c>, the system temp folder, <c>jobs</c>, <c>plans</c>, <c>projects</c> of the
+/// Claude folder, <c>/dev/null</c>. A path of a variable or a pattern, and what cannot be parsed, passes.
 /// </summary>
 public static partial class WriteFence
 {
-    /// <summary><c>WRITE_TOOLS</c>: the write tools and the key of their path.</summary>
+    /// <summary>The write tools and the key of their path.</summary>
     public static readonly IReadOnlyDictionary<string, string> WriteTools = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["Write"] = "file_path",
@@ -23,7 +23,7 @@ public static partial class WriteFence
         ["NotebookEdit"] = "notebook_path",
     };
 
-    /// <summary><c>TEMP_VARS</c>.</summary>
+    /// <summary>The environment variables that name a temporary folder.</summary>
     public static readonly string[] TempVars = ["CLAUDE_JOB_DIR", "TMPDIR", "TEMP", "TMP"];
 
     // commands whose every path argument is a place of writing
@@ -50,15 +50,12 @@ public static partial class WriteFence
         "-asbytestream", "-nooverwrite", "-container",
     };
 
-    /// <summary>
-    /// <c>tempfile.gettempdir()</c>: the system temp folder, without the final separator. Tests replace it, as the
-    /// Python tests patch <c>tempfile.gettempdir</c>.
-    /// </summary>
+    /// <summary>The system temp folder, without the final separator. Tests replace it.</summary>
     public static Func<string> TempDir { get; set; } = () => Path.TrimEndingDirectorySeparator(Path.GetTempPath());
 
     /// <summary>
-    /// <c>allowed_roots</c>: the normalized folders a session may write in. <paramref name="extra"/>: the attached
-    /// folders of the project with write access (<c>write_roots</c> of the guard file).
+    /// The normalized folders a session may write in. <paramref name="extra"/>: the attached folders of the project
+    /// with write access (<c>write_roots</c> of the guard file).
     /// </summary>
     public static List<string> AllowedRoots(string root, IEnumerable<string>? extra = null)
     {
@@ -82,8 +79,8 @@ public static partial class WriteFence
     }
 
     /// <summary>
-    /// <c>resolve</c>: the path of an argument made absolute; null when it cannot be known (a variable, a substitution,
-    /// a pattern), or is <c>-</c> or a device.
+    /// The path of an argument made absolute; null when it cannot be known (a variable, a substitution, a pattern), or
+    /// is <c>-</c> or a device.
     /// </summary>
     public static string? Resolve(string raw, string baseDir)
     {
@@ -115,7 +112,7 @@ public static partial class WriteFence
         return Path.IsPathRooted(raw) ? raw : HookIO.Join(baseDir, raw);
     }
 
-    /// <summary><c>bash_targets</c>: the absolute paths a shell line writes to.</summary>
+    /// <summary>The absolute paths a shell line writes to.</summary>
     public static List<string> BashTargets(string command, string cwd, bool powershell = false)
     {
         if (powershell)
@@ -283,7 +280,7 @@ public static partial class WriteFence
         return output;
     }
 
-    /// <summary><c>offending</c>: a path outside the allowed places that the call writes to; null when all is well.</summary>
+    /// <summary>A path outside the allowed places that the call writes to; null when all is well.</summary>
     public static string? Offending(string tool, JsonObject toolInput, string root, string cwd, IEnumerable<string>? extra = null)
     {
         var roots = AllowedRoots(root, extra);
@@ -307,7 +304,7 @@ public static partial class WriteFence
         return null;
     }
 
-    /// <summary><c>reason</c>: the text of the refusal.</summary>
+    /// <summary>The text of the refusal.</summary>
     public static string Reason(string path, string root) =>
         $"aiflow: a task session writes only inside its working copy, and `{HookIO.NormPath(path)}` is outside it. Write inside "
         + $"{root}. A temporary file (a PR body, a log, a scratch script) goes to $CLAUDE_JOB_DIR/tmp or the "
@@ -315,8 +312,8 @@ public static partial class WriteFence
         + "not /tmp or a path climbing out with `..`.";
 
     /// <summary>
-    /// <c>_split</c>: the commands of a line (heredoc bodies dropped, newlines as <c>;</c>), each parenthesis as a
-    /// command of its own; empty when it cannot be parsed.
+    /// The commands of a line (heredoc bodies dropped, newlines as <c>;</c>), each parenthesis as a command of its own;
+    /// empty when it cannot be parsed.
     /// </summary>
     internal static List<List<string>> SplitCommands(string line)
     {
@@ -400,10 +397,10 @@ public static partial class WriteFence
         return [.. written.OfType<string>().SelectMany(p => p.Split(',', StringSplitOptions.RemoveEmptyEntries))];
     }
 
-    /// <summary><c>Path.home()</c>.</summary>
+    /// <summary>The home folder of the user.</summary>
     internal static string Home() => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
-    /// <summary><c>os.path.normcase(os.path.normpath(os.path.abspath(p)))</c>.</summary>
+    /// <summary>The full path in one form, to compare paths: normalized, on Windows in lower case.</summary>
     private static string Norm(string p)
     {
         var full = HookIO.NormPath(Path.GetFullPath(p));
@@ -418,8 +415,8 @@ public static partial class WriteFence
     }
 
     /// <summary>
-    /// <c>_msys</c>: <c>/c/Users/…</c> of Git Bash is <c>C:/Users/…</c>, <c>/tmp</c> is the temp folder. Windows only: in
-    /// Linux and macOS <c>/tmp</c> is a real path.
+    /// Turns a path of Git Bash into one of Windows: <c>/c/Users/…</c> is <c>C:/Users/…</c>, <c>/tmp</c> is the temp
+    /// folder. Windows only: in Linux and macOS <c>/tmp</c> is a real path.
     /// </summary>
     private static string Msys(string p)
     {

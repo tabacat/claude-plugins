@@ -5,7 +5,7 @@ using Aiflow.Queue.Dispatch;
 namespace Aiflow.Commands;
 
 /// <summary>
-/// <c>cmd_serve</c> of <c>aiflow_serve.py</c>: a long-running process of a task (a dev server) that the service keeps.
+/// <c>aiflow serve</c>: a long-running process of a task (a dev server) that the service keeps.
 /// <c>--stop</c> and <c>--list</c> work for any task; a finished task starts nothing.
 /// </summary>
 public static class ServeCommand

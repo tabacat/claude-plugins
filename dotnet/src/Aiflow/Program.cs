@@ -25,7 +25,7 @@ public static class Program
             return 0; // Velopack exits after a hook; an argument it does not handle is not a command either
         }
 
-        // As Python (`reconfigure(encoding="utf-8")`): a pipe gets UTF-8 whatever the console code page is.
+        // A pipe gets UTF-8 whatever the console code page is.
         var stdout = Console.IsOutputRedirected ? Utf8(Console.OpenStandardOutput()) : Console.Out;
         var stderr = Console.IsErrorRedirected ? Utf8(Console.OpenStandardError()) : Console.Error;
         try
