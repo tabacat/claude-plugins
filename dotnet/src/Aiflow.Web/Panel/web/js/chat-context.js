@@ -1,7 +1,7 @@
 // The context of a holder session: the button in the chat footer and the window «Контекст» it opens. The data are the
 // events `usage` and `context` of aiflow-events/1 and the compaction threshold in the session status. Only what the CLI
 // reports is shown. The percentage is counted against the threshold, because the session compacts at it.
-import { T, esc } from "./core.js";
+import { T, esc, finite } from "./core.js";
 
 const OPTIONS = [200000, 300000, 500000];
 const OPENCODE_OPTIONS = [100000, 150000, 200000];
@@ -40,7 +40,8 @@ const colour = (key) => (CATEGORY[key] && CATEGORY[key][0]) || "other";
 const label = (key) => CATEGORY[key] ? CATEGORY[key][1]() : key.replace(/^opencode:/, "");
 
 const short = (n) => n.toFixed(1).replace(/\.0$/, "");
-export const kTok = (n) => n >= 999950 ? short(n / 1e6) + "M" : n >= 1000 ? short(n / 1000) + "K" : String(n);
+const kText = (n) => n >= 999950 ? short(n / 1e6) + "M" : n >= 1000 ? short(n / 1000) + "K" : String(n);
+export const kTok = (n) => kText(finite(n));  // только текст числа: идёт в разметку без esc
 export const contextState = () => ({ open: false, groups: new Set(), want: null });
 
 // Сколько занято, от чего считать и что CLI рассказал о составе. null — ни одного usage ещё не было. События берутся по
@@ -90,7 +91,7 @@ function thresholdHtml(ch, i, ended) {
   const off = ended ? " disabled" : ch.ctx.want ? ` aria-disabled="true"` : "";  // пока порог сохраняется, фокус не теряется
   const from = s.window_setting ? T(`из настроек проекта (${s.window_setting}, ${kTok(def)})`, `from the project settings (${s.window_setting}, ${kTok(def)})`) : kTok(def);
   return `<div class="cxth"><span>${title}</span><span class="cxopts" role="radiogroup" aria-label="${title}">`
-    + list.map(v => `<button type="button" role="radio" aria-checked="${v === now}" data-cxpick="${v}"${off}>${kTok(v)}</button>`).join("") + `</span></div>`
+    + list.map(v => `<button type="button" role="radio" aria-checked="${v === now}" data-cxpick="${esc(v)}"${off}>${kTok(v)}</button>`).join("") + `</span></div>`
     + `<div class="cxnote">${T("Меньше — дешевле ход: старые сообщения сжимаются в сводку раньше.", "Lower means a cheaper turn: old messages are compacted into a summary earlier.")}`
     + (def ? " " + esc(T(`По умолчанию — ${from}; здесь — только для этой сессии.`, `The default is ${from}; this one is for this session only.`)) : "")
     + (i.own && i.own < now ? " " + esc(T(`CLI сжимает контекст сам раньше: на ${kTok(i.own)}.`, `The CLI compacts by itself earlier: at ${kTok(i.own)}.`)) : "") + `</div>`;
@@ -102,7 +103,7 @@ const row = (cls, name, tokens, base, gap) => `<div class="cxrow${gap ? " gap" :
 function groupsHtml(ch, snap) {
   const g = (snap && snap.groups) || {};
   const tools = (n) => T(`${n} ${plural(n, "инструмент", "инструмента", "инструментов")}`, `${n} ${n === 1 ? "tool" : "tools"}`);
-  const total = (list) => list.reduce((n, x) => n + (x.tools || 0), 0);
+  const total = (list) => list.reduce((n, x) => n + finite(x.tools), 0);
   const item = (name, meta, mono) => `<div class="cxitem"><span class="cxname${mono ? " mono" : ""}">${esc(name)}</span><span class="cxmeta">${esc(meta)}</span></div>`;
   const named = (key) => (x) => item(x[key], kTok(x.tokens), true);
   const all = [
@@ -167,7 +168,7 @@ export function paintContext(ch, ended) {
   box.dataset.html = html;
   box.hidden = !html;
   box.scrollTop = top;
-  const back = key && box.querySelector(`[data-${key}="${value}"]`);
+  const back = key && box.querySelector(`[data-${key}="${CSS.escape(value)}"]`);
   if (back) (back.disabled ? box : back).focus({ preventScroll: true });
 }
 

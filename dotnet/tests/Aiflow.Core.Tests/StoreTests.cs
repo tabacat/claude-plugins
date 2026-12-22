@@ -30,6 +30,50 @@ public sealed class StoreTests : IDisposable
         Assert.Equal("off", (string)file["base_fix"]!);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData(".")]
+    [InlineData("..")]
+    [InlineData("../other")]
+    [InlineData("a/b")]
+    [InlineData("a\\b")]
+    [InlineData("c:a")]
+    [InlineData("a\nb")]
+    [InlineData("a\0b")]
+    public void ATaskIdThatIsNotOneNameHasNoTaskAndNoPath(string id)
+    {
+        // files that are not in a task folder
+        PyJson.Write(Path.Combine(_p.Store.Runs, "task.json"), new JsonObject { ["id"] = "x" });
+        PyJson.Write(Path.Combine(_p.Root, "task.json"), new JsonObject { ["id"] = "x" });
+        PyJson.Write(Path.Combine(_p.Store.Runs, "a", "b", "report.json"), new JsonObject { ["id"] = "x" });
+
+        Assert.Null(_p.Store.Task(id));
+        Assert.Null(_p.Store.Report(id));
+        Assert.Null(_p.Store.Review(id));
+        Assert.Throws<AiflowError>(() => _p.Store.TaskPath(id));
+        Assert.Throws<AiflowError>(() => _p.Store.NotesPath(id));
+        Assert.Throws<AiflowError>(() => _p.Store.PlanReviewPath(id));
+        Assert.Throws<AiflowError>(() => _p.Store.ApprovedPath(id));
+        Assert.Throws<AiflowError>(() => _p.Store.SaveTask(new JsonObject { ["id"] = id }));
+        Assert.Throws<AiflowError>(() => _p.Store.Log(id, []));
+    }
+
+    [Theory]
+    [InlineData("add-a-theme")]
+    [InlineData("Old_task.v2")]
+    [InlineData("a..b")]
+    [InlineData("задача 1")]
+    [InlineData("a-task-with-a-name-that-is-longer-than-the-forty-eight-characters-of-today")]
+    public void AnOlderTaskIdStaysReadable(string id)
+    {
+        _p.Store.SaveTask(new JsonObject { ["id"] = id, ["title"] = "t" });
+        _p.Store.Log(id, new JsonObject { ["k"] = 1 });
+
+        Assert.Equal("t", (string)_p.Store.Task(id)!["title"]!);
+        Assert.Equal(id, (string)Assert.Single(_p.Store.Tasks())["id"]!);
+        Assert.StartsWith(Path.Combine(_p.Store.Runs, id), _p.Store.NotesPath(id), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void SetConfigRefusesAMissingConfig()
     {

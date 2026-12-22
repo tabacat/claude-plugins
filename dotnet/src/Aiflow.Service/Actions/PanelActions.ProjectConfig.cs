@@ -17,7 +17,7 @@ public sealed partial class PanelActions
     /// <summary>
     /// <c>get_project_config</c> <c>{refresh}</c> → <c>{file, mode, sections, options: [{key, value, default, is_set}],
     /// models: {opencode, opencode_error, tools}}</c>; <c>default</c> is built-in ← the service file. The aiflow server does
-    /// not get the commands that run on this machine. <c>tools</c> comes from the last detection only, never a probe:
+    /// not get the options that only this machine changes (<see cref="ProjectOption.LocalOnly"/>). <c>tools</c> comes from the last detection only, never a probe:
     /// empty when it is cold, and the window asks <c>get_tools</c>.
     /// </summary>
     private (int, JsonObject) GetProjectConfig(Store store, JsonObject body, string origin)

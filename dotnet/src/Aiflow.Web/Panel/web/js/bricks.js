@@ -72,11 +72,11 @@ function ssRounds(p, t, opened, lead) {
   const rounds = ((t.session_steps || {}).rounds) || [];
   if (!rounds.length && !lead) return "";
   return `<div class="rnds" role="group" aria-label="${T("Раунды ревью", "Review rounds")}">` + lead + rounds.map(r =>
-    `<span class="rnd"><span class="rn">${T("р", "r")}${r.n}</span>` + ssHalves(r).map(([s, key, label, tip]) => {
+    `<span class="rnd"><span class="rn">${T("р", "r")}${esc(r.n)}</span>` + ssHalves(r).map(([s, key, label, tip]) => {
       const text = esc(label + SS_MARK[s]);
       const ring = key && key === opened ? " opened" : "";
-      return key && !SERVER ? `<button type="button" class="rh ${s}${ring}" ${ssAttrs(p, t, key)} title="${esc(tip)}">${text}</button>`
-        : `<span class="rh ${s}" title="${esc(tip)}"${key || s === "ok" ? "" : ` aria-disabled="true"`}>${text}</span>`;
+      return key && !SERVER ? `<button type="button" class="rh ${esc(s)}${ring}" ${ssAttrs(p, t, key)} title="${esc(tip)}">${text}</button>`
+        : `<span class="rh ${esc(s)}" title="${esc(tip)}"${key || s === "ok" ? "" : ` aria-disabled="true"`}>${text}</span>`;
     }).join("") + `</span>`).join("") + `</div>`;
 }
 const REVIEW = 5;  // «Ревью»: половинки раундов на его бруске, точка CI в окне «Все шаги» после него

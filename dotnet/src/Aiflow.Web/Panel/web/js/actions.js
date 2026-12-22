@@ -1,7 +1,7 @@
 // Queue actions with the busy state, formatting helpers, project sorting and the usage cells of a row.
 // Moved from the inline script of ui.html; main.js calls initActions() in the old statement order.
 import { S } from "./state.js";
-import { $, LOC, SERVER, T, esc, inflight, pl, pname, postAction, toast, toastErr } from "./core.js";
+import { $, LOC, SERVER, T, esc, finite, inflight, pl, pname, postAction, toast, toastErr } from "./core.js";
 import { findTask, project } from "./dialogs.js";
 import { railSet } from "./columns.js";
 import { render, setHTML } from "./render.js";
@@ -130,13 +130,17 @@ export function time(iso) {
     : d.toLocaleDateString(LOC(), { day: "numeric", month: "short" });
 }
 
-export function tokens(n) { return n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "k" : String(n || 0); }
-export function num(n) { return (n || 0).toLocaleString(LOC()); }
+// tokens, num, money и rowMoney отдают только текст числа: их ответ идёт в разметку без esc
+export function tokens(n) {
+  n = finite(n);
+  return n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "k" : String(n);
+}
+export function num(n) { return finite(n).toLocaleString(LOC()); }
 export function shortModel(m) { return String(m || "?").replace(/^claude-/, ""); }
 
-export function money(v) { return v == null ? "—" : "$" + (v >= 100 ? v.toFixed(0) : v >= 0.995 ? v.toFixed(2) : v > 0 ? v.toFixed(3) : "0"); }
+export function money(v) { return !Number.isFinite(v) ? "—" : "$" + (v >= 100 ? v.toFixed(0) : v >= 0.995 ? v.toFixed(2) : v > 0 ? v.toFixed(3) : "0"); }
 // цена в строке задачи — центы, как в макете («$0.31»); меньше цента — как money
-export function rowMoney(v) { return v >= 0.01 && v < 100 ? "$" + v.toFixed(2) : money(v); }
+export function rowMoney(v) { return Number.isFinite(v) && v >= 0.01 && v < 100 ? "$" + v.toFixed(2) : money(v); }
 
 // какие проекты в расходе свёрнуты до одной строки — помним между открытиями панели
 const usageClosed = new Set();
@@ -155,7 +159,7 @@ export function toggleUsage(key) {
 const USAGE_KEYS = ["input", "output", "cache_read", "cache_write"];
 // доля входных токенов из кэша, %: чтение / (вход + чтение + запись); та же формула, что cache_hit_rate в aiflow_usage.py
 export function cacheHit(u) {
-  const read = (u && u.cache_read) || 0, total = ((u && u.input) || 0) + read + ((u && u.cache_write) || 0);
+  const read = finite(u && u.cache_read), total = finite(u && u.input) + read + finite(u && u.cache_write);
   return total > 0 ? read / total * 100 : null;
 }
 export function hitText(u) { const r = cacheHit(u); return r == null ? "—" : Math.round(r) + "%"; }
@@ -163,8 +167,8 @@ function usageCells(u) { return `<td>${u.cycles ? num(u.cycles) : "—"}</td>` +
 function usageSum(models) {
   const s = { input: 0, output: 0, cache_read: 0, cache_write: 0, cycles: 0 };
   for (const u of Object.values(models || {})) {
-    for (const k of USAGE_KEYS) s[k] += u[k] || 0;
-    s.cycles += u.cycles || 0;
+    for (const k of USAGE_KEYS) s[k] += finite(u[k]);
+    s.cycles += finite(u.cycles);
   }
   return s;
 }
@@ -172,7 +176,7 @@ function usageSum(models) {
 const CYCLE_ROLES = { planner: ["планировщик", "planner"], worker: ["исполнитель", "worker"], reviewer: ["ревьюер", "reviewer"],
   subagents: ["сабагенты", "subagents"] };
 function cycleRole(k) { return CYCLE_ROLES[k] ? T(...CYCLE_ROLES[k]) : k; }
-export function cyclesTotal(t) { return Object.values(t.cycles || {}).reduce((a, b) => a + b, 0); }
+export function cyclesTotal(t) { return Object.values(t.cycles || {}).reduce((a, b) => a + finite(b), 0); }
 export function dur(min) {
   return min < 1 ? T("меньше минуты", "under a minute") : min < 90 ? Math.round(min) + T(" мин", " min")
     : min < 2880 ? (min / 60).toFixed(1) + T(" ч", " h") : (min / 1440).toFixed(1) + T(" дн", " d");
@@ -245,13 +249,13 @@ export function renderUsage() {
     const coord = (p.coordinator && p.coordinator.usage) || {};
     if (!tasks.length && !Object.keys(coord).length) continue;
     shown++;
-    grand += p.cost || 0;
+    grand += finite(p.cost);
     (p.unpriced || []).forEach(m => unpriced.add(m));
     for (const [m, u] of Object.entries(p.usage || {})) {
       const s = total[m] ||= { input: 0, output: 0, cache_read: 0, cache_write: 0, cycles: 0, cost: 0 };
-      for (const k of USAGE_KEYS) s[k] += u[k] || 0;
-      s.cycles += u.cycles || 0;
-      s.cost = u.cost == null || s.cost == null ? null : s.cost + u.cost;
+      for (const k of USAGE_KEYS) s[k] += finite(u[k]);
+      s.cycles += finite(u.cycles);
+      s.cost = !Number.isFinite(u.cost) || s.cost == null ? null : s.cost + u.cost;
     }
     // строка проекта: итог по всем моделям, по клику сворачивает задачи
     const open = !usageClosed.has(p.key), k = esc(p.key);

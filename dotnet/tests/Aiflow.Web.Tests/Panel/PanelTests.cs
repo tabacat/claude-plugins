@@ -54,11 +54,7 @@ public sealed partial class PanelTests : IDisposable
     [Fact]
     public async Task User_without_group_gets_403()
     {
-        using var client = _host.App.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions
-        {
-            BaseAddress = new Uri("https://localhost"),
-            AllowAutoRedirect = false,
-        });
+        using var client = _host.HttpsClient();
         (await client.GetAsync("/test/signin?user=eve&groups=other")).EnsureSuccessStatusCode();
 
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/")).StatusCode);
@@ -748,7 +744,7 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains("const ring = opened && own.some(s => s.key === opened) ? \" opened\" : pv ? \" pv\" : \"\";", bricks, StringComparison.Ordinal);
         // the brick name, the round halves and the window links open sessions through the same conItem path
         Assert.Contains("class=\"bh go\" ${ssAttrs(p, t, target.key)}", bricks, StringComparison.Ordinal);
-        Assert.Contains("class=\"rh ${s}${ring}\" ${ssAttrs(p, t, key)}", bricks, StringComparison.Ordinal);
+        Assert.Contains("class=\"rh ${esc(s)}${ring}\" ${ssAttrs(p, t, key)}", bricks, StringComparison.Ordinal);
         Assert.Contains("${can ? \" \" + ssAttrs(p, t, key) : \" disabled\"}", bricks, StringComparison.Ordinal);
         Assert.Contains("const ssAttrs = (p, t, key) => `data-sstep=", bricks, StringComparison.Ordinal);
         Assert.Contains("if (ss) return conItem(ss.dataset.project, ss.dataset.id, ss.dataset.sstep);", version, StringComparison.Ordinal);
@@ -878,7 +874,7 @@ public sealed partial class PanelTests : IDisposable
     }
 
     // runs a piece of the panel's code in node: the script reads `input` and writes JSON to stdout
-    private static JsonNode Node(string code, JsonNode input)
+    internal static JsonNode Node(string code, JsonNode input)
     {
         var dir = Directory.CreateTempSubdirectory("aiflow-js-");
         try
@@ -887,7 +883,12 @@ public sealed partial class PanelTests : IDisposable
             File.WriteAllText(script, "const input = JSON.parse(require(\"fs\").readFileSync(process.argv[2], \"utf8\"));\n" + code);
             var data = Path.Combine(dir.FullName, "in.json");
             File.WriteAllText(data, input.ToJsonString());
-            var psi = new System.Diagnostics.ProcessStartInfo("node") { RedirectStandardOutput = true, RedirectStandardError = true };
+            var psi = new System.Diagnostics.ProcessStartInfo("node")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                StandardOutputEncoding = System.Text.Encoding.UTF8,
+            };
             psi.ArgumentList.Add(script);
             psi.ArgumentList.Add(data);
             using var node = System.Diagnostics.Process.Start(psi)!;

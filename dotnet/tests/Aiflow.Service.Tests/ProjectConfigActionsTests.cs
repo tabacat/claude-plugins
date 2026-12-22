@@ -113,6 +113,74 @@ public sealed class ProjectConfigActionsTests : PanelCase
         Assert.Equal("make test {args}", Py.AsString(Store.Config()["test_command"]));
     }
 
+    /// <summary>The rules of approval and merge, each with a value that the local panel may save.</summary>
+    private static JsonObject MergeRules() => Json("""
+        {
+          "protected_paths": ["src/Server/**"], "plan_check": "off", "goal_auto_approve": true, "review_identity": "bot",
+          "nit_rounds": 3, "max_diff_chars": 1234, "review_shared_files": "in_turn", "require_ci": false,
+          "ci_appear_minutes": 7, "watch_integration": false, "wait_workflows": false, "labels.approved": "ok-to-merge",
+          "labels.needs_human": "ask-a-human", "labels.retry": "again", "base_branch": "develop", "gh_account": "acme-bot",
+          "permission_mode": "acceptEdits"
+        }
+        """);
+
+    [Fact]
+    public void The_aiflow_server_neither_sees_nor_changes_the_rules_of_approval_and_merge()
+    {
+        var before = File().ToJsonString();
+        var (_, seen) = Run("get_project_config", origin: "remote:bob");
+        var options = Options(seen);
+        foreach (var (key, value) in MergeRules())
+        {
+            Assert.False(options.ContainsKey(key), key);
+            Assert.DoesNotContain($"\"{key}\"", seen["sections"]!.ToJsonString(), StringComparison.Ordinal);
+
+            // an allowed option in the same call is not written either
+            var (status, body) = Set(new JsonObject { [key] = value?.DeepClone(), ["max_rounds"] = 9 }, origin: "remote:bob");
+            Assert.Equal((400, key), (status, Assert.Single(body["fields"]!.AsObject()).Key));
+            (status, body) = Set(new JsonObject { ["max_rounds"] = 9 }, [key], "remote:bob");
+            Assert.Equal((400, key), (status, Assert.Single(body["fields"]!.AsObject()).Key));
+        }
+
+        Assert.Equal(before, File().ToJsonString());
+        Assert.Equal(0, Wakes);
+        // a section with only such options is not in the window of the server
+        Assert.DoesNotContain(seen["sections"]!.AsArray(), s => (string)s!["id"]! == "paths");
+    }
+
+    [Fact]
+    public void The_local_panel_changes_the_rules_of_approval_and_merge()
+    {
+        var (status, body) = Set(MergeRules());
+
+        Assert.True(status == 200, body.ToJsonString());
+        var options = Options(body);
+        foreach (var (key, value) in MergeRules())
+        {
+            Assert.True(JsonNode.DeepEquals(value, options[key]!["value"]), key);
+        }
+
+        Assert.Equal(200, Set([], ["protected_paths", "labels.retry"]).Status);
+        Assert.Equal("retry", Py.AsString(Store.Config()["labels"]!["retry"]));
+    }
+
+    [Theory]
+    [InlineData("a..b")]
+    [InlineData("-x")]
+    [InlineData("feature//x")]
+    [InlineData("main.lock")]
+    [InlineData("a b")]
+    public void A_base_branch_that_git_does_not_accept_is_refused(string branch)
+    {
+        var before = File().ToJsonString();
+
+        var (status, body) = Set(new JsonObject { ["base_branch"] = branch });
+
+        Assert.Equal((400, "base_branch"), (status, Assert.Single(body["fields"]!.AsObject()).Key));
+        Assert.Equal(before, File().ToJsonString());
+        Assert.Equal(200, Set(new JsonObject { ["base_branch"] = "release/1.x" }).Status);
+    }
+
     [Fact]
     public void Reviewer_model_outside_the_opencode_list_is_kept_when_opencode_has_no_list()
     {

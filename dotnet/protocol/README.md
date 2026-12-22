@@ -53,6 +53,15 @@ commands and command results (the server's actions run on the node).
   `local_only`, an unknown action name or a malformed command gets `bad_command`. A command past
   `expires_at` gets `expired`; a project that is missing or has `"remote": false` gets `unknown_project`.
   `enqueue` takes `value = {title, text}` and answers `{ok, id}`; `get_settings` has no `test_command`.
+  - `task`, when given, is one name: not `.` or `..`, no `/`, `\`, `:` or control character. Another value gets
+    `bad_command`. Dependencies in `value` can still be `<project>/<id>`.
+  - `get_project_config` leaves out the options that are changed only on the machine of the project (its commands and
+    its rules of approval and merge). `set_project_config` with one of them in `set` or `reset` fails as a whole:
+    `data.fields` names the option, nothing is written.
+  - The result (`data` and `error`) is cleaned like the snapshot directly before each sending, also a stored result
+    that is sent again: no path of a project or of the home folder, none of the keys that the snapshot leaves out.
+- The limits of `challenge`, `enroll` and `token` (429 `rate_limited`) are counted per client address and per pair of
+  `node_id` and client address.
 - The protocol version changes only with a new `/node/vN/` set of rules.
 
 ## The test vector
