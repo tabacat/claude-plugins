@@ -8,20 +8,23 @@ using Aiflow.Core;
 
 namespace Aiflow.Queue.Review;
 
-/// <summary>The opencode reviewer gave no event for too long: its tree was killed (<c>ReviewerStalled</c>).</summary>
+/// <summary>The reviewer gave no event for too long and was stopped: a holder session or a one-shot run (<c>ReviewerStalled</c>).</summary>
 public sealed class ReviewerStalled(string message) : ReviewError(message);
 
 /// <summary>The reviewer was stopped: its answer is not needed any more (<c>ReviewCancelled</c>).</summary>
 public sealed class ReviewCancelled() : Exception("the review was cancelled");
 
-/// <summary>What one opencode run gave: the exit code, the JSON events, the other stdout lines and stderr.</summary>
+/// <summary>What a one-shot run of a reviewer CLI gave: the exit code, the JSON events, the other stdout lines and stderr.</summary>
 public sealed record StreamResult(int Code, IReadOnlyList<JsonObject> Events, string Other, string Err);
 
 /// <summary>The seam of <see cref="ReviewerProcess.StreamEvents"/> (the tests give scripted runs).</summary>
 public delegate StreamResult StreamEventsCall(IReadOnlyList<string> cmd, IReadOnlyDictionary<string, string>? env,
     string cwd, string input, double timeoutSeconds, double idleSeconds, Action<JsonObject>? onEvent, Func<bool>? cancel);
 
-/// <summary>Runs <c>opencode run --format json</c> and reads its events as they come (<c>stream_events</c>).</summary>
+/// <summary>
+/// The one-shot run of a reviewer CLI without a session holder: starts the program and reads its output as it comes
+/// (<c>stream_events</c>). A reviewer in a holder does not come here, see <see cref="Reviewer.CallReviewer"/>.
+/// </summary>
 public static partial class ReviewerProcess
 {
     /// <summary><c>ANSI_RE</c>: colour and cursor codes.</summary>
@@ -160,8 +163,8 @@ public static partial class ReviewerProcess
                 {
                     Stop();
                     var minutes = (long)Math.Floor(idleSeconds / 60);
-                    throw new ReviewerStalled(Lang.L($"ревьюер opencode молчит {minutes} мин и был остановлен",
-                        $"the opencode reviewer was silent for {minutes} min and was stopped"));
+                    throw new ReviewerStalled(Lang.L($"ревьюер молчит {minutes} мин и был остановлен",
+                        $"the reviewer was silent for {minutes} min and was stopped"));
                 }
 
                 if (cancel?.Invoke() == true)

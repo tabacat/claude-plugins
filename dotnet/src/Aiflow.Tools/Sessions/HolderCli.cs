@@ -6,7 +6,8 @@ using Aiflow.Tools.Holder;
 namespace Aiflow.Tools.Sessions;
 
 /// <summary>
-/// An agent CLI whose sessions run in <c>aiflow-holder</c>: one detached holder per session owns the CLI's own server,
+/// An agent CLI whose sessions run in <c>aiflow-holder</c>: one detached holder per session owns the CLI's own server
+/// (opencode, codex) or its stdio process (agy, Cursor CLI, Qwen Code; <c>launch.harness</c> names which),
 /// writes the unified event log (<see cref="HolderEvents"/>) and the status into the record, and takes commands over its
 /// channel (<see cref="HolderChannel"/>). The service writes <c>launch</c> (what the holder starts) and
 /// <c>pending_prompt</c> (the first message, which the holder sends and clears); the holder writes <c>holder</c>,
@@ -28,9 +29,55 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
 
     /// <summary>
     /// What the holder starts for the session of <paramref name="record"/>: <c>serve_argv</c>, <c>cwd</c>, <c>env</c>,
-    /// <c>model</c>, <c>agent</c>, <c>variant</c>, <c>major</c>; an <see cref="AiflowError"/> says why it cannot.
+    /// <c>model</c>, <c>agent</c>, <c>variant</c>, <c>major</c>, <c>harness</c> (none: <c>opencode</c>) and what the
+    /// harness needs (<c>codex</c>); an <see cref="AiflowError"/> says why it cannot. <see cref="Start"/> adds
+    /// <c>idle_minutes</c>.
     /// </summary>
     protected abstract JsonObject LaunchOf(JsonObject record);
+
+    /// <summary>
+    /// The launch of a read-only reviewer session of this CLI, with its files written into the job folder of
+    /// <see cref="ReviewerSpec.Sid"/>; null: this CLI has no reviewer in a holder (the reviewer runs one-shot). The record
+    /// keeps it with <c>launch_fixed</c>: every later start of the holder (a panel message, a continue) reuses it as is.
+    /// </summary>
+    public virtual JsonObject? ReviewerLaunch(ReviewerSpec spec) => null;
+
+    /// <summary>
+    /// The launch of an agent that speaks the Agent Client Protocol on stdio (<c>harness</c> <c>acp</c>);
+    /// <paramref name="dialect"/> names its extensions and login in the holder.
+    /// </summary>
+    protected static JsonObject AcpLaunch(string dialect, IEnumerable<string> argv, string cwd, JsonObject env, string? model) => new()
+    {
+        ["harness"] = "acp",
+        ["dialect"] = dialect,
+        ["serve_argv"] = new JsonArray([.. argv.Select(a => (JsonNode?)a)]),
+        ["cwd"] = cwd,
+        ["env"] = env,
+        ["model"] = model is { Length: > 0 } ? model : null,
+        ["effort"] = null,
+    };
+
+    /// <summary>The record has a launch of its own (<c>launch_fixed</c>): a start does not build one from the record.</summary>
+    public static bool FixedLaunch(JsonObject record) => Py.Truthy(record["launch_fixed"]) && record["launch"] is JsonObject;
+
+    /// <summary>
+    /// The agent takes a message in the middle of its turn (opencode, codex). False: a message to a running turn would wait for
+    /// its end, so the dispatcher leaves an amendment to the inbox hook and the wake after the turn.
+    /// </summary>
+    public virtual bool SteersMidTurn => true;
+
+    /// <summary>The first message of a new thread (a session without <c>thread_id</c>); by default the text itself.</summary>
+    protected virtual string FirstMessage(JsonObject record, string text) => text;
+
+    // a record field: the live holder was opened without a message on a session without a thread, so the next message
+    // sent to it is the first message of the thread
+    private const string FirstMessageDue = "first_message_due";
+
+    /// <summary>
+    /// A record field: the event log began in the format of the CLI (a session of <c>aiflow agent-host</c>) and goes on
+    /// in the unified format (<see cref="MixedEvents"/>).
+    /// </summary>
+    public const string LegacyLog = "legacy_log";
 
     // a holder session has no command per turn and no TUI of aiflow
     public override IReadOnlyList<string> TurnArgs(JsonObject record, string prompt) => [];
@@ -77,8 +124,26 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
 
         if (Live(record))
         {
+            // a holder opened without a message on a session without a thread: its first message opens the thread (agy
+            // names the conversation at start, so the thread id of the record does not tell it)
+            var first = Py.Truthy(record[FirstMessageDue]);
+            if (first)
+            {
+                text = FirstMessage(record, text);
+            }
+
             var reply = Call(record, new JsonObject { ["cmd"] = "send", ["text"] = text, ["source"] = source });
-            return Ok(reply) ? (sid, string.Empty) : (null, ErrorOf(reply));
+            if (!Ok(reply))
+            {
+                return (null, ErrorOf(reply)); // the flag stays: the next message is still the first one
+            }
+
+            if (first)
+            {
+                HostedSessions.Update(sid, r => r[FirstMessageDue] = null, Home);
+            }
+
+            return (sid, string.Empty);
         }
 
         return Start(record, text, source);
@@ -115,6 +180,37 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
     }
 
     /// <summary>
+    /// The compaction threshold of this session in tokens: a live holder takes it for the next turn end, else it goes into
+    /// the record and the next holder reads it there.
+    /// </summary>
+    public (bool Ok, string? Error) Window(string sid, long tokens)
+    {
+        if (HostedSessions.Read(sid, Home) is not { } record)
+        {
+            return (false, Lang.L($"нет сессии {sid}", $"there is no session {sid}"));
+        }
+
+        if (!Py.Truthy(record["compact"]))
+        {
+            return (false, Lang.L("порог сжатия этой сессии задаёт сам CLI",
+                "the CLI itself sets the compaction threshold of this session"));
+        }
+
+        if (Live(record))
+        {
+            var reply = Call(record, new JsonObject { ["cmd"] = "window", ["tokens"] = tokens });
+            return Ok(reply) ? (true, null) : (false, ErrorOf(reply));
+        }
+
+        HostedSessions.Update(sid, r =>
+        {
+            r["window"] = tokens;
+            r["window_source"] = "session";
+        }, Home);
+        return (true, null);
+    }
+
+    /// <summary>
     /// Opens a closed, stopped or failed session again without a turn: a holder on the same thread, status idle. With
     /// <paramref name="refuseRunning"/> a session whose turn runs is an error; an open idle one is left as it is.
     /// </summary>
@@ -133,6 +229,18 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
         }
 
         return Start(record, null, null);
+    }
+
+    /// <summary>Closes the live holder of the session (the session stays, a later message opens it again).</summary>
+    public (bool Ok, string? Error) Close(string sid)
+    {
+        if (HostedSessions.Read(sid, Home) is not { } record || !Live(record))
+        {
+            return (true, null);
+        }
+
+        var reply = Call(record, new JsonObject { ["cmd"] = "close" });
+        return Ok(reply) ? (true, null) : (false, ErrorOf(reply));
     }
 
     public override bool Stop(string sid)
@@ -177,24 +285,50 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
         }
 
         JsonObject launch;
-        try
+        if (FixedLaunch(current))
         {
-            Prepare(current);
-            launch = LaunchOf(current);
+            // a reviewer: its launch and files were made for it, the session files of the CLI are never written
+            launch = (JsonObject)current["launch"]!.DeepClone();
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        else
         {
-            return (null, Lang.L("не удалось записать файлы сессии: ", "could not write the files of the session: ") + e.Message);
-        }
-        catch (AiflowError e)
-        {
-            return (null, e.Message);
+            try
+            {
+                Prepare(current);
+                launch = LaunchOf(current);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return (null, Lang.L("не удалось записать файлы сессии: ", "could not write the files of the session: ") + e.Message);
+            }
+            catch (AiflowError e)
+            {
+                return (null, e.Message);
+            }
         }
 
+        launch["harness"] ??= "opencode";
         launch["idle_minutes"] = IdleMinutes();
+        // a holder that closed before its first message can leave a thread id, but the thread has no message yet
+        var threadless = Py.AsString(current["thread_id"]) is not { Length: > 0 } || Py.Truthy(current[FirstMessageDue]);
+        if (prompt is not null && threadless)
+        {
+            prompt = FirstMessage(current, prompt);
+        }
+
+        // the log of an older session in the format of its CLI: the holder goes on after its turns
+        var legacyTurns = !HolderEvents.IsFormat(current) && File.Exists(HostedSessions.EventLog(sid, Home))
+            ? HostedSessions.Events(sid, Home).Count(e => Py.AsString(e["aiflow"]) == "turn")
+            : (int?)null;
         var record = HostedSessions.Update(sid, r =>
         {
+            if (legacyTurns is not null && !HolderEvents.IsFormat(r))
+            {
+                r[LegacyLog] = true;
+            }
+
             Stamp(r);
+            r[FirstMessageDue] = prompt is null && threadless ? true : null;
             r["launch"] = launch;
             r["pending_prompt"] = prompt;
             r["pending_source"] = source;
@@ -214,6 +348,21 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
             return (null, Lang.L("нет такой сессии", "there is no such session"));
         }
 
+        if (legacyTurns is { } turns)
+        {
+            // the holder takes seq and turn from the last line of the log: its turns follow the old ones
+            HostedSessions.Append(sid, PyJson.Line(new JsonObject
+            {
+                ["v"] = 1,
+                ["seq"] = 1,
+                ["at"] = Time.Iso(),
+                ["turn"] = turns,
+                ["kind"] = "system",
+                ["code"] = "format",
+                ["text"] = Lang.L("сессия продолжается в держателе сессий", "the session goes on in the session holder"),
+            }), Home);
+        }
+
         var pid = Seams.Spawn([exe, "--home", Home, "--sid", sid], Py.Str(record["cwd"]), HostedSessions.Dir(Home));
         HostedSessions.Update(sid, r =>
         {
@@ -221,6 +370,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
             {
                 r["status"] = HostedSessions.Failed;
                 r["error"] = Lang.L("держатель сессии не запустился", "the session holder did not start");
+                r[FirstMessageDue] = threadless ? true : null; // the message did not reach the agent
             }
             else if (!Py.Truthy(r["pid"]))
             {

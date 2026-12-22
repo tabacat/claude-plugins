@@ -36,6 +36,12 @@ public sealed class SessionFeed(string? home = null) : ISessionFeed
             status[key] = record[key]?.DeepClone();
         }
 
+        // the compaction threshold of the session; absent keys: the record is older than the threshold
+        status["window"] = Py.Int(record["window"]) is > 0 and var window ? window : Py.Int(record["window_default"]) ?? 0;
+        status["window_default"] = Py.Int(record["window_default"]) ?? 0;
+        status["window_setting"] = record["window_setting"]?.DeepClone();
+        status["compact"] = Py.Truthy(record["compact"]);
+        status["compacting"] = Py.Truthy(record["compacting"]);
         status["live"] = record["holder"] is JsonObject;
         return status;
     }

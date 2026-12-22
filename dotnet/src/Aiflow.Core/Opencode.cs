@@ -11,7 +11,7 @@ namespace Aiflow.Core;
 /// </summary>
 public static partial class Opencode
 {
-    private static readonly ConcurrentDictionary<string, int> Majors = new();
+    private static readonly ConcurrentDictionary<string, string> Versions = new();
 
     private static readonly ConcurrentDictionary<string, bool> Variants = new();
 
@@ -54,37 +54,42 @@ public static partial class Opencode
     /// 0 when it cannot be told. Cached per program and its file time, so an update in place (1 → 2) is asked again; a
     /// version that cannot be told is not cached. <paramref name="run"/> replaces the call.
     /// </summary>
-    public static int Major(string exe, RunProcess? run = null)
+    public static int Major(string exe, RunProcess? run = null) =>
+        Version(exe, run) is { } version
+            && int.TryParse(version.AsSpan(0, version.IndexOf('.')), NumberStyles.None, CultureInfo.InvariantCulture, out var major)
+            ? major
+            : 0;
+
+    /// <summary>The full version ("1.19.5"), null when it cannot be told; cached as <see cref="Major"/> says.</summary>
+    public static string? Version(string exe, RunProcess? run = null)
     {
         var key = VariantKey(exe);
-        if (Majors.TryGetValue(key, out var known))
+        if (Versions.TryGetValue(key, out var known))
         {
             return known;
         }
 
-        var major = ReadMajor(exe, run);
-        if (major > 0)
+        var version = ReadVersion(exe, run);
+        if (version is not null)
         {
-            Majors[key] = major;
+            Versions[key] = version;
         }
 
-        return major;
+        return version;
     }
 
-    private static int ReadMajor(string exe, RunProcess? run)
+    private static string? ReadVersion(string exe, RunProcess? run)
     {
         try
         {
             var p = (run ?? StartDirect)([exe, "--version"], null, 30, null);
             var m = VersionRegex().Match(p.Stdout);
-            return m.Success && int.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var major)
-                ? major
-                : 0;
+            return m.Success ? m.Value : null;
         }
         catch (Exception x) when (x is FileNotFoundException or RunTimeoutException or AiflowError or IOException
             or System.ComponentModel.Win32Exception)
         {
-            return 0;
+            return null;
         }
     }
 
@@ -137,14 +142,14 @@ public static partial class Opencode
     /// <summary>Forgets the cached versions and flags (<c>_OPENCODE_MAJOR.clear()</c> of the tests).</summary>
     public static void ForgetMajors()
     {
-        Majors.Clear();
+        Versions.Clear();
         Variants.Clear();
     }
 
     private static ProcessResult StartDirect(IReadOnlyList<string> cmd, string? cwd, int timeoutSeconds,
         IReadOnlyDictionary<string, string>? env) => ProcessRunner.Start(cmd, cwd, timeoutSeconds, env);
 
-    [GeneratedRegex(@"([0-9]+)\.[0-9]", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"[0-9]+\.[0-9][0-9A-Za-z.+-]*", RegexOptions.CultureInvariant)]
     private static partial Regex VersionRegex();
 
     [GeneratedRegex(@"(?<![\w-])--variant\b", RegexOptions.CultureInvariant)]

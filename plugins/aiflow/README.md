@@ -842,60 +842,69 @@ Session roles (planner, worker, session, discuss, ask, coordinator, goal) run on
 Antigravity CLI, opencode, Cursor CLI or a CLI you added with a continuation command (an added CLI without one is
 refused for them). The home coordinator follows `coordinator_tool` of the defaults. A session remembers its
 CLI: a wake, stop, attach or removal uses that CLI even after the setting changes, so one task can mix CLIs (for
-example the planner on Codex, the worker on Claude Code); a new setting applies from the next new session. On
-Codex aiflow runs the session itself (`codex exec`, resumed with `codex exec resume`): it creates the worktree
-`.claude/worktrees/<id>` with `git worktree add`, passes the role model, the effort (only levels of the
-catalogue) and a short preamble, and wakes the queue when a turn ends. A crashed turn becomes a failed turn with
-the last lines of its log. The panel console shows the running turn read-only, then opens `codex resume`
-interactively (outside the panel: `aiflow session-view <sid>`). The panel shows the conversation and the task
-usage of the session; tokens come from the event log, and the cost appears only when `prices` has the model. A
-Claude model left in the role row (`opus`, `sonnet`, `claude-…`) is not passed to Codex: it keeps its default
-model.
+example the planner on Codex, the worker on Claude Code); a new setting applies from the next new session.
 
-On opencode (2 or 1) a small program, `aiflow-holder`, holds the session: it runs its own `opencode serve`,
-writes every message, tool call and question into one event log and keeps working when the aiflow service restarts.
-An amendment to a working session goes into it at once, as a new message. A question of the agent (a permission or
-a choice) puts the session in the state "waiting" until it gets an answer. A session without messages for
-`session_idle_minutes` (30 by default) closes; the next message opens it again. Outside the panel
-`aiflow session-events <sid> --follow` shows the session read-only.
+On opencode (2 or 1), Codex, Antigravity CLI, Qwen Code and Cursor CLI a small program, `aiflow-holder`, holds the
+session: it runs its own `opencode serve`, `codex app-server`, `agy` process in stream-json mode, `qwen --acp` or
+`cursor-agent acp`, writes every message, tool call and
+question into one event log and keeps working when the aiflow service restarts. An amendment to a working session
+goes into it at once (on Codex into the running turn; Antigravity CLI, Qwen Code and Cursor CLI: see below). A question of the agent (a permission or a choice) puts the session in the state "waiting" until
+it gets an answer, and the answer goes back into the same turn. A session without messages for
+`session_idle_minutes` (30 by default) closes; the next message opens it again on the same conversation. Outside
+the panel `aiflow session-events <sid> --follow` shows the session read-only.
+
+On Codex aiflow creates the worktree `.claude/worktrees/<id>` with `git worktree add`, passes the role model, the
+effort (only levels of the catalogue), the context ceiling and a short preamble, and wakes the queue when a turn
+ends. The panel shows the conversation and the task usage of the session; tokens come from the event log, and the
+cost appears only when `prices` has the model. A Claude model left in the role row (`opus`, `sonnet`, `claude-…`)
+is not passed to Codex: it keeps its default model. There is no `codex exec` and no `codex resume` console any more;
+the logs of older Codex sessions stay readable.
 
 Limitations on Codex:
-- The sandbox is `workspace-write` with network access and no approval prompts; `bypassPermissions` gives
-  `danger-full-access`. `acceptEdits` never asks: the session works without questions.
+- The sandbox is `workspace-write` with network access, the job folder and the attached folders writable, and the
+  approval policy `on-request`: Codex asks before it leaves the sandbox, and the session waits for a human answer.
+  `bypassPermissions` gives `danger-full-access` with no approvals. An MCP server's request for input is declined.
 - The search guard is off (Codex has no language server tool and no subagents). The write boundary and the test
   command run through `aiflow hook … --cli codex` only if the installed Codex runs the hooks passed to it.
-- The conversation in the panel has the prompts, the answers and one line per tool call, not the reasoning.
+- Verified on codex-cli 0.179.0; the app-server of Codex is marked experimental. A Codex without it fails the session
+  with its version and the error of the server.
 
-Qwen Code and Antigravity CLI run the same way, in aiflow's own host: the worktree, the wake at the end of a turn,
-the panel console (the running turn read-only, then the CLI's own conversation), the conversation and the usage in
-the panel. Nothing is written into your home folder.
-- Qwen Code: a turn is `qwen -p … --output-format stream-json --approval-mode yolo`, the next one adds
-  `--resume <session>`, the console runs `qwen --resume <session>`. The settings of the session (the aiflow hooks,
-  the aiflow MCP server, the system settings of the machine kept) are a file of the session, given through
-  `QWEN_CODE_SYSTEM_SETTINGS_PATH`; the rules are `QWEN.md` of the session folder, added to the CLI's own prompt.
-  Qwen Code has no effort setting. Every mode runs without approvals (`yolo`).
-- Antigravity CLI (`agy`): a turn is `agy -p … --output-format stream-json`, the next one adds
-  `--conversation <id>`, the console runs `agy --conversation <id>`. `plan` runs as `--mode plan`, every other mode
-  with `--dangerously-skip-permissions`. The rules open the prompt of the first turn (long rules: the prompt names
+Qwen Code, Antigravity CLI and Cursor CLI share the worktree, the wake at the end of a turn and the panel with Codex.
+Nothing is written into your home folder. Qwen Code and Cursor CLI speak the Agent Client Protocol (ACP); both are not
+yet tried on a real install. A message sent during a turn goes to the agent after that turn. They keep the login of the
+CLI itself: when it is missing, the session fails with the command that logs you in.
+- Qwen Code: the holder runs `qwen --acp --approval-mode <mode>`. The mode of the session gives the approval mode:
+  `bypassPermissions` → `yolo`, `acceptEdits` → `auto-edit`, `plan` → `plan`, else `default`; what the mode does not
+  allow waits for your answer in the panel. The settings of the session (the aiflow hooks, the aiflow MCP server, the
+  system settings of the machine kept) are a file of the session, given through `QWEN_CODE_SYSTEM_SETTINGS_PATH`; the
+  rules are `QWEN.md` of the session folder, added to the CLI's own prompt. Qwen Code has no effort setting.
+- Cursor CLI (`cursor-agent`): the holder runs `cursor-agent --trust acp`, with `--force` only in
+  `bypassPermissions`. Its questions, plans and permission requests wait for your answer in the panel. The first
+  message opens with a line that names the rules file of the session; a long message goes through a file of the
+  session folder. The allow rules of the session are written into `.cursor/cli.json` of the worktree, which goes into
+  `.git/info/exclude`. aiflow refuses to start when git tracks that file; the removal of a session takes only its own
+  rules out. No aiflow hooks: no search guard and no write boundary.
+- Antigravity CLI (`agy` 1.1.1 or newer, with `--input-format stream-json`): the holder runs one
+  `agy --input-format stream-json --output-format stream-json` per session and sends each message on its input; a
+  new holder continues with `--conversation <id>`. Outside the panel `aiflow session-events <sid> --follow` shows
+  the session. `plan` runs as `--mode plan`, every other mode with `--dangerously-skip-permissions`: agy asks no
+  questions, and a call that its policy refuses shows as a notice in the conversation. agy takes a message only
+  between turns, so an amendment to a working session comes through the inbox hook (or the next message). A turn
+  that sends nothing for 20 minutes ends as failed. The rules open the first message (long rules: the message names
   their file). The aiflow hooks and MCP server are the group `aiflow` of `.agents/hooks.json` and
   `.agents/mcp_config.json` in the working folder: aiflow merges the group (your groups stay), adds both files to
   `.git/info/exclude` unless the project tracks them, and the hooks have no opinion outside an aiflow session.
   Antigravity CLI cannot be the reviewer (it has no read-only one-shot run); the panel and the settings refuse it.
-- On both, the search guard is off; the write boundary, the test command and the amendments inbox run through
+- On Qwen Code and Antigravity CLI the search guard is off; the write boundary, the test command and the amendments inbox run through
   `aiflow hook … --cli qwen|antigravity`.
 
-opencode, Cursor CLI and added CLIs run in the same host, without hooks: no search guard, no write boundary, and
-amendments arrive with the next turn.
+opencode and added CLIs run without hooks: no search guard, no write boundary. An added CLI runs in aiflow's own host,
+one process for each turn, and gets amendments with the next turn.
 - opencode: a turn is `opencode run --format json` with the prompt on stdin, the next one adds `--session <id>`,
   the console runs `opencode -s <id>`. The rules, the aiflow MCP server and the permissions (folders outside the
   worktree allowed only in `bypassPermissions`) are a config file of the session given through `OPENCODE_CONFIG`;
   your own config stays. `plan` runs with `--agent plan`; the effort goes as `--variant` when the installed
   opencode has it. Tokens are the sum of the steps of a turn.
-- Cursor CLI (`cursor-agent`, not yet tried on a real install): a turn is `cursor-agent -p --output-format
-  stream-json`, the next one adds `--resume <chat>`, the console runs `cursor-agent --resume <chat>`. The prompt of
-  the first turn opens with a line that names the rules file of the session; the permissions of the session are written into `.cursor/cli.json` of the worktree,
-  which goes into `.git/info/exclude`. aiflow refuses to start when git tracks that file; the removal of a session
-  takes only its own rules out. `--force` only in `bypassPermissions`. Cursor CLI reports no tokens.
 - An added CLI: the first turn runs its run command with `{prompt}` the file of the rules and the prompt; the
   expression finds the session id in its output, and the next turn runs the continuation command with `{session}`.
   Without an id the next turn is a new run whose file carries the earlier conversation. The output is plain text:

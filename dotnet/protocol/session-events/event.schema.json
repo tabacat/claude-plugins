@@ -11,7 +11,7 @@
     "at": { "type": "string", "format": "date-time" },
     "turn": { "type": "integer", "minimum": 0, "description": "The number of the turn; 0 before the first turn_start." },
     "kind": {
-      "enum": ["user", "text", "reasoning", "tool", "ask", "answer", "system", "turn_start", "turn_end", "usage"]
+      "enum": ["user", "text", "reasoning", "tool", "ask", "answer", "plan", "system", "turn_start", "turn_end", "usage", "context"]
     },
     "id": { "type": "string", "description": "The id of a part. A later line with the same id replaces this one." }
   },
@@ -94,6 +94,29 @@
       }
     },
     {
+      "if": { "properties": { "kind": { "const": "plan" } } },
+      "then": {
+        "description": "The agent's list of steps, always the whole list: a later line replaces it.",
+        "required": ["id", "entries"],
+        "properties": {
+          "id": { "const": "plan" },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["content", "status"],
+              "properties": {
+                "content": { "type": "string" },
+                "status": { "enum": ["pending", "in_progress", "completed", "cancelled"] },
+                "priority": { "type": "string" }
+              }
+            }
+          },
+          "text": { "type": "string", "description": "The plan in words, when the agent wrote one." }
+        }
+      }
+    },
+    {
       "if": { "properties": { "kind": { "const": "system" } } },
       "then": {
         "required": ["code", "text"],
@@ -133,7 +156,39 @@
           "cache_read": { "type": "integer", "minimum": 0 },
           "cache_write": { "type": "integer", "minimum": 0 },
           "cost": { "type": "number", "minimum": 0 },
-          "context": { "type": "integer", "minimum": 0, "description": "The size of the context of the step: input + cache_write (cache_read is already in input)." }
+          "context": { "type": "integer", "minimum": 0, "description": "The size of the context of the step: input + cache_write (cache_read is already in input)." },
+          "window": { "type": "integer", "minimum": 1, "description": "The context window of the model in tokens, when the agent reports it." }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "context" } } },
+      "then": {
+        "description": "A snapshot of what fills the context, as the agent reports it. A later line replaces it; readers of usage ignore it.",
+        "required": ["id", "used", "window", "categories"],
+        "properties": {
+          "id": { "const": "context" },
+          "used": { "type": "integer", "minimum": 0 },
+          "window": { "type": "integer", "minimum": 1, "description": "The context window of the model in tokens." },
+          "threshold": { "type": "integer", "minimum": 1, "description": "The size at which the agent compacts by itself." },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["key", "tokens"],
+              "properties": { "key": { "type": "string" }, "tokens": { "type": "integer", "minimum": 0 } }
+            }
+          },
+          "groups": {
+            "type": "object",
+            "properties": {
+              "mcp_tools": { "type": "array", "items": { "type": "object", "required": ["server", "tools", "tokens"], "properties": { "server": { "type": "string" }, "tools": { "type": "integer", "minimum": 0 }, "tokens": { "type": "integer", "minimum": 0 } } } },
+              "memory_files": { "type": "array", "items": { "type": "object", "required": ["path", "tokens"], "properties": { "path": { "type": "string" }, "tokens": { "type": "integer", "minimum": 0 } } } },
+              "agents": { "type": "array", "items": { "type": "object", "required": ["name", "tokens"], "properties": { "name": { "type": "string" }, "tokens": { "type": "integer", "minimum": 0 } } } },
+              "skills": { "type": "array", "items": { "type": "object", "required": ["name", "tokens"], "properties": { "name": { "type": "string" }, "tokens": { "type": "integer", "minimum": 0 } } } },
+              "mcp_deferred": { "type": "array", "items": { "type": "object", "required": ["server", "tools"], "properties": { "server": { "type": "string" }, "tools": { "type": "integer", "minimum": 0 } } } }
+            }
+          }
         }
       }
     }

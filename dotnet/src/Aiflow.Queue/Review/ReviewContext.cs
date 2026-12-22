@@ -30,8 +30,17 @@ public sealed class ReviewContext(TimeProvider? clock = null)
     /// <summary>The opencode session of the last reviewer run that had one (<c>reviewer_session</c>).</summary>
     public string? ReviewerSession { get; set; }
 
+    /// <summary>The holder session of that run (<c>hosted_sid</c>): the next round continues it.</summary>
+    public string? ReviewerHostedSid { get; set; }
+
     /// <summary>The CLI of the reviewer (<c>reviewer_tool</c>); null: OpenCode, as aiflow always ran it.</summary>
     public ReviewerTool? Tool { get; set; }
+
+    /// <summary>
+    /// The copy of <c>aiflow-holder</c> for an aiflow home, or the error, for a reviewer that runs in the holder (Codex);
+    /// null: <see cref="Aiflow.Tools.Holder.HolderInstall.Ensure"/>.
+    /// </summary>
+    public Func<string, (string? Path, string? Error)>? Holder { get; set; }
 
     /// <summary>The clock of <c>at</c> and <c>since</c>.</summary>
     public TimeProvider Clock { get; } = clock ?? TimeProvider.System;

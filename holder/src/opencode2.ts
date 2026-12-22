@@ -1,5 +1,16 @@
-import { type Adapter, type Ask, Http, keepStreaming, type Server, type Sink, toolTitle, usageOf } from "./adapter";
-import type { Diff, Question } from "./events";
+import {
+  type Adapter,
+  type Ask,
+  CompactionStopped,
+  Http,
+  keepStreaming,
+  type Server,
+  type Sink,
+  sleep,
+  toolTitle,
+  usageOf,
+} from "./adapter";
+import type { ContextEvent, Diff, Question } from "./events";
 import type { Launch } from "./record";
 
 type Obj = Record<string, unknown>;
@@ -11,7 +22,8 @@ const str = (v: unknown): string => (typeof v === "string" ? v : v == null ? "" 
  * opencode 2 (verified on 2.2.0): the `/api/...` surface of `opencode serve`. Turns come from
  * `session.execution.*`, complete parts from `session.text.ended`, `session.reasoning.ended`, `session.tool.*`,
  * usage from `session.step.ended`, asks from `permission.asked` and `form.created`. After a stream drop the session's
- * messages are read again.
+ * messages are read again. A compaction is asked with `/compact` and ends with `session.compaction.ended` or
+ * `session.compaction.failed`.
  */
 export class Opencode2 implements Adapter {
   readonly http: Http;
@@ -19,6 +31,12 @@ export class Opencode2 implements Adapter {
   private readonly abort = new AbortController();
   private readonly toolNames = new Map<string, string>();
   private readonly toolInputs = new Map<string, unknown>();
+  /** The context window per `provider/model`, from the server's model list. */
+  private readonly limits = new Map<string, number>();
+  private stepModel: string | null = null;
+  /** False once the server answered that it has no context-usage route. */
+  private tellsContext = true;
+  private compaction: Compaction | null = null;
   private sink: Sink | null = null;
 
   constructor(
@@ -26,18 +44,80 @@ export class Opencode2 implements Adapter {
     server: Server,
   ) {
     this.http = new Http(server.url, server.password);
+    this.stepModel = launch.model ?? null;
+  }
+
+  private async loadLimits(): Promise<void> {
+    if (this.limits.size) {
+      return;
+    }
+    const list = obj(await this.http.call("GET", `/api/model?location[directory]=${encodeURIComponent(this.launch.cwd)}`)).data;
+    for (const model of (Array.isArray(list) ? list : []).map(obj)) {
+      const limit = num(obj(model.limit).context);
+      if (limit > 0) {
+        this.limits.set(`${str(model.providerID)}/${str(model.id)}`, limit);
+      }
+    }
+  }
+
+  async compact(): Promise<{ after?: number }> {
+    let finish = () => {};
+    const finished = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const state: Compaction = { outcome: null, error: "", since: Date.now(), finish };
+    this.compaction = state;
+    const limit = setTimeout(finish, CompactionLimitMs);
+    try {
+      // the request only queues the compaction, its end comes with the events
+      await this.http.call("POST", `/api/session/${this.session}/compact`, {});
+      await finished;
+    } finally {
+      clearTimeout(limit);
+      this.compaction = null;
+    }
+    if (state.outcome !== "ended") {
+      throw new Error(state.error || "opencode did not end the compaction");
+    }
+    const after = (await this.contextUsage())?.used;
+    return after ? { after } : {};
+  }
+
+  /**
+   * The breakdown from the experimental route. Its shape can change between versions: whatever does not match gives
+   * no event.
+   */
+  async contextUsage(): Promise<ContextEvent | null> {
+    if (!this.tellsContext) {
+      return null;
+    }
+    let answer: unknown;
+    try {
+      answer = await this.http.call(
+        "GET",
+        `/api/experimental/session/${this.session}/context/usage?topItems=50&includeText=false`,
+      );
+    } catch (e) {
+      if (/ HTTP 40[45]\b/.test(String(e))) {
+        this.tellsContext = false;
+      }
+      return null;
+    }
+    return contextOf(obj(answer).data);
   }
 
   async open(threadId: string | null): Promise<string> {
     if (threadId) {
-      await this.http.call("GET", `/api/session/${encodeURIComponent(threadId)}`);
+      const path = `/api/session/${encodeURIComponent(threadId)}`;
+      const info = obj(obj(await this.http.call("GET", path)).data);
       this.session = threadId;
+      await this.follow(path, info);
       return threadId;
     }
     const body: Obj = { location: { directory: this.launch.cwd } };
-    const model = splitModel(this.launch.model);
+    const model = this.model();
     if (model) {
-      body.model = { id: model.id, providerID: model.provider, ...(this.launch.variant ? { variant: this.launch.variant } : {}) };
+      body.model = model;
     }
     if (this.launch.agent) {
       body.agent = this.launch.agent;
@@ -50,14 +130,34 @@ export class Opencode2 implements Adapter {
     return this.session;
   }
 
+  private model(): Obj | null {
+    const model = splitModel(this.launch.model);
+    return model && { id: model.id, providerID: model.provider, ...(this.launch.variant ? { variant: this.launch.variant } : {}) };
+  }
+
+  /** The session keeps the model and the agent it was created with: moves it to the ones of this launch. */
+  private async follow(path: string, info: Obj): Promise<void> {
+    if (this.launch.agent && this.launch.agent !== info.agent) {
+      await this.http.call("POST", `${path}/agent`, { agent: this.launch.agent });
+    }
+    const model = this.model();
+    const now = obj(info.model);
+    if (model && (model.id !== now.id || model.providerID !== now.providerID || str(model.variant) !== str(now.variant))) {
+      await this.http.call("POST", `${path}/model`, { model });
+    }
+  }
+
   watch(sink: Sink): void {
     this.sink = sink;
+    void this.loadLimits().catch(() => {}); // without it the usage has no window; the next send tries again
     keepStreaming(this.http, "/api/event", (e) => this.onEvent(e), () => this.resync(), sink, this.abort.signal);
   }
 
-  async send(text: string, _busy: boolean): Promise<void> {
+  async send(text: string, _busy: boolean): Promise<"sent"> {
+    void this.loadLimits().catch(() => {});
     // steer: a message to a running turn goes into it at the next step; to an idle session it starts a turn
     await this.http.call("POST", `/api/session/${this.session}/prompt`, { text, delivery: "steer" });
+    return "sent";
   }
 
   async interrupt(): Promise<void> {
@@ -86,7 +186,7 @@ export class Opencode2 implements Adapter {
     await this.http.call("POST", `/api/session/${this.session}/form/${ask.id}/reply`, { answer });
   }
 
-  close(): void {
+  async close(): Promise<void> {
     this.abort.abort();
   }
 
@@ -100,6 +200,9 @@ export class Opencode2 implements Adapter {
     const type = str(event.type);
     const data = obj(event.data);
     if (!sink || !this.mine(data)) {
+      return;
+    }
+    if (this.compaction && this.compacting(this.compaction, type, data)) {
       return;
     }
     const msg = str(data.assistantMessageID);
@@ -139,8 +242,18 @@ export class Opencode2 implements Adapter {
       case "session.tool.failed":
         this.tool(str(data.id), "error", this.toolInputs.get(str(data.id)), errorText(data.error), undefined);
         break;
+      case "session.step.started": {
+        const model = obj(data.model);
+        if (model.id && model.providerID) {
+          this.stepModel = `${str(model.providerID)}/${str(model.id)}`;
+        }
+        break;
+      }
       case "session.step.ended":
-        sink.part(usageOf(data.tokens, data.cost, `${msg}:usage`));
+        sink.part(usageOf(data.tokens, data.cost, `${msg}:usage`, this.limits.get(this.stepModel ?? "")));
+        break;
+      case "session.compaction.ended": // by opencode itself, during a turn
+        sink.part({ kind: "system", code: "compacted", text: "Контекст сжат" });
         break;
       case "permission.asked":
         sink.asked(permissionAsk(data));
@@ -158,6 +271,44 @@ export class Opencode2 implements Adapter {
         sink.answered(str(data.id), "reject");
         break;
     }
+  }
+
+  /** The state events of a compaction are not a turn; true when the event was one of them. */
+  private compacting(state: Compaction, type: string, data: Obj): boolean {
+    switch (type) {
+      case "session.compaction.ended":
+        this.settle(state, "ended", "");
+        return true;
+      case "session.compaction.failed":
+        this.settle(state, "failed", errorText(data.error));
+        return true;
+      case "session.execution.started":
+        return true;
+      case "session.execution.succeeded":
+        if (state.outcome) {
+          state.finish();
+        }
+        return true;
+      case "session.execution.interrupted":
+        state.outcome ??= "failed";
+        state.error ||= state.outcome === "failed" ? CompactionStopped : "";
+        state.finish();
+        return true;
+      case "session.execution.failed":
+        state.outcome ??= "failed";
+        state.error ||= errorText(data.error);
+        state.finish();
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  /** The outcome is known; the end of the execution follows, but the wait for it has a limit. */
+  private settle(state: Compaction, outcome: "ended" | "failed", error: string): void {
+    state.outcome = outcome;
+    state.error = error;
+    void sleep(1000).then(state.finish);
   }
 
   private tool(id: string, status: "running" | "done" | "error", input: unknown, output: string, metadata: unknown) {
@@ -184,6 +335,13 @@ export class Opencode2 implements Adapter {
     const page = obj(await this.http.call("GET", `/api/session/${this.session}/message`));
     const messages = (Array.isArray(page.data) ? page.data : []).map(obj).reverse(); // oldest first
     for (const m of messages) {
+      const made = num(obj(m.time).created);
+      if (m.type === "compaction" && this.compaction && made >= this.compaction.since - 1000) {
+        // the end of the compaction fell into the gap of the stream
+        if (m.status === "completed" || m.status === "failed") {
+          this.settle(this.compaction, m.status === "completed" ? "ended" : "failed", errorText(m.error));
+        }
+      }
       if (m.type !== "assistant") {
         continue;
       }
@@ -212,7 +370,7 @@ export class Opencode2 implements Adapter {
         }
       }
       if (m.tokens && obj(m.time).completed) {
-        sink.part(usageOf(m.tokens, m.cost, `${id}:usage`));
+        sink.part(usageOf(m.tokens, m.cost, `${id}:usage`, this.limits.get(this.stepModel ?? "")));
       }
     }
     const last = messages.at(-1);
@@ -223,6 +381,52 @@ export class Opencode2 implements Adapter {
       sink.turnEnded(reason, undefined, num(obj(last.time).created));
     }
   }
+}
+
+/** A compaction that never reports its end is given up after this time. */
+const CompactionLimitMs = 10 * 60_000;
+
+interface Compaction {
+  outcome: "ended" | "failed" | null;
+  error: string;
+  since: number;
+  finish: () => void;
+}
+
+/** The `context` event of a context-usage answer; null when the answer has another shape. */
+export function contextOf(answer: unknown): ContextEvent | null {
+  const data = obj(answer);
+  const window = obj(data.window);
+  const used = num(data.estimatedTotal);
+  const limit = num(window.limit);
+  if (!used || !limit || !Array.isArray(data.buckets)) {
+    return null;
+  }
+  const buckets = data.buckets.map(obj).filter((b) => str(b.id) && num(b.tokens) > 0);
+  const items = (...ids: string[]) =>
+    buckets
+      .filter((b) => ids.includes(str(b.id)))
+      .flatMap((b) => (Array.isArray(b.items) ? b.items : []).map(obj))
+      .filter((i) => str(i.label))
+      .map((i) => ({ label: str(i.label), tokens: num(i.tokens) }));
+  const files = items("agents_global", "agents_local").map((i) => ({ path: i.label, tokens: i.tokens }));
+  const skills = items("skills").map((i) => ({ name: i.label, tokens: i.tokens }));
+  const threshold = num(window.compactionTrigger);
+  const reserve = num(window.reserve);
+  return {
+    kind: "context",
+    id: "context",
+    used,
+    window: limit,
+    ...(threshold ? { threshold } : {}),
+    categories: [
+      ...buckets.map((b) => ({ key: `opencode:${str(b.id)}`, tokens: num(b.tokens) })),
+      ...(reserve ? [{ key: "autocompact_buffer", tokens: reserve }] : []),
+    ],
+    ...(files.length || skills.length
+      ? { groups: { ...(files.length ? { memory_files: files } : {}), ...(skills.length ? { skills } : {}) } }
+      : {}),
+  };
 }
 
 function num(v: unknown): number {

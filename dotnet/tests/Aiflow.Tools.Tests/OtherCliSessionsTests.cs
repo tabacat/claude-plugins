@@ -5,7 +5,7 @@ using Aiflow.Tools.Sessions;
 
 namespace Aiflow.Tools.Tests;
 
-/// <summary>The sessions aiflow hosts for opencode, Cursor CLI and a CLI the user added, with fake programs.</summary>
+/// <summary>The sessions of opencode and Cursor CLI in a fake holder and of a CLI the user added, with fake programs.</summary>
 [Collection(ProcessStateCollection.Name)]
 public sealed class OtherCliSessionsTests : IDisposable
 {
@@ -60,6 +60,7 @@ public sealed class OtherCliSessionsTests : IDisposable
         Assert.Equal(["/fake/bin/opencode", "serve", "--port", "0"], Serve(first)); // opencode 1
         var launch = (JsonObject)first["launch"]!;
         Assert.Equal(("opencode/glm-5", "plan", 1L, 30L), (Py.AsString(launch["model"]), Py.AsString(launch["agent"]), Py.Int(launch["major"]), Py.Int(launch["idle_minutes"])));
+        Assert.StartsWith("1.", Py.AsString(launch["version"])); // the holder remembers what this version cannot do
         Assert.Equal("do it", Py.AsString(first["prompt"]));
 
         // the config of the session: the rules, the MCP server, the folders
@@ -140,6 +141,23 @@ public sealed class OtherCliSessionsTests : IDisposable
         Assert.Equal((sid, string.Empty), holder.Continue(sid!));
         Assert.Null(oc.Turns[^1]["prompt"]);
         Assert.Equal(HostedSessions.Idle, Py.AsString(HostedSessions.Read(sid!)!["status"]));
+    }
+
+    [Fact]
+    public void An_opencode_session_compacts_at_its_own_threshold_in_every_role()
+    {
+        var oc = new FakeAgentCli(CliCatalog.Opencode, _root);
+        var spec = new LaunchSpec { Name = "x", Prompt = "go", Window = 400_000, WindowDefault = 400_000, WindowSetting = "planner_context" };
+        var (sid, _) = oc.Cli.Launch(spec);
+
+        var record = HostedSessions.Read(sid!)!;
+        Assert.Equal((200_000L, 200_000L, string.Empty), (Py.Int(record["window"]), Py.Int(record["window_default"]), Py.Str(record["window_setting"])));
+
+        // a threshold chosen while the holder is down survives the next message
+        HostedSessions.Update(sid!, r => r["compact"] = true);
+        Assert.Equal((true, (string?)null), ((HolderCli)oc.Cli).Window(sid!, 150_000));
+        oc.Cli.Resume(sid!, "next", spec);
+        Assert.Equal(150_000L, Py.Int(HostedSessions.Read(sid!)!["window"]));
     }
 
     [Fact]
@@ -228,7 +246,7 @@ public sealed class OtherCliSessionsTests : IDisposable
     }
 
     [Fact]
-    public void A_cursor_turn_names_the_rules_and_keeps_its_allow_rules_out_of_the_commits()
+    public void A_cursor_session_runs_over_acp_names_the_rules_and_keeps_its_allow_rules_out_of_the_commits()
     {
         var cursor = new FakeAgentCli(CliCatalog.Cursor, _root) { Tracked = false, GitDir = ".git" };
         Directory.CreateDirectory(Path.Combine(_root, ".git", "info"));
@@ -245,13 +263,18 @@ public sealed class OtherCliSessionsTests : IDisposable
 
         Assert.Equal(string.Empty, output);
         Assert.StartsWith("cursor-", sid);
-        var argv = Argv(Assert.Single(cursor.Turns));
-        Assert.Equal(["/fake/bin/cursor-agent", "-p", "--output-format", "stream-json", "--model", "gpt-5"], argv[..6]);
-        Assert.DoesNotContain("--force", argv);
-        Assert.DoesNotContain("--resume", argv);
+        var first = Assert.Single(cursor.Turns);
+        Assert.Equal(["/fake/bin/cursor-agent", "--model", "gpt-5", "--trust", "acp"], Serve(first)); // no --force
+        var launch = (JsonObject)first["launch"]!;
+        Assert.Equal(("acp", "cursor", _root),
+            (Py.AsString(launch["harness"]), Py.AsString(launch["dialect"]), Py.AsString(launch["cwd"])));
+        Assert.Equal(sid, Py.Str(launch["env"]!["AIFLOW_SESSION"]));
+        // the holder puts the words about the rules before the first message; the log keeps the user's own words
         var rules = Path.Combine(HostedSessions.JobDir(sid!), "instructions.md");
-        Assert.Contains(rules, argv[^1]);
-        Assert.EndsWith("do it", argv[^1]);
+        Assert.Contains(rules, Py.Str(launch["preface"]));
+        Assert.EndsWith("\n\n", Py.Str(launch["preface"]));
+        Assert.Equal(HostedSessions.JobDir(sid!), Py.Str(launch["prompt_dir"]));
+        Assert.Equal("do it", Py.Str(first["prompt"]));
         Assert.Contains("Cursor CLI", File.ReadAllText(rules));
 
         var allow = ((JsonObject)PyJson.Read(Path.Combine(_root, ".cursor", "cli.json"))!)["permissions"]!["allow"]!.AsArray().Select(a => Py.Str(a)).ToList();
@@ -261,18 +284,14 @@ public sealed class OtherCliSessionsTests : IDisposable
         Assert.Contains("/.cursor/cli.json", File.ReadAllLines(Path.Combine(_root, ".git", "info", "exclude")));
 
         var record = HostedSessions.Read(sid!)!;
-        Assert.Equal((HostedSessions.Idle, $"chat-{sid}"), (Py.AsString(record["status"]), Py.AsString(record["thread_id"])));
+        Assert.Equal((HostedSessions.Idle, $"ses_{sid}"), (Py.AsString(record["status"]), Py.AsString(record["thread_id"])));
         Assert.Equal("done", HostedSessions.LastWords(sid!));
-        // the result repeats the last message: it is not a second answer
-        Assert.Single(HostedSessions.Lines(sid!), l => l.Who == "assistant");
-        Assert.Equal(0L, Tokens(HostedSessions.TurnUsage(sid!)!["cycles"])); // Cursor reports no tokens
 
-        // a long message goes through a file of the job folder
-        cursor.Cli.Resume(sid!, new string('x', CursorCli.InlinePrompt + 1), new LaunchSpec());
-        var second = Argv(cursor.Turns[^1]);
-        Assert.Equal($"chat-{sid}", After(second, "--resume"));
-        Assert.StartsWith("Your message is in the file ", second[^1]);
-        Assert.Equal(["/fake/bin/cursor-agent", "--resume", $"chat-{sid}", "--model", "gpt-5"], cursor.Cli.Interactive(sid!));
+        cursor.Cli.Resume(sid!, "next", new LaunchSpec());
+        Assert.Equal("next", Py.Str(cursor.Turns[^1]["prompt"]));
+        Assert.Equal($"ses_{sid}", Py.AsString(HostedSessions.Read(sid!)!["thread_id"]));
+        Assert.Null(cursor.Cli.Interactive(sid!));
+        Assert.False(((HolderCli)cursor.Cli).SteersMidTurn);
 
         Assert.True(cursor.Cli.Rm(sid!));
         Assert.False(File.Exists(Path.Combine(_root, ".cursor", "cli.json")));
@@ -289,9 +308,62 @@ public sealed class OtherCliSessionsTests : IDisposable
         Assert.Empty(cursor.Turns);
 
         var (bypass, _) = cursor.Cli.Launch(new LaunchSpec { Name = "y", Prompt = "go", Mode = "bypassPermissions" });
-        Assert.Contains("--force", Argv(cursor.Turns[^1]));
+        Assert.Contains("--force", Serve(cursor.Turns[^1]));
         Assert.Equal(HostedSessions.Idle, Py.AsString(HostedSessions.Read(bypass!)!["status"]));
         Assert.False(File.Exists(Path.Combine(_root, ".cursor", "cli.json")));
+    }
+
+    [Fact]
+    public void The_cursor_reviewer_asks_before_it_acts_and_writes_nothing_into_the_working_copy()
+    {
+        var cursor = new FakeAgentCli(CliCatalog.Cursor, _root) { Tracked = false };
+        var sid = HostedSessions.NewSid(CliCatalog.Cursor);
+
+        var launch = ((HolderCli)cursor.Cli).ReviewerLaunch(new ReviewerSpec(sid, "reviewer", "RULES", [], string.Empty, string.Empty,
+            new Dictionary<string, string> { ["GH_TOKEN"] = "t" }, _root))!;
+
+        Assert.Equal(["/fake/bin/cursor-agent", "--trust", "acp"], ((JsonArray)launch["serve_argv"]!).Select(a => Py.Str(a)));
+        var rules = Path.Combine(HostedSessions.JobDir(sid), "instructions.md");
+        Assert.Contains(rules, Py.Str(launch["preface"]));
+        Assert.Equal("RULES", File.ReadAllText(rules));
+        Assert.Equal("t", Py.AsString(launch["env"]!["GH_TOKEN"]));
+        Assert.Empty(Directory.GetFileSystemEntries(_root));
+    }
+
+    [Fact]
+    public void The_log_of_an_older_cursor_session_stays_readable()
+    {
+        const string sid = "cursor-0badc0de";
+        HostedSessions.Write(new JsonObject
+        {
+            ["sid"] = sid,
+            ["tool"] = CliCatalog.Cursor,
+            ["cwd"] = _root,
+            ["status"] = HostedSessions.Idle,
+            ["thread_id"] = "chat-1",
+        });
+        File.WriteAllLines(HostedSessions.EventLog(sid), new[]
+        {
+            new JsonObject { ["aiflow"] = "turn", ["prompt_at"] = "2026-01-01T00:00:00Z", ["prompt"] = "do it" },
+            new JsonObject
+            {
+                ["type"] = "tool_call",
+                ["subtype"] = "completed",
+                ["tool_call"] = new JsonObject { ["shellToolCall"] = new JsonObject { ["args"] = new JsonObject { ["command"] = "git status" } } },
+            },
+            new JsonObject
+            {
+                ["type"] = "assistant",
+                ["timestamp_ms"] = 1,
+                ["message"] = new JsonObject { ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = "old answer" }) },
+            },
+            new JsonObject { ["type"] = "result", ["subtype"] = "success", ["is_error"] = false, ["result"] = "old answer" },
+        }.Select(PyJson.Line));
+
+        // the result repeats the last message: it is not a second answer
+        var (messages, _) = Transcripts.Messages(sid);
+        Assert.Equal([("user", "do it"), ("tool", "Bash: git status"), ("assistant", "old answer")],
+            messages.Select(m => (Py.Str(m["who"]), Py.Str(m["text"]))));
     }
 
     [Fact]

@@ -221,7 +221,8 @@ public partial class Dispatcher
         // The hook takes the inbox, and only a working session runs the hook. A session that waits for an answer
         // (blocked) has already ended its turn: the user's answer stayed in the inbox and the session kept waiting
         // for it. It is woken as a finished one.
-        if (s == "working" && !string.IsNullOrEmpty(sid) && Clis.Of(sid) is HolderCli holder)
+        // an agent that takes no message mid-turn (agy) gets it from the inbox hook, else from the wake after the turn
+        if (s == "working" && !string.IsNullOrEmpty(sid) && Clis.Of(sid) is HolderCli { SteersMidTurn: true } holder)
         {
             // a holder session takes a message mid-turn: no hook, no inbox
             var (sent, error) = holder.Send(sid, P.AmendPrompt(t, role, st!, pending, live: true), "queue");

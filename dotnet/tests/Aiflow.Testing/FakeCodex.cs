@@ -6,11 +6,15 @@ namespace Aiflow.Testing;
 
 /// <summary>
 /// Codex for tests: a real <see cref="CodexCli"/> whose seams never start a program. <c>codex</c> "is installed" at a
-/// fake path; the start of <c>aiflow agent-host</c> runs the turn at once in this process (<see cref="HostedTurn.Run"/>)
-/// with a fake program that prints the events of <c>codex exec --json</c>: a thread, the reply, the usage.
+/// fake path and answers <c>--version</c>; the session runs in a fake holder: its start writes the record fields of the
+/// holder and runs the first message, a message over its channel runs a turn, and each turn appends the unified event
+/// log as the holder writes it from <c>codex app-server</c> (the message, a shell call, the reply, the usage).
 /// </summary>
 public sealed class FakeCodex
 {
+    /// <summary>The program of the session holder this fake "installs".</summary>
+    public const string HolderExe = "/fake/bin/aiflow-holder";
+
     private long _nextPid = 7000;
 
     public FakeCodex(string root, string? home = null, bool runTurns = true)
@@ -37,9 +41,16 @@ public sealed class FakeCodex
                     Directory.CreateDirectory(argv[^1]);
                 }
 
+                if (argv.Count == 2 && argv[1] == "--version")
+                {
+                    return new ProcessResult([.. argv], 0, Version + "\n", string.Empty);
+                }
+
                 return new ProcessResult([.. argv], 0, string.Empty, string.Empty);
             },
             PanelRegistry = Path.Combine(home ?? AiflowPaths.Home(), "panel-attaches-test.json"),
+            Holder = _ => Installed ? (HolderExe, null) : (null, "no holder"),
+            Channel = HolderCommand,
         };
         Cli = new CodexCli(root, Seams);
     }
@@ -50,22 +61,34 @@ public sealed class FakeCodex
 
     public CodexCli Cli { get; }
 
+    /// <summary>The answer of <c>codex --version</c>.</summary>
+    public string Version { get; set; } = "codex-cli 0.179.0";
+
     /// <summary>Whether <c>codex</c> (and aiflow) are found.</summary>
     public bool Installed { get; set; } = true;
 
-    /// <summary>False: a started turn stays running (its host "works") until <see cref="Finish"/>.</summary>
+    /// <summary>False: a started turn stays running (its holder "works") until <see cref="Finish"/>.</summary>
     public bool RunTurns { get; set; }
+
+    /// <summary>
+    /// The holder stays up after its turn (an idle session with a live holder, which takes the next message over its
+    /// channel); false: it closes after each turn, as after the idle minutes.
+    /// </summary>
+    public bool KeepHolder { get; set; }
 
     /// <summary>The reply of the agent in a turn.</summary>
     public string Reply { get; set; } = "done";
 
-    /// <summary>A turn ends with <c>turn.failed</c> and a non-zero code.</summary>
+    /// <summary>A turn ends with a failed <c>turn/completed</c>.</summary>
     public bool FailTurn { get; set; }
 
-    /// <summary>Every turn started: sid, argv of codex, prompt, folder.</summary>
+    /// <summary>Every turn started: sid, the holder command and the launch at a start, prompt, environment, folder.</summary>
     public List<JsonObject> Turns { get; } = [];
 
-    /// <summary>The short commands (<c>git worktree add</c>).</summary>
+    /// <summary>The commands the holders got over their channel.</summary>
+    public List<JsonObject> Channel { get; } = [];
+
+    /// <summary>The short commands (<c>git worktree add</c>, <c>codex --version</c>).</summary>
     public List<List<string>> Commands { get; } = [];
 
     public HashSet<long> Live { get; } = [];
@@ -73,55 +96,143 @@ public sealed class FakeCodex
     public List<long> Killed { get; } = [];
 
     /// <summary>Runs the pending turn of <paramref name="sid"/> (after a start with <see cref="RunTurns"/> false).</summary>
-    public JsonObject? Finish(string sid) => HostedTurn.Run(sid, Seams.Home, Exec);
+    public JsonObject? Finish(string sid)
+    {
+        var record = HostedSessions.Read(sid, Seams.Home);
+        HolderTurn(sid, Py.AsString(record?["pending_prompt"]), Py.AsString(record?["pending_source"]) ?? "queue");
+        if (!KeepHolder && Py.Int(record?["pid"]) is { } pid)
+        {
+            Live.Remove(pid);
+            HostedSessions.Update(sid, r => r["holder"] = null, Seams.Home);
+        }
 
+        return HostedSessions.Read(sid, Seams.Home);
+    }
+
+    // the holder: it is up, writes its own fields, runs the first message and closes
     private long? Spawn(IReadOnlyList<string> cmd, string cwd, string logDir)
     {
         var sid = cmd[^1];
-        var turn = HostedSessions.Read(sid, Seams.Home)?["turn"] as JsonObject;
+        var record = HostedSessions.Read(sid, Seams.Home)!;
+        var launch = record["launch"] as JsonObject;
+        var prompt = Py.AsString(record["pending_prompt"]);
         Turns.Add(new JsonObject
         {
             ["sid"] = sid,
-            ["argv"] = turn?["argv"]?.DeepClone(),
-            ["prompt"] = turn?["prompt"]?.DeepClone(),
+            ["argv"] = new JsonArray([.. cmd.Select(a => (JsonNode)a)]),
+            ["launch"] = launch?.DeepClone(),
+            ["prompt"] = prompt,
+            ["env"] = launch?["env"]?.DeepClone(),
             ["cwd"] = cwd,
         });
         var pid = _nextPid++;
         Live.Add(pid);
-        if (RunTurns)
+        HostedSessions.Update(sid, r =>
         {
-            HostedTurn.Run(sid, Seams.Home, Exec);
+            r["pid"] = pid;
+            r["holder"] = new JsonObject { ["pid"] = pid, ["channel"] = "fake-" + sid, ["protocol"] = 1, ["exe"] = cmd[0], ["token"] = "t" };
+        }, Seams.Home);
+        if (prompt is null || !RunTurns)
+        {
+            return pid;
+        }
+
+        HolderTurn(sid, prompt, Py.AsString(record["pending_source"]) ?? "queue");
+        if (!KeepHolder)
+        {
             Live.Remove(pid);
+            HostedSessions.Update(sid, r => r["holder"] = null, Seams.Home);
         }
 
         return pid;
     }
 
-    private int Exec(IReadOnlyList<string> argv, string cwd, IReadOnlyDictionary<string, string> env, string stdin,
-        Action<string> line, Action<string> error)
+    // a command over the channel of a live holder: a message runs a turn at once
+    private JsonObject HolderCommand(JsonObject record, JsonObject command)
     {
-        var sid = env.TryGetValue("AIFLOW_SESSION", out var s) ? s : string.Empty;
-        var resume = argv.ToList().IndexOf("resume");
-        var thread = resume >= 0 ? argv[resume + 1] : "thread-" + sid;
-        line(PyJson.Line(new JsonObject { ["type"] = "thread.started", ["thread_id"] = thread }));
-        line(PyJson.Line(new JsonObject { ["type"] = "turn.started" }));
-        if (FailTurn)
+        Channel.Add((JsonObject)command.DeepClone());
+        if (Py.AsString(command["cmd"]) == "send")
         {
-            line(PyJson.Line(new JsonObject { ["type"] = "turn.failed", ["error"] = new JsonObject { ["message"] = "model refused" } }));
-            error("codex: model refused");
-            return 1;
+            var sid = Py.Str(record["sid"]);
+            Turns.Add(new JsonObject { ["sid"] = sid, ["prompt"] = command["text"]?.DeepClone(), ["source"] = command["source"]?.DeepClone() });
+            if (RunTurns)
+            {
+                HolderTurn(sid, Py.AsString(command["text"]), Py.AsString(command["source"]) ?? "queue");
+            }
         }
 
-        line(PyJson.Line(new JsonObject
+        return new JsonObject { ["ok"] = true };
+    }
+
+    // one turn as the holder logs it from codex app-server: the message, a shell call, the reply, the usage of the turn
+    private void HolderTurn(string sid, string? text, string source)
+    {
+        var log = HostedSessions.EventLog(sid, Seams.Home);
+        var old = File.Exists(log) ? File.ReadAllLines(log).Where(l => l.Length > 0).ToList() : [];
+        var turn = old.Count(l => l.Contains("\"turn_start\"", StringComparison.Ordinal)) + 1;
+        var seq = old.Count;
+        var model = Py.AsString((HostedSessions.Read(sid, Seams.Home)?["launch"] as JsonObject)?["model"]);
+        var at = Time.Iso();
+        var lines = new List<JsonObject>
         {
-            ["type"] = "item.completed",
-            ["item"] = new JsonObject { ["id"] = "item_0", ["type"] = "agent_message", ["text"] = Reply },
-        }));
-        line(PyJson.Line(new JsonObject
+            new() { ["kind"] = "turn_start", ["model"] = model, ["effort"] = null, ["agent"] = null },
+            new() { ["kind"] = "user", ["id"] = $"u{turn}", ["text"] = text ?? string.Empty, ["source"] = source },
+        };
+        if (FailTurn)
         {
-            ["type"] = "turn.completed",
-            ["usage"] = new JsonObject { ["input_tokens"] = 1200, ["cached_input_tokens"] = 200, ["output_tokens"] = 300 },
-        }));
-        return 0;
+            lines.Add(new JsonObject { ["kind"] = "turn_end", ["reason"] = "error", ["error"] = "model refused" });
+        }
+        else
+        {
+            lines.Add(new JsonObject
+            {
+                ["kind"] = "tool",
+                ["id"] = $"call_{turn}",
+                ["name"] = "shell",
+                ["title"] = "git status",
+                ["input"] = new JsonObject { ["command"] = "git status", ["cwd"] = Root },
+                ["status"] = "done",
+                ["output"] = string.Empty,
+            });
+            lines.Add(new JsonObject { ["kind"] = "text", ["id"] = $"msg_{turn}", ["text"] = Reply });
+            lines.Add(new JsonObject
+            {
+                ["kind"] = "usage",
+                ["id"] = $"turn_{turn}:usage",
+                ["input"] = 1200,
+                ["output"] = 250,
+                ["reasoning"] = 50,
+                ["cache_read"] = 200,
+                ["cache_write"] = 0,
+                ["cost"] = 0,
+                ["context"] = 1200,
+            });
+            lines.Add(new JsonObject { ["kind"] = "turn_end", ["reason"] = "stop" });
+        }
+
+        using (var writer = File.AppendText(log))
+        {
+            foreach (var line in lines)
+            {
+                var row = new JsonObject { ["v"] = 1, ["seq"] = ++seq, ["at"] = at, ["turn"] = turn };
+                foreach (var (k, v) in line)
+                {
+                    row[k] = v?.DeepClone();
+                }
+
+                writer.Write(PyJson.Line(row) + "\n");
+            }
+        }
+
+        HostedSessions.Update(sid, r =>
+        {
+            r["pending_prompt"] = null;
+            r["pending_source"] = null;
+            r["status"] = FailTurn ? HostedSessions.Failed : HostedSessions.Idle;
+            r["error"] = FailTurn ? "model refused" : null;
+            r["thread_id"] ??= "thread-" + sid;
+            r["turn_at"] = at;
+            r["ended_at"] = at;
+        }, Seams.Home);
     }
 }

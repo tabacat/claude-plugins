@@ -29,6 +29,8 @@ export type Event =
   // the line's own `kind` is "ask", so the kind of the ask is `ask_kind`
   | { kind: "ask"; id: string; ask_kind: "permission" | "question"; text: string; options: string[]; questions?: Question[] }
   | { kind: "answer"; id?: string; ask_id: string; reply: string; text?: string }
+  // the agent's list of steps, always the whole list; `text` is the plan in words when the agent wrote one
+  | { kind: "plan"; id: "plan"; entries: PlanEntry[]; text?: string }
   | { kind: "system"; id?: string; code: string; text: string }
   | { kind: "turn_start"; model: string | null; effort: string | null; agent: string | null }
   | { kind: "turn_end"; reason: "stop" | "interrupted" | "error"; error?: string }
@@ -42,7 +44,34 @@ export type Event =
       cache_write: number;
       cost: number;
       context: number;
-    };
+      /** The context window of the model, when the agent reports it. */
+      window?: number;
+    }
+  | ContextEvent;
+
+/** What fills the context now; a later line replaces the earlier one. Only what the agent reports. */
+export interface ContextEvent {
+  kind: "context";
+  id: "context";
+  used: number;
+  window: number;
+  /** The size at which the agent compacts by itself. */
+  threshold?: number;
+  categories: { key: string; tokens: number }[];
+  groups?: {
+    mcp_tools?: { server: string; tools: number; tokens: number }[];
+    memory_files?: { path: string; tokens: number }[];
+    agents?: { name: string; tokens: number }[];
+    skills?: { name: string; tokens: number }[];
+    mcp_deferred?: { server: string; tools: number }[];
+  };
+}
+
+export interface PlanEntry {
+  content: string;
+  status: "pending" | "in_progress" | "completed" | "cancelled";
+  priority?: string;
+}
 
 export interface Question {
   key: string;

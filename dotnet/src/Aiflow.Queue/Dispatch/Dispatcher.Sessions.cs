@@ -196,6 +196,8 @@ public partial class Dispatcher
             Worktree = id,
             Mode = Py.AsString(Cfg["permission_mode"]),
             Window = window,
+            WindowDefault = window,
+            WindowSetting = role + "_context",
             Dirs = folders.Dirs.Count > 0 ? folders.Dirs : null,
         };
         IAgentCli? cli = null;
@@ -364,6 +366,8 @@ public partial class Dispatcher
             Model = Py.AsString(model),
             Effort = Py.AsString(effort),
             Window = window,
+            WindowDefault = window,
+            WindowSetting = role + "_context",
             Name = Py.AsString(Py.Or(entry["name"], null)) ?? defaultName,
             Dirs = dirs.Count > 0 ? dirs : null,
         });

@@ -1,6 +1,8 @@
 using System.Text.Json.Nodes;
 using Aiflow.Core;
 using Aiflow.Core.CliTools;
+using Aiflow.Tools.Holder;
+using Aiflow.Tools.Sessions;
 
 namespace Aiflow.Queue.Review;
 
@@ -114,8 +116,8 @@ public static class ReviewerTools
 
 /// <summary>
 /// The command line of one non-interactive run of a CLI that only reads and answers with text: the reviewer and the plan
-/// check on any CLI but OpenCode. Every CLI gets the whole prompt through stdin, or through a file when it cannot read
-/// stdin (Cursor CLI, a CLI the user added: <c>{prompt}</c>).
+/// check on a CLI without a reviewer in a holder (<see cref="HolderCli.ReviewerLaunch"/>). Every CLI gets the whole prompt through stdin, or through a file when it cannot read
+/// stdin (a CLI the user added: <c>{prompt}</c>).
 /// </summary>
 public static class OneShotCommand
 {
@@ -129,12 +131,19 @@ public static class OneShotCommand
 
     /// <summary>
     /// The run: its argv, its stdin, and whether the prompt goes in <paramref name="promptFile"/> (the caller writes it
-    /// there; stdin is empty then).
+    /// there; stdin is empty then). A run in the holder has its launch: the caller writes <paramref name="Launch"/> to
+    /// <paramref name="LaunchFile"/> before the run.
     /// </summary>
-    public sealed record Run(IReadOnlyList<string> Argv, string Stdin, bool UsesFile);
+    public sealed record Run(IReadOnlyList<string> Argv, string Stdin, bool UsesFile, JsonObject? Launch = null, string? LaunchFile = null);
 
-    /// <summary>The run of <paramref name="tool"/> for <paramref name="prompt"/>; empty <paramref name="model"/>: the CLI's own.</summary>
-    public static Run Build(ReviewerTool tool, string prompt, string model, string promptFile)
+    /// <summary>
+    /// The run of <paramref name="tool"/> for <paramref name="prompt"/>; empty <paramref name="model"/>: the CLI's own.
+    /// Codex runs one turn in <c>aiflow-holder once</c> (the copy of <paramref name="holder"/> for <paramref name="home"/>,
+    /// by default <see cref="HolderInstall.Ensure"/>) in <paramref name="cwd"/>; its launch and event log go beside
+    /// <paramref name="promptFile"/>. A missing holder is a <see cref="ReviewError"/>.
+    /// </summary>
+    public static Run Build(ReviewerTool tool, string prompt, string model, string promptFile, string? home = null, string? cwd = null,
+        Func<string, (string? Path, string? Error)>? holder = null)
     {
         var effort = tool.Effort;
         List<string> argv = [tool.Exe];
@@ -145,26 +154,20 @@ public static class OneShotCommand
                 AddIf(argv, "--model", model);
                 AddIf(argv, "--effort", effort);
                 return new Run(argv, prompt, false);
-            case "codex":
-                argv.AddRange(["exec", "-s", "read-only"]);
-                AddIf(argv, "-m", model);
-                if (effort.Length > 0)
+            case CliCatalog.Codex:
+                var (exe, error) = (holder ?? (h => HolderInstall.Ensure(h)))(home ?? AiflowPaths.Home());
+                if (exe is null)
                 {
-                    argv.AddRange(["-c", $"model_reasoning_effort={effort}"]);
+                    throw new ReviewError(error ?? "aiflow-holder");
                 }
 
-                argv.Add("-");
-                return new Run(argv, prompt, false);
-            case CliCatalog.Qwen:
-                argv.AddRange(["-p", Instruction]);
-                AddIf(argv, "-m", model);
-                argv.AddRange(["--approval-mode", "plan", "-o", "text"]);
-                return new Run(argv, prompt, false);
-            case CliCatalog.Cursor:
-                argv.AddRange(["-p", "--output-format", "text"]);
-                AddIf(argv, "--model", model);
-                argv.Add($"{Instruction} The full task is in the file {promptFile}: read it first.");
-                return new Run(argv, string.Empty, true);
+                var dir = Path.GetDirectoryName(Path.GetFullPath(promptFile)) ?? ".";
+                var stem = Path.GetFileNameWithoutExtension(promptFile);
+                var launchFile = Path.Combine(dir, stem + "-launch.json");
+                var log = Path.Combine(dir, stem + "-events.jsonl");
+                var program = CodexCli.ProgramOf(tool.Exe, name => ProcessRunner.Which(name));
+                var launch = CodexCli.ReviewLaunch(program, model, effort, cwd ?? Directory.GetCurrentDirectory());
+                return new Run([exe, "once", "--launch", launchFile, "--log", log], prompt, false, launch, launchFile);
             default:
                 return new Run([tool.Exe, .. Template(tool.Custom?.Run ?? string.Empty, promptFile, model).Skip(1)], string.Empty, true);
         }

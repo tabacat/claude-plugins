@@ -50,6 +50,21 @@ public sealed class CodexSessionTests : ProjectCase
     }
 
     [Fact]
+    public void The_record_of_a_session_names_the_window_setting_of_its_role()
+    {
+        SetConfig(new JsonObject { ["planner_tool"] = "codex", ["worker_tool"] = "codex", ["planner_context"] = 300000, ["worker_context"] = 250000 });
+        Add("a");
+        Add("live", new JsonObject { ["kind"] = "session" });
+        Tick();
+
+        foreach (var (task, role, window) in new[] { ("a", "planner", 300000L), ("live", "worker", 250000L) })
+        {
+            var record = HostedSessions.Read(Py.Str(Entry(task, role)["id"]))!;
+            Assert.Equal((window, window, role + "_context"), (Py.Int(record["window"]), Py.Int(record["window_default"]), Py.Str(record["window_setting"])));
+        }
+    }
+
+    [Fact]
     public void A_worker_on_codex_works_in_the_task_worktree_that_aiflow_creates()
     {
         SetConfig(new JsonObject { ["worker_tool"] = "codex" });
@@ -91,14 +106,15 @@ public sealed class CodexSessionTests : ProjectCase
         Assert.Empty(Claude.Launched);
         Assert.Empty(Claude.Resumed);
         Assert.Equal(2, Codex.Turns.Count);
-        var argv = ((JsonArray)Codex.Turns[^1]["argv"]!).Select(a => Py.Str(a)).ToList();
-        Assert.Equal(["resume", $"thread-{sid}", "-"], argv[^3..]);
-        Assert.Contains("next step of the session", Py.Str(Codex.Turns[^1]["prompt"]));
+        var turn = Codex.Turns[^1];
+        Assert.Equal((sid, FakeCodex.HolderExe), (Py.AsString(turn["sid"]), Py.Str(((JsonArray)turn["argv"]!)[0])));
+        Assert.Contains("next step of the session", Py.Str(turn["prompt"]));
+        Assert.Equal($"thread-{sid}", Py.AsString(HostedSessions.Read(sid)!["thread_id"])); // the holder resumes it
         Assert.Equal("codex", Py.AsString(Entry("live", "worker")["tool"]));
     }
 
     [Fact]
-    public void The_queue_does_not_wake_a_session_open_in_a_console()
+    public void A_console_that_follows_a_codex_session_does_not_hold_back_its_wake()
     {
         SetConfig(new JsonObject { ["worker_tool"] = "codex" });
         Add("live", new JsonObject { ["kind"] = "session" });
@@ -114,7 +130,7 @@ public sealed class CodexSessionTests : ProjectCase
         });
         Tick();
 
-        Assert.Single(Codex.Turns);
+        Assert.Equal(2, Codex.Turns.Count); // the console only reads the events
     }
 
     [Fact]
@@ -199,10 +215,15 @@ public sealed class CodexSessionTests : ProjectCase
         var sid = Py.Str(Entry("live", "worker")["id"]);
         HostedSessions.Append(sid, PyJson.Line(new JsonObject
         {
-            ["type"] = "item.completed",
-            ["item"] = new JsonObject { ["type"] = "agent_message", ["text"] = "почти готово" },
+            ["v"] = 1,
+            ["seq"] = 1,
+            ["at"] = Ago(0),
+            ["turn"] = 1,
+            ["kind"] = "text",
+            ["id"] = "msg_1",
+            ["text"] = "почти готово",
         }));
-        Codex.Live.Clear(); // the host died
+        Codex.Live.Clear(); // the holder died
 
         var live = new SessionClis(Claude, [Codex.Cli]).Sessions();
 

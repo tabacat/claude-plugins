@@ -128,8 +128,9 @@ public sealed class HomeCoordinatorTests : IDisposable
         Assert.Equal((sid, false), HomeCoordinator.Open(_home, clis)); // its turn ended: the same chat
         codex.Cli.Stop(sid);
         var (resumed, again) = HomeCoordinator.Open(_home, clis);
-        Assert.Equal((sid, true), (resumed, again)); // stopped: brought back with its thread, no new turn
-        Assert.Single(codex.Turns);
+        Assert.Equal((sid, true), (resumed, again)); // stopped: a new holder on its thread, without a message
+        Assert.Single(codex.Turns, t => t["prompt"] is not null);
+        Assert.Equal("thread-" + sid, Py.AsString(HostedSessions.Read(sid, _home)!["thread_id"]));
 
         PyJson.Write(Path.Combine(_home, "config.json"), new JsonObject { ["coordinator_tool"] = "claude" });
         var (fresh, _) = HomeCoordinator.Open(_home, clis);

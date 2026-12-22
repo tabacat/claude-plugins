@@ -28,6 +28,12 @@ public sealed record LaunchSpec
     /// <summary>The context ceiling in tokens; 0: the CLI's default.</summary>
     public long Window { get; init; }
 
+    /// <summary>The compaction threshold of the role when the session has no own one; null: the CLI's, or as it was.</summary>
+    public long? WindowDefault { get; init; }
+
+    /// <summary>The project setting <see cref="WindowDefault"/> comes from (<c>worker_context</c>); null when from none.</summary>
+    public string? WindowSetting { get; init; }
+
     /// <summary>Text added to the session's own instructions.</summary>
     public string? System { get; init; }
 

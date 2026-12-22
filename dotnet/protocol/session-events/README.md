@@ -4,7 +4,7 @@ The event log of a session that a holder runs (`runner: "holder"` in `<home>/ses
 line per event in `<sid>.jsonl`. The record names the format as `format: "aiflow-events/1"`.
 
 - `event.schema.json`: the JSON Schema of one line.
-- `examples/turn.jsonl`: one turn with a tool call, a permission question and its answer.
+- `examples/turn.jsonl`: one turn with a tool call, a permission question and its answer, then a breakdown of the context.
 
 Rules for a reader:
 
@@ -14,7 +14,100 @@ Rules for a reader:
 - A line with an `id` replaces an earlier line with the same `id`: a text that grows, a tool that ends. The history
   (`GET /api/session/<sid>/history`) keeps the last line of each id.
 - The tokens of a turn are the sum of its `usage` lines (the last line of each id); a turn counts after its `turn_end`.
+- `usage.context` is how full the context is after the step. `usage.window` is the context window of the model, only when
+  the agent reports it; a reader takes the window of the last `usage` that has one.
+- `context` (always with the id `context`) is a snapshot of what fills the context, written after a turn by an adapter
+  whose agent tells it. It is not a usage line: it changes neither tokens nor cost. Its categories are only those that the
+  agent reports; `autocompact_buffer` and `free_space` are the reserve of the agent's own compaction and the free part, not
+  content. Keys: `system_prompt`, `system_tools`, `mcp_tools`, `mcp_instructions`, `memory_files`, `skills`,
+  `custom_agents`, `messages`, `autocompact_buffer`, `free_space`, and `opencode:<bucket id>`; a reader shows an unknown
+  key by its name.
+- `system` with the code `compacted` or `compact_failed` is the result of a compaction between turns; no `turn_start` and
+  `turn_end` belong to it.
 - A field that the reader does not know is ignored. A change that a reader of version 1 cannot ignore is version 2.
+
+## The compaction threshold
+
+The record of the session holds the threshold in tokens:
+
+- `window`: the threshold of this session; 0 or absent: `window_default` applies.
+- `window_source`: `project` (the launcher wrote `window`) or `session` (the user chose it for this session). A launch or a
+  resume does not overwrite a `session` value.
+- `window_default`: the threshold of the role from the project settings; `window_setting`: the name of that setting
+  (`planner_context`, `worker_context` or empty).
+- `compact`: whether the holder can ask the agent to compact. The holder writes it at its start, and writes false when the
+  agent answers that it has no such route.
+- `compact_missing`: the agent and its version that gave that answer. `compact` stays false for the next holders until
+  `launch.version` (without it `launch.major`) is another one.
+- `compacting`: true while a compaction runs; the status is `running` then.
+
+After a `turn_end` with the reason `stop`, when the last `usage.context` of the turn reached the threshold, the holder asks
+the agent to compact once. A message that comes meanwhile waits and starts the next turn.
+
+## The launch
+
+The service writes `launch` into the record, the holder reads it: `serve_argv`, `cwd` and `env` start the agent,
+`version` (when present) is the full version text of the CLI for the errors, and `harness` picks the adapter:
+
+- `opencode` (or no field): the holder starts `launch.serve_argv` (`opencode serve`) and talks to its HTTP server;
+  `launch.major` picks the adapter of opencode 2 or 1.
+- `codex`: `launch.serve_argv` is `codex app-server`, which speaks JSON-RPC on stdio (verified on codex-cli 0.179.0).
+  `launch.codex.thread` holds the params of `thread/start` and `thread/resume` (the folder, the model, the sandbox,
+  the approval policy, the developer instructions and `config` with typed values under dotted keys) and
+  `launch.codex.turn` the extras of `turn/start` (`effort`); the holder passes them on unchanged.
+- `antigravity`: `launch.serve_argv` is `agy --input-format stream-json --output-format stream-json …`. The holder
+  runs it as the session's own process and writes a message as one line `{"event": "user", "message": {"content":
+  "…"}}` on its stdin. After a restart of the holder, `--conversation <thread_id>` continues the conversation. agy
+  takes a message only between turns: a message during a turn waits for the end of the turn. agy reports cumulative
+  tokens per process; the holder keeps the last totals in `adapter_state.usage_base` of the record and writes the
+  difference as the `usage` of the turn. agy asks no questions (no `ask` events), and a tool call that its policy
+  refuses comes as a `system` event with `code: "soft_deny"`.
+- `acp`: `launch.serve_argv` is an agent that speaks the Agent Client Protocol v1 on stdio (`cursor-agent … acp`,
+  `qwen --acp …`) and `launch.dialect` (`cursor` or `qwen`) picks its extensions and its login. `launch.preface` (when
+  present) goes before the first prompt of a new conversation: the line that names the rules file. `launch.prompt_dir`
+  is the folder for the long prompts of Cursor, which go through a file. The log has the user's own words without both.
+  `thread_id` is the ACP `sessionId`; a restarted holder continues it with `session/load`, and the updates that this
+  call replays are not logged.
+
+How the codex adapter writes its events:
+
+- `turn/started` and `turn/completed` (`completed`, `interrupted`, `failed`): `turn_start` and `turn_end` with
+  `stop`, `interrupted` or `error` and the error message.
+- Items, at `item/completed`: `agentMessage` and `plan` are `text`; `reasoning` is `reasoning` (the summary, else the
+  content); `commandExecution` is the `tool` `shell` (the command, the output, the exit code as the status);
+  `fileChange` is the `tool` `apply_patch` with `diff`; `mcpToolCall` is the `tool` `<server>.<tool>`; `webSearch` is
+  `web_search`; `dynamicToolCall` keeps its name; `contextCompaction` is a `system` line. `item/started` of a tool is
+  the same `id` with the status `running`. `userMessage` is skipped (the holder writes `user` itself); deltas are not
+  logged.
+- `thread/tokenUsage/updated`: one `usage` line per turn (`<turnId>:usage`, replaced as the turn goes): the totals
+  minus the totals before the turn; `input` counts the cached tokens too (as opencode), `output` is without the
+  reasoning, `context` is the input of the last request; `cost` is 0.
+- Command, file-change and permissions approvals are `ask` `permission` (`once`, `always`, `reject`);
+  `item/tool/requestUserInput` is `ask` `question`. A text reply to a permission declines it and goes into the turn.
+  `serverRequest/resolved` is `answer` from elsewhere. An MCP elicitation is declined at once with a `system` line.
+
+How the ACP adapter writes its events:
+
+- One `session/prompt` is one turn. Its stop reason ends it: `end_turn` is `stop`, `cancelled` is `interrupted`;
+  `refusal`, `max_tokens` and `max_turn_requests` are `stop` after a `system` line (`stop_<reason>`); an error of the
+  request is `error` with its message. A message during a turn waits and is the next prompt.
+- The message and thought chunks are `text` and `reasoning`, written whole when something else follows them.
+- `tool_call` and `tool_call_update` are one `tool` (`<turn>:<toolCallId>`): `name` is the ACP kind (`read`, `edit`,
+  `execute`, …), `title` the ACP title, `diff` comes from the diff content. The output of a running tool is written
+  with its end.
+- `plan` and Cursor's `cursor/update_todos` are `plan`: the whole list of steps, with the fixed id `plan`.
+- `usage_update` is one `usage` line per turn (`<turn>:usage`, replaced as the turn goes): `context` is `used`, `cost`
+  the cost of this turn (the agent reports the cost of the session; the last value is in `adapter_state.cost`). ACP
+  has no token counts there: they are 0. An agent that sends no `usage_update` has no `usage` lines.
+- `session/request_permission` and `cursor/create_plan` are `ask` `permission`, `cursor/ask_question` is `ask`
+  `question`. Several at once are asked one after another. ACP has no words for a refusal: a text reply to a permission
+  rejects it and becomes the next prompt. An interrupt answers what waits with `cancelled`.
+- `resume_unsupported` (`system`): the agent cannot load the earlier conversation; a new one started.
+  `message_not_delivered` (`system`): the session ended while a message still waited for the end of the turn.
+
+`aiflow-holder once --launch <launch.json> --log <events.jsonl>` runs one turn of any harness with the prompt from
+stdin and no record or channel: it writes the events to `--log`, declines every ask, prints the last `text` of the
+turn and exits non-zero when the turn fails. The codex reviewer runs this way.
 
 ## The holder channel, protocol 1
 
@@ -23,8 +116,11 @@ A named pipe (Windows) or a Unix socket `aiflow-holder-<sid>`, for the current u
 `{"ok": false, "error": "…"}`.
 
 1. `{"cmd": "hello", "protocol": 1, "token": "<holder.token>"}` first.
-2. `{"cmd": "send", "text": "…", "source": "queue" | "panel"}`: a message; during a turn the agent gets it in the turn.
+2. `{"cmd": "send", "text": "…", "source": "queue" | "panel"}`: a message; during a turn the agent gets it in the turn
+   (agy and the ACP agents: after the turn; the `user` event is written when the message goes in).
 3. `{"cmd": "answer", "ask_id": "…", "reply": "once" | "always" | "reject" | ["<label>", …], "text": "…"}`.
 4. `{"cmd": "interrupt"}`: stops the turn; the session waits for the next message.
 5. `{"cmd": "status"}`: the state of the holder.
-6. `{"cmd": "close"}`: stops the agent's server and the holder.
+6. `{"cmd": "close"}`: stops the agent's server (agy: its process) and the holder.
+7. `{"cmd": "window", "tokens": 200000}`: sets the compaction threshold of this session; it applies from the next turn end.
+   An error when the adapter cannot compact, and from a holder that does not know the command yet.

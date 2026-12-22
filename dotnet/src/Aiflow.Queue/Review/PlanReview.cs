@@ -33,6 +33,9 @@ public sealed class PlanReviewSeams
     /// <summary><c>call_reviewer</c> with <c>plan=True</c>; null: the real one.</summary>
     public PlanReviewerCall? CallReviewer { get; init; }
 
+    /// <summary>The seams of the reviewer's holder session (<see cref="Reviewer.CallReviewer"/>); null: the real ones.</summary>
+    public Aiflow.Tools.Sessions.HostedSeams? Hosted { get; init; }
+
     /// <summary>The clock of the result and the phase.</summary>
     public TimeProvider Clock { get; init; } = TimeProvider.System;
 }
@@ -249,7 +252,7 @@ public static class PlanReview
                 ? double.Parse(Py.Str(cfg["reviewer_idle_minutes"]), NumberStyles.Float, CultureInfo.InvariantCulture)
                 : 5;
             var call = seams.CallReviewer ?? ((runner, c, n, m, b, t, i) =>
-                Reviewer.CallReviewer(runner, c, n, 1, 1, m, b, t, idleMinutes: i, plan: true));
+                Reviewer.CallReviewer(runner, c, n, 1, 1, m, b, t, idleMinutes: i, plan: true, hosted: seams.Hosted));
             var data = call(r, ctx, prNumber, model, brief, tmp, idle);
             var (findings, summary) = NormalizePlan(data);
             var body = Path.Combine(tmp, "plan-review.md");
@@ -262,6 +265,7 @@ public static class PlanReview
                 ["findings"] = new JsonArray([.. findings]),
                 ["posted"] = posted,
                 ["session"] = ctx.ReviewerSession,
+                ["hosted_sid"] = ctx.ReviewerHostedSid,
             });
         }
         catch (Exception e)

@@ -23,11 +23,12 @@ public sealed class HostedSessionsTests : IDisposable
 
     private SessionClis Clis => new(_claude, [_codex.Cli]);
 
-    private static List<string> Argv(JsonObject turn) => [.. ((JsonArray)turn["argv"]!).Select(a => Py.Str(a))];
+    // the launch a holder start got, and its thread/start params
+    private static JsonObject Launch(JsonObject turn) => (JsonObject)turn["launch"]!;
 
-    private static string Setting(List<string> argv, string key) =>
-        argv.Where((a, i) => i > 0 && argv[i - 1] == "-c" && a.StartsWith(key + "=", StringComparison.Ordinal))
-            .Select(a => a[(key.Length + 1)..]).Single();
+    private static JsonObject Thread(JsonObject turn) => (JsonObject)Launch(turn)["codex"]!["thread"]!;
+
+    private static JsonObject Config(JsonObject turn) => (JsonObject)Thread(turn)["config"]!;
 
     [Fact]
     public void The_router_picks_the_cli_by_tool_and_the_owner_by_the_id()
@@ -64,9 +65,10 @@ public sealed class HostedSessionsTests : IDisposable
     }
 
     [Fact]
-    public void A_turn_runs_codex_exec_with_the_settings_and_the_next_one_resumes_the_thread()
+    public void A_session_starts_a_holder_on_codex_app_server_with_the_settings_and_the_next_one_continues_the_thread()
     {
         var cli = _codex.Cli;
+        var shared = Path.Combine(_env.Dir, "shared");
         var (sid, output) = cli.Launch(new LaunchSpec
         {
             Agent = "aiflow:worker",
@@ -76,41 +78,96 @@ public sealed class HostedSessionsTests : IDisposable
             Effort = "high",
             Mode = "acceptEdits",
             Window = 200_000,
-            Dirs = [Path.Combine(_env.Dir, "shared")],
+            Dirs = [shared],
         });
 
         Assert.Equal(string.Empty, output);
+        Assert.StartsWith("codex-", sid, StringComparison.Ordinal);
         var first = Assert.Single(_codex.Turns);
-        var argv = Argv(first);
-        Assert.Equal(["/fake/bin/codex", "exec", "--json", "--skip-git-repo-check", "-C", _root], argv[..6]);
-        Assert.Equal("-", argv[^1]);
+        Assert.Equal([FakeCodex.HolderExe, "--home", _env.AiflowHome, "--sid", sid!], ((JsonArray)first["argv"]!).Select(a => Py.Str(a)));
         Assert.Equal("do it", Py.Str(first["prompt"]));
-        Assert.Equal("\"workspace-write\"", Setting(argv, "sandbox_mode"));
-        Assert.Equal("\"never\"", Setting(argv, "approval_policy"));
-        Assert.Equal("true", Setting(argv, "sandbox_workspace_write.network_access"));
-        Assert.Contains("shared", Setting(argv, "sandbox_workspace_write.writable_roots"));
-        Assert.Contains(".job", Setting(argv, "sandbox_workspace_write.writable_roots"));
-        Assert.Equal("\"gpt-5.2\"", Setting(argv, "model"));
-        Assert.Equal("\"high\"", Setting(argv, "model_reasoning_effort"));
-        Assert.Equal("200000", Setting(argv, "model_auto_compact_token_limit"));
-        Assert.Contains("hook search-guard --cli codex", Setting(argv, "hooks"));
-        Assert.Contains("--add-dir", argv);
-        Assert.DoesNotContain("resume", argv);
-        var instructions = Setting(argv, "developer_instructions");
-        Assert.Contains("Codex", instructions);
+        var launch = Launch(first);
+        Assert.Equal(("codex", "codex-cli 0.179.0", 0L), (Py.AsString(launch["harness"]), Py.AsString(launch["version"]), Py.Int(launch["major"])));
+        Assert.Equal(["/fake/bin/codex", "app-server"], ((JsonArray)launch["serve_argv"]!).Select(a => Py.Str(a)));
+        Assert.Equal((_root, "gpt-5.2", "high"), (Py.Str(launch["cwd"]), Py.AsString(launch["model"]), Py.AsString(launch["effort"])));
+        Assert.Equal(sid, Py.AsString(launch["env"]!["AIFLOW_SESSION"]));
+        Assert.Equal("high", Py.AsString(launch["codex"]!["turn"]!["effort"]));
+
+        var thread = Thread(first);
+        Assert.Equal((_root, "gpt-5.2", "workspace-write", "on-request"),
+            (Py.Str(thread["cwd"]), Py.AsString(thread["model"]), Py.AsString(thread["sandbox"]), Py.AsString(thread["approvalPolicy"])));
+        Assert.Contains("Codex", Py.Str(thread["developerInstructions"]));
         Assert.Contains(Directory.EnumerateFiles(Path.Combine(_env.AiflowHome, "app"), "worker.md", SearchOption.AllDirectories),
             p => p.Replace('\\', '/').Contains("/cli/codex/", StringComparison.Ordinal));
 
+        // the config of codex: typed values under dotted keys
+        var config = Config(first);
+        Assert.Equal(System.Text.Json.JsonValueKind.True, config["sandbox_workspace_write.network_access"]!.GetValueKind());
+        var roots = ((JsonArray)config["sandbox_workspace_write.writable_roots"]!).Select(r => Py.Str(r)).ToList();
+        Assert.Equal([HostedSessions.JobDir(sid!), shared], roots);
+        Assert.Equal(System.Text.Json.JsonValueKind.Number, config["model_auto_compact_token_limit"]!.GetValueKind());
+        Assert.Equal(200_000L, Py.Int(config["model_auto_compact_token_limit"]));
+        Assert.Equal("aiflow", Py.AsString(config["mcp_servers.aiflow.command"]));
+        Assert.Equal(["mcp"], ((JsonArray)config["mcp_servers.aiflow.args"]!).Select(a => Py.Str(a)));
+        Assert.Equal("aiflow hook search-guard --cli codex", Py.AsString(config["hooks"]!["PreToolUse"]![0]!["hooks"]![0]!["command"]));
+
         var record = HostedSessions.Read(sid!)!;
         Assert.Equal((HostedSessions.Idle, $"thread-{sid}"), (Py.AsString(record["status"]), Py.AsString(record["thread_id"])));
+        Assert.Equal((HolderCli.Runner, HolderEvents.Format), (Py.AsString(record["runner"]), Py.AsString(record["format"])));
         Assert.Equal("done", HostedSessions.LastWords(sid!));
 
+        // the holder closed after its turn: the next message starts a holder on the same thread
         var (again, _) = cli.Resume(sid!, "next", new LaunchSpec { Effort = "minimal-not-in-catalogue" });
         Assert.Equal(sid, again);
-        var second = Argv(_codex.Turns[^1]);
-        Assert.Equal(["resume", $"thread-{sid}", "-"], second[^3..]);
+        var second = _codex.Turns[^1];
+        Assert.Equal("next", Py.Str(second["prompt"]));
+        Assert.Equal($"thread-{sid}", Py.AsString(HostedSessions.Read(sid!)!["thread_id"]));
         // an effort outside the catalogue is not passed: Codex keeps its own
-        Assert.DoesNotContain(second, a => a.StartsWith("model_reasoning_effort=", StringComparison.Ordinal));
+        Assert.Null(Launch(second)["effort"]);
+        Assert.Empty((JsonObject)Launch(second)["codex"]!["turn"]!);
+    }
+
+    [Fact]
+    public void A_message_to_a_live_holder_goes_over_its_channel()
+    {
+        _codex.KeepHolder = true;
+        var (sid, _) = _codex.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" });
+
+        Assert.Equal(sid, _codex.Cli.Resume(sid!, "more", new LaunchSpec()).Sid);
+
+        Assert.Single(_codex.Turns, t => t["launch"] is not null); // one holder start
+        var send = Assert.Single(_codex.Channel);
+        Assert.Equal(("send", "more"), (Py.AsString(send["cmd"]), Py.AsString(send["text"])));
+        Assert.Equal(2, File.ReadAllLines(HostedSessions.EventLog(sid!)).Count(l => l.Contains("\"turn_start\"", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void A_resume_follows_the_window_of_the_project_until_the_session_has_its_own()
+    {
+        static (long?, string?, long?, string?) Window(string sid)
+        {
+            var r = HostedSessions.Read(sid)!;
+            return (Py.Int(r["window"]), Py.AsString(r["window_source"]), Py.Int(r["window_default"]), Py.AsString(r["window_setting"]));
+        }
+
+        static LaunchSpec Role(long window) => new() { Name = "x", Prompt = "go", Window = window, WindowDefault = window, WindowSetting = "worker_context" };
+        var (sid, _) = _codex.Cli.Launch(Role(220_000));
+        Assert.Equal((220_000L, "project", 220_000L, "worker_context"), Window(sid!));
+
+        _codex.Cli.Resume(sid!, "next", Role(300_000));
+        Assert.Equal((300_000L, "project", 300_000L, "worker_context"), Window(sid!));
+
+        HostedSessions.Update(sid!, r =>
+        {
+            r["window"] = 150_000;
+            r["window_source"] = "session";
+        });
+        _codex.Cli.Resume(sid!, "next", Role(400_000));
+        Assert.Equal((150_000L, "session", 400_000L, "worker_context"), Window(sid!));
+
+        // a session of no project role: the default of aiflow, no setting to name
+        var (other, _) = _codex.Cli.Launch(new LaunchSpec { Name = "y", Prompt = "go" });
+        Assert.Equal((null, null, HostedCli.DefaultWindow, string.Empty), Window(other!));
     }
 
     [Fact]
@@ -118,9 +175,9 @@ public sealed class HostedSessionsTests : IDisposable
     {
         var (sid, _) = _codex.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go", Mode = "bypassPermissions" });
 
-        var argv = Argv(_codex.Turns[^1]);
-        Assert.Equal("\"danger-full-access\"", Setting(argv, "sandbox_mode"));
-        Assert.DoesNotContain(argv, a => a.StartsWith("sandbox_workspace_write", StringComparison.Ordinal));
+        var thread = Thread(_codex.Turns[^1]);
+        Assert.Equal(("danger-full-access", "never"), (Py.AsString(thread["sandbox"]), Py.AsString(thread["approvalPolicy"])));
+        Assert.DoesNotContain(Config(_codex.Turns[^1]), kv => kv.Key.StartsWith("sandbox_workspace_write", StringComparison.Ordinal));
         Assert.NotNull(sid);
     }
 
@@ -130,12 +187,12 @@ public sealed class HostedSessionsTests : IDisposable
         var (sid, _) = _codex.Cli.Launch(new LaunchSpec { Name = "worker: t1", Prompt = "go", Worktree = "t1" });
 
         var path = Path.Combine(_root, ".claude", "worktrees", "t1");
-        var add = Assert.Single(_codex.Commands);
+        var add = Assert.Single(_codex.Commands, c => c[0] == "git");
         Assert.Equal(["git", "-C", _root, "worktree", "add", "--detach", path], add);
         Assert.Equal(path, Py.Str(HostedSessions.Read(sid!)!["cwd"]));
 
         _codex.Cli.Launch(new LaunchSpec { Name = "worker: t1", Prompt = "go", Worktree = "t1" });
-        Assert.Single(_codex.Commands); // it exists: no second git worktree add
+        Assert.Single(_codex.Commands, c => c[0] == "git"); // it exists: no second git worktree add
     }
 
     [Fact]
@@ -160,21 +217,18 @@ public sealed class HostedSessionsTests : IDisposable
     }
 
     [Fact]
-    public void The_queue_does_not_resume_a_running_or_an_attached_session()
+    public void A_message_to_a_running_session_goes_into_its_turn()
     {
         _codex.RunTurns = false;
         var (sid, _) = _codex.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" });
-        Assert.Null(_codex.Cli.Resume(sid!, "more", new LaunchSpec()).Sid); // its turn still runs
+        Assert.Equal("working", Py.AsString(_codex.Cli.Sessions()[sid!]["state"]));
 
-        _codex.Finish(sid!);
-        PyJson.Write(HostedSessions.ViewMarker(sid!), new JsonObject { ["pid"] = 4242 });
-        _codex.Live.Add(4242);
-        Assert.Equal(Attachment.External, _codex.Cli.Attached(sid!));
-        Assert.Null(_codex.Cli.Resume(sid!, "more", new LaunchSpec()).Sid);
-
-        _codex.Live.Remove(4242);
-        Assert.Equal(Attachment.None, _codex.Cli.Attached(sid!));
+        // the holder of the running turn takes it (it steers the message into the turn)
         Assert.Equal(sid, _codex.Cli.Resume(sid!, "more", new LaunchSpec()).Sid);
+        Assert.Equal("more", Py.AsString(Assert.Single(_codex.Channel)["text"]));
+        Assert.Single(_codex.Turns, t => t["launch"] is not null);
+
+        Assert.Equal(HostedSessions.Idle, Py.AsString(_codex.Finish(sid!)!["status"]));
     }
 
     [Fact]
@@ -205,14 +259,37 @@ public sealed class HostedSessionsTests : IDisposable
     }
 
     [Fact]
-    public void The_interactive_command_resumes_the_thread_in_the_session_folder()
+    public void The_console_follows_the_events_and_there_is_no_native_codex_console()
     {
         var (sid, _) = _codex.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" });
 
-        var command = _codex.Cli.Interactive(sid!)!;
-        Assert.Equal(["/fake/bin/codex", "resume", $"thread-{sid}", "-C", _root], command.Take(5));
-        Assert.DoesNotContain("exec", command);
-        Assert.Equal(["aiflow", "session-view", sid!], _codex.Cli.AttachCommand(sid!, running: true));
+        Assert.Null(_codex.Cli.Interactive(sid!));
+        Assert.Equal(["aiflow", "session-events", sid!, "--follow"], _codex.Cli.AttachCommand(sid!, running: true));
+    }
+
+    [Fact]
+    public void Without_a_holder_program_the_launch_fails_with_its_error()
+    {
+        var codex = new FakeCodex(_root);
+        var cli = new CodexCli(_root, codex.Seams with { Holder = _ => (null, "no aiflow-holder here") });
+
+        var (sid, output) = cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" });
+
+        Assert.Null(sid);
+        Assert.Equal("no aiflow-holder here", output);
+    }
+
+    [Fact]
+    public void The_launch_names_the_full_codex_version_or_none_when_codex_does_not_answer()
+    {
+        _codex.Version = "codex-cli 1.2.3-alpha";
+        _codex.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" });
+        Assert.Equal(("codex-cli 1.2.3-alpha", 1L), (Py.AsString(Launch(_codex.Turns[^1])["version"]), Py.Int(Launch(_codex.Turns[^1])["major"])));
+
+        var silent = new CodexCli(_root, _codex.Seams with { Run = (argv, _, _, _) => new ProcessResult([.. argv], 1, string.Empty, "unknown") });
+        Assert.NotNull(silent.Launch(new LaunchSpec { Name = "y", Prompt = "go" }).Sid);
+        Assert.Null(Launch(_codex.Turns[^1])["version"]);
+        Assert.Equal(0, CodexCli.Major(null));
     }
 
     [Fact]
@@ -277,25 +354,68 @@ public sealed class HostedSessionsTests : IDisposable
     public void The_conversation_has_the_prompts_the_answers_and_the_tools_in_one_line()
     {
         var (sid, _) = _codex.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "do it" });
-        foreach (var item in new[]
+        var seq = 10;
+        foreach (var line in new[]
         {
-            new JsonObject { ["type"] = "command_execution", ["command"] = "git   status", ["exit_code"] = 0 },
-            new JsonObject { ["type"] = "file_change", ["changes"] = new JsonArray(new JsonObject { ["path"] = "src/A.cs" }) },
-            new JsonObject { ["type"] = "mcp_tool_call", ["server"] = "aiflow", ["tool"] = "aiflow_tasks" },
-            new JsonObject { ["type"] = "reasoning", ["text"] = "hidden" },
+            new JsonObject { ["kind"] = "tool", ["id"] = "fc_1", ["name"] = "apply_patch", ["input"] = new JsonObject { ["path"] = "src/A.cs" }, ["status"] = "done" },
+            new JsonObject { ["kind"] = "tool", ["id"] = "mcp_1", ["name"] = "aiflow.aiflow_tasks", ["input"] = new JsonObject(), ["status"] = "done" },
+            new JsonObject { ["kind"] = "reasoning", ["id"] = "rs_1", ["text"] = "hidden" },
         })
         {
-            HostedSessions.Append(sid!, PyJson.Line(new JsonObject { ["type"] = "item.completed", ["item"] = item }));
+            line["v"] = 1;
+            line["seq"] = ++seq;
+            line["at"] = Time.Iso();
+            line["turn"] = 1;
+            HostedSessions.Append(sid!, PyJson.Line(line));
         }
 
         var (messages, total) = Transcripts.Messages(sid!);
 
         Assert.Equal(5, total);
         Assert.Equal(
-            [("user", "do it"), ("assistant", "done"), ("tool", "Bash: git status"), ("tool", "Edit: A.cs"), ("tool", "aiflow.aiflow_tasks")],
+            [("user", "do it"), ("tool", "Bash: git status"), ("assistant", "done"), ("tool", "Write: A.cs"), ("tool", "aiflow.aiflow_tasks")],
             messages.Select(m => (Py.Str(m["who"]), Py.Str(m["text"]))));
         Assert.All(messages, m => Assert.NotNull(Py.AsString(m["at"])));
         Assert.Equal(2, Transcripts.Messages(sid!, limit: 2).Messages.Count);
+    }
+
+    [Fact]
+    public void The_log_of_an_old_codex_exec_session_is_still_read()
+    {
+        var sid = HostedSessions.NewSid("codex");
+        HostedSessions.Write(new JsonObject
+        {
+            ["sid"] = sid,
+            ["tool"] = "codex",
+            ["thread_id"] = "thread-old",
+            ["name"] = "old",
+            ["root"] = ClaudeEnv.NormCase(Path.GetFullPath(_root)),
+            ["cwd"] = _root,
+            ["model"] = "gpt-5.2",
+            ["status"] = HostedSessions.Idle,
+            ["started_at"] = Time.Iso(),
+            ["turn"] = new JsonObject { ["prompt"] = "do it" },
+        });
+        foreach (var line in new JsonObject[]
+        {
+            new() { ["type"] = "thread.started", ["thread_id"] = "thread-old" },
+            new() { ["type"] = "turn.started" },
+            new() { ["type"] = "item.completed", ["item"] = new JsonObject { ["type"] = "command_execution", ["command"] = "git   status", ["exit_code"] = 0 } },
+            new() { ["type"] = "item.completed", ["item"] = new JsonObject { ["id"] = "item_0", ["type"] = "agent_message", ["text"] = "old reply" } },
+            new()
+            {
+                ["type"] = "turn.completed",
+                ["usage"] = new JsonObject { ["input_tokens"] = 1200, ["cached_input_tokens"] = 200, ["output_tokens"] = 300 },
+            },
+        })
+        {
+            HostedSessions.Append(sid, PyJson.Line(line));
+        }
+
+        Assert.Equal("old reply", HostedSessions.LastWords(sid));
+        Assert.Contains(Transcripts.Messages(sid).Messages, m => Py.Str(m["text"]) == "Bash: git status");
+        var row = (JsonObject)HostedSessions.Totals(sid)!.Models["gpt-5.2"]!;
+        Assert.Equal((1000L, 200L, 300L), (Py.Int(row["input"]), Py.Int(row["cache_read"]), Py.Int(row["output"])));
     }
 
     [Theory]
@@ -306,16 +426,40 @@ public sealed class HostedSessionsTests : IDisposable
     {
         var (sid, _) = _codex.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go", Model = model });
 
-        Assert.DoesNotContain(Argv(_codex.Turns[^1]), a => a.StartsWith("model=", StringComparison.Ordinal));
+        Assert.False(Thread(_codex.Turns[^1]).ContainsKey("model"));
+        Assert.Null(Launch(_codex.Turns[^1])["model"]);
         Assert.Null(HostedSessions.Read(sid!)!["model"]);
     }
 
     [Fact]
-    public void Toml_strings_escape_quotes_backslashes_and_new_lines()
+    public void The_hooks_are_a_json_table_with_the_aiflow_commands_quoted_for_a_shell()
     {
-        Assert.Equal("\"a\\\"b\\\\c\\nd\"", CodexCli.Toml("a\"b\\c\nd"));
         var hooks = CodexCli.Hooks(["C:/Program Files/aiflow.exe"]);
-        Assert.Contains("\\\"C:/Program Files/aiflow.exe\\\" hook inbox --cli codex", hooks);
-        Assert.Contains("Stop = [", hooks);
+
+        Assert.Equal(["PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop"], hooks.Select(kv => kv.Key));
+        Assert.Equal("Bash|shell|apply_patch|Edit|Write", Py.AsString(hooks["PreToolUse"]![0]!["matcher"]));
+        var inbox = (JsonObject)hooks["PostToolUse"]![0]!;
+        Assert.False(inbox.ContainsKey("matcher"));
+        Assert.Equal(("command", "\"C:/Program Files/aiflow.exe\" hook inbox --cli codex"),
+            (Py.AsString(inbox["hooks"]![0]!["type"]), Py.AsString(inbox["hooks"]![0]!["command"])));
+        Assert.Equal("search-guard", Py.Str(hooks["PostToolUse"]![1]!["hooks"]![0]!["command"]).Split(' ')[^3]);
+        Assert.Equal("\"C:/Program Files/aiflow.exe\" hook inbox --cli codex", Py.AsString(hooks["Stop"]![0]!["hooks"]![0]!["command"]));
+    }
+
+    [Fact]
+    public void The_review_launch_is_read_only_with_no_approvals_in_a_thread_that_is_not_kept()
+    {
+        var launch = CodexCli.ReviewLaunch(["node", "/npm/codex.js"], "gpt-5.5", "xhigh", "/work/repo");
+
+        Assert.Equal(("codex", "/work/repo", "gpt-5.5"), (Py.AsString(launch["harness"]), Py.AsString(launch["cwd"]), Py.AsString(launch["model"])));
+        Assert.Equal(["node", "/npm/codex.js", "app-server"], ((JsonArray)launch["serve_argv"]!).Select(a => Py.Str(a)));
+        var thread = (JsonObject)launch["codex"]!["thread"]!;
+        Assert.Equal(("read-only", "never", true, "gpt-5.5"),
+            (Py.AsString(thread["sandbox"]), Py.AsString(thread["approvalPolicy"]), Py.Truthy(thread["ephemeral"]), Py.AsString(thread["model"])));
+        Assert.Equal("xhigh", Py.AsString(launch["codex"]!["turn"]!["effort"]));
+
+        var plain = CodexCli.ReviewLaunch(["codex"], string.Empty, "max", "/work/repo");
+        Assert.False(((JsonObject)plain["codex"]!["thread"]!).ContainsKey("model"));
+        Assert.Empty((JsonObject)plain["codex"]!["turn"]!); // max is not a level of codex
     }
 }

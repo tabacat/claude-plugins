@@ -99,8 +99,8 @@ function popHtml(c) {
 
 // ограничения сессии на CLI, который aiflow ведёт сам: [ru, en]
 const SESSION_HINTS = {
-  codex: ["На Codex сессия работает без вопросов: режим acceptEdits не спрашивает разрешений. Защита поиска не работает; граница записи и команда тестов — только если Codex запускает хуки.",
-    "On Codex the session never asks: acceptEdits asks for no approvals. The search guard does not work; the write fence and the test command only if Codex runs hooks."],
+  codex: ["На Codex сессия спрашивает разрешение, только когда выходит из песочницы, и ждёт ответа человека. Защита поиска не работает; граница записи и команда тестов — только если Codex запускает хуки.",
+    "On Codex the session asks for approval only to leave its sandbox, and waits for a human answer. The search guard does not work; the write fence and the test command only if Codex runs hooks."],
   qwen: ["На Qwen Code сессия не спрашивает разрешений ни в одном режиме, песочницы записи нет: файлы вне задачи охраняет только хук границы записи. Защита поиска не работает.",
     "On Qwen Code the session never asks in any mode and there is no write sandbox: only the write fence hook guards files outside the task. The search guard does not work."],
   antigravity: ["На Antigravity CLI сессия не спрашивает разрешений (режим plan — только чтение), песочницы записи нет: файлы вне задачи охраняет только хук границы записи. Защита поиска не работает. Хуки aiflow пишутся в .agents/hooks.json рабочей копии и не попадают в коммиты.",
