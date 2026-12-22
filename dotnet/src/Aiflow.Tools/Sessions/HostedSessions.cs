@@ -288,6 +288,12 @@ public static partial class HostedSessions
     /// <summary>The log in the unified format (<see cref="HolderEvents"/>) of the session.</summary>
     public static bool Unified(string sid, string? home = null) => HolderEvents.IsFormat(Read(sid, home));
 
+    /// <summary>
+    /// Whether the panel shows the session as a chat: a hosted session whose record has the log in the unified format
+    /// (a session in the holder); any other id (Claude Code, an agent-host CLI) is false.
+    /// </summary>
+    public static bool Chat(string? sid, string? home = null) => ToolOf(sid) is not null && Unified(sid!, home);
+
     // the events to read: a unified log keeps each id only at its last line
     private static IEnumerable<JsonObject> Logged(string sid, string? home) =>
         Unified(sid, home) ? HolderEvents.Latest(Events(sid, home)) : Events(sid, home);

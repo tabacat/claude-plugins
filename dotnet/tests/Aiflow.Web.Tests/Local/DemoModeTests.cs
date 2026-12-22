@@ -474,6 +474,47 @@ public sealed class DemoModeTests() : LocalCase("ru")
     }
 
     [Fact]
+    public async Task Console_holder_session_opens_as_a_chat_with_its_history_and_events()
+    {
+        await using var host = await DemoHost.StartAsync(DemoFixture.ConsoleName);
+
+        var task = (await host.GetAsync("/api/state")).Json.GetProperty("projects").EnumerateArray()
+            .SelectMany(p => p.GetProperty("tasks").EnumerateArray()).Single(t => t.GetProperty("id").GetString() == DemoFixture.ChatTask);
+        var open = (await host.SendAsync(HttpMethod.Post, "/api/action", $$"""{"action":"open_session","project":"shop-api","id":"{{DemoFixture.ChatTask}}"}""")).Json;
+        var history = await host.SendAsync(HttpMethod.Get, $"/api/session/{DemoFixture.ChatSid}/history", null);
+        var forbidden = await host.SendAsync(HttpMethod.Get, $"/api/session/{DemoFixture.ChatSid}/history", null, token: null);
+        var unknown = await host.SendAsync(HttpMethod.Get, "/api/session/opencode-00000000/history", null);
+        var answer = (await host.SendAsync(HttpMethod.Post, "/api/action", """{"action":"session_answer","value":{"sid":"opencode-5e1a2b3c","ask_id":"que_1","reply":["x"]}}""")).Json;
+
+        var item = task.GetProperty("session_steps").GetProperty("items").EnumerateArray().Single(i => i.GetProperty("sid").GetString() == DemoFixture.ChatSid);
+        Assert.True(item.GetProperty("chat").GetBoolean());
+        Assert.Equal("chat", open.GetProperty("kind").GetString());
+        Assert.Equal(DemoFixture.ChatSid, open.GetProperty("sid").GetString());
+        Assert.False(open.TryGetProperty("terminal", out _));
+        var events = history.Json.GetProperty("events").EnumerateArray().ToList();
+        Assert.Equal("waiting", history.Json.GetProperty("status").GetProperty("status").GetString());
+        Assert.Contains(events, e => e.GetProperty("kind").GetString() == "ask" && e.GetProperty("questions").GetArrayLength() == 2);
+        Assert.Contains(events, e => e.GetProperty("kind").GetString() == "tool" && e.TryGetProperty("diff", out _));
+        Assert.Equal(events.Select(e => e.GetProperty("seq").GetInt64()).Order(), events.Select(e => e.GetProperty("seq").GetInt64()));
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.Status);
+        Assert.Equal(HttpStatusCode.NotFound, unknown.Status);
+        Assert.True(answer.GetProperty("ok").GetBoolean());
+
+        // the stream sends the events after ?after= and then the status
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var client = new HttpClient { BaseAddress = host.Address };
+        using var stream = new StreamReader(await client.GetStreamAsync(
+            $"/api/session/{DemoFixture.ChatSid}/events?after={events.Count - 2}&token={LocalHost.Token}", cancel.Token));
+        var lines = new List<string>();
+        while (await stream.ReadLineAsync(cancel.Token) is { } line && line != "event: session")
+        {
+            lines.Add(line);
+        }
+
+        Assert.Equal([$"id: {events.Count - 1}", $"id: {events.Count}"], lines.Where(l => l.StartsWith("id: ", StringComparison.Ordinal)));
+    }
+
+    [Fact]
     public async Task Other_scenarios_have_no_console()
     {
         await using var host = await DemoHost.StartAsync("board");
@@ -533,7 +574,7 @@ public sealed class DemoModeTests() : LocalCase("ru")
             Client = new HttpClient(new HttpClientHandler { UseCookies = false }) { BaseAddress = Address };
         }
 
-        private Uri Address { get; }
+        public Uri Address { get; }
 
         private WebApplication App { get; }
 

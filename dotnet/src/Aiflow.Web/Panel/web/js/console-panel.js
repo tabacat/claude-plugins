@@ -10,6 +10,7 @@ import { boardRepaint, setHTML } from "./render.js";
 import { conLog } from "./conlog.js";
 import { CON, CON_DOCK_KEY, CON_EXT, CON_HOME, CON_KEY, CON_NARROW, CON_OFF, CON_WIDE, conAction, conAdd, conCheck, conClaim, conConnect, conDropWs, conFit, conHeld, conIcon, conKey, conOpen, conOut, conOutAdd, conOutDrop, conOutSet, conSave, conShow, conTab, conTrustWatch } from "./console.js";
 import { conMenuInit } from "./console-menu.js";
+import { chatBindTab, chatInfo, chatPaint } from "./chat.js";
 
 // Сессия вкладки задачи из session_steps: сессия Claude (или ревью opencode) с sid вкладки
 export function conItemOf(c) {
@@ -43,6 +44,12 @@ export async function conItem(project, task, key) {
   if (!s) return toast(T("Сессия не найдена: состояние обновится через несколько секунд", "The session is not found: the state updates in a few seconds"));
   const c = conTab(conKey(project, task));
   if (c && c.busy) return conShow(c.key);
+  // сессия в держателе: open_session открывает её чат (история и «Продолжить сессию»), ничего не запуская
+  if (s.chat) {
+    if (c && c.kind === "chat" && c.sid === s.sid) return conShow(c.key);
+    if (c && c.terminal) await conDetach(c);
+    return conOpen("open_session", project, task, s.sid);
+  }
   if (s.kind === "reviewer") {
     if (c && c.kind === "reviewer" && c.sid === s.sid && c.terminal && c.state === "running") return conShow(c.key);
     if (c) await conDetach(c);
@@ -123,8 +130,10 @@ function conTermInfo(c) {
   const t = c.task ? findTask(c.project, c.task) : null;
   const cur = t && t.session && t.session.id && t.session.id === c.sid ? t.session : null;
   const seen = cur || (t && (t.sessions || []).find(x => x.id === c.sid)) || {};
-  const role = c.task ? (ROLE_NAME[seen.role] ? ROLE_NAME[seen.role]().toLowerCase() : "") : T("чат", "chat");
+  const r = seen.role || (c.kind === "chat" && c.task ? c.role : null);
+  const role = c.task ? (ROLE_NAME[r] ? ROLE_NAME[r]().toLowerCase() : "") : T("чат", "chat");
   if (c.state === "none") return { role, st: T("сессии ещё нет", "no session yet"), cls: "" };
+  if (c.kind === "chat") return Object.assign({ role }, chatInfo(c));
   if (c.conn === "connecting") return { role, st: T("подключение…", "connecting…"), cls: "" };
   if (c.conn === "error") return { role, st: T("нет связи", "disconnected"), cls: "fail" };
   if (c.state === "elsewhere") return { role, st: T("открыта в другом окне", "open in another window"), cls: "" };
@@ -188,7 +197,11 @@ export function conPaint() {
   ce.hidden = !empty;
   if (empty) setHTML(ce, `<span>${T("Открытых сессий нет", "No open sessions")}</span>`
     + (CON.wide ? `<button type="button" class="cbtn" data-cact="wide">${T("Вернуть доску", "Bring the board back")}</button>` : ""));
-  for (const x of CON.tabs) if (x.el) x.el.hidden = x !== c;
+  for (const x of CON.tabs) {
+    if (x.el) x.el.hidden = x !== c || x.kind === "chat";
+    if (x.chat) x.chat.el.hidden = x !== c || x.kind !== "chat";
+  }
+  $("clog").classList.toggle("chat", !!c && c.kind === "chat");
   if (!c) conShownKey = null;
   if (!c) return CON_WIN ? conWinGone() : undefined;
   $("cbody").setAttribute("aria-labelledby", "ctab" + CON.tabs.indexOf(c));
@@ -207,7 +220,8 @@ export function conPaint() {
   const live = c.state === "running" && c.conn === "open";
   const item = conItemOf(c);
   const acts = [];
-  if (mode === "live") acts.push(`<button type="button" class="cbtn" data-cact="esc" title="${T("Прервать ход сессии (Esc в консоли)", "Interrupt the session's turn (Esc in the console)")}">${T("Прервать", "Interrupt")}</button>`);
+  // у чата своя кнопка «Остановить ход» в поле ввода: «Прервать» в шапке — только у терминала
+  if (mode === "live" && c.kind !== "chat") acts.push(`<button type="button" class="cbtn" data-cact="esc" title="${T("Прервать ход сессии (Esc в консоли)", "Interrupt the session's turn (Esc in the console)")}">${T("Прервать", "Interrupt")}</button>`);
   if (c.conn === "error") acts.push(`<button type="button" class="cbtn" data-cact="reconnect">${T("Переподключиться", "Reconnect")}</button>`);
   else if (c.state === "exited" && !c.busy) acts.push(`<button type="button" class="cbtn" data-cact="again" title="${T("Открыть эту сессию в терминале и продолжить", "Open this session in the terminal and continue")}">${T("Продолжить", "Continue")}</button>`);
   // внешний терминал у консоли задачи — в меню «⋯» строки («Во внешнем терминале»), как в макете; у чата проекта строки
@@ -242,6 +256,13 @@ export function conPaint() {
     : !c.term && c.conn === "error" ? T("Нет связи с консолью службы.", "No connection to the service console.") : "";
   // задача ждёт другую: системная строка, как в макете
   const waits = t && p ? blockersOf(p, t).map(b => b.d) : [];
+  if (c.kind === "chat") {
+    // чат показывает примечание шага пилюлей в пустой ленте
+    note.hidden = true;
+    c.note = c.state === "none" ? (waits.length ? T("Не начнётся, пока не готова: ", "Does not start until this is ready: ") + waits.join(", ") : ntext) : "";
+    chatPaint(c);
+    return;
+  }
   note.hidden = !ntext;
   if (c.state === "none" && waits.length) setHTML(note, `<span class="sys">◆ ${esc(T("Не начнётся, пока не готова: ", "Does not start until this is ready: ") + waits.join(", "))}</span>`);
   else note.textContent = ntext;
@@ -416,6 +437,9 @@ export async function conRestore() {
     c.sid = s.sid || null;
     c.terminal = s.terminal || null;
     c.state = s.kind === "none" && !c.terminal ? "none" : "exited";  // старое поле view: "text" не читается: вкладка в терминале «завершена»
+    c.role = s.role || null;
+    // чат терминала не держит: история и поток открываются снова по sid; без sid — ждёт сессию, как вкладка «none»
+    if (s.kind === "chat") chatBindTab(c, c.sid);
     // консоль шла, а служба ответила без неё (перезапускалась): conTick откроет сессию снова
     c.revive = !!s.live && listed && !!c.terminal && !list.some(x => x.id === c.terminal);
     c.pinned = !!s.pinned;
