@@ -22,7 +22,7 @@ Node 24. All commands run in `panel/`, after `npm ci`.
 | `npm test` | Vitest |
 | `npm run build` | the page in `dist/`, then its check: placeholders, nonces, no inline script, no `eval` |
 | `npm run build-storybook` | Storybook in `storybook-static/` |
-| `npm run fixtures` | captures `src/fixtures/*.ts` from the demo panel again: the states and the history of a chat |
+| `npm run fixtures` | captures `src/fixtures/*.ts` from the demo panel again: the states, the history of a chat and the answers of the other pages (`answers.ts`) |
 
 Start the demo panel first, from the root of the repository:
 
@@ -45,7 +45,7 @@ The dev server asks the backend for the page on each load and puts its token, mo
 | `src/lib` | language, API client, store, actions, notification links, UI state, formats, the bridge of the desktop app |
 | `src/frame` | the page: header, three columns, tabs, drawer, strip, banner, first load, no projects |
 | `src/sections/<name>` | the content; one entry point `index.ts` for each section |
-| `src/fixtures` | captured states and a panel without a backend, for stories and tests |
+| `src/fixtures` | captured states and answers, and a panel without a backend, for stories and tests |
 | `dev`, `scripts`, `.storybook` | dev server, build check and capture, Storybook |
 
 ## Rules for a section
@@ -60,8 +60,8 @@ The dev server asks the backend for the page on each load and puts its token, mo
    `drawer`, `rail`.
 5. `store.state` is replaced as a whole. Give every `{#each}` a key: then an update leaves the DOM of unchanged rows, with their
    focus, selection and scroll.
-6. Types of `/api/state`, actions and commands are in `src/lib/types.ts`. The answer of a route that only one section reads has its
-   type in that section.
+6. Types of `/api/state`, the actions of the queue and commands are in `src/lib/types.ts`. The request and the answer of a route or an action
+   that only one section uses have their types in that section: `api.action` takes any request with an `action`.
 7. `localStorage` keys keep the names and formats of the old panel. Read and write them with `src/lib/storage.ts`.
 8. Windows of a section go into its `…Windows` component: the frame keeps it mounted over every tab. A component inside a tab or the right
    column can be hidden together with its place.
@@ -71,14 +71,15 @@ The dev server asks the backend for the page on each load and puts its token, mo
 | `board` | `ProjectList`, `Board`, `CurrentSteps`, `BoardWindows`, `stepCounts`, `openLegend`, `openAddProject`, `goToTask` |
 | `usage`, `stats`, `events`, `nodes`, `audit` | the page of the tab |
 | `settings` | `SettingsPage`; `SettingsWindows` for the wizard of the first run |
-| `limits` | `LimitsCard`, at the bottom of the left column |
-| `project-settings` | `ProjectSettingsWindow`, `openProjectSettings` |
+| `limits` | `LimitsCard`, at the bottom of the left column; `ProviderCards`, the same limits in detail on the usage page |
+| `project-settings` | `ProjectSettingsWindow`; `openProjectSettings(panel, project)`, where `null` is the defaults for all projects |
 | `console` | `ConsoleTabs`, `ConsoleBody`, `ConsoleRail`, `ConsoleWindows`, `ConsoleWindow` for `/terminal/<id>`, `openSession`, `openProjectChat`, `openCoordinator`, `openedSession` |
 
 Good to know:
 
 - A page is mounted when its tab opens for the first time and then stays, hidden. To load something only while the page is visible, look at
   `ui.tab`.
+- `Polled` (`src/lib/polled.svelte.ts`) is the data of a page that loads when its tab opens and then once a minute while the user can see it.
 - `stepCounts` gives the numbers in the header, over the right column and on the strip. It must count what `CurrentSteps` shows.
 - `openSession`, `openProjectChat` and `openCoordinator` make the console visible from everywhere: `ui.console = true`, the strip expands, and in
   a narrow window the drawer opens. A tab that opens by itself (after a reload, after a restart of the service) changes none of these.
@@ -91,7 +92,9 @@ Good to know:
 - Event streams, sockets and the channel between windows go through `panel.connections`, not through `EventSource` and `WebSocket` directly. In a
   test or a story `FakeConnections` from `src/fixtures/connections.ts` takes their place.
 - xterm.js is a chunk of its own and loads with the first terminal. Its licences are in `src/sections/console/terminal/licenses`.
-- `src/sections/NotPorted.svelte` and `not-ported.ts` mark what is missing. The last section task deletes them.
+- The server refuses the settings actions of a computer (`get_tools`, `get_machine_settings`, `check_update` and others). A section asks for them only
+  when `panel.server` is false.
+- The project settings have no list of options in the panel: the service sends the sections, the texts and the defaults.
 
 ## Stories
 
@@ -105,3 +108,7 @@ each state). For the server it leaves out the local parts and gives the projects
 with `src/sections/board/testing.ts`.
 
 `src/sections/board/stories/BoardStage.svelte` is the stage of the board: the whole page, or only the part that the story gives as `children`.
+
+One section without the frame: `src/fixtures/SectionStory.svelte` in a story, `openSection` from `src/fixtures/testing.ts` in a test.
+`answer("usage")` gives a captured answer with its dates moved to now, `settingsRoutes` the actions of the settings, and `src/fixtures/server.ts` has
+the nodes and the audit log, which the demo does not have.

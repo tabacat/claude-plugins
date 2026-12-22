@@ -1,0 +1,377 @@
+import { fireEvent, screen, within } from "@testing-library/svelte";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { fixture, json, type Routes } from "../../fixtures/index.ts";
+import { settingsRoutes } from "../../fixtures/settings.ts";
+import { button, field, nextState, openSection, press, settle, testPage, type } from "../../fixtures/testing.ts";
+import { toasts } from "../../kit/toast.svelte.ts";
+import { lang, setLang } from "../../lib/lang.svelte.ts";
+import type { NodeLink } from "../../lib/types.ts";
+import { SettingsPage } from "./index.ts";
+
+testPage();
+type Handlers = Parameters<typeof settingsRoutes>[0];
+let sent: Record<string, unknown>[];
+beforeEach(() => void (sent = []));
+const open = (handlers: Handlers = {}, options: Parameters<typeof openSection>[2] & { routes?: Routes } = {}) =>
+  openSection(SettingsPage, { ...settingsRoutes(handlers, sent), ...options.routes }, { tab: "settings", ...options });
+const actions = (...names: string[]) => sent.filter(({ action }) => names.includes(String(action)));
+const refuse = (error = "the file is read-only") => () => json({ error }, 500);
+/** An answer that the test gives later. */
+function later<R>() {
+  let give = (_: R) => {};
+  return { answer: () => new Promise<never>((resolve) => (give = resolve as typeof give)), give: async (value: R) => { give(value); await settle(); } };
+}
+const card = (name: string) => screen.getByRole("region", { name: new RegExp(`^${name}`) });
+const number = (label: string) => field(label);
+
+describe("machine settings", () => {
+  test("a change shows at once and is sent with its name", async () => {
+    await open();
+    await fireEvent.change(field("Warn from"), { target: { value: "80" } });
+    await fireEvent.click(screen.getByRole("radio", { name: /In an external terminal/ }));
+    await fireEvent.click(field(/Remember open console tabs/));
+    await settle();
+    expect(actions("set_limits_warn_percent", "set_session_open", "set_console_keep_tabs")).toEqual([
+      { action: "set_limits_warn_percent", value: 80 },
+      { action: "set_session_open", value: "terminal" },
+      { action: "set_console_keep_tabs", value: false },
+    ]);
+    expect(screen.getByRole("radio", { name: /In an external terminal/ }).getAttribute("aria-checked")).toBe("true");
+  });
+
+  test("a refusal brings the old value back", async () => {
+    await open({ set_session_open: refuse(), set_limits_pace_notify: refuse() });
+    await fireEvent.click(screen.getByRole("radio", { name: /In an external terminal/ }));
+    await fireEvent.click(field(/notify if at the current pace/));
+    await settle();
+    expect(toasts.text).toBe("Failed: the file is read-only");
+    expect(screen.getByRole("radio", { name: /In the panel console/ }).getAttribute("aria-checked")).toBe("true");
+    expect(field(/notify if at the current pace/).checked).toBe(true);
+  });
+
+  test("two quick changes go one after another, and a refusal of the first does not undo the second", async () => {
+    const first = later<Response>();
+    let requests = 0;
+    await open({ set_tick_seconds: () => (requests++ ? { ok: true } : first.answer()) });
+    await type(number("Queue poll interval"), "20", true);
+    await type(number("Queue poll interval"), "30", true);
+    expect(requests).toBe(1);
+    expect(number("Queue poll interval").value).toBe("30");
+    await first.give(json({ error: "busy" }, 500));
+    expect(requests).toBe(2);
+    expect(number("Queue poll interval").value).toBe("30");
+  });
+
+  test("a number out of its limits is not sent, and the field has the saved one again", async () => {
+    await open();
+    for (const wrong of ["9", "", "12.5"]) {
+      await type(number("Queue poll interval"), wrong, true);
+      expect(number("Queue poll interval").value).toBe("45");
+      expect(toasts.text).toBe("The interval is a whole number of seconds, at least 10");
+    }
+    await type(number("Panel port"), "70000", true);
+    expect(number("Panel port").value).toBe("8765");
+    expect(actions("set_tick_seconds", "set_ui_port")).toEqual([]);
+  });
+
+  test("a number that is being typed survives a snapshot, a save of another field, another tab and another language", async () => {
+    const panel = await open();
+    const input = number("Queue poll interval");
+    await type(input, "12");
+    await fireEvent.change(field("Warn from"), { target: { value: "95" } });
+    await nextState(panel);
+    panel.ui.tab = "tasks";
+    await settle();
+    panel.ui.tab = "settings";
+    setLang("ru");
+    await settle();
+    expect(field("Интервал опроса очереди")).toBe(input);
+    expect(input.value).toBe("12");
+  });
+
+  test("until the values come their controls are off, the rest works; a failure is said in the cards", async () => {
+    const values = later<Response>();
+    await open({ get_machine_settings: values.answer });
+    expect(number("Panel port").disabled).toBe(true);
+    expect((screen.getByRole("radio", { name: /Stable/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(field(/Interface language/).disabled).toBe(false);
+    expect(button("Default settings").disabled).toBe(false);
+    await values.give(json({ error: "broken file" }, 500));
+    expect(within(card("General")).getByRole("alert").textContent).toBe("Could not load settings: broken file");
+    expect(within(card("Version")).queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("the port", () => {
+  let found: string[];
+  const go = vi.fn();
+  /** Which addresses answer. */
+  beforeEach(() => {
+    found = [];
+    go.mockReset();
+    vi.stubGlobal("Image", class {
+      onload = () => {};
+      onerror = () => {};
+      set src(url: string) {
+        if (url) queueMicrotask(() => (found.some((one) => url.startsWith(one)) ? this.onload() : this.onerror()));
+      }
+    });
+    vi.stubGlobal("location", { hash: "#settings", assign: go });
+  });
+  const moved = { set_ui_port: ({ value }: Record<string, unknown>) => ({ ui_port: value, url: `http://127.0.0.1:${value}/` }) };
+
+  test("the page follows the panel when it answers at the new address", async () => {
+    await open(moved);
+    await type(number("Panel port"), "9001", true);
+    expect(screen.getByText("The panel is moving to http://127.0.0.1:9001/…")).toBeTruthy();
+    expect(go).not.toHaveBeenCalled();
+    found = ["http://127.0.0.1:9001/icon"];
+    await settle(1000);
+    expect(go).toHaveBeenCalledExactlyOnceWith("http://127.0.0.1:9001/#settings");
+  });
+
+  test("no answer in 15 seconds: a link", async () => {
+    await open(moved);
+    await type(number("Panel port"), "9001", true);
+    await settle(16_000);
+    expect(screen.getByRole("link", { name: "http://127.0.0.1:9001/" })).toBeTruthy();
+    expect(go).not.toHaveBeenCalled();
+  });
+
+  test("a busy port is refused", async () => {
+    await open({ set_ui_port: refuse("the port is busy") });
+    await type(number("Panel port"), "9001", true);
+    expect(toasts.text).toBe("Failed: the port is busy");
+    expect(number("Panel port").value).toBe("8765");
+  });
+
+  test("port 0 asks first", async () => {
+    await open();
+    await type(number("Panel port"), "0", true);
+    expect(actions("set_ui_port")).toEqual([]);
+    await press("Cancel");
+    expect(number("Panel port").value).toBe("8765");
+    await type(number("Panel port"), "0", true);
+    await press("Turn the panel off");
+    expect(actions("set_ui_port")).toEqual([{ action: "set_ui_port", value: 0 }]);
+    expect(screen.getByText("The panel is off: the service does not open it.")).toBeTruthy();
+  });
+});
+
+describe("the language", () => {
+  const select = () => field(/Interface language/);
+  const choose = async (value: string) => { await fireEvent.change(select(), { target: { value } }); await settle(); };
+
+  test("the service changes it, and the page follows the next state", async () => {
+    const state = fixture("board");
+    state.lang = "en";
+    await open({ set_lang: ({ value }) => { state.lang = value as "ru"; return { lang: value }; } }, { state: () => state });
+    await choose("ru");
+    expect(actions("set_lang")).toEqual([{ action: "set_lang", value: "ru" }]);
+    expect(lang()).toBe("ru");
+    expect(toasts.text).toBe("Язык интерфейса: русский");
+  });
+
+  test("a language that AIFLOW_LANG fixes returns the choice and says why", async () => {
+    await open({ set_lang: () => ({ lang: "en" }) });
+    await choose("ru");
+    expect(toasts.text).toBe("The language is set by the service's AIFLOW_LANG variable");
+    expect(select().value).toBe("en");
+  });
+
+  test("a refusal returns the choice", async () => {
+    await open({ set_lang: refuse() });
+    await choose("ru");
+    expect(toasts.text).toBe("Failed: the file is read-only");
+    expect(select().value).toBe("en");
+  });
+});
+
+describe("the server of this computer", () => {
+  const address = () => screen.queryByLabelText<HTMLInputElement>("Server address");
+  const linked = (node: Partial<NodeLink>) => () => ({ ...fixture("board"), lang: "en" as const, node: { origin: "https://hub.example.com", ...node } as NodeLink });
+
+  test.each([["approved", "Connected to the server"], ["pending", "Request sent: waits for approval on the server"]])("connect: %s", async (status, text) => {
+    await open({ node_join: () => ({ status }) });
+    await type(address()!, " https://hub.example.com ");
+    await press("Connect");
+    expect(actions("node_join")).toEqual([{ action: "node_join", value: "https://hub.example.com" }]);
+    expect(toasts.text).toBe(text);
+    expect(address()!.value).toBe("");
+  });
+
+  test("an empty address is not sent; a failed connection keeps the typed one", async () => {
+    await open({ node_join: refuse("no answer") });
+    await press("Connect");
+    expect(actions("node_join")).toEqual([]);
+    await type(address()!, "https://hub.example.com");
+    await press("Connect");
+    expect(toasts.text).toBe("Failed: no answer");
+    expect(address()!.value).toBe("https://hub.example.com");
+  });
+
+  test("a connected computer has no form but its fingerprint, and disconnects after a question", async () => {
+    await open({}, { state: linked({ status: "approved", state: "connected", fingerprint: "3f9a 41c7" }) });
+    expect(address()).toBeNull();
+    expect(screen.getByText(/node fingerprint: 3f9a 41c7/)).toBeTruthy();
+    await press("Disconnect");
+    await press("Cancel");
+    expect(actions("node_leave")).toEqual([]);
+    await press("Disconnect");
+    await press("Disconnect", screen.getByRole("dialog"));
+    expect(actions("node_leave")).toHaveLength(1);
+  });
+
+  const link = () => screen.getByText("https://hub.example.com").closest(".node")!;
+
+  test("a failed connection of an approved computer is marked and says why; the form stays away, Disconnect is there", async () => {
+    await open({}, { state: linked({ status: "approved", state: "connected: error: connection refused", error: true }) });
+    expect(link().classList.contains("failed")).toBe(true);
+    expect(link().textContent).toContain("connected: error: connection refused");
+    expect(address()).toBeNull();
+    expect(button("Disconnect")).toBeTruthy();
+  });
+
+  test.each([{ status: "approved", error: false, failed: false }, { status: "pending", error: false, failed: false }, { status: "revoked", error: false, failed: true }])(
+    "$status without an error: marked as failed is $failed", async ({ failed, ...node }) => {
+      await open({}, { state: linked(node) });
+      expect(link().classList.contains("failed")).toBe(failed);
+    });
+
+  test.each([{ status: "revoked" }, { status: "not_joined" }] as Partial<NodeLink>[])("$status: the form is there again", async (node) => {
+    await open({}, { state: linked(node) });
+    expect(address()).toBeTruthy();
+    expect(screen.getByText("https://hub.example.com")).toBeTruthy();
+  });
+
+  test("the typed address survives a snapshot and another language", async () => {
+    const panel = await open();
+    const input = address()!;
+    await type(input, "https://hub");
+    await nextState(panel);
+    setLang("ru");
+    await settle();
+    expect(field("Адрес сервера")).toBe(input);
+    expect(input.value).toBe("https://hub");
+  });
+});
+
+describe("the opencode key", () => {
+  const key = () => screen.queryByLabelText<HTMLInputElement>("opencode Go key");
+  const save = () => press("Save", card("Limits"));
+
+  test("is sent once and is nowhere afterwards", async () => {
+    const panel = await open();
+    await press("Change key");
+    expect(key()!.type).toBe("password");
+    expect(document.activeElement).toBe(key());
+    await type(key()!, " secret-1 ");
+    await save();
+    expect(actions("set_opencode_key")).toEqual([{ action: "set_opencode_key", value: "secret-1" }]);
+    expect(toasts.text).toBe("opencode key saved");
+    expect(key()).toBeNull();
+    expect(JSON.stringify([panel.store.state, { ...localStorage }])).not.toContain("secret-1");
+    await press("Change key");
+    expect(key()!.value).toBe("");
+  });
+
+  test("an empty value is not sent: it would delete the key", async () => {
+    await open();
+    await press("Change key");
+    await type(key()!, "   ");
+    await save();
+    expect(actions("set_opencode_key")).toEqual([]);
+    expect(key()).toBeTruthy();
+  });
+
+  test("a refusal keeps what was typed; Cancel and Escape clear it", async () => {
+    await open({ set_opencode_key: refuse("the key is wrong") });
+    await press("Change key");
+    await type(key()!, "secret-2");
+    await save();
+    expect(toasts.text).toBe("Failed: the key is wrong");
+    expect(key()!.value).toBe("secret-2");
+    await press("Cancel", card("Limits"));
+    await press("Change key");
+    expect(key()!.value).toBe("");
+    await type(key()!, "secret-3");
+    await fireEvent.keyDown(key()!, { key: "Escape" });
+    await settle();
+    expect(key()).toBeNull();
+    expect(document.activeElement).toBe(button("Change key"));
+  });
+
+  test("the typed key survives a snapshot and another tab", async () => {
+    const panel = await open();
+    await press("Change key");
+    const input = key()!;
+    await type(input, "secret-4");
+    await nextState(panel);
+    panel.ui.tab = "tasks";
+    await settle();
+    panel.ui.tab = "settings";
+    await settle();
+    expect(key()).toBe(input);
+    expect(input.value).toBe("secret-4");
+  });
+});
+
+describe("version", () => {
+  const release = { update: true, latest: "2.0.0", latest_url: "https://example.com/2.0.0" };
+
+  test("checks by itself once, also when the tab opens again", async () => {
+    const panel = await open({ check_update: () => release });
+    expect(button("Update to 2.0.0")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "What's new in 2.0.0" }).getAttribute("href")).toBe(release.latest_url);
+    panel.ui.tab = "tasks";
+    await settle();
+    panel.ui.tab = "settings";
+    await settle();
+    expect(actions("check_update")).toHaveLength(1);
+  });
+
+  test("another channel during a check: that answer is dropped and a new check runs", async () => {
+    const first = later<object>();
+    let checks = 0;
+    await open({ check_update: () => (checks++ ? { update: false } : first.answer()) });
+    await fireEvent.click(screen.getByRole("radio", { name: /Latest/ }));
+    await settle();
+    expect(checks).toBe(1);
+    await first.give(release);
+    expect(checks).toBe(2);
+    expect(screen.queryByRole("button", { name: /Update to/ })).toBeNull();
+    expect(screen.getByText("· up to date")).toBeTruthy();
+  });
+
+  test("an update tells the new version, a failed one keeps the button", async () => {
+    let works = false;
+    await open({ check_update: () => release, update_app: () => (works ? { output: "done" } : json({ error: "no rights" }, 500)) });
+    await press("Update to 2.0.0");
+    expect(within(card("Version")).getByText("no rights")).toBeTruthy();
+    works = true;
+    await press("Update to 2.0.0");
+    expect(within(card("Version")).getByRole("status").textContent).toMatch(/^\s*Updated to 2\.0\.0\.[^]*done/);
+    expect(screen.queryByRole("button", { name: /Update to/ })).toBeNull();
+  });
+
+  test("without its own route a project gives the version; the reason against an update is said", async () => {
+    const info = { build: "1.2.3", release_url: null, can_update: false, reason: "installed from a package" };
+    await open({}, { routes: { "GET /api/version": () => json({}, 404), "GET /api/settings": ({ url }) => (url.endsWith("project=analytics") ? { version: info } : json({}, 404)) } });
+    expect(card("Version").textContent).toContain("aiflow 1.2.3");
+    expect(screen.getByText("Update check unavailable: installed from a package")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Check for updates" })).toBeNull();
+    expect(actions("check_update")).toEqual([]);
+  });
+});
+
+test("the server shows only the version and sends no action", async () => {
+  const info = { build: "1.2.3", release_url: null, can_update: true };
+  const panel = await open({}, { mode: "server", routes: { "GET /api/settings": () => ({ version: info }) } });
+  window.dispatchEvent(new Event("focus"));
+  await nextState(panel);
+  expect(screen.getAllByRole("region")).toHaveLength(1);
+  expect(card("Version").textContent).toContain("aiflow 1.2.3");
+  expect(within(card("Version")).queryAllByRole("button")).toEqual([]);
+  expect(within(card("Version")).queryAllByRole("radio")).toEqual([]);
+  expect(sent).toEqual([]);
+});

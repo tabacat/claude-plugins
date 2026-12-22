@@ -20,7 +20,10 @@ export interface NodeLink {
   origin?: string;
   state?: string;
   status?: string;
-  error?: string | null;
+  /** The last request failed: `state` has the text. */
+  error?: boolean;
+  /** Of the key of this computer: the owner of the server compares it. */
+  fingerprint?: string | null;
 }
 
 export interface ProjectGroup {
@@ -50,8 +53,9 @@ export interface LimitProvider {
 
 export interface LimitWindow {
   id: string;
-  state: "ok" | "pace" | "high" | "out" | "idle";
-  used_percent: number;
+  /** `idle`: the window opens with the first request. */
+  state: "ok" | "pace" | "high" | "out" | "idle" | "no_data";
+  used_percent: number | null;
   resets_at: string | null;
   window_seconds: number | null;
   started_at: string | null;
@@ -356,6 +360,13 @@ export interface ActionRequest {
   index?: number;
 }
 
+/** An action of one section: its other fields have their types there. */
+export interface AnyActionRequest {
+  action: string;
+  [field: string]: unknown;
+}
+
+
 export interface SessionFile {
   name: string;
   /** base64 */
@@ -417,4 +428,8 @@ export interface ErrorBody {
   error?: string;
   /** The terminal did not open: the command that opens the session by hand. */
   command?: string;
+  /** Refused options of a project config: key and reason. */
+  fields?: Record<string, string>;
+  /** The field of a form that was refused. */
+  field?: string;
 }

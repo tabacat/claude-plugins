@@ -4,6 +4,7 @@ import { lang } from "../lib/lang.svelte.ts";
 import { Panel, type PanelOptions } from "../lib/panel.svelte.ts";
 import type { Mode, PanelState, ProjectNode } from "../lib/types.ts";
 import type { History } from "../sections/console/chat/types.ts";
+import * as answers from "./answers.ts";
 import board from "./board.ts";
 import chat from "./chat.ts";
 import consoleState from "./console.ts";
@@ -50,6 +51,11 @@ export function fixture(name: FixtureName, mode: Mode = "local"): PanelState {
   return state;
 }
 
+/** A captured answer of a route or an action of one page, as if it came now. */
+export function answer<N extends Exclude<keyof typeof answers, "capturedAt">>(name: N): (typeof answers)[N] {
+  return moveDates(answers[name], Date.now() - Date.parse(answers.capturedAt));
+}
+
 /** The history of the chat of the state "console", as if it came now. */
 export const chatFixture = (): History => moveDates(chat, Date.now() - Date.parse(chat.events.at(-1)!.at));
 
@@ -71,6 +77,18 @@ export function fakeTransport(routes: Routes): typeof fetch {
     if (route === "GET /api/wait")
       return new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(new DOMException("stopped", "AbortError")), { once: true }));
     return json({ error: `no route ${route}` }, 404);
+  };
+}
+
+/** The route of all actions: `handlers` answer by the name of the action, and `sent` keeps the requests. */
+export function fakeActions(handlers: Record<string, (request: Record<string, unknown>) => Reply | Promise<Reply>>, sent: Record<string, unknown>[] = []): Routes {
+  return {
+    "POST /api/action": ({ body }) => {
+      const request = body as Record<string, unknown>;
+      sent.push(request);
+      const handler = handlers[String(request.action)];
+      return handler ? handler(request) : json({ error: `no action ${String(request.action)}` }, 400);
+    },
   };
 }
 

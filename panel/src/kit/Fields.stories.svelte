@@ -6,6 +6,7 @@
   import Field from "./Field.svelte";
   import ListBox from "./ListBox.svelte";
   import OptionCards from "./OptionCards.svelte";
+  import Segments from "./Segments.svelte";
   import Switch from "./Switch.svelte";
 
   const { Story } = defineMeta({ title: "Kit/Fields" });
@@ -22,6 +23,7 @@
   let level = $state<"low" | "medium" | "high">("medium");
   let merge = $state<"auto" | "manual">("auto");
   let model = $state("large-4");
+  let period = $state<"7" | "30" | "90">("7");
   let text = $state("feature/search");
   let checked = $state(true);
 </script>
@@ -49,6 +51,11 @@
     options={[{ value: "low", label: "low" }, { value: "medium", label: "medium" }, { value: "high", label: "high", off: true, title: T("Модель не умеет", "The model has no such level") }]} />
 </Story>
 
+<Story name="Segments" asChild>
+  <Segments label={T("Период", "Period")} value={period} onchange={(value) => (period = value)}
+    options={[{ value: "7", label: T("Неделя", "Week") }, { value: "30", label: T("30 дней", "30 days") }, { value: "90", label: T("90 дней", "90 days") }]} />
+</Story>
+
 <Story name="Option cards" asChild>
   <OptionCards label={T("Мерж", "Merge")} value={merge} onchange={(value) => (merge = value)} options={[
     { value: "auto", label: T("Сразу", "At once"), text: T("PR мержится, когда ревью его одобрило", "The PR merges when the review approves it") },
@@ -56,10 +63,18 @@
   ]} />
 </Story>
 
+{#snippet cards(disabled: boolean)}
+  <OptionCards row {disabled} label={T("Мерж", "Merge")} value={merge} onchange={(value) => (merge = value)}
+    options={[{ value: "auto", label: T("Сразу", "At once") }, { value: "manual", label: T("Вручную", "By hand") }]} />
+{/snippet}
+<Story name="Option cards in a row" asChild>{@render cards(false)}</Story>
+<Story name="Option cards, disabled" asChild>{@render cards(true)}</Story>
+
 <Story name="List" asChild>
   <div class="row tall">
     <ListBox label={T("Модель", "Model")} value={model} options={MODELS} onchange={(value) => (model = value)} />
-    <ListBox label={T("Модель", "Model")} value={model} options={MODELS} onchange={(value) => (model = value)} mono free
+    <ListBox label={T("Модель", "Model")} value={model} options={MODELS} onchange={(value) => (model = value)} mono free={(query) => query.includes("-")}
+      note={T("Свою модель можно вписать", "You can enter a model of your own")}
       search={T("Найти или вписать модель", "Find or enter a model")} empty={T("Ничего не найдено", "Nothing found")} />
     <ListBox label={T("Модель", "Model")} value="retired-1" options={MODELS} onchange={(value) => (model = value)} warn />
   </div>

@@ -6,6 +6,8 @@ import Choices from "./Choices.svelte";
 import Dialog from "./Dialog.svelte";
 import ListBox from "./ListBox.svelte";
 import Menu from "./Menu.svelte";
+import OptionCards from "./OptionCards.svelte";
+import Segments from "./Segments.svelte";
 import Toast from "./Toast.svelte";
 import { toast, toastError, toasts } from "./toast.svelte.ts";
 
@@ -174,4 +176,60 @@ test("list box: typing filters, Enter takes the found option or the typed text",
   await open("custom-1");
   await press("Enter");
   expect(onchange).toHaveBeenLastCalledWith("custom-1");
+});
+
+test("list box: `free` decides which text can be taken, and the note stays under the list", async () => {
+  const onchange = vi.fn();
+  render(ListBox, { label: "Model", search: "Find", free: (text: string) => text.includes("/"), note: "Models of this computer", empty: (query: string) => `No ${query}`, value: "", onchange,
+    options: [{ value: "a/large", label: "a/large" }] });
+  await fireEvent.click(screen.getByRole("button"));
+  await tick();
+  const type = (value: string) => fireEvent.input(screen.getByRole("combobox"), { target: { value } });
+  await type("new");
+  expect(screen.getByText("No new")).toBeTruthy();
+  expect(screen.getByText("Models of this computer")).toBeTruthy();
+  expect(screen.queryByRole("option")).toBeNull();
+  await press("Enter");
+  expect(onchange).not.toHaveBeenCalled();
+  await type("b/new");
+  await fireEvent.click(screen.getByRole("option", { name: "Use “b/new”" }));
+  expect(onchange).toHaveBeenCalledExactlyOnceWith("b/new");
+});
+
+test("option cards: a disabled group changes nothing, the arrows move in an enabled one", async () => {
+  const onchange = vi.fn();
+  const props = { label: "Channel", value: "a", row: true, onchange, options: [{ value: "a", label: "A" }, { value: "b", label: "B" }] };
+  const { rerender } = render(OptionCards, { ...props, disabled: true });
+  screen.getByRole("radio", { name: "B" }).click();
+  expect(onchange).not.toHaveBeenCalled();
+  await rerender({ ...props, disabled: false });
+  screen.getByRole("radio", { name: "A" }).focus();
+  await press("ArrowDown");
+  expect(onchange).toHaveBeenCalledExactlyOnceWith("b");
+});
+
+test("segments: one stop for Tab, a press on the chosen one is no change", async () => {
+  const onchange = vi.fn();
+  render(Segments, { label: "Period", value: "7", onchange, options: [{ value: "7", label: "Week" }, { value: "30", label: "Month" }] });
+  expect(screen.getAllByRole("radio").map((one) => one.tabIndex)).toEqual([0, -1]);
+  await fireEvent.click(screen.getByRole("radio", { name: "Week" }));
+  expect(onchange).not.toHaveBeenCalled();
+  await fireEvent.click(screen.getByRole("radio", { name: "Month" }));
+  expect(onchange).toHaveBeenCalledExactlyOnceWith("30");
+});
+
+test("windows over each other: a key goes to the upper one, also when nothing has the focus", async () => {
+  const [lower, upper] = [vi.fn(), vi.fn()];
+  render(Dialog, { title: "Settings", submit: "Save", onclose: lower });
+  const { unmount } = render(Dialog, { title: "Sure?", submit: "Yes", onclose: upper });
+  await press("Escape");
+  (document.activeElement as HTMLElement).blur();
+  await press("Escape");
+  expect([lower.mock.calls.length, upper.mock.calls.length]).toEqual([0, 2]);
+  await press("Tab");
+  expect(screen.getByRole("dialog", { name: "Sure?" }).contains(document.activeElement)).toBe(true);
+  unmount();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Save" }));
+  await press("Escape");
+  expect(lower).toHaveBeenCalledOnce();
 });

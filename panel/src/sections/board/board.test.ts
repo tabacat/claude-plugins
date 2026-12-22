@@ -56,6 +56,7 @@ async function open(projects: Project[], { mode = "local", reply = () => ({}), g
     {
       "GET /api/state": () => { loaded++; return state; },
       "POST /api/action": async ({ body }) => {
+        if ((body as { action: string }).action === "get_tools") return { ok: true }; // the wizard of the first run, not the board
         sent.push(body as ActionRequest);
         const answer = await reply(body as ActionRequest);
         return answer instanceof Response ? answer : { ok: true, ...answer };
