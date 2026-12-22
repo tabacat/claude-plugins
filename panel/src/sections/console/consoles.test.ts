@@ -1,0 +1,536 @@
+import { tick } from "svelte";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { toasts } from "../../kit/toast.svelte.ts";
+import { json } from "../../fixtures/index.ts";
+import { setLang } from "../../lib/lang.svelte.ts";
+import { getConsoles, type Consoles } from "./consoles.svelte.ts";
+import { openCoordinator, openedSession, openProjectChat, openSession } from "./index.ts";
+import type { Tab } from "./tab.svelte.ts";
+import { history, resetPage, Service, settle, terminal } from "./testing/service.ts";
+import { terminals } from "./testing/xterm.ts";
+
+vi.mock("./terminal/xterm.ts", () => import("./testing/xterm.ts"));
+
+let service: Service;
+let consoles: Consoles;
+let stop: (() => void) | undefined;
+beforeEach(() => {
+  resetPage();
+  setLang("en");
+  service = new Service();
+});
+afterEach(() => {
+  stop?.();
+  stop = undefined;
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+const saved = () => JSON.parse(localStorage.getItem("aiflow.consoles")!);
+const save = (tabs: object[], more = {}) => localStorage.setItem("aiflow.consoles", JSON.stringify({ tabs, active: null, wide: false, mode: "tabs", ...more }));
+const savedTab = (task: string | null, more = {}) =>
+  ({ project: "shop-api", task, sid: task && `c-${task}-work`, terminal: task && `t-${task}`, kind: "attach", role: null, live: true, pinned: false, ...more });
+const keys = () => consoles.tabs.map((tab) => tab.task ?? tab.project);
+const tabOf = (task: string) => consoles.get(`t|shop-api|${task}`) as Tab;
+const events = () => service.calls.filter((call) => call.route === "POST /api/panel-log").flatMap((call) => call.body.lines as { ev: string; tab: string }[]);
+
+/** The page opens; the state has come before the consoles start, as the frame does it. */
+async function start(state = true) {
+  if (state) await service.panel.store.load();
+  consoles = getConsoles(service.panel);
+  stop = consoles.start();
+  await settle(500); // other windows have half a second to answer
+}
+/** Actions open a terminal `t-<task>` that the service then lists. */
+function openTerminals() {
+  service.action = (body) => {
+    const task = (body.id as string | undefined) ?? null;
+    const id = `t-${task ?? (body.home ? "home" : body.project)}`;
+    const info = terminal(id, task, { kind: task ? "attach" : "coordinator", project: body.home ? "~home" : String(body.project), ...(body.sid ? { sid: String(body.sid) } : {}) });
+    service.terminals = [...service.terminals!.filter((one) => one.id !== id), info];
+    return { terminal: id, kind: info.kind, sid: info.sid };
+  };
+}
+async function open(task: string) {
+  openSession(service.panel, "shop-api", task);
+  await settle();
+  service.connections.openSockets.at(-1)!.accept();
+  await tick();
+}
+
+describe("opening from other sections", () => {
+  beforeEach(openTerminals);
+
+  test("a session shows in the column, also from the current steps and from the strip", async () => {
+    await start();
+    const { ui } = service.panel;
+    ui.rail = true;
+    await open("cache-cart-totals");
+    expect([ui.console, ui.rail, ui.drawer, ui.consoles]).toEqual([true, false, false, 1]);
+    expect(openedSession(service.panel, "shop-api", "cache-cart-totals")).toBe("work");
+    expect(service.actions).toEqual([{ action: "open_session", project: "shop-api", id: "cache-cart-totals", sid: "c-cache-cart-totals-work", target: "panel" }]);
+    ui.console = false;
+    openSession(service.panel, "shop-api", "cache-cart-totals", "work");
+    expect(ui.console).toBe(true);
+    expect(service.actions).toHaveLength(1); // it is open already
+  });
+
+  test("in a narrow window the drawer opens", async () => {
+    vi.stubGlobal("innerWidth", 800);
+    await start();
+    await open("cache-cart-totals");
+    expect(service.panel.ui.drawer).toBe(true);
+  });
+
+  test("the coordinators: the shared one and the one of a project", async () => {
+    await start();
+    openCoordinator(service.panel);
+    expect(keys()).toEqual(["~home"]); // before the service answers
+    await settle();
+    expect(service.panel.ui.coordinator).toBe(true);
+    openProjectChat(service.panel, "shop-api");
+    await settle();
+    expect(keys()).toEqual(["~home", "shop-api"]);
+    expect(service.panel.ui.coordinator).toBe(false);
+    expect(service.actions).toEqual([
+      { action: "open_orchestrator", home: true, target: "panel" }, { action: "open_orchestrator", project: "shop-api", target: "panel" },
+    ]);
+  });
+
+  test("an ended session waits for “Continue”: opening it would start it", async () => {
+    await start();
+    openSession(service.panel, "shop-api", "cache-cart-totals", "plan");
+    await settle();
+    expect(service.actions).toEqual([]);
+    expect(tabOf("cache-cart-totals").state).toBe("exited");
+    consoles.openAgain(tabOf("cache-cart-totals"));
+    await settle();
+    expect(service.actions.at(-1)).toMatchObject({ action: "open_session", sid: "c-cache-cart-totals-plan" });
+  });
+
+  test("a failure says why", async () => {
+    await start();
+    service.action = () => json({ error: "no such task" }, 400);
+    openSession(service.panel, "shop-api", "cache-cart-totals");
+    await settle();
+    expect(toasts.text).toBe("The console did not open: no such task");
+    expect(keys()).toEqual([]);
+  });
+
+  test("a tab that closed before the answer takes its terminal with it", async () => {
+    await start();
+    let answer = (_: object) => undefined as void;
+    service.action = () => new Promise((resolve) => (answer = resolve));
+    openCoordinator(service.panel);
+    await settle();
+    void consoles.close(consoles.tabs[0]!);
+    answer({ terminal: "t-late", kind: "coordinator" });
+    await settle();
+    expect(service.closed).toEqual(["t-late"]);
+    expect(keys()).toEqual([]);
+    expect(service.connections.sockets).toHaveLength(0);
+  });
+
+  test.each([
+    ["its own terminal", "t-late", ["t-late"]],
+    ["the same terminal", "t-new", []],
+  ])("a tab that closed and opened again before the answers; the first one brings %s", async (_, first, closed) => {
+    await start();
+    const answers: ((body: object) => void)[] = [];
+    service.action = () => new Promise((resolve) => answers.push(resolve));
+    openCoordinator(service.panel);
+    await settle();
+    void consoles.close(consoles.tabs[0]!);
+    openCoordinator(service.panel);
+    await settle();
+    answers[0]!({ terminal: first, kind: "coordinator" });
+    await settle();
+    answers[1]!({ terminal: "t-new", kind: "coordinator" });
+    await settle();
+    expect(service.closed).toEqual(closed);
+    expect(consoles.tabs.map((tab) => [tab.terminal, tab.state])).toEqual([["t-new", "running"]]);
+  });
+
+  test("the coordinator opens by itself when the user has trusted the folder, one time", async () => {
+    await start();
+    let trusted = false;
+    service.action = ({ action }) => (action === "home_trusted" ? { trusted } : { terminal: "t-trust", kind: "trust", trust: true });
+    openCoordinator(service.panel);
+    await settle(4000);
+    trusted = true;
+    await settle(2000);
+    await settle(10_000);
+    const asked = service.actions.map((body) => body.action);
+    expect(asked.filter((action) => action === "open_orchestrator")).toHaveLength(2);
+    expect(asked.filter((action) => action === "home_trusted")).toHaveLength(3);
+  });
+});
+
+describe("the list of tabs", () => {
+  beforeEach(openTerminals);
+  const openThree = async () => {
+    await start();
+    for (const task of ["cache-cart-totals", "csv-export", "dark-mode"]) await open(task);
+  };
+
+  test("closing ends the terminal, shows the neighbour and leaves nothing open", async () => {
+    await openThree();
+    await consoles.close(tabOf("dark-mode"));
+    expect(service.closed).toEqual(["t-dark-mode"]);
+    expect(consoles.active?.task).toBe("csv-export");
+    await consoles.close(tabOf("csv-export"));
+    await consoles.close(tabOf("cache-cart-totals"));
+    await tick();
+    expect(service.connections.openSockets).toHaveLength(0);
+    expect(terminals.every((term) => term.disposed)).toBe(true);
+    expect(service.panel.ui.console).toBe(true); // the column says that nothing is open
+    expect(saved()).toEqual({ tabs: [], active: null, wide: false, mode: "tabs" });
+  });
+
+  test("pinned tabs stand first and stay when the others close", async () => {
+    await openThree();
+    consoles.togglePin(tabOf("dark-mode"));
+    consoles.togglePin(tabOf("csv-export"));
+    expect(keys()).toEqual(["dark-mode", "csv-export", "cache-cart-totals"]);
+    consoles.togglePin(tabOf("dark-mode"));
+    expect(keys()).toEqual(["csv-export", "dark-mode", "cache-cart-totals"]);
+    consoles.closeOthers(tabOf("cache-cart-totals"));
+    await settle();
+    expect(keys()).toEqual(["csv-export", "cache-cart-totals"]);
+    expect(consoles.active?.task).toBe("cache-cart-totals");
+  });
+
+  test("the storage follows, also when the frame switches the column", async () => {
+    await start();
+    await open("cache-cart-totals");
+    const { ui } = service.panel;
+    ui.consoleWide = true;
+    await tick();
+    expect(saved()).toEqual({
+      tabs: [{ project: "shop-api", task: "cache-cart-totals", sid: "c-cache-cart-totals-work", terminal: "t-cache-cart-totals", kind: "attach", role: null, live: true, pinned: false }],
+      active: "t|shop-api|cache-cart-totals", wide: true, mode: "tabs",
+    });
+    ui.console = false; // “Current steps” of the frame
+    await tick();
+    expect(ui.consoleWide).toBe(false);
+    expect(saved()).toMatchObject({ active: null, wide: false, mode: "steps" });
+    ui.console = true;
+    await tick();
+    expect(saved()).toMatchObject({ active: "t|shop-api|cache-cart-totals", mode: "tabs" });
+  });
+});
+
+describe("after a reload", () => {
+  test("the tabs come back as they were, pinned first; the column and the strip do not move", async () => {
+    save([savedTab("cache-cart-totals"), savedTab("csv-export", { pinned: true })], { active: "t|shop-api|cache-cart-totals", wide: true });
+    service.terminals = [terminal("t-cache-cart-totals", "cache-cart-totals"), terminal("t-csv-export", "csv-export"), terminal("t-dark-mode", "dark-mode")];
+    service.panel.ui.rail = true;
+    vi.stubGlobal("innerWidth", 800);
+    await start();
+    expect(keys()).toEqual(["csv-export", "cache-cart-totals", "dark-mode"]); // the last one was opened elsewhere
+    expect(consoles.active?.task).toBe("cache-cart-totals");
+    expect(service.connections.openSockets).toHaveLength(3);
+    const { ui } = service.panel;
+    expect([ui.console, ui.consoleWide, ui.rail, ui.drawer]).toEqual([true, true, true, false]);
+    expect(service.actions).toEqual([]);
+  });
+
+  test("the current steps stay shown, and consoles that appear do not take the column", async () => {
+    save([savedTab("cache-cart-totals")], { mode: "steps" });
+    service.terminals = [terminal("t-cache-cart-totals", "cache-cart-totals")];
+    await start();
+    expect(service.panel.ui.console).toBe(false);
+    expect(service.panel.ui.consoles).toBe(1);
+  });
+
+  test.each(["{broken", "null", "[]", '{"tabs":7}', '{"tabs":[null,{},{"project":""},{"project":5}]}'])("storage with %s gives no tabs", async (text) => {
+    localStorage.setItem("aiflow.consoles", text);
+    await start();
+    expect(keys()).toEqual([]);
+    expect(service.panel.ui.console).toBe(false);
+  });
+
+  test("two consoles of one task: the running one is shown", async () => {
+    service.terminals = [terminal("new", "cache-cart-totals"), terminal("old", "cache-cart-totals", { state: "exited" })];
+    await start();
+    expect(tabOf("cache-cart-totals").terminal).toBe("new");
+  });
+
+  test("a console in a window of its own is no tab; a window that is gone gives it back", async () => {
+    save([savedTab("cache-cart-totals"), savedTab("csv-export")]);
+    localStorage.setItem("aiflow.consoles.out", '["t-cache-cart-totals","t-csv-export","t-old"]');
+    service.terminals = [terminal("t-cache-cart-totals", "cache-cart-totals"), terminal("t-csv-export", "csv-export")];
+    service.connections.onpost = ({ type, terminal }) => {
+      if (type === "ping" && terminal === "t-csv-export") service.connections.receive({ type: "here", terminal });
+    };
+    await start();
+    expect(keys()).toEqual(["cache-cart-totals"]);
+    expect(localStorage.getItem("aiflow.consoles.out")).toBe('["t-csv-export"]');
+  });
+});
+
+describe("after a restart of the service", () => {
+  beforeEach(openTerminals);
+
+  test("live sessions open again when the state has come, the shown tab stays", async () => {
+    save([savedTab("cache-cart-totals"), savedTab("csv-export"), savedTab("refund-webhook", { sid: "gone" }), savedTab("push-settings", { sid: "c-push-settings-plan", live: false })],
+      { active: "t|shop-api|csv-export" });
+    service.state.projects.find((project) => project.key === "shop-api")!.sessions_loading = true;
+    await start();
+    expect(service.actions).toEqual([]); // the service still reads its sessions
+    service.state.projects.find((project) => project.key === "shop-api")!.sessions_loading = false;
+    await service.tick();
+    await service.tick();
+    expect(service.actions.map((body) => body.id).sort()).toEqual(["cache-cart-totals", "csv-export"]);
+    expect(consoles.active?.task).toBe("csv-export");
+    expect(tabOf("cache-cart-totals").state).toBe("running");
+    expect(tabOf("refund-webhook").state).toBe("exited");
+  });
+
+  test("on the open page: the socket breaks, and the terminal is gone", async () => {
+    await start();
+    await open("cache-cart-totals");
+    await open("csv-export");
+    service.panel.ui.console = false;
+    service.terminals = [];
+    for (const socket of service.connections.openSockets) socket.drop();
+    await settle();
+    expect(tabOf("cache-cart-totals").state).toBe("exited");
+    await service.tick();
+    expect(service.actions).toHaveLength(4);
+    expect([tabOf("cache-cart-totals").state, tabOf("csv-export").state]).toEqual(["running", "running"]);
+    expect(service.panel.ui.console).toBe(false); // nobody asked for the column
+  });
+
+  test("a lost connection to a terminal that still runs waits for “Reconnect”", async () => {
+    await start();
+    await open("cache-cart-totals");
+    service.connections.openSockets[0]!.drop();
+    await settle();
+    const tab = tabOf("cache-cart-totals");
+    expect([tab.state, tab.conn]).toEqual(["running", "error"]);
+    void tab.connect();
+    await settle();
+    service.connections.openSockets[0]!.accept();
+    expect(tab.conn).toBe("open");
+  });
+
+  test("a service that does not answer is asked again with the next state", async () => {
+    await start();
+    await open("cache-cart-totals");
+    service.terminals = null;
+    service.connections.openSockets[0]!.drop();
+    await settle();
+    expect(tabOf("cache-cart-totals").conn).toBe("error");
+    service.terminals = [];
+    await service.tick();
+    await service.tick();
+    expect(tabOf("cache-cart-totals").state).toBe("running");
+  });
+
+  test("a program that ended leaves the tab with its code", async () => {
+    await start();
+    await open("cache-cart-totals");
+    const socket = service.connections.openSockets[0]!;
+    socket.message({ type: "exit", code: 3 });
+    socket.drop();
+    await settle();
+    expect(tabOf("cache-cart-totals")).toMatchObject({ state: "exited", exitCode: 3, conn: "" });
+    expect(service.actions).toHaveLength(1);
+  });
+});
+
+describe("a tab follows its task", () => {
+  beforeEach(openTerminals);
+
+  test("to the session that goes on with the work", async () => {
+    await start();
+    await open("cache-cart-totals");
+    const items = service.items("cache-cart-totals");
+    items.at(-1)!.state = "ended";
+    items.push({ ...items.at(-1)!, key: "work2", sid: "c-next", state: "working", continues: "c-cache-cart-totals-work" });
+    service.action = () => ({ terminal: "t-next", kind: "attach", sid: "c-next", moved: true });
+    await service.tick();
+    await service.tick();
+    expect(service.actions).toHaveLength(2);
+    expect(service.closed).toEqual(["t-cache-cart-totals"]);
+    expect(tabOf("cache-cart-totals")).toMatchObject({ sid: "c-next", terminal: "t-next", state: "running" });
+  });
+
+  test("but not when the user opened its chat while the old terminal closed", async () => {
+    await start();
+    await open("cache-cart-totals");
+    const items = service.items("cache-cart-totals");
+    items.at(-1)!.state = "ended";
+    items.push({ ...items.at(-1)!, key: "work2", sid: "c-next", state: "working", continues: "c-cache-cart-totals-work" });
+    let end = () => undefined as void;
+    service.closing = new Promise((resolve) => (end = resolve));
+    await service.tick();
+    expect(service.closed).toEqual(["t-cache-cart-totals"]);
+    service.action = () => ({ kind: "chat", sid: "c-cache-cart-totals-work" });
+    void consoles.open("open_session", "shop-api", "cache-cart-totals", "c-cache-cart-totals-work");
+    await settle();
+    end();
+    await settle();
+    expect(service.actions).toHaveLength(2);
+    expect(tabOf("cache-cart-totals").kind).toBe("chat");
+  });
+
+  test("a failed attempt is not made again for the same session", async () => {
+    await start();
+    await open("dark-mode");
+    service.action = () => json({ error: "no" }, 500);
+    const socket = service.connections.openSockets[0]!;
+    socket.message({ type: "exit", code: 0 });
+    socket.drop();
+    await settle();
+    for (let i = 0; i < 3; i++) await service.tick();
+    expect(service.actions).toHaveLength(2);
+  });
+
+  test("a task without a session: its tab comes alive when the session starts", async () => {
+    await start();
+    const session = service.task("cache-cart-totals").session;
+    service.task("cache-cart-totals").session = null;
+    service.action = () => ({ terminal: null, kind: "none" });
+    await service.tick();
+    openSession(service.panel, "shop-api", "cache-cart-totals", "work");
+    await settle();
+    expect(tabOf("cache-cart-totals").state).toBe("none");
+    service.panel.ui.console = false;
+    await service.tick();
+    expect(service.actions).toHaveLength(1);
+    service.task("cache-cart-totals").session = session;
+    openTerminals();
+    await service.tick();
+    expect(tabOf("cache-cart-totals").state).toBe("running");
+    expect(service.panel.ui.console).toBe(false);
+  });
+});
+
+describe("chats", () => {
+  const chatTab = { sid: "opencode-5e1a2b3c", terminal: null, kind: "chat", role: "worker", live: false };
+
+  test("one stream at most: the chat on screen has it", async () => {
+    service.histories["opencode-5e1a2b3c"] = history([]);
+    service.histories.s2 = history([]);
+    save([savedTab("search-suggest", chatTab), savedTab("csv-export", { ...chatTab, sid: "s2" })], { active: "t|shop-api|search-suggest" });
+    await start();
+    const open = () => service.connections.openStreams.map((stream) => stream.path.split("/")[3]);
+    expect(open()).toEqual(["opencode-5e1a2b3c"]);
+    consoles.show(tabOf("csv-export"));
+    await settle();
+    expect(open()).toEqual(["s2"]);
+    service.panel.ui.console = false;
+    await settle();
+    expect(open()).toEqual([]);
+    consoles.show(tabOf("search-suggest"));
+    await settle();
+    await consoles.close(tabOf("search-suggest"));
+    await consoles.close(tabOf("csv-export"));
+    expect(open()).toEqual([]);
+    expect(service.closed).toEqual([]); // the session goes on
+  });
+
+  test("a session with a chat opens as a chat", async () => {
+    await start();
+    service.histories["opencode-5e1a2b3c"] = history([]);
+    service.action = () => ({ kind: "chat", sid: "opencode-5e1a2b3c", task: "search-suggest", role: "worker" });
+    openSession(service.panel, "shop-api", "search-suggest");
+    await settle();
+    expect(tabOf("search-suggest")).toMatchObject({ kind: "chat", state: "chat", terminal: null });
+    expect(service.connections.openStreams).toHaveLength(1);
+    expect(service.connections.sockets).toHaveLength(0);
+  });
+});
+
+describe("windows", () => {
+  beforeEach(openTerminals);
+
+  test("a tab goes into a window and comes back", async () => {
+    await start();
+    await open("cache-cart-totals");
+    const opened = vi.spyOn(window, "open").mockReturnValue({} as Window);
+    consoles.tearOff(tabOf("cache-cart-totals"), 700, 200);
+    expect(opened).toHaveBeenCalledWith("/terminal/t-cache-cart-totals", "aiflow-terminal-t-cache-cart-totals", "popup,width=700,height=360");
+    expect(keys()).toEqual([]);
+    expect(service.closed).toEqual([]);
+    expect(localStorage.getItem("aiflow.consoles.out")).toBe('["t-cache-cart-totals"]');
+    service.connections.receive({ type: "dock", ref: "r1", terminal: "t-cache-cart-totals", project: "shop-api", task: "cache-cart-totals", kind: "attach", sid: "s" });
+    await settle();
+    expect(consoles.active).toMatchObject({ task: "cache-cart-totals", terminal: "t-cache-cart-totals", state: "running" });
+    expect(localStorage.getItem("aiflow.consoles.out")).toBe("[]");
+    expect(service.connections.posted.at(-1)).toEqual({ type: "docked", ref: "r1", terminal: "t-cache-cart-totals" });
+  });
+
+  test("a blocked window leaves the tab", async () => {
+    await start();
+    await open("cache-cart-totals");
+    vi.spyOn(window, "open").mockReturnValue(null);
+    consoles.tearOff(tabOf("cache-cart-totals"), 700, 500);
+    expect(keys()).toEqual(["cache-cart-totals"]);
+    expect(toasts.text).toContain("blocked the popup");
+  });
+
+  test("a console that is in a window comes to the front there", async () => {
+    await start();
+    localStorage.setItem("aiflow.consoles.out", '["t-cache-cart-totals"]');
+    service.connections.onpost = ({ type, terminal }) => { if (type === "ping") service.connections.receive({ type: "here", terminal }); };
+    openSession(service.panel, "shop-api", "cache-cart-totals");
+    await settle(600);
+    expect(service.connections.posted.at(-1)).toEqual({ type: "focus", terminal: "t-cache-cart-totals" });
+    expect(keys()).toEqual([]);
+  });
+});
+
+describe("the log", () => {
+  beforeEach(openTerminals);
+
+  test("its lines go together, and nobody waits for the answer", async () => {
+    await start();
+    await open("cache-cart-totals");
+    expect(events()).toEqual([]);
+    await settle(2000);
+    const sent = service.calls.filter((call) => call.route === "POST /api/panel-log");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.keepalive).toBe(false);
+    expect(events().map((line) => line.ev)).toEqual(["bind", "ws_open"]);
+    expect(events()[0]).toEqual({
+      ev: "bind", win: "panel", tab: "t|shop-api|cache-cart-totals", project: "shop-api", task: "cache-cart-totals", sid: "c-cache-cart-totals-work",
+      kind: "attach", state: "running", conn: "", terminal: "t-cache-cart-totals",
+    });
+  });
+
+  test("a page that closes sends the rest with keepalive", async () => {
+    await start();
+    await open("cache-cart-totals");
+    window.dispatchEvent(new Event("pagehide"));
+    expect(service.calls.at(-1)).toMatchObject({ route: "POST /api/panel-log", keepalive: true });
+    expect(service.closed).toEqual([]); // the panel leaves its consoles in the service
+  });
+
+  test("a refused log does not reload the page", async () => {
+    const reload = vi.fn();
+    const transport: typeof fetch = async () => json({ error: "forbidden" }, 403);
+    const { api } = new Service({ transport, reload }).panel;
+    api.send("POST", "/api/panel-log", { lines: [] });
+    await settle();
+    expect(reload).not.toHaveBeenCalled();
+  });
+});
+
+test("after the end nothing is open and no timer waits", async () => {
+  openTerminals();
+  await start();
+  await open("cache-cart-totals");
+  openCoordinator(service.panel);
+  await settle();
+  stop!();
+  stop = undefined;
+  toasts.hide();
+  await settle(20); // a focus waits for the next frame
+  expect(service.connections.openSockets).toHaveLength(0);
+  expect(service.connections.openStreams).toHaveLength(0);
+  expect(service.connections.channels).toBe(0);
+  expect(vi.getTimerCount()).toBe(0);
+});
