@@ -176,9 +176,9 @@ public sealed class TickProjectTests : ServiceCase
         host.TickProject(Root, forced: true, many: false);
         host.Toasts.Flush();
         Assert.Empty(Shown);
-        var first = (JsonObject)PyJson.Read(errorFile)!;
-        Assert.Equal("сбой прохода очереди: boom", Py.Str(first["text"]));
-        Assert.Equal(1, Py.Int(first["count"]));
+        var first = (JsonObject)AiflowJson.Read(errorFile)!;
+        Assert.Equal("сбой прохода очереди: boom", JsonRead.Str(first["text"]));
+        Assert.Equal(1, JsonRead.Int(first["count"]));
 
         host.TickProject(Root, forced: true, many: false);
         host.Toasts.Flush();
@@ -187,11 +187,11 @@ public sealed class TickProjectTests : ServiceCase
 
         var item = Assert.Single(Assert.Single(Shown));
         Assert.Equal("сбой прохода очереди: boom", item.Text);
-        var third = (JsonObject)PyJson.Read(errorFile)!;
-        Assert.Equal(3, Py.Int(third["count"]));
-        Assert.True(Py.Truthy(third["notified"]));
-        Assert.Equal(Py.Str(first["since"]), Py.Str(third["since"]));
-        Assert.Single(LoggedEvents(), e => Py.Str(e["kind"]) == "error");
+        var third = (JsonObject)AiflowJson.Read(errorFile)!;
+        Assert.Equal(3, JsonRead.Int(third["count"]));
+        Assert.True(JsonRead.Truthy(third["notified"]));
+        Assert.Equal(JsonRead.Str(first["since"]), JsonRead.Str(third["since"]));
+        Assert.Single(LoggedEvents(), e => JsonRead.Str(e["kind"]) == "error");
         host.ReleaseProjects();
     }
 
@@ -203,7 +203,7 @@ public sealed class TickProjectTests : ServiceCase
         host.TickProject(Root, forced: true, many: false);
 
         Assert.Equal("сбой прохода очереди: InvalidOperationException: bad state",
-            Py.Str(host.Errors.Values.Single()["text"]));
+            JsonRead.Str(host.Errors.Values.Single()["text"]));
         host.ReleaseProjects();
     }
 
@@ -219,7 +219,7 @@ public sealed class TickProjectTests : ServiceCase
         host.TickProject(Root, forced: true, many: false);
 
         Assert.Empty(host.Toasts.Items);
-        Assert.False(Py.Truthy(host.Errors.Values.Single()["notified"]));
+        Assert.False(JsonRead.Truthy(host.Errors.Values.Single()["notified"]));
         host.ReleaseProjects();
     }
 
@@ -246,7 +246,7 @@ public sealed class TickProjectTests : ServiceCase
         Assert.Equal("сбой прохода очереди: offline", item.Text);
         Assert.Equal("aiflow · repo", item.Title);
         Assert.False(item.Loud);
-        Assert.True(Py.Truthy(host.Errors.Values.Single()["notified"]));
+        Assert.True(JsonRead.Truthy(host.Errors.Values.Single()["notified"]));
         host.ReleaseProjects();
     }
 
@@ -274,7 +274,7 @@ public sealed class TickProjectTests : ServiceCase
         host.TickProject(Root, forced: true, many: false);
         host.Toasts.Flush();
 
-        Assert.Equal("задача a: сбой", Py.Str(host.Errors.Values.Single()["text"]));
+        Assert.Equal("задача a: сбой", JsonRead.Str(host.Errors.Values.Single()["text"]));
         var item = Assert.Single(Assert.Single(Shown));
         Assert.Equal("b: план готов", item.Text);
         Assert.Equal("aiflow", item.Title);
@@ -310,14 +310,14 @@ public sealed class TickProjectTests : ServiceCase
         // a live process that is not this one stands for the monitor of an old session
         var other = System.Diagnostics.Process.GetProcesses().Select(p => (long)p.Id)
             .First(id => id > 4 && id != Environment.ProcessId && ProcessInfo.PidAlive(id));
-        PyJson.Write(Path.Combine(Store.Runs, "monitor.lock"), new JsonObject { ["pid"] = other, ["at"] = Time.Iso() });
+        AiflowJson.Write(Path.Combine(Store.Runs, "monitor.lock"), new JsonObject { ["pid"] = other, ["at"] = Time.Iso() });
         var host = new ServiceHost(Seams with { Tick = _ => throw new InvalidOperationException("must not run") });
 
         Assert.False(host.TickProject(Root, forced: true, many: false));
         Assert.False(host.TickProject(Root, forced: true, many: false));
 
-        var told = Assert.Single(LoggedEvents(), e => Py.Str(e["kind"]) == "error");
-        Assert.Contains($"pid {other}", Py.Str(told["text"]), StringComparison.Ordinal);
+        var told = Assert.Single(LoggedEvents(), e => JsonRead.Str(e["kind"]) == "error");
+        Assert.Contains($"pid {other}", JsonRead.Str(told["text"]), StringComparison.Ordinal);
     }
 }
 
@@ -330,58 +330,58 @@ public sealed class ServiceMigrationTests : ServiceCase
 
         host.MigrateConfig(Root);
 
-        var config = (JsonObject)PyJson.Read(Path.Combine(Root, ".aiflow", "config.json"))!;
+        var config = (JsonObject)AiflowJson.Read(Path.Combine(Root, ".aiflow", "config.json"))!;
         Assert.True(config.ContainsKey("max_rounds"));
         Assert.False(config.ContainsKey("tick_seconds")); // a service setting, not a project option
-        var told = Assert.Single(LoggedEvents(), e => Py.Str(e["kind"]) == "config");
-        Assert.StartsWith($"aiflow {BuildInfo.Current}: в .aiflow/config.json добавлены настройки ", Py.Str(told["text"]), StringComparison.Ordinal);
+        var told = Assert.Single(LoggedEvents(), e => JsonRead.Str(e["kind"]) == "config");
+        Assert.StartsWith($"aiflow {BuildInfo.Current}: в .aiflow/config.json добавлены настройки ", JsonRead.Str(told["text"]), StringComparison.Ordinal);
     }
 
     [Fact]
     public void Old_setting_is_told_once()
     {
-        var cfg = (JsonObject)PyJson.Read(Path.Combine(Root, ".aiflow", "config.json"))!;
+        var cfg = (JsonObject)AiflowJson.Read(Path.Combine(Root, ".aiflow", "config.json"))!;
         cfg["base_fix"] = "auto";
-        PyJson.Write(Path.Combine(Root, ".aiflow", "config.json"), cfg);
+        AiflowJson.Write(Path.Combine(Root, ".aiflow", "config.json"), cfg);
         var host = new ServiceHost(Seams);
 
         host.MigrateConfig(Root);
         host.MigrateConfig(Root);
 
-        var advice = LoggedEvents().Where(e => Py.Str(e["text"]).StartsWith("настройка из прежней версии — ", StringComparison.Ordinal));
+        var advice = LoggedEvents().Where(e => JsonRead.Str(e["text"]).StartsWith("настройка из прежней версии — ", StringComparison.Ordinal));
         Assert.Single(advice);
     }
 
     [Fact]
     public void Delivered_annotations_move_into_the_seen_events()
     {
-        PyJson.Write(Path.Combine(Home, "agentation.json"), new JsonObject { ["seen"] = new JsonObject { ["x1"] = "t1", ["x2"] = "t2" } });
-        PyJson.Write(Path.Combine(Home, "events-seen.json"),
+        AiflowJson.Write(Path.Combine(Home, "agentation.json"), new JsonObject { ["seen"] = new JsonObject { ["x1"] = "t1", ["x2"] = "t2" } });
+        AiflowJson.Write(Path.Combine(Home, "events-seen.json"),
             new JsonObject { ["seen"] = new JsonObject { ["agentation:x1"] = "kept", ["other:y"] = "t3" } });
 
         ServiceHost.MigrateSeen();
 
-        var seen = (JsonObject)((JsonObject)PyJson.Read(Path.Combine(Home, "events-seen.json"))!)["seen"]!;
-        Assert.Equal("kept", Py.Str(seen["agentation:x1"]));
-        Assert.Equal("t2", Py.Str(seen["agentation:x2"]));
-        Assert.Equal("t3", Py.Str(seen["other:y"]));
+        var seen = (JsonObject)((JsonObject)AiflowJson.Read(Path.Combine(Home, "events-seen.json"))!)["seen"]!;
+        Assert.Equal("kept", JsonRead.Str(seen["agentation:x1"]));
+        Assert.Equal("t2", JsonRead.Str(seen["agentation:x2"]));
+        Assert.Equal("t3", JsonRead.Str(seen["other:y"]));
         Assert.False(File.Exists(Path.Combine(Home, "agentation.json")));
     }
 
     [Fact]
     public void Sources_default_to_agentation_and_follow_the_old_url_setting()
     {
-        Assert.Equal("agentation", Py.Str(Assert.Single(ServiceHost.SourcesConfig())["type"]));
+        Assert.Equal("agentation", JsonRead.Str(Assert.Single(ServiceHost.SourcesConfig())["type"]));
 
-        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["agentation_url"] = "" });
+        AiflowJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["agentation_url"] = "" });
         Assert.Empty(ServiceHost.SourcesConfig());
 
-        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["agentation_url"] = "http://a" });
-        Assert.Equal("http://a", Py.Str(Assert.Single(ServiceHost.SourcesConfig())["url"]));
+        AiflowJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["agentation_url"] = "http://a" });
+        Assert.Equal("http://a", JsonRead.Str(Assert.Single(ServiceHost.SourcesConfig())["url"]));
 
-        PyJson.Write(Path.Combine(Home, "config.json"),
+        AiflowJson.Write(Path.Combine(Home, "config.json"),
             new JsonObject { ["sources"] = new JsonArray(new JsonObject { ["type"] = "x" }, new JsonObject { ["url"] = "no type" }) });
-        Assert.Equal("x", Py.Str(Assert.Single(ServiceHost.SourcesConfig())["type"]));
+        Assert.Equal("x", JsonRead.Str(Assert.Single(ServiceHost.SourcesConfig())["type"]));
     }
 }
 
@@ -435,8 +435,8 @@ public sealed class ServicePanelTests : ServiceCase
 
         host.Round(Time.Iso());
 
-        var monitor = (JsonObject)PyJson.Read(Path.Combine(Store.Runs, "monitor.lock"))!;
-        Assert.Equal(Environment.ProcessId, Py.Int(monitor["pid"]));
+        var monitor = (JsonObject)AiflowJson.Read(Path.Combine(Store.Runs, "monitor.lock"))!;
+        Assert.Equal(Environment.ProcessId, JsonRead.Int(monitor["pid"]));
         Assert.True(Gen(await client.GetStringAsync($"/api/wait?gen={gen0}")) > gen0);
         Assert.Contains(key, await client.GetStringAsync("/api/state"), StringComparison.Ordinal);
 
@@ -487,7 +487,7 @@ public sealed class ServicePanelTests : ServiceCase
     [Fact]
     public void Node_client_is_poked_after_each_pass_also_when_the_count_fails()
     {
-        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["ui_port"] = 0 });
+        AiflowJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["ui_port"] = 0 });
         new ServiceClient(clock: Clock).Register(Root);
         var node = new FakeNode();
         var started = 0;
@@ -540,7 +540,7 @@ public sealed class ServicePanelTests : ServiceCase
     [Fact]
     public void Panel_port_zero_is_off()
     {
-        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["ui_port"] = 0 });
+        AiflowJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["ui_port"] = 0 });
         using var panel = new PanelHost(new ServiceHost(Seams));
 
         panel.Ensure();
@@ -552,19 +552,19 @@ public sealed class ServicePanelTests : ServiceCase
     [Fact]
     public void A_changed_port_moves_the_panel_without_a_restart()
     {
-        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["ui_port"] = 0 });
+        AiflowJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["ui_port"] = 0 });
         using var panel = new PanelHost(new ServiceHost(Seams));
         panel.Ensure();
         Assert.False(panel.Running);
 
         var port = FreePort();
-        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["ui_port"] = port });
+        AiflowJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["ui_port"] = port });
         panel.Ensure();
 
         Assert.True(panel.Running, panel.Error);
         Assert.Equal(port, panel.Port);
 
-        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["ui_port"] = 0 });
+        AiflowJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["ui_port"] = 0 });
         panel.Ensure();
 
         Assert.False(panel.Running);
@@ -579,7 +579,7 @@ public sealed class ServicePanelTests : ServiceCase
     public void Panel_that_cannot_start_says_why_once_and_starts_later(string failure, string reason)
     {
         var port = FreePort();
-        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["ui_port"] = port });
+        AiflowJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["ui_port"] = port });
         var (tries, broken) = (0, true);
         var start = Seams.StartPanel;
         using var panel = new PanelHost(new ServiceHost(Seams with
@@ -626,13 +626,13 @@ public sealed class ServicePanelTests : ServiceCase
     [Fact]
     public void Panel_that_fails_to_stop_does_not_hold_a_change_of_the_port()
     {
-        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["ui_port"] = FreePort() });
+        AiflowJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["ui_port"] = FreePort() });
         using var panel = new PanelHost(new ServiceHost(Seams with { StopPanel = _ => throw new IOException("stuck") }));
         panel.Ensure();
         Assert.True(panel.Running, panel.Error);
 
         var port = FreePort();
-        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["ui_port"] = port });
+        AiflowJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["ui_port"] = port });
         panel.Ensure();
 
         Assert.True(panel.Running, panel.Error);
@@ -643,7 +643,7 @@ public sealed class ServicePanelTests : ServiceCase
     [Fact]
     public void Service_passes_its_projects_without_the_panel_and_ends_clean_when_the_panel_does_not_stop()
     {
-        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["ui_port"] = FreePort() });
+        AiflowJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["ui_port"] = FreePort() });
         new ServiceClient(clock: Clock).Register(Root);
         var ticks = 0;
         var broken = true;
@@ -667,18 +667,18 @@ public sealed class ServicePanelTests : ServiceCase
             StopPanel = _ => throw new InvalidOperationException("stuck"),
         });
         var info = Path.Combine(Home, "service.json");
-        JsonNode? Info(string key) => (PyJson.Read(info) as JsonObject)?[key];
+        JsonNode? Info(string key) => (AiflowJson.Read(info) as JsonObject)?[key];
         var result = -1;
         var serve = new Thread(() => result = host.Serve()) { IsBackground = true };
         serve.Start();
 
         Assert.True(NodeServerStub.WaitFor(() => Volatile.Read(ref ticks) >= 1, TimeSpan.FromSeconds(20)));
-        Assert.Contains("не разрешён системой", Py.Str(Info("panel_error")), StringComparison.Ordinal);
+        Assert.Contains("не разрешён системой", JsonRead.Str(Info("panel_error")), StringComparison.Ordinal);
 
         Volatile.Write(ref broken, false);
         Clock.Now += TimeSpan.FromSeconds(31);
-        Assert.True(NodeServerStub.WaitFor(() => Py.Int(Info("port")) > 0, TimeSpan.FromSeconds(20)));
-        Assert.Equal(string.Empty, Py.Str(Info("panel_error")));
+        Assert.True(NodeServerStub.WaitFor(() => JsonRead.Int(Info("port")) > 0, TimeSpan.FromSeconds(20)));
+        Assert.Equal(string.Empty, JsonRead.Str(Info("panel_error")));
 
         host.RequestStop();
         Assert.True(serve.Join(TimeSpan.FromSeconds(20)));
@@ -691,7 +691,7 @@ public sealed class ServicePanelTests : ServiceCase
     [Fact]
     public void Pass_interval_comes_from_the_service_settings_not_the_project()
     {
-        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["tick_seconds"] = 10 });
+        AiflowJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["tick_seconds"] = 10 });
         Store.SetConfig("tick_seconds", 600); // an old key of the project file: ignored
         new ServiceClient(clock: Clock).Register(Root);
         var ticks = 0;
@@ -739,7 +739,7 @@ public sealed class SessionCacheTests : ServiceCase
         var (sessions, _, loaded) = cache.Get("k", Store);
 
         Assert.True(loaded);
-        Assert.Equal("done", Py.Str(sessions!["s1"]!["state"]));
+        Assert.Equal("done", JsonRead.Str(sessions!["s1"]!["state"]));
     }
 
     [Fact]
@@ -754,7 +754,7 @@ public sealed class SessionCacheTests : ServiceCase
 
         var (sessions, _, _) = cache.Get("k", Store);
 
-        Assert.Equal("working", Py.Str(sessions!["s1"]!["state"]));
+        Assert.Equal("working", JsonRead.Str(sessions!["s1"]!["state"]));
         Assert.Equal(0, reads);
     }
 
@@ -786,7 +786,7 @@ public sealed class SessionCacheTests : ServiceCase
         }
 
         var sessions = Read();
-        Assert.Equal(("done", "done"), (Py.AsString(sessions["claude-1a2b3c4d"]?["state"]), Py.AsString(sessions["codex-1a2b3c4d"]?["state"])));
+        Assert.Equal(("done", "done"), (JsonRead.AsString(sessions["claude-1a2b3c4d"]?["state"]), JsonRead.AsString(sessions["codex-1a2b3c4d"]?["state"])));
 
         Aiflow.Tools.Sessions.HostedSessions.Remove("codex-1a2b3c4d");
         Assert.Equal(["claude-1a2b3c4d"], Read().Select(s => s.Key));

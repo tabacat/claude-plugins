@@ -120,7 +120,7 @@ public sealed class GhEnvTests : CliCase
     }
 
     private static string Input(string cwd) =>
-        PyJson.Dumps(new System.Text.Json.Nodes.JsonObject { ["cwd"] = cwd, ["hook_event_name"] = "SessionStart" });
+        AiflowJson.Dumps(new System.Text.Json.Nodes.JsonObject { ["cwd"] = cwd, ["hook_event_name"] = "SessionStart" });
 
     private string Hook(string cwd)
     {

@@ -14,13 +14,13 @@ public sealed class TranscriptTests : IDisposable
         _env.Transcript(Sid + ".jsonl", string.Join("\n",
             Line("user", "aiflow task a: сделай вход"),
             Line("user", "<system-reminder>служебное</system-reminder>", ("isMeta", true)),
-            Line("assistant", PyJson.Parse("""
+            Line("assistant", AiflowJson.Parse("""
                 [{"type": "thinking", "thinking": "секрет"},
                  {"type": "tool_use", "name": "Read", "input": {"file_path": "C:\\repo\\src\\app.py"}},
                  {"type": "tool_use", "name": "Bash", "input": {"command": "git status", "description": "Статус"}}]
                 """)),
-            Line("user", PyJson.Parse("""[{"type": "tool_result", "content": "вывод команды"}]""")),
-            Line("assistant", PyJson.Parse("""[{"type": "text", "text": "Вопрос: какой провайдер?"}]""")),
+            Line("user", AiflowJson.Parse("""[{"type": "tool_result", "content": "вывод команды"}]""")),
+            Line("assistant", AiflowJson.Parse("""[{"type": "text", "text": "Вопрос: какой провайдер?"}]""")),
             "не json",
             Line("user", "Authelia")) + "\n");
     }
@@ -29,7 +29,7 @@ public sealed class TranscriptTests : IDisposable
 
     /// <summary>A transcript line of an assistant message with usage.</summary>
     internal static string Message(string id, string at, string model, long input, long output, string? extra = null) =>
-        PyJson.Line(new JsonObject
+        AiflowJson.Line(new JsonObject
         {
             ["type"] = "assistant",
             ["timestamp"] = at,
@@ -83,7 +83,7 @@ public sealed class TranscriptTests : IDisposable
         var u = Transcripts.Usage("s1", seen, at => at?.StartsWith("2026-12-14T10:0", StringComparison.Ordinal) == true ? "3" : null)!;
         Assert.Equal(
             """{"input": 17, "output": 14, "cache_read": 0, "cache_write": 0, "cache_write_1h": 0, "model": "claude-opus-5-5", "models": {"claude-opus-5-5": {"input": 10, "output": 5, "cache_read": 0, "cache_write": 0, "cache_write_1h": 0, "cycles": 1}, "claude-sonnet-5-5": {"input": 7, "output": 9, "cache_read": 0, "cache_write": 0, "cache_write_1h": 0, "cycles": 1}}, "cycles": 1, "sub_cycles": 1, "steps": {"3": {"cycles": 1, "sub": 1}}}""",
-            PyJson.Line(u));
+            AiflowJson.Line(u));
         Assert.Contains("m3", seen);
         Assert.Equal(["m1", "m2", "m3"], Transcripts.SessionMessages("s1").Keys);
         Assert.Null(Transcripts.Usage("none"));
@@ -136,6 +136,6 @@ public sealed class TranscriptTests : IDisposable
             o[key] = value;
         }
 
-        return PyJson.Line(o);
+        return AiflowJson.Line(o);
     }
 }

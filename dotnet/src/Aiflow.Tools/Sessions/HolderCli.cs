@@ -59,7 +59,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
     };
 
     /// <summary>The record has a launch of its own (<c>launch_fixed</c>): a start does not build one from the record.</summary>
-    public static bool FixedLaunch(JsonObject record) => Py.Truthy(record["launch_fixed"]) && record["launch"] is JsonObject;
+    public static bool FixedLaunch(JsonObject record) => JsonRead.Truthy(record["launch_fixed"]) && record["launch"] is JsonObject;
 
     /// <summary>
     /// The agent takes a message in the middle of its turn (opencode, codex, agy). False: a message to a running turn would wait for
@@ -92,7 +92,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
 
     /// <summary>The holder of <paramref name="record"/> runs.</summary>
     public bool Live(JsonObject record) =>
-        record["holder"] is JsonObject holder && Py.Int(holder["pid"]) is { } pid && Seams.Alive(pid);
+        record["holder"] is JsonObject holder && JsonRead.Int(holder["pid"]) is { } pid && Seams.Alive(pid);
 
     /// <summary>A holder of <paramref name="record"/> is being started: it takes the messages from the record.</summary>
     public bool Starting(JsonObject record) => !Live(record) && HolderStart.Valid(record, Seams.Alive);
@@ -164,7 +164,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
             return (false, Lang.L($"нет сессии {sid}", $"there is no session {sid}"));
         }
 
-        if (!Py.Truthy(record["compact"]))
+        if (!JsonRead.Truthy(record["compact"]))
         {
             return (false, Lang.L("порог сжатия этой сессии задаёт сам CLI",
                 "the CLI itself sets the compaction threshold of this session"));
@@ -218,7 +218,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
             return false;
         }
 
-        var pids = new[] { Py.Int((record["holder"] as JsonObject)?["pid"]), Py.Int(record["pid"]), Py.Int(record["server_pid"]) };
+        var pids = new[] { JsonRead.Int((record["holder"] as JsonObject)?["pid"]), JsonRead.Int(record["pid"]), JsonRead.Int(record["server_pid"]) };
         foreach (var pid in pids.OfType<long>().Distinct())
         {
             if (Seams.Alive(pid))
@@ -279,7 +279,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
                     }
 
                     HolderStart.SetPending(r, [.. HolderStart.Pending(r), message]);
-                    if (Py.AsString(r["status"]) == HostedSessions.Idle)
+                    if (JsonRead.AsString(r["status"]) == HostedSessions.Idle)
                     {
                         Working(r); // the start was without a turn
                     }
@@ -314,7 +314,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
                     var reply = Call(record, new JsonObject { ["cmd"] = "send", ["text"] = message.Text, ["source"] = message.Source });
                     return Ok(reply) ? (sid, string.Empty) : (null, ErrorOf(reply));
                 default:
-                    return message is null && refuseRunning && Py.AsString(record["status"]) is HostedSessions.Running or HostedSessions.Waiting
+                    return message is null && refuseRunning && JsonRead.AsString(record["status"]) is HostedSessions.Running or HostedSessions.Waiting
                         ? (null, Lang.L("ход сессии ещё идёт", "a turn of the session is still running"))
                         : (sid, string.Empty);
             }
@@ -361,7 +361,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
         launch["idle_minutes"] = IdleMinutes();
         // the log of an older session in the format of its CLI: the holder goes on after its turns
         var legacyTurns = !HolderEvents.IsFormat(current) && File.Exists(HostedSessions.EventLog(sid, Home))
-            ? HostedSessions.Events(sid, Home).Count(e => Py.AsString(e["aiflow"]) == "turn")
+            ? HostedSessions.Events(sid, Home).Count(e => JsonRead.AsString(e["aiflow"]) == "turn")
             : (int?)null;
         return (new Prepared(exe, launch, legacyTurns), string.Empty);
     }
@@ -375,7 +375,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
         }
 
         // written by an older aiflow: this thread has no message yet, so it does not know the rules of the agent
-        if (r.Remove("first_message_due", out var due) && Py.Truthy(due))
+        if (r.Remove("first_message_due", out var due) && JsonRead.Truthy(due))
         {
             r["thread_id"] = null;
         }
@@ -414,7 +414,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
 
     private (string? Sid, string Output) Spawn(JsonObject record, Prepared ready, string claim, PendingMessage? message)
     {
-        var sid = Py.Str(record["sid"]);
+        var sid = JsonRead.Str(record["sid"]);
         long? pid = null;
         var error = Lang.L("держатель сессии не запустился", "the session holder did not start");
         try
@@ -422,7 +422,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
             if (ready.LegacyTurns is { } turns)
             {
                 // the holder takes seq and turn from the last line of the log: its turns follow the old ones
-                HostedSessions.Append(sid, PyJson.Line(new JsonObject
+                HostedSessions.Append(sid, AiflowJson.Line(new JsonObject
                 {
                     ["v"] = 1,
                     ["seq"] = 1,
@@ -434,7 +434,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
                 }), Home);
             }
 
-            pid = Seams.Spawn([ready.Exe, "--home", Home, "--start", claim, "--sid", sid], Py.Str(record["cwd"]), HostedSessions.Dir(Home));
+            pid = Seams.Spawn([ready.Exe, "--home", Home, "--start", claim, "--sid", sid], JsonRead.Str(record["cwd"]), HostedSessions.Dir(Home));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -445,7 +445,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
         // a busy record does not change the result: the holder runs, and it has its claim
         HostedSessions.TryUpdate(sid, r =>
         {
-            stopped = Py.AsString(r["status"]) == HostedSessions.Stopped;
+            stopped = JsonRead.AsString(r["status"]) == HostedSessions.Stopped;
             if (!HolderStart.Is(r, claim))
             {
                 return; // stopped, or the holder is up or has failed already
@@ -462,7 +462,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
             }
 
             r["starting"]!["pid"] = pid;
-            if (!Py.Truthy(r["pid"]))
+            if (!JsonRead.Truthy(r["pid"]))
             {
                 r["pid"] = pid; // the holder writes its own pid when it is up
             }
@@ -486,7 +486,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
     {
         try
         {
-            return (int)(Py.Int(new Store(Root, home: Seams.Home).Config()[IdleSetting]) ?? DefaultIdleMinutes);
+            return (int)(JsonRead.Int(new Store(Root, home: Seams.Home).Config()[IdleSetting]) ?? DefaultIdleMinutes);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or AiflowError)
         {
@@ -500,5 +500,5 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
     private static bool Ok(JsonObject reply) => reply["ok"] is JsonValue v && v.GetValueKind() == JsonValueKind.True;
 
     private static string ErrorOf(JsonObject reply) =>
-        Py.AsString(reply["error"]) ?? Lang.L("держатель не принял команду", "the holder refused the command");
+        JsonRead.AsString(reply["error"]) ?? Lang.L("держатель не принял команду", "the holder refused the command");
 }

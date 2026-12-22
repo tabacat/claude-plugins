@@ -45,7 +45,7 @@ public sealed class StateCacheTests : ViewCase, IDisposable
     {
         var cfg = Store.Config();
         cfg["after_merge"] = new JsonArray("make deploy");
-        PyJson.Write(Path.Combine(Project.Root, ".aiflow", "config.json"), cfg);
+        AiflowJson.Write(Path.Combine(Project.Root, ".aiflow", "config.json"), cfg);
         AddNew(id, new JsonObject
         {
             ["state"] = "merged",
@@ -59,12 +59,12 @@ public sealed class StateCacheTests : ViewCase, IDisposable
             ["amendments"] = new JsonArray(new JsonObject { ["at"] = Ago(150), ["text"] = "one more field" }),
             ["after_merge"] = J($$"""{"status": "done", "at": "{{Ago(25)}}", "scripts": [{"cmd": "make deploy", "status": "ok", "code": 0, "at": "{{Ago(25)}}", "started": "{{Ago(26)}}"}]}"""),
         });
-        PyJson.Write(Path.Combine(Store.Runs, id, "review.json"), J("""{"round": 2, "status": "approved"}"""));
+        AiflowJson.Write(Path.Combine(Store.Runs, id, "review.json"), J("""{"round": 2, "status": "approved"}"""));
         Runs(id, J("""{"session": "ses_1", "round": 1, "model": "opencode-go/deepseek", "input": 1000, "output": 200, "cache_read": 0, "cache_write": 0, "cost": 0.02}"""));
     }
 
     private void Runs(string id, params JsonObject[] runs) =>
-        PyJson.Write(Path.Combine(Store.Runs, id, "reviewer.json"), new JsonObject { ["runs"] = new JsonArray([.. runs]) });
+        AiflowJson.Write(Path.Combine(Store.Runs, id, "reviewer.json"), new JsonObject { ["runs"] = new JsonArray([.. runs]) });
 
     /// <summary>Tasks in every kind of state: open, finished, answered, a goal and its child.</summary>
     private void Broad()
@@ -80,7 +80,7 @@ public sealed class StateCacheTests : ViewCase, IDisposable
             ["sessions"] = J("""{"worker": [{"id": "w2", "session_id": "uuid-p"}]}"""),
         });
         AddNew("r", new JsonObject { ["state"] = "in_review", ["pr"] = 9, ["created_at"] = Ago(80) });
-        PyJson.Write(Path.Combine(Store.Runs, "r", "review.json"), J("""{"round": 1, "status": "changes_requested"}"""));
+        AiflowJson.Write(Path.Combine(Store.Runs, "r", "review.json"), J("""{"round": 1, "status": "changes_requested"}"""));
         AddNew("c", new JsonObject { ["state"] = "cancelled", ["created_at"] = Ago(70), ["history"] = History((60, "new", "cancelled", "dropped", null)) });
         AddNew("d", new JsonObject { ["state"] = "done", ["created_at"] = Ago(65), ["history"] = History((50, "new", "done", null, null)) });
         AddNew("q", new JsonObject
@@ -200,7 +200,7 @@ public sealed class StateCacheTests : ViewCase, IDisposable
     {
         Merged();
         Twice();
-        PyJson.Write(Path.Combine(Store.Runs, "m", "review.json"), J("""{"round": 3, "status": "approved", "extra": true}"""));
+        AiflowJson.Write(Path.Combine(Store.Runs, "m", "review.json"), J("""{"round": 3, "status": "approved", "extra": true}"""));
         AssertRebuilt("m", () => Cached());
         Assert.Equal(1, Info.ReviewParses);
     }
@@ -290,7 +290,7 @@ public sealed class StateCacheTests : ViewCase, IDisposable
         Twice();
         var cfg = Store.Config();
         cfg["max_rounds"] = 9;
-        PyJson.Write(Path.Combine(Project.Root, ".aiflow", "config.json"), cfg);
+        AiflowJson.Write(Path.Combine(Project.Root, ".aiflow", "config.json"), cfg);
         AssertRebuilt("m", () => Cached());
     }
 
@@ -365,7 +365,7 @@ public sealed class StateCacheTests : ViewCase, IDisposable
         Cached(blocked);
         Assert.NotNull(RowOf(Cached(blocked), "q")["needs"]);
         Assert.Equal(1, Info.RowsReused);
-        PyJson.Write(Path.Combine(Store.Runs, "q", "report.json"), J("""{"rid": "r1", "role": "planner", "status": "done"}"""));
+        AiflowJson.Write(Path.Combine(Store.Runs, "q", "report.json"), J("""{"rid": "r1", "role": "planner", "status": "done"}"""));
         var state = Cached(blocked);
         Assert.Equal(1, Info.RowsBuilt);
         Assert.Null(RowOf(state, "q")["needs"]);

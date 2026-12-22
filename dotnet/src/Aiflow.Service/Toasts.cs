@@ -86,12 +86,12 @@ public static class ToastTexts
                 (Lang.L("Продолжить ревью", "Continue review"), Ask("acceptred"))];
         }
 
-        if (!Py.Truthy(ev["task"]))
+        if (!JsonRead.Truthy(ev["task"]))
         {
             return [];
         }
 
-        var tid = Py.Str(ev["task"]);
+        var tid = JsonRead.Str(ev["task"]);
         var id = Uri.EscapeDataString(tid);
         string Of(string action, bool signed) => (panel.AppLinks
             ? $"{AppScheme}://{action}?id={id}&project={project}"
@@ -124,7 +124,7 @@ public static class ToastTexts
     /// </summary>
     public static List<ToastItem> Items(JsonObject cfg, IEnumerable<JsonObject> events, string? project = null, ToastPanel? panel = null)
     {
-        if (cfg.ContainsKey("desktop_notify") && !Py.Truthy(cfg["desktop_notify"]))
+        if (cfg.ContainsKey("desktop_notify") && !JsonRead.Truthy(cfg["desktop_notify"]))
         {
             return [];
         }
@@ -140,7 +140,7 @@ public static class ToastTexts
                 continue;
             }
 
-            var task = Py.Truthy(ev["task"]) ? Py.Str(ev["task"]) : null;
+            var task = JsonRead.Truthy(ev["task"]) ? JsonRead.Str(ev["task"]) : null;
             output.Add(new ToastItem(title, Short(Text(ev["text"])), Link(panel),
                 Actions(panel, ev), Settings.LoudKinds.Contains(kind),
                 Settings.UntaggedToastKinds.Contains(kind) ? null : Tag(key, task)));
@@ -200,10 +200,10 @@ public static class ToastTexts
         {
             foreach (var t in store.Tasks())
             {
-                var id = Py.Str(t["id"]);
-                if (Py.Truthy(t["pr"]))
+                var id = JsonRead.Str(t["id"]);
+                if (JsonRead.Truthy(t["pr"]))
                 {
-                    prs[id] = Py.Int(t["pr"]) ?? 0;
+                    prs[id] = JsonRead.Int(t["pr"]) ?? 0;
                 }
 
                 if (t["plan_questions"] is JsonArray q && q.Count > 0)
@@ -220,12 +220,12 @@ public static class ToastTexts
             questions.Clear();
         }
 
-        var repo = (PyJson.Read(Path.Combine(ServiceClient.Home(), "repo_urls.json")) as JsonObject)?[PyPath.Pure(store.Root)];
-        return new ToastPanel(url, PanelLinks.ProjectKey(store.Root), ServiceClient.PanelToken(), Py.Truthy(repo) ? Py.Str(repo) : string.Empty,
+        var repo = (AiflowJson.Read(Path.Combine(ServiceClient.Home(), "repo_urls.json")) as JsonObject)?[RealPath.Pure(store.Root)];
+        return new ToastPanel(url, PanelLinks.ProjectKey(store.Root), ServiceClient.PanelToken(), JsonRead.Truthy(repo) ? JsonRead.Str(repo) : string.Empty,
             prs, questions, appLinks);
     }
 
-    private static string Text(JsonNode? node) => node is null ? string.Empty : Py.Str(node);
+    private static string Text(JsonNode? node) => node is null ? string.Empty : JsonRead.Str(node);
 
     /// <summary>The longest text of a desktop notification.</summary>
     public const int ShortMax = 120;

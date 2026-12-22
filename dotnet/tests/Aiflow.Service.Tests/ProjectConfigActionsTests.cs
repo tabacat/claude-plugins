@@ -6,7 +6,7 @@ namespace Aiflow.Service.Tests;
 /// <summary><c>get_project_config</c> and <c>set_project_config</c>: the project settings window.</summary>
 public sealed class ProjectConfigActionsTests : PanelCase
 {
-    private JsonObject File() => (JsonObject)PyJson.Read(Path.Combine(Root, ".aiflow", "config.json"))!;
+    private JsonObject File() => (JsonObject)AiflowJson.Read(Path.Combine(Root, ".aiflow", "config.json"))!;
 
     private static Dictionary<string, JsonNode?> Options(JsonObject body) =>
         body["options"]!.AsArray().ToDictionary(o => (string)o!["key"]!, o => o);
@@ -20,10 +20,10 @@ public sealed class ProjectConfigActionsTests : PanelCase
         var (status, body) = Run("get_project_config");
 
         Assert.Equal(200, status);
-        Assert.Equal(".aiflow/config.json", Py.AsString(body["file"]));
+        Assert.Equal(".aiflow/config.json", JsonRead.AsString(body["file"]));
         var options = Options(body);
         Assert.Equal(ProjectOptions.All.Count, options.Count);
-        Assert.Equal("ask", Py.AsString(options["base_fix"]!["default"]));
+        Assert.Equal("ask", JsonRead.AsString(options["base_fix"]!["default"]));
         Assert.Contains("deepseek/deepseek-chat", body["models"]!["opencode"]!.AsArray().Select(x => (string)x!));
         Assert.True(options.ContainsKey("test_command"));
     }
@@ -42,7 +42,7 @@ public sealed class ProjectConfigActionsTests : PanelCase
         Assert.Equal("opus", (string)file["worker_model"]!["simple"]!);
         Assert.Equal("keep", (string)file["custom_key"]!);
         Assert.False(file.ContainsKey("base_fix"));
-        Assert.Equal(Py.Str(before["concurrency"]), Py.Str(file["concurrency"]));
+        Assert.Equal(JsonRead.Str(before["concurrency"]), JsonRead.Str(file["concurrency"]));
         Assert.True((bool)Options(body)["max_rounds"]!["is_set"]!);
         Assert.False((bool)Options(body)["base_fix"]!["is_set"]!);
         Assert.Equal(1, Wakes);
@@ -110,7 +110,7 @@ public sealed class ProjectConfigActionsTests : PanelCase
         Assert.Equal(400, Set([], ["after_merge"], "remote:bob").Status);
         Assert.Equal(200, Set(new JsonObject { ["max_rounds"] = 4 }, origin: "remote:bob").Status);
         Assert.Equal(200, Set(new JsonObject { ["test_command"] = "make test {args}" }).Status);
-        Assert.Equal("make test {args}", Py.AsString(Store.Config()["test_command"]));
+        Assert.Equal("make test {args}", JsonRead.AsString(Store.Config()["test_command"]));
     }
 
     /// <summary>The rules of approval and merge, each with a value that the local panel may save.</summary>
@@ -161,7 +161,7 @@ public sealed class ProjectConfigActionsTests : PanelCase
         }
 
         Assert.Equal(200, Set([], ["protected_paths", "labels.retry"]).Status);
-        Assert.Equal("retry", Py.AsString(Store.Config()["labels"]!["retry"]));
+        Assert.Equal("retry", JsonRead.AsString(Store.Config()["labels"]!["retry"]));
     }
 
     [Theory]
@@ -189,7 +189,7 @@ public sealed class ProjectConfigActionsTests : PanelCase
 
         OpencodeFound = false;
         Assert.Equal(200, Set(new JsonObject { ["reviewer_model"] = "acme/any-model" }).Status);
-        Assert.Equal("acme/any-model", Py.AsString(Store.Config()["reviewer_model"]));
+        Assert.Equal("acme/any-model", JsonRead.AsString(Store.Config()["reviewer_model"]));
     }
 
     private static void Enable(string id) =>
@@ -199,7 +199,7 @@ public sealed class ProjectConfigActionsTests : PanelCase
             return null;
         });
 
-    private static string? Field(JsonObject body, string key) => Py.AsString(body["fields"]?[key]);
+    private static string? Field(JsonObject body, string key) => JsonRead.AsString(body["fields"]?[key]);
 
     [Fact]
     public void A_new_tool_of_a_row_must_be_known_connected_and_able_to_run_the_role()
@@ -240,7 +240,7 @@ public sealed class ProjectConfigActionsTests : PanelCase
         Assert.True(status == 200, body.ToJsonString());
         (status, _) = Set(new JsonObject { ["planner_tool.complex"] = "codex" });
         Assert.Equal(200, status);
-        Assert.Equal("codex", Py.AsString(File()["planner_tool"]?["complex"]) ?? Py.AsString(File()["planner_tool.complex"]));
+        Assert.Equal("codex", JsonRead.AsString(File()["planner_tool"]?["complex"]) ?? JsonRead.AsString(File()["planner_tool.complex"]));
 
         // connected, and they run the session roles above, but they cannot review
         foreach (var (id, name) in new[] { ("antigravity", "Antigravity CLI"), ("cursor", "Cursor CLI") })
@@ -258,14 +258,14 @@ public sealed class ProjectConfigActionsTests : PanelCase
         (status, _) = Set(new JsonObject { ["reviewer_tool"] = "codex", ["reviewer_model"] = "gpt-5", ["reviewer_effort"] = "xhigh" });
         Assert.Equal(200, status);
         Assert.Equal(("codex", "gpt-5", "xhigh"),
-            (Py.AsString(File()["reviewer_tool"]), Py.AsString(File()["reviewer_model"]), Py.AsString(File()["reviewer_effort"])));
+            (JsonRead.AsString(File()["reviewer_tool"]), JsonRead.AsString(File()["reviewer_model"]), JsonRead.AsString(File()["reviewer_effort"])));
 
         // «Reset» of the row: the tool it falls back to (OpenCode) must be connected too
         OpencodeFound = false;
         (status, body) = Set([], ["reviewer_tool", "reviewer_model", "reviewer_effort"]);
         Assert.Equal(400, status);
         Assert.Contains("opencode не подключён", Field(body, "reviewer_tool"));
-        Assert.Equal("codex", Py.AsString(File()["reviewer_tool"]));
+        Assert.Equal("codex", JsonRead.AsString(File()["reviewer_tool"]));
     }
 
     [Fact]
@@ -306,7 +306,7 @@ public sealed class ProjectConfigActionsTests : PanelCase
         // a newer opencode: each call here has its own detector, which probes it again
         ModelsOutput = "deepseek/deepseek-chat\nopenai/gpt-5\n  --variant   the reasoning variant\n";
         Assert.Equal(200, Set(new JsonObject { ["reviewer_effort"] = "high" }).Status);
-        Assert.Equal("high", Py.AsString(File()["reviewer_effort"]));
+        Assert.Equal("high", JsonRead.AsString(File()["reviewer_effort"]));
     }
 
     [Fact]
@@ -319,14 +319,14 @@ public sealed class ProjectConfigActionsTests : PanelCase
         Programs.Add("claude");
         Run("get_tools", actions: actions);
         (_, body) = Run("get_project_config", actions: actions);
-        var claude = body["models"]!["tools"]!.AsArray().OfType<JsonObject>().Single(t => Py.AsString(t["id"]) == "claude");
-        Assert.Equal(("ok", true), (Py.AsString(claude["state"]), (bool)claude["session"]!));
+        var claude = body["models"]!["tools"]!.AsArray().OfType<JsonObject>().Single(t => JsonRead.AsString(t["id"]) == "claude");
+        Assert.Equal(("ok", true), (JsonRead.AsString(claude["state"]), (bool)claude["session"]!));
         Assert.Contains("max", claude["efforts"]!.AsArray().Select(x => (string)x!));
-        var qwen = body["models"]!["tools"]!.AsArray().OfType<JsonObject>().Single(t => Py.AsString(t["id"]) == "qwen");
-        Assert.Equal(("missing", "не установлен"), (Py.AsString(qwen["state"]), Py.AsString(qwen["why"])));
+        var qwen = body["models"]!["tools"]!.AsArray().OfType<JsonObject>().Single(t => JsonRead.AsString(t["id"]) == "qwen");
+        Assert.Equal(("missing", "не установлен"), (JsonRead.AsString(qwen["state"]), JsonRead.AsString(qwen["why"])));
         Assert.Null(qwen["efforts"]);
-        var antigravity = body["models"]!["tools"]!.AsArray().OfType<JsonObject>().Single(t => Py.AsString(t["id"]) == "antigravity");
+        var antigravity = body["models"]!["tools"]!.AsArray().OfType<JsonObject>().Single(t => JsonRead.AsString(t["id"]) == "antigravity");
         Assert.Equal((true, false), ((bool)antigravity["session"]!, (bool)antigravity["reviews"]!));
-        Assert.DoesNotContain(body["models"]!["tools"]!.AsArray(), t => Py.AsString(t!["id"]) == "gemini");
+        Assert.DoesNotContain(body["models"]!["tools"]!.AsArray(), t => JsonRead.AsString(t!["id"]) == "gemini");
     }
 }

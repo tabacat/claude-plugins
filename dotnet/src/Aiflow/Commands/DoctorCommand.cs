@@ -33,7 +33,7 @@ public static class DoctorCommand
             if (bad.Count > 0)
             {
                 var message = L("aiflow: среда не готова", "aiflow: the environment is not ready") + "\n" + string.Join("\n", bad);
-                c.Print(PyJson.Line(new JsonObject { ["systemMessage"] = message }));
+                c.Print(AiflowJson.Line(new JsonObject { ["systemMessage"] = message }));
             }
 
             return 0;
@@ -135,7 +135,7 @@ public static class DoctorCommand
 
         var store = c.Store(root);
         res.Add(Check(".aiflow/config.json", store.Initialized, L("выполните aiflow init", "run aiflow init")));
-        var identity = Py.Str(Py.Or(store.Config()["review_identity"], "self"));
+        var identity = JsonRead.Str(JsonRead.Or(store.Config()["review_identity"], "self"));
         if (identity == "bot")
         {
             var token = seams.Environment("REVIEW_BOT_TOKEN") is { Length: > 0 }
@@ -151,7 +151,7 @@ public static class DoctorCommand
         if (store.Initialized)
         {
             var cfg = store.Config();
-            var login = Py.Str(Py.Or(cfg["gh_account"], string.Empty)).Trim();
+            var login = JsonRead.Str(JsonRead.Or(cfg["gh_account"], string.Empty)).Trim();
             if (login.Length > 0)
             {
                 var ok = GhAccount.LoginRegex().IsMatch(login)
@@ -166,7 +166,7 @@ public static class DoctorCommand
             {
                 // only OpenCode needs a model: another CLI runs its own when none is chosen
                 res.Add(Check(L("reviewer_model в .aiflow/config.json", "reviewer_model in .aiflow/config.json"),
-                    Py.Truthy(cfg["reviewer_model"]),
+                    JsonRead.Truthy(cfg["reviewer_model"]),
                     L("впишите id модели из opencode models", "write a model id from opencode models")));
             }
         }
@@ -198,7 +198,7 @@ public static class DoctorCommand
 
         if (store.Initialized)
         {
-            var b = Py.Str(store.Config()["base_branch"]);
+            var b = JsonRead.Str(store.Config()["base_branch"]);
             var p = Call(seams, ["git", "ls-remote", "--heads", "origin", BranchName.FullRef(b)], root, 30);
             res.Add(Check(L($"ветка {b} на origin", $"branch {b} on origin"), p.ExitCode == 0 && p.Stdout.Trim().Length > 0,
                 L($"git push origin {b} или поправьте base_branch в .aiflow/config.json",
@@ -223,8 +223,8 @@ public static class DoctorCommand
         {
             try
             {
-                have = PyJson.Parse(p.Stdout.Trim().Length > 0 ? p.Stdout : "[]") is JsonArray items
-                    ? [.. items.OfType<JsonObject>().Select(x => Py.Str(x["name"]))]
+                have = AiflowJson.Parse(p.Stdout.Trim().Length > 0 ? p.Stdout : "[]") is JsonArray items
+                    ? [.. items.OfType<JsonObject>().Select(x => JsonRead.Str(x["name"]))]
                     : null;
             }
             catch (System.Text.Json.JsonException)

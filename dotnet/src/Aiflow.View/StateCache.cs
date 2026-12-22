@@ -234,7 +234,7 @@ public sealed class StateCache
                 if (!_tasks.TryGetValue(dir, out var hit) || hit.Key != key)
                 {
                     info.TaskParses++;
-                    if (PyJson.Read(path) is not JsonObject t || !Py.Truthy(t["id"]))
+                    if (AiflowJson.Read(path) is not JsonObject t || !JsonRead.Truthy(t["id"]))
                     {
                         _tasks.Remove(dir);
                         continue;
@@ -245,7 +245,7 @@ public sealed class StateCache
 
                 seen.Add(dir);
                 output.Add(hit.Task);
-                _taskKeys[Py.Str(hit.Task["id"])] = key;
+                _taskKeys[JsonRead.Str(hit.Task["id"])] = key;
             }
 
             foreach (var gone in _tasks.Keys.Where(d => !seen.Contains(d)).ToList())
@@ -254,8 +254,8 @@ public sealed class StateCache
             }
 
             return output
-                .OrderBy(t => Py.Truthy(t["created_at"]) ? Py.Str(t["created_at"]) : string.Empty, StringComparer.Ordinal)
-                .ThenBy(t => Py.Str(t["id"]), StringComparer.Ordinal)
+                .OrderBy(t => JsonRead.Truthy(t["created_at"]) ? JsonRead.Str(t["created_at"]) : string.Empty, StringComparer.Ordinal)
+                .ThenBy(t => JsonRead.Str(t["id"]), StringComparer.Ordinal)
                 .ToList();
         }
 
@@ -279,7 +279,7 @@ public sealed class StateCache
             }
 
             info.ReviewParses++;
-            var review = PyJson.Read(path);
+            var review = AiflowJson.Read(path);
             if (review is null)
             {
                 _reviews.Remove(id); // being written: read again next time
@@ -351,7 +351,7 @@ public sealed class StateCache
         /// <summary>Drops the rows and reviews of the tasks that are gone.</summary>
         public void Prune(IEnumerable<JsonObject> tasks)
         {
-            var ids = tasks.Select(t => Py.Str(t["id"])).ToHashSet(StringComparer.Ordinal);
+            var ids = tasks.Select(t => JsonRead.Str(t["id"])).ToHashSet(StringComparer.Ordinal);
             foreach (var gone in _rows.Keys.Where(k => !ids.Contains(k)).ToList())
             {
                 _rows.Remove(gone);

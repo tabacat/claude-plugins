@@ -41,7 +41,7 @@ public sealed class UsageTests : IDisposable
               "reviewer": {"role": "reviewer", "models": {"o": {"input": 300, "output": 30, "cache_read": 5, "cache_write": 0}}}}}
             """);
         var byRole = Usage.TaskTokensByRole(t);
-        Assert.Equal("""{"planner": 115, "worker": 1111, "reviewer": 330}""", PyJson.Line(byRole));
+        Assert.Equal("""{"planner": 115, "worker": 1111, "reviewer": 330}""", AiflowJson.Line(byRole));
         Assert.Equal(Usage.TaskTokens(t), byRole.Sum(p => (long)p.Value!));
     }
 
@@ -52,11 +52,11 @@ public sealed class UsageTests : IDisposable
             {"usage": {"s3": {"role": "session", "model": "claude-x", "input": 50, "output": 5, "cache_write": 4},
                        "s4": {"role": "planner", "models": {}, "input": 1, "output": 0, "cache_write": 0}}}
             """);
-        Assert.Equal("""{"planner": 1, "worker": 59, "reviewer": 0}""", PyJson.Line(Usage.TaskTokensByRole(t)));
+        Assert.Equal("""{"planner": 1, "worker": 59, "reviewer": 0}""", AiflowJson.Line(Usage.TaskTokensByRole(t)));
         // without the key cache_write_1h the whole write is for an hour; a record without models goes to its model or "?"
         Assert.Equal(
             """{"claude-x": {"input": 50, "output": 5, "cache_read": 0, "cache_write": 4, "cache_write_1h": 4}, "?": {"input": 1, "output": 0, "cache_read": 0, "cache_write": 0, "cache_write_1h": 0}}""",
-            PyJson.Line(Usage.TaskUsage(t)));
+            AiflowJson.Line(Usage.TaskUsage(t)));
     }
 
     [Fact]
@@ -67,7 +67,7 @@ public sealed class UsageTests : IDisposable
         Usage.Add(into, Obj("""{"m": {"input": 2.9, "cache_write_1h": 0, "cycles": 0, "reported_cost": 0.25}}"""));
         Assert.Equal(
             """{"m": {"input": 3, "output": 0, "cache_read": 0, "cache_write": 2, "cache_write_1h": 1, "reported_cost": 1.25, "cycles": 3}}""",
-            PyJson.Line(into));
+            AiflowJson.Line(into));
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public sealed class UsageTests : IDisposable
             {"usage": {"w": {"role": "odd", "cycles": 2}, "p": {"role": "planner", "cycles": 3, "sub_cycles": 1},
                        "old": {"role": "worker"}}}
             """);
-        Assert.Equal("""{"planner": 3, "worker": 2, "subagents": 1}""", PyJson.Line(Usage.TaskCycles(t)));
+        Assert.Equal("""{"planner": 3, "worker": 2, "subagents": 1}""", AiflowJson.Line(Usage.TaskCycles(t)));
     }
 
     [Fact]
@@ -100,7 +100,7 @@ public sealed class UsageTests : IDisposable
                 """{"step": 2, "minutes": 0.0, "human_minutes": 0.0, "cycles": {"planner": 1}}""",
                 """{"step": 3, "minutes": 15.0, "human_minutes": 0.0, "cycles": {"worker": 7, "reviewer": 2}}""",
             ],
-            steps.Select(s => PyJson.Line(s)));
+            steps.Select(s => AiflowJson.Line(s)));
     }
 
     [Fact]
@@ -117,21 +117,21 @@ public sealed class UsageTests : IDisposable
     public void ReviewerUsageHasTheReportedCostAndCyclesBySteps()
     {
         Assert.Null(Usage.ReviewerUsage(_project.Store, "t1"));
-        PyJson.Write(Path.Combine(_project.Store.Runs, "t1", "reviewer.json"), PyJson.Parse("""
+        AiflowJson.Write(Path.Combine(_project.Store.Runs, "t1", "reviewer.json"), AiflowJson.Parse("""
             {"runs": [{"at": "a", "model": "go/flash", "input": 300, "output": 30, "cost": 0.5, "steps": 4},
                       {"at": "b", "input": 10, "output": 40, "steps": 1}, "junk"]}
             """));
         var u = Usage.ReviewerUsage(_project.Store, "t1", at => at == "a" ? "2" : null)!;
         Assert.Equal(
             """{"role": "reviewer", "model": "opencode", "models": {"go/flash": {"input": 300, "output": 30, "cache_read": 0, "cache_write": 0, "cache_write_1h": 0, "reported_cost": 0.5, "cycles": 4}, "opencode": {"input": 10, "output": 40, "cache_read": 0, "cache_write": 0, "cache_write_1h": 0, "cycles": 1}}, "cycles": 5, "steps": {"2": {"cycles": 4, "sub": 0}}}""",
-            PyJson.Line(u));
+            AiflowJson.Line(u));
         Assert.Equal(2, Usage.ReviewerRuns(_project.Store, "t1").Count);
     }
 
     [Fact]
     public void ReviewerRunsWithCostZeroArePricedFromTheirTokens()
     {
-        PyJson.Write(Path.Combine(_project.Store.Runs, "t2", "reviewer.json"), PyJson.Parse("""
+        AiflowJson.Write(Path.Combine(_project.Store.Runs, "t2", "reviewer.json"), AiflowJson.Parse("""
             {"runs": [{"model": "go/deepseek-v4.1-flash", "input": 1000000, "output": 1000000, "cache_read": 1000000, "cost": 0.0, "steps": 1},
                       {"model": "go/deepseek-v4.1-flash", "input": 5, "cost": 2.0, "steps": 1},
                       {"model": "sonnet", "round": 1},
@@ -157,7 +157,7 @@ public sealed class UsageTests : IDisposable
         Usage.TrackCoordinator(_project.Store, "c1", "sid", clock);
         Usage.TrackCoordinator(_project.Store, "c1", "other", clock);
         Assert.Equal("""{"c1": {"sid": "sid", "started_at": "2026-12-14T12:00:00+00:00"}}""",
-            PyJson.Line(Usage.CoordinatorSessions(_project.Store)));
+            AiflowJson.Line(Usage.CoordinatorSessions(_project.Store)));
 
         var log = _env.Transcript("c1.jsonl", TranscriptTests.Message("m1", "2026-12-14T11:59:00Z", "claude-sonnet-5-5", 1000, 500) + "\n");
         File.SetLastWriteTimeUtc(log, Noon.UtcDateTime.AddMinutes(-1));
@@ -172,5 +172,5 @@ public sealed class UsageTests : IDisposable
         Assert.Equal("2026-12-14T12:00:00+00:00", (string)state["chats"]![0]!["at"]!);
     }
 
-    private static JsonObject Obj(string json) => (JsonObject)PyJson.Parse(json)!;
+    private static JsonObject Obj(string json) => (JsonObject)AiflowJson.Parse(json)!;
 }

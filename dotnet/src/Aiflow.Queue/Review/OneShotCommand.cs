@@ -20,7 +20,7 @@ public sealed record ReviewerTool(string Id, string Name, string Exe, string Eff
 public static class ReviewerTools
 {
     /// <summary>The <c>reviewer_tool</c> of a config; OpenCode when it is not set.</summary>
-    public static string Id(JsonObject cfg) => Py.AsString(cfg["reviewer_tool"])?.Trim() is { Length: > 0 } id ? id : CliCatalog.Opencode;
+    public static string Id(JsonObject cfg) => JsonRead.AsString(cfg["reviewer_tool"])?.Trim() is { Length: > 0 } id ? id : CliCatalog.Opencode;
 
     /// <summary>
     /// The reviewer tool of <paramref name="cfg"/>: a known CLI or one the user added, found on this machine and enabled
@@ -78,7 +78,7 @@ public static class ReviewerTools
             return (null, Fix(name, Lang.L("отключён", "disabled")));
         }
 
-        var effort = Py.AsString(cfg["reviewer_effort"])?.Trim() ?? string.Empty;
+        var effort = JsonRead.AsString(cfg["reviewer_effort"])?.Trim() ?? string.Empty;
         if (spec?.Efforts is not { } levels || !levels.Contains(effort)
             || (spec.Id == CliCatalog.Opencode && !(takesVariant ?? (e => Opencode.TakesVariant(e)))(exe)))
         {

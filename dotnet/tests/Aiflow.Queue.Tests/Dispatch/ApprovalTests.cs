@@ -28,7 +28,7 @@ public sealed class ApprovalTests : ProjectCase
         Approve("a", 1);
         Claude.FinishTurn(WorkerSid("a"));
         Tick();
-        Assert.Equal("sha1", Py.Str(Task("a")["approved_sha"]));
+        Assert.Equal("sha1", JsonRead.Str(Task("a")["approved_sha"]));
         Gh.Calls.Clear();
         Claude.Resumed.Clear();
     }
@@ -87,12 +87,12 @@ public sealed class ApprovalTests : ProjectCase
     {
         InReview();
         Approve("a", 1);
-        var record = (JsonObject)PyJson.Read(Store.ApprovedPath("a"))!;
+        var record = (JsonObject)AiflowJson.Read(Store.ApprovedPath("a"))!;
         record["at"] = Ago(7);
-        PyJson.Write(Store.ApprovedPath("a"), record);
+        AiflowJson.Write(Store.ApprovedPath("a"), record);
         Tick();
-        Assert.Equal(("sha1", Py.Str(record["at"])), (Py.Str(Task("a")["approved_sha"]), Py.Str(Task("a")["approved_at"])));
-        Assert.True(Py.Truthy(Task("a")["awaiting_merge"]));
+        Assert.Equal(("sha1", JsonRead.Str(record["at"])), (JsonRead.Str(Task("a")["approved_sha"]), JsonRead.Str(Task("a")["approved_at"])));
+        Assert.True(JsonRead.Truthy(Task("a")["awaiting_merge"]));
     }
 
     [Theory]
@@ -153,7 +153,7 @@ public sealed class ApprovalTests : ProjectCase
         Assert.NotEmpty(wokenBefore);
         Assert.All(wokenBefore, n => Assert.Equal(0, n));
         Assert.False(HasApproval);
-        Assert.False(Py.Truthy(Task("a")["awaiting_merge"]));
+        Assert.False(JsonRead.Truthy(Task("a")["awaiting_merge"]));
         Assert.Equal(keepsRecord, HasRecord);
     }
 
@@ -175,7 +175,7 @@ public sealed class ApprovalTests : ProjectCase
         Assert.True(HasRecord);
         Assert.True(HasApproval);
         Assert.Equal("in_review", State("a"));
-        Assert.All(Task("a")["amendments"] as JsonArray ?? [], a => Assert.False(Py.Truthy(a!["delivered_at"])));
+        Assert.All(Task("a")["amendments"] as JsonArray ?? [], a => Assert.False(JsonRead.Truthy(a!["delivered_at"])));
 
         Gh.DisableAutoFails = null;
         Tick();
@@ -252,7 +252,7 @@ public sealed class ApprovalTests : ProjectCase
         Assert.Contains("ещё кнопку", LastResumed);
         Tick();
         Assert.False(HasApproval); // the old report approves nothing
-        Assert.False(Py.Truthy(Task("a")["awaiting_merge"]));
+        Assert.False(JsonRead.Truthy(Task("a")["awaiting_merge"]));
     }
 
     [Fact]
@@ -267,7 +267,7 @@ public sealed class ApprovalTests : ProjectCase
         Assert.Equal(0, Gh.DisableAutoCalls);
         Report("a", "worker", "approved", 1);
         Tick();
-        Assert.Equal("sha-new", Py.Str(Task("a")["approved_sha"]));
+        Assert.Equal("sha-new", JsonRead.Str(Task("a")["approved_sha"]));
     }
 
     [Fact]
@@ -330,7 +330,7 @@ public sealed class ApprovalTests : ProjectCase
         });
         Tick();
         Tick();
-        Assert.Equal("please rename it", Py.Str(Assert.Single((JsonArray)Task("a")["amendments"]!)!["text"]));
+        Assert.Equal("please rename it", JsonRead.Str(Assert.Single((JsonArray)Task("a")["amendments"]!)!["text"]));
         Assert.NotEqual("needs_human", State("a"));
         Assert.False(HasApproval);
         Assert.NotEqual(0, Gh.DisableAutoCalls);
@@ -347,7 +347,7 @@ public sealed class ApprovalTests : ProjectCase
         Assert.True(Task("a").ContainsKey("paths_to_tell"));
         Claude.FailResume = false;
         Tick();
-        Assert.Contains(Claude.Resumed, r => Py.Str(r["prompt"]).Contains("ci.yml", StringComparison.Ordinal));
+        Assert.Contains(Claude.Resumed, r => JsonRead.Str(r["prompt"]).Contains("ci.yml", StringComparison.Ordinal));
         Assert.False(Task("a").ContainsKey("paths_to_tell"));
     }
 
@@ -359,7 +359,7 @@ public sealed class ApprovalTests : ProjectCase
         Claude.Sessions[WorkerSid("a")]["state"] = "working"; // the user answered in the session
         Tick();
         Assert.Equal("needs_human", State("a"));
-        Assert.True(Py.Truthy(Task("a")["human_watch"]!["woke"]));
+        Assert.True(JsonRead.Truthy(Task("a")["human_watch"]!["woke"]));
         Assert.True(HasRecord);
         Claude.FinishTurn(WorkerSid("a")); // the wake-up is remembered after the end of the turn
         Gh.DisableAutoFails = null;
@@ -377,12 +377,12 @@ public sealed class ApprovalTests : ProjectCase
         Store.Command(new JsonObject { ["cmd"] = "retry", ["id"] = "a" });
         Tick();
         Assert.Equal("needs_human", State("a"));
-        Assert.True(Py.Truthy(Task("a")["retry_requested"]));
+        Assert.True(JsonRead.Truthy(Task("a")["retry_requested"]));
         Assert.Empty(Claude.Resumed);
         Gh.DisableAutoFails = null;
         Tick();
         Assert.Contains(State("a"), new[] { "ready", "in_review" });
-        Assert.False(Py.Truthy(Task("a")["retry_requested"]));
+        Assert.False(JsonRead.Truthy(Task("a")["retry_requested"]));
         Assert.False(HasApproval);
         Assert.True(HasRecord); // the same changes need no second review
     }
@@ -404,8 +404,8 @@ public sealed class ApprovalTests : ProjectCase
         Gh.DisableAutoFails = true;
         Store.Command(new JsonObject { ["cmd"] = "hold", ["id"] = "a" });
         Tick();
-        Assert.True(Py.Truthy(Task("a")["hold"])); // the hold does not wait for GitHub
-        Assert.True(Py.Truthy(Task("a")["hold"]!["auto_merge_on"]));
+        Assert.True(JsonRead.Truthy(Task("a")["hold"])); // the hold does not wait for GitHub
+        Assert.True(JsonRead.Truthy(Task("a")["hold"]!["auto_merge_on"]));
         Gh.DisableAutoFails = null;
         Gh.Calls.Clear();
         Tick();
@@ -443,8 +443,8 @@ public sealed class ApprovalTests : ProjectCase
         Report("a", "worker", "blocked", 1, summary: message);
         Tick();
         Assert.Equal("needs_human", State("a"));
-        Assert.Equal(message, Py.Str(Task("a")["human_reason"]));
-        Assert.Contains("Dismiss review", Py.Str(Task("a")["human_action"]));
+        Assert.Equal(message, JsonRead.Str(Task("a")["human_reason"]));
+        Assert.Contains("Dismiss review", JsonRead.Str(Task("a")["human_action"]));
     }
 }
 
@@ -484,8 +484,8 @@ public sealed class ApprovalMidTurnTests : ProjectCase
         Gh.DisableAutoFails = null;
         Tick();
         Assert.Equal(0, sentBefore);
-        Assert.Contains("ещё кнопку", Py.Str(Assert.Single(Codex.Channel)["text"]));
-        Assert.Equal("send", Py.Str(((JsonArray)Task("a")["amendments"]!)[0]!["via"]));
+        Assert.Contains("ещё кнопку", JsonRead.Str(Assert.Single(Codex.Channel)["text"]));
+        Assert.Equal("send", JsonRead.Str(((JsonArray)Task("a")["amendments"]!)[0]!["via"]));
         Assert.False(File.Exists(Store.ApprovedPath("a")));
     }
 }

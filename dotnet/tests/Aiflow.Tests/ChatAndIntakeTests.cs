@@ -91,7 +91,7 @@ public sealed class ChatAndIntakeTests : CliCase
 
     private static string Sent(FakeAgentCli fake) =>
         string.Join('\n', fake.Channel.Select(c => string.Join(' ',
-            ((string[])["cmd", "text", "reply"]).Select(k => c[k] is { } v ? PyJson.Line(v) : null).OfType<string>())));
+            ((string[])["cmd", "text", "reply"]).Select(k => c[k] is { } v ? AiflowJson.Line(v) : null).OfType<string>())));
 
     [Fact]
     public void Chat_sends_each_line_and_leaves_the_session_open_at_the_end_of_the_input()
@@ -119,7 +119,7 @@ public sealed class ChatAndIntakeTests : CliCase
         var (code, _, _) = RunWithInput("дальше\n", "session-events", sid, "--chat");
 
         Assert.Equal(0, code);
-        Assert.Equal("дальше", Py.AsString(fake.Turns[^1]["prompt"]));
+        Assert.Equal("дальше", JsonRead.AsString(fake.Turns[^1]["prompt"]));
         Assert.Equal(turns + 1, fake.Turns.Count);
     }
 

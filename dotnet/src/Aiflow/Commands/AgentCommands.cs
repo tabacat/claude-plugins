@@ -21,7 +21,7 @@ public static class AgentCommands
         var details = a.Str("details_file") is { Length: > 0 } file ? c.ReadText(file) : string.Empty;
         var rep = Reports.WriteReport(c.Root, a.Str("id")!, a.Str("role")!, a.Str("status")!, a.Int("pr"), a.Str("summary") ?? string.Empty,
             details, a.Str("complexity"), a.Str("model"), a.Str("effort"), c.Clock, a.Str("context"));
-        c.Print(L("Отчёт записан: ", "Report written: ") + $"{a.Str("id")} {Py.Str(rep["role"])} {Py.Str(rep["status"])}");
+        c.Print(L("Отчёт записан: ", "Report written: ") + $"{a.Str("id")} {JsonRead.Str(rep["role"])} {JsonRead.Str(rep["status"])}");
         // The planner removed a question from the plan and reported, but the service saw the report only in its turn
         // (up to 45 s): all that time the last notice said "the plan is ready, questions for you: 1".
         if (CliContext.MonitorRuns(c.Store(c.Root)))
@@ -66,7 +66,7 @@ public static class AgentCommands
         var state = ViewState.BuildState(store, sessions, url, c.Clock, c.Seams.Links);
         if (c.Args.Flag("json"))
         {
-            c.Print(PyJson.Indented(state, 2));
+            c.Print(AiflowJson.Indented(state, 2));
         }
         else
         {
@@ -102,7 +102,7 @@ public static class AgentCommands
         var stats = View.Stats.Build(store, (int)Math.Clamp(c.Args.Int("days") ?? 0, 0, int.MaxValue), clock: c.Clock);
         if (c.Args.Flag("json"))
         {
-            c.Print(PyJson.Indented(stats, 2));
+            c.Print(AiflowJson.Indented(stats, 2));
         }
         else
         {

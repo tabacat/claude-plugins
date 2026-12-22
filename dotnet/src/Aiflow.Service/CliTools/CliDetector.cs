@@ -179,8 +179,8 @@ public sealed partial class CliDetector(ServiceSeams seams)
         }
 
         var tools = Tools();
-        var item = (tools["tools"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault(t => Py.AsString(t["id"]) == id);
-        return item is null ? L("такого CLI нет", "there is no such CLI") : Py.AsString(item["models_error"]);
+        var item = (tools["tools"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault(t => JsonRead.AsString(t["id"]) == id);
+        return item is null ? L("такого CLI нет", "there is no such CLI") : JsonRead.AsString(item["models_error"]);
     }
 
     /// <summary>Forgets what was found about <paramref name="id"/> (a removed or a newly added CLI).</summary>

@@ -25,8 +25,8 @@ public sealed class AgentCliHookRulesTests
         var one = Assert.Single(AgentCliHooks.Payloads("qwen", data, "qwen-1a2b3c4d"));
 
         Assert.Equal(("qwen-1a2b3c4d", name, value, "PreToolUse"),
-            (Py.AsString(one["session_id"]), Py.AsString(one["tool_name"]), Py.AsString(one["tool_input"]![key]), Py.AsString(one["hook_event_name"])));
-        Assert.Equal(tool, Py.AsString(data["tool_name"])); // the input is not changed
+            (JsonRead.AsString(one["session_id"]), JsonRead.AsString(one["tool_name"]), JsonRead.AsString(one["tool_input"]![key]), JsonRead.AsString(one["hook_event_name"])));
+        Assert.Equal(tool, JsonRead.AsString(data["tool_name"])); // the input is not changed
     }
 
     [Fact]
@@ -41,19 +41,19 @@ public sealed class AgentCliHookRulesTests
         };
         var one = Assert.Single(AgentCliHooks.Payloads("antigravity", call, "antigravity-1a2b3c4d"));
         Assert.Equal(("antigravity-1a2b3c4d", "/r", "PreToolUse", "Bash", "dotnet test"),
-            (Py.AsString(one["session_id"]), Py.AsString(one["cwd"]), Py.AsString(one["hook_event_name"]), Py.AsString(one["tool_name"]),
-                Py.AsString(one["tool_input"]!["command"])));
+            (JsonRead.AsString(one["session_id"]), JsonRead.AsString(one["cwd"]), JsonRead.AsString(one["hook_event_name"]), JsonRead.AsString(one["tool_name"]),
+                JsonRead.AsString(one["tool_input"]!["command"])));
 
         var edit = Assert.Single(AntigravityHook.Payloads(new JsonObject
         {
             ["hookEventName"] = "PostToolUse",
             ["toolCall"] = new JsonObject { ["name"] = "edit_file", ["args"] = new JsonObject { ["Path"] = "/r/a.cs" } },
         }, "antigravity-1a2b3c4d"));
-        Assert.Equal(("Edit", "/r/a.cs"), (Py.AsString(edit["tool_name"]), Py.AsString(edit["tool_input"]!["file_path"])));
+        Assert.Equal(("Edit", "/r/a.cs"), (JsonRead.AsString(edit["tool_name"]), JsonRead.AsString(edit["tool_input"]!["file_path"])));
 
         var prompt = Assert.Single(AntigravityHook.Payloads(
             new JsonObject { ["hookEventName"] = "PreInvocation", ["prompt"] = "сделай" }, "antigravity-1a2b3c4d"));
-        Assert.Equal(("UserPromptSubmit", "сделай"), (Py.AsString(prompt["hook_event_name"]), Py.AsString(prompt["prompt"])));
+        Assert.Equal(("UserPromptSubmit", "сделай"), (JsonRead.AsString(prompt["hook_event_name"]), JsonRead.AsString(prompt["prompt"])));
     }
 
     [Fact]
@@ -83,7 +83,7 @@ public sealed class AgentCliHookRulesTests
         };
 
         var answer = AgentCliHooks.Answer("antigravity", deny)!;
-        Assert.Equal(("deny", "outside the task"), (Py.AsString(answer["decision"]), Py.AsString(answer["reason"])));
+        Assert.Equal(("deny", "outside the task"), (JsonRead.AsString(answer["decision"]), JsonRead.AsString(answer["reason"])));
         Assert.Same(deny, AgentCliHooks.Answer("qwen", deny)); // Qwen Code takes the answer of Claude Code
         var block = new JsonObject { ["decision"] = "block", ["reason"] = "amendment" };
         Assert.Same(block, AgentCliHooks.Answer("antigravity", block));
@@ -109,9 +109,9 @@ public sealed class AgentCliHookCommandTests : HookCase
     private JsonObject? Run(string cli, string sid, string name, JsonObject payload)
     {
         Environment.SetEnvironmentVariable(CodexHook.SessionVariable, sid);
-        var (code, output, err) = RunWithInput(PyJson.Line(payload), "hook", name, "--cli", cli);
+        var (code, output, err) = RunWithInput(AiflowJson.Line(payload), "hook", name, "--cli", cli);
         Assert.Equal((0, string.Empty), (code, err));
-        return output.Length > 0 ? (JsonObject)PyJson.Parse(output)! : null;
+        return output.Length > 0 ? (JsonObject)AiflowJson.Parse(output)! : null;
     }
 
     private void GuardOf(string cli, string sid) => Guard(new JsonObject
@@ -139,12 +139,12 @@ public sealed class AgentCliHookCommandTests : HookCase
         };
 
         var write = Specific(Run("qwen", QwenSid, "search-guard", Shell($"echo y > '{Path.Combine(Root, "README.md")}'")));
-        Assert.Equal("deny", Py.Str(write["permissionDecision"]));
-        Assert.Contains("README.md", Py.Str(write["permissionDecisionReason"]));
+        Assert.Equal("deny", JsonRead.Str(write["permissionDecision"]));
+        Assert.Contains("README.md", JsonRead.Str(write["permissionDecisionReason"]));
 
         var test = Specific(Run("qwen", QwenSid, "search-guard", Shell("timeout 5m dotnet test --filter A")));
-        Assert.Equal("deny", Py.Str(test["permissionDecision"]));
-        Assert.Contains("`docker run --rm t {args}`", Py.Str(test["permissionDecisionReason"]));
+        Assert.Equal("deny", JsonRead.Str(test["permissionDecision"]));
+        Assert.Contains("`docker run --rm t {args}`", JsonRead.Str(test["permissionDecisionReason"]));
 
         Assert.Null(Run("qwen", QwenSid, "search-guard", Shell("git status")));
     }
@@ -162,12 +162,12 @@ public sealed class AgentCliHookCommandTests : HookCase
         };
 
         var write = Run("antigravity", AgySid, "search-guard", Shell($"echo y > '{Path.Combine(Root, "README.md")}'"))!;
-        Assert.Equal("deny", Py.Str(write["decision"]));
-        Assert.Contains("README.md", Py.Str(write["reason"]));
+        Assert.Equal("deny", JsonRead.Str(write["decision"]));
+        Assert.Contains("README.md", JsonRead.Str(write["reason"]));
 
         var test = Run("antigravity", AgySid, "search-guard", Shell("timeout 5m dotnet test --filter A"))!;
-        Assert.Equal("deny", Py.Str(test["decision"]));
-        Assert.Contains("`docker run --rm t {args}`", Py.Str(test["reason"]));
+        Assert.Equal("deny", JsonRead.Str(test["decision"]));
+        Assert.Contains("`docker run --rm t {args}`", JsonRead.Str(test["reason"]));
 
         Assert.Null(Run("antigravity", AgySid, "search-guard", Shell("git status")));
     }
@@ -188,8 +188,8 @@ public sealed class AgentCliHookCommandTests : HookCase
         });
 
         var output = Specific(answer);
-        Assert.Equal("deny", Py.Str(output["permissionDecision"]));
-        Assert.Contains("README.md", Py.Str(output["permissionDecisionReason"]));
+        Assert.Equal("deny", JsonRead.Str(output["permissionDecision"]));
+        Assert.Contains("README.md", JsonRead.Str(output["permissionDecisionReason"]));
     }
 
     [Fact]
@@ -205,8 +205,8 @@ public sealed class AgentCliHookCommandTests : HookCase
         };
 
         var answer = Run("antigravity", AgySid, "search-guard", Call(Path.Combine(Root, "README.md")))!;
-        Assert.Equal("deny", Py.Str(answer["decision"]));
-        Assert.Contains("README.md", Py.Str(answer["reason"]));
+        Assert.Equal("deny", JsonRead.Str(answer["decision"]));
+        Assert.Contains("README.md", JsonRead.Str(answer["reason"]));
         Assert.Null(answer["hookSpecificOutput"]);
 
         Assert.Null(Run("antigravity", AgySid, "search-guard", Call(Path.Combine(Wt, "b.txt"))));

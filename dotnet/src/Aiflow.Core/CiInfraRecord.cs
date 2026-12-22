@@ -21,7 +21,7 @@ public static class CiInfraRecord
     public static JsonObject Read(string root)
     {
         var rec = new JsonObject();
-        if (PyJson.Read(PathOf(root)) is JsonObject data)
+        if (AiflowJson.Read(PathOf(root)) is JsonObject data)
         {
             foreach (var (k, v) in data)
             {
@@ -90,7 +90,7 @@ public static class CiInfraRecord
     {
         var rec = Read(root);
         var at = Time.Iso(clock);
-        List<string> fresh = [.. jobs.Where(j => rec[j] is JsonObject o && !Py.Truthy(o["told"]))];
+        List<string> fresh = [.. jobs.Where(j => rec[j] is JsonObject o && !JsonRead.Truthy(o["told"]))];
         foreach (var j in fresh)
         {
             ((JsonObject)rec[j]!)["told"] = at;
@@ -111,7 +111,7 @@ public static class CiInfraRecord
     {
         if (rec.Count > 0)
         {
-            PyJson.Write(PathOf(root), rec);
+            AiflowJson.Write(PathOf(root), rec);
             return;
         }
 
@@ -125,5 +125,5 @@ public static class CiInfraRecord
         }
     }
 
-    private static int Reruns(JsonObject? entry) => (int)(Py.Int(entry?["n"]) ?? 0);
+    private static int Reruns(JsonObject? entry) => (int)(JsonRead.Int(entry?["n"]) ?? 0);
 }

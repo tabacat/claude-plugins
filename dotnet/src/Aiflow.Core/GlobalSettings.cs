@@ -99,18 +99,18 @@ public static class GlobalSettings
     /// <summary>The values of the global config; a missing or invalid value is its default.</summary>
     public static Values Read(string? home = null)
     {
-        var cfg = PyJson.Read(ConfigPath(home)) as JsonObject ?? [];
+        var cfg = AiflowJson.Read(ConfigPath(home)) as JsonObject ?? [];
         return new Values(
-            Check(SessionOpen, cfg[SessionOpen]) is null ? Py.Str(cfg[SessionOpen]) : "panel",
+            Check(SessionOpen, cfg[SessionOpen]) is null ? JsonRead.Str(cfg[SessionOpen]) : "panel",
             Check(ConsoleKeepTabs, cfg[ConsoleKeepTabs]) is null ? (bool)cfg[ConsoleKeepTabs]! : true,
             Check(LimitsWarnPercent, cfg[LimitsWarnPercent]) is null ? (int)Number(cfg[LimitsWarnPercent])! : 90,
             Check(LimitsPaceNotify, cfg[LimitsPaceNotify]) is null ? (bool)cfg[LimitsPaceNotify]! : true,
-            Check(LimitsOnExhausted, cfg[LimitsOnExhausted]) is null ? Py.Str(cfg[LimitsOnExhausted]) : "pause",
+            Check(LimitsOnExhausted, cfg[LimitsOnExhausted]) is null ? JsonRead.Str(cfg[LimitsOnExhausted]) : "pause",
             cfg["desktop_notify"] is not JsonValue n || n.GetValueKind() != JsonValueKind.False,
             Check(UiPort, cfg[UiPort]) is null ? Number(cfg[UiPort])!.Value : DefaultUiPort,
             Check(TickSeconds, cfg[TickSeconds]) is null ? Number(cfg[TickSeconds])!.Value : DefaultTickSeconds,
             Check(ClaudeUsagePoll, cfg[ClaudeUsagePoll]) is null ? (bool)cfg[ClaudeUsagePoll]! : true,
-            Check(UpdateChannel, cfg[UpdateChannel]) is null ? Py.Str(cfg[UpdateChannel]) : StableChannel);
+            Check(UpdateChannel, cfg[UpdateChannel]) is null ? JsonRead.Str(cfg[UpdateChannel]) : StableChannel);
     }
 
     /// <summary>
@@ -192,7 +192,7 @@ public static class GlobalSettings
 
         try
         {
-            var file = PyJson.Read(path);
+            var file = AiflowJson.Read(path);
             if (file is not JsonObject && File.Exists(path))
             {
                 return Lang.L("config.json папки aiflow повреждён", "config.json of the aiflow folder is damaged");
@@ -204,7 +204,7 @@ public static class GlobalSettings
                 return error;
             }
 
-            PyJson.Write(path, cfg);
+            AiflowJson.Write(path, cfg);
             return null;
         }
         finally
@@ -215,7 +215,7 @@ public static class GlobalSettings
 
     /// <summary>The groups of projects of the machine; a missing or damaged file or entry gives none (never fails).</summary>
     public static IReadOnlyList<ProjectGroup> ReadGroups(string? home = null) =>
-        ProjectGroups.Normalize((PyJson.Read(ConfigPath(home)) as JsonObject)?[ProjectGroupsKey]);
+        ProjectGroups.Normalize((AiflowJson.Read(ConfigPath(home)) as JsonObject)?[ProjectGroupsKey]);
 
     /// <summary>
     /// Changes the groups: a locked read-modify-write of <c>config.json</c> (two windows at once do not lose a change).
@@ -241,11 +241,11 @@ public static class GlobalSettings
 
     /// <summary>The <c>tools</c> object of the machine (a copy); a missing or damaged value is an empty object.</summary>
     public static JsonObject ReadTools(string? home = null) =>
-        (PyJson.Read(ConfigPath(home)) as JsonObject)?[ToolsKey] is JsonObject tools ? tools.DeepClone().AsObject() : [];
+        (AiflowJson.Read(ConfigPath(home)) as JsonObject)?[ToolsKey] is JsonObject tools ? tools.DeepClone().AsObject() : [];
 
     /// <summary>The first-run wizard of the CLIs was answered (<c>tools_setup</c> is true).</summary>
     public static bool ToolsSetupDone(string? home = null) =>
-        (PyJson.Read(ConfigPath(home)) as JsonObject)?[ToolsSetupKey] is JsonValue v && v.GetValueKind() == JsonValueKind.True;
+        (AiflowJson.Read(ConfigPath(home)) as JsonObject)?[ToolsSetupKey] is JsonValue v && v.GetValueKind() == JsonValueKind.True;
 
     /// <summary>
     /// Changes <c>tools</c> in one locked write (<paramref name="change"/> gets the object, a damaged value as an empty

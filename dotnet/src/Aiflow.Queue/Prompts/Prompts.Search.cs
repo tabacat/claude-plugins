@@ -44,7 +44,7 @@ public static partial class Prompts
     /// <summary><c>explorer_mode</c>: <c>aiflow</c> or <c>project</c>; an unknown value is <c>aiflow</c>.</summary>
     public static string ExplorerMode(JsonObject cfg)
     {
-        var v = Py.Str(Py.Or(cfg["explorer"], "aiflow")).ToLowerInvariant();
+        var v = JsonRead.Str(JsonRead.Or(cfg["explorer"], "aiflow")).ToLowerInvariant();
         return Explorers.Contains(v) ? v : "aiflow";
     }
 
@@ -60,7 +60,7 @@ public static partial class Prompts
             return "off";
         }
 
-        var s = Py.Str(node).ToLowerInvariant();
+        var s = JsonRead.Str(node).ToLowerInvariant();
         return s is "off" or "false" or "none" ? "off" : s == "note" ? "note" : "deny";
     }
 
@@ -102,15 +102,15 @@ public static partial class Prompts
             parts.Add($"user_message (the user's own messages, as written):\n{said}");
         }
 
-        if (Py.Truthy(t["ui"]))
+        if (JsonRead.Truthy(t["ui"]))
         {
-            parts.Add($"ui (link to the design artifact for the interface): {Py.Str(t["ui"])}");
+            parts.Add($"ui (link to the design artifact for the interface): {JsonRead.Str(t["ui"])}");
         }
 
         var body = string.Join("\n\n", parts);
         if (CodePoints(body) > TaskInlineMax)
         {
-            return $"Task file: {store.TaskPath(Py.Str(t["id"]))}. The task is too long for this message: read its fields "
+            return $"Task file: {store.TaskPath(JsonRead.Str(t["id"]))}. The task is too long for this message: read its fields "
                 + "text, user_message and ui.\n";
         }
 
@@ -144,8 +144,8 @@ public static partial class Prompts
     /// </summary>
     public static string ProtectedNote(JsonObject t, JsonObject cfg)
     {
-        var prot = Items(cfg["protected_paths"]).Select(Py.Str).ToList();
-        var allowed = Items(t["allowed_protected_paths"]).Select(Py.Str).ToList();
+        var prot = Items(cfg["protected_paths"]).Select(JsonRead.Str).ToList();
+        var allowed = Items(t["allowed_protected_paths"]).Select(JsonRead.Str).ToList();
         if (prot.Count == 0)
         {
             return "The project has no protected paths (protected_paths is empty): change any file the plan needs, "
@@ -169,18 +169,18 @@ public static partial class Prompts
     /// </summary>
     public static string PlannerProtectedNote(JsonObject t, JsonObject cfg)
     {
-        var prot = Items(cfg["protected_paths"]).Select(Py.Str).ToList();
+        var prot = Items(cfg["protected_paths"]).Select(JsonRead.Str).ToList();
         if (prot.Count == 0)
         {
             return string.Empty;
         }
 
-        var allowed = Items(t["allowed_protected_paths"]).Select(Py.Str).ToList();
+        var allowed = Items(t["allowed_protected_paths"]).Select(JsonRead.Str).ToList();
         return "Protected paths of the project (protected_paths): " + string.Join(", ", prot) + "."
             + (allowed.Count > 0 ? " This task may change: " + string.Join(", ", allowed) + "." : string.Empty)
             + " Only the user allows a protected path. If the task needs a change in one that it may not change, do not "
             + "leave that change out of the plan or the instructions: ask the user for the path in your last message, "
-            + $"with the reason and the command on its own line: aiflow allow-path {Py.Str(t["id"])} '<glob>'.\n";
+            + $"with the reason and the command on its own line: aiflow allow-path {JsonRead.Str(t["id"])} '<glob>'.\n";
     }
 
     /// <summary>Who "coordinator" is, and how a task session hands work to it.</summary>
@@ -217,17 +217,17 @@ public static partial class Prompts
     }
 
     /// <summary><c>user_message_note</c>: <see cref="UserMessageRule"/> for a task with <c>user_message</c>.</summary>
-    public static string UserMessageNote(JsonObject t) => Py.Truthy(t["user_message"]) ? UserMessageRule + "\n" : string.Empty;
+    public static string UserMessageNote(JsonObject t) => JsonRead.Truthy(t["user_message"]) ? UserMessageRule + "\n" : string.Empty;
 
     // str(x or "")
-    private static string StrOr(JsonNode? node) => Py.Truthy(node) ? Py.Str(node) : string.Empty;
+    private static string StrOr(JsonNode? node) => JsonRead.Truthy(node) ? JsonRead.Str(node) : string.Empty;
 
     // t.get(key, default): a missing key is the default, a present null is "None"
     private static string Get(JsonObject t, string key, string fallback = "") =>
-        t.TryGetPropertyValue(key, out var value) ? Py.Str(value) : fallback;
+        t.TryGetPropertyValue(key, out var value) ? JsonRead.Str(value) : fallback;
 
     // the items of a list setting; a value that is not a list is no items
-    private static IEnumerable<JsonNode?> Items(JsonNode? node) => Py.Or(node, null) as JsonArray ?? [];
+    private static IEnumerable<JsonNode?> Items(JsonNode? node) => JsonRead.Or(node, null) as JsonArray ?? [];
 
     // str.split() without arguments
     private static string[] SplitWords(string s) => s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);

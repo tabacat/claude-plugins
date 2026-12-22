@@ -56,7 +56,7 @@ public static partial class EnqueueCommand
             project = null;
         }
 
-        if (!string.IsNullOrEmpty(then) && !Py.Truthy(c.Store(homeRoot).Task(then)))
+        if (!string.IsNullOrEmpty(then) && !JsonRead.Truthy(c.Store(homeRoot).Task(then)))
         {
             throw new AiflowError(L($"--then: нет задачи {then}", $"--then: no task {then}"));
         }
@@ -70,7 +70,7 @@ public static partial class EnqueueCommand
         // bytes and an explicit UTF-8: on Windows the console input is in the ANSI code page, and Cyrillic from a
         // heredoc turns into garbage
         var tasks = ReadTasks(c, a.Str("file"));
-        var ids = tasks.Select(t => Py.Str(t["id"])).ToList();
+        var ids = tasks.Select(t => JsonRead.Str(t["id"])).ToList();
         if (ids.Count != ids.Distinct(StringComparer.Ordinal).Count())
         {
             throw new AiflowError(L("в пачке повторяются id задач", "task ids repeat in the batch"));
@@ -93,7 +93,7 @@ public static partial class EnqueueCommand
         {
             // The coordinator retells the message in text and can drop the main point: the words of the user go
             // with the task whole. Not for several tasks: each would get a part that is not its own.
-            if (UserMessage(homeRoot, Py.Str(tasks[0]["text"]), c.Clock) is { } said)
+            if (UserMessage(homeRoot, JsonRead.Str(tasks[0]["text"]), c.Clock) is { } said)
             {
                 tasks[0]["user_message"] = said;
             }
@@ -112,26 +112,26 @@ public static partial class EnqueueCommand
             var existing = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
             foreach (var t in store.Tasks())
             {
-                existing[Py.Str(t["id"])] = t;
+                existing[JsonRead.Str(t["id"])] = t;
             }
 
             var parent = !string.IsNullOrEmpty(splitOf) ? existing.GetValueOrDefault(splitOf) : null;
             if (!string.IsNullOrEmpty(goalId))
             {
                 var goal = existing.GetValueOrDefault(goalId);
-                if (goal is null || Py.Str(goal["kind"]) != "goal" || IsTerminal(goal))
+                if (goal is null || JsonRead.Str(goal["kind"]) != "goal" || IsTerminal(goal))
                 {
                     throw new AiflowError($"--goal: no goal {goalId} in work, nothing is queued");
                 }
 
                 // tasks queued while the goal session decides the round belong to the next round; tasks queued later
                 // (after an amendment of the user) to the current one
-                var n = (Py.Int(Py.Or(goal["goal_round"], 0)) ?? 0) + (Py.Str(goal["state"]) == "goal_waiting" ? 0 : 1);
+                var n = (JsonRead.Int(JsonRead.Or(goal["goal_round"], 0)) ?? 0) + (JsonRead.Str(goal["state"]) == "goal_waiting" ? 0 : 1);
                 foreach (var t in tasks)
                 {
-                    if (Py.Str(t["kind"]) != "task")
+                    if (JsonRead.Str(t["kind"]) != "task")
                     {
-                        throw new AiflowError($"--goal: {Py.Str(t["id"])} is kind {Py.Str(t["kind"])}; the tasks of a goal are ordinary tasks");
+                        throw new AiflowError($"--goal: {JsonRead.Str(t["id"])} is kind {JsonRead.Str(t["kind"])}; the tasks of a goal are ordinary tasks");
                     }
 
                     t["goal"] = goalId;
@@ -152,7 +152,7 @@ public static partial class EnqueueCommand
                     t["split_of"] = splitOf;
                     foreach (var f in new[] { "ui", "goal", "goal_round" }.Concat(Models.ModelFields))
                     {
-                        if (!Py.Truthy(t[f]) && Py.Truthy(parent[f]))
+                        if (!JsonRead.Truthy(t[f]) && JsonRead.Truthy(parent[f]))
                         {
                             t[f] = parent[f]!.DeepClone();
                         }
@@ -160,16 +160,16 @@ public static partial class EnqueueCommand
                 }
             }
 
-            var fixer = existing.Values.FirstOrDefault(x => Py.Truthy(x["base_fix"]) && !IsTerminal(x)) is { } fx ? Py.Str(fx["id"]) : null;
+            var fixer = existing.Values.FirstOrDefault(x => JsonRead.Truthy(x["base_fix"]) && !IsTerminal(x)) is { } fx ? JsonRead.Str(fx["id"]) : null;
             foreach (var t in tasks)
             {
-                var tid = Py.Str(t["id"]);
+                var tid = JsonRead.Str(t["id"]);
                 if (existing.TryGetValue(tid, out var old) && !IsTerminal(old))
                 {
                     throw new AiflowError(L($"задача {tid} уже есть в очереди", $"task {tid} is already in the queue"));
                 }
 
-                if (Py.Truthy(t["base_fix"]) && fixer is not null)
+                if (JsonRead.Truthy(t["base_fix"]) && fixer is not null)
                 {
                     throw new AiflowError($"{fixer} already fixes the red base branch, nothing is queued. Add the user's "
                                           + $"words to it: aiflow amend {fixer} --file <file>");
@@ -178,7 +178,7 @@ public static partial class EnqueueCommand
                 var depends = t["depends_on"] as JsonArray ?? [];
                 for (var i = 0; i < depends.Count; i++)
                 {
-                    var d = Py.Str(depends[i]);
+                    var d = JsonRead.Str(depends[i]);
                     if (Deps.SplitDep(d).Project is null && !ids.Contains(d) && !existing.ContainsKey(d))
                     {
                         try
@@ -197,7 +197,7 @@ public static partial class EnqueueCommand
                     if (Deps.SplitDep(d).Project is not null)
                     {
                         var other = Deps.DepTask(store, d).Task;
-                        if (other is null || other.Count == 0 || Py.Str(other["state"]) == "cancelled")
+                        if (other is null || other.Count == 0 || JsonRead.Str(other["state"]) == "cancelled")
                         {
                             throw new AiflowError(L($"{tid}: зависимости {d} нет или она снята", $"{tid}: dependency {d} does not exist or is cancelled"));
                         }
@@ -211,7 +211,7 @@ public static partial class EnqueueCommand
                         continue;
                     }
 
-                    if (!ids.Contains(d) && Py.Str(existing[d]["state"]) == "cancelled")
+                    if (!ids.Contains(d) && JsonRead.Str(existing[d]["state"]) == "cancelled")
                     {
                         throw new AiflowError(L($"{tid}: зависимость {d} снята — она не выполнится", $"{tid}: dependency {d} is cancelled, it will not be done"));
                     }
@@ -226,7 +226,7 @@ public static partial class EnqueueCommand
 
             foreach (var t in tasks)
             {
-                var tid = Py.Str(t["id"]);
+                var tid = JsonRead.Str(t["id"]);
                 var old = Path.Combine(store.Runs, tid);
                 if (Directory.Exists(old) || File.Exists(old))
                 {
@@ -245,13 +245,13 @@ public static partial class EnqueueCommand
 
                 store.SaveTask(t);
                 store.Event("enqueued", tid, L($"{tid}: поставлена в очередь", $"{tid}: queued")
-                                             + (Py.Truthy(t["complexity"]) ? $" ({Py.Str(t["complexity"])})" : string.Empty));
+                                             + (JsonRead.Truthy(t["complexity"]) ? $" ({JsonRead.Str(t["complexity"])})" : string.Empty));
             }
 
             if (parent is not null)
             {
                 var into = new List<string>();
-                foreach (var x in (parent["split_into"] as JsonArray ?? []).Select(Py.Str).Concat(ids))
+                foreach (var x in (parent["split_into"] as JsonArray ?? []).Select(JsonRead.Str).Concat(ids))
                 {
                     if (!into.Contains(x))
                     {
@@ -345,7 +345,7 @@ public static partial class EnqueueCommand
         var deps = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         foreach (var t in tasks)
         {
-            deps[Py.Str(t["id"])] = [.. (t["depends_on"] as JsonArray ?? []).Select(Py.Str)];
+            deps[JsonRead.Str(t["id"])] = [.. (t["depends_on"] as JsonArray ?? []).Select(JsonRead.Str)];
         }
 
         var done = new HashSet<string>(StringComparer.Ordinal);
@@ -397,11 +397,11 @@ public static partial class EnqueueCommand
     {
         var others = Deps.Neighbours(store.Root);
         var found = others.OrderBy(kv => kv.Key, StringComparer.Ordinal)
-            .Where(kv => new Store(kv.Value).Task(dep) is { } t && t["state"] is { } st && Py.Str(st) != "cancelled")
+            .Where(kv => new Store(kv.Value).Task(dep) is { } t && t["state"] is { } st && JsonRead.Str(st) != "cancelled")
             .Select(kv => kv.Key)
             .ToList();
         var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        var home = !string.Equals(PyPath.Resolve(homeRoot), PyPath.Resolve(store.Root), cmp) ? CliContext.Name(homeRoot) : null;
+        var home = !string.Equals(RealPath.Resolve(homeRoot), RealPath.Resolve(store.Root), cmp) ? CliContext.Name(homeRoot) : null;
         if (home is not null && found.Contains(home))
         {
             return $"{home}/{dep}";
@@ -445,11 +445,11 @@ public static partial class EnqueueCommand
     public static string? UserMessage(string root, string text, TimeProvider? clock = null)
     {
         var path = UserPromptsPath(root);
-        var items = path is not null && Py.Or(PyJson.Read(path), null) is JsonObject data ? data["items"] as JsonArray ?? [] : [];
+        var items = path is not null && JsonRead.Or(AiflowJson.Read(path), null) is JsonObject data ? data["items"] as JsonArray ?? [] : [];
         var since = Time.Now(clock) - TimeSpan.FromHours(UserPromptsHours);
         var said = items.OfType<JsonObject>()
-            .Where(x => (Time.ParseIso(Py.AsString(x["at"])) ?? since) >= since)
-            .Select(x => Py.Str(Py.Or(x["text"], string.Empty)).Trim())
+            .Where(x => (Time.ParseIso(JsonRead.AsString(x["at"])) ?? since) >= since)
+            .Select(x => JsonRead.Str(JsonRead.Or(x["text"], string.Empty)).Trim())
             .Where(s => s.Length > 0)
             .ToList();
         if (said.Count == 0)
@@ -485,37 +485,37 @@ public static partial class EnqueueCommand
         var pending = new SortedSet<string>(ids, StringComparer.Ordinal);
         var started = new HashSet<string>(StringComparer.Ordinal);
         var deadline = clock() + limit;
-        var conc = Py.Int(Py.Or(store.Config()["concurrency"], 0)) ?? 0;
+        var conc = JsonRead.Int(JsonRead.Or(store.Config()["concurrency"], 0)) ?? 0;
         while (pending.Count > 0)
         {
             var tasks = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
             foreach (var t in store.Tasks())
             {
-                tasks[Py.Str(t["id"])] = t;
+                tasks[JsonRead.Str(t["id"])] = t;
             }
 
-            var paused = Py.Truthy(store.Queue()["paused"]);
+            var paused = JsonRead.Truthy(store.Queue()["paused"]);
             // as Dispatcher.schedule: all slots are taken, a task that needs a slot does not start in this pass
-            var busy = tasks.Where(kv => (TaskStates.Implementing.Contains(Py.Str(kv.Value["state"])) || Py.Truthy(kv.Value["launching"]))
-                                         && !TaskStates.HoldsNoSlot(kv.Value) && !Py.Truthy(kv.Value["hold"]))
+            var busy = tasks.Where(kv => (TaskStates.Implementing.Contains(JsonRead.Str(kv.Value["state"])) || JsonRead.Truthy(kv.Value["launching"]))
+                                         && !TaskStates.HoldsNoSlot(kv.Value) && !JsonRead.Truthy(kv.Value["hold"]))
                 .Select(kv => kv.Key).ToHashSet(StringComparer.Ordinal);
             foreach (var i in pending.ToList())
             {
                 var t = tasks.GetValueOrDefault(i);
                 var sessions = t?["sessions"] as JsonObject;
-                if (t is not null && (Py.Truthy(sessions?["planner"]) || Py.Truthy(sessions?["worker"])))
+                if (t is not null && (JsonRead.Truthy(sessions?["planner"]) || JsonRead.Truthy(sessions?["worker"])))
                 {
                     started.Add(i);
                     pending.Remove(i);
                 }
-                else if (t is not null && Py.Truthy(t["launching"]))
+                else if (t is not null && JsonRead.Truthy(t["launching"]))
                 {
                     // the session starts right now (also in the slot the task took itself)
                 }
-                else if (t is null || IsTerminal(t) || Py.Truthy(t["hold"]) || paused
+                else if (t is null || IsTerminal(t) || JsonRead.Truthy(t["hold"]) || paused
                          || Deps.WaitingDeps(store, t, tasks).Count > 0
                          || (conc > 0 && busy.Count(b => b != i) >= conc
-                             && !TaskStates.TalkKinds.Append("goal").Contains(Py.Str(t["kind"]))
+                             && !TaskStates.TalkKinds.Append("goal").Contains(JsonRead.Str(t["kind"]))
                              && !TaskStates.HoldsNoSlot(t)))
                 {
                     pending.Remove(i);
@@ -574,7 +574,7 @@ public static partial class EnqueueCommand
     /// <summary>An OSC 8 hyperlink: the terminal shows only <paramref name="label"/>, a click opens <paramref name="url"/>.</summary>
     public static string Hyperlink(string url, string label) => $"\u001b]8;;{url}\u001b\\{label}\u001b]8;;\u001b\\";
 
-    private static bool IsTerminal(JsonObject t) => TaskStates.Terminal.Contains(Py.Str(t["state"]));
+    private static bool IsTerminal(JsonObject t) => TaskStates.Terminal.Contains(JsonRead.Str(t["state"]));
 
     // the tasks of the call: one object or a list, from a file or stdin, in UTF-8 with or without a BOM
     private static List<JsonObject> ReadTasks(CliContext c, string? file)
@@ -610,7 +610,7 @@ public static partial class EnqueueCommand
         JsonNode? data;
         try
         {
-            data = PyJson.Parse(raw);
+            data = AiflowJson.Parse(raw);
         }
         catch (System.Text.Json.JsonException e)
         {

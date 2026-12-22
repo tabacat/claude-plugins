@@ -137,5 +137,5 @@ public abstract class PanelCase : ServiceCase
     protected static JsonObject Json(string json) => (JsonObject)JsonNode.Parse(json)!;
 
     protected List<string> ConfigTexts() =>
-        [.. LoggedEvents().Where(e => Py.AsString(e["kind"]) == "config").Select(e => Py.Str(e["text"]))];
+        [.. LoggedEvents().Where(e => JsonRead.AsString(e["kind"]) == "config").Select(e => JsonRead.Str(e["text"]))];
 }

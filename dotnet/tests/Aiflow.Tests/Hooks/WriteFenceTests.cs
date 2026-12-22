@@ -241,9 +241,9 @@ public sealed class WriteFenceTests : HookCase
             }
 
             var output = Specific(Hook("search-guard", payload));
-            Assert.Equal("PreToolUse", Py.Str(output["hookEventName"]));
-            Assert.Equal("deny", Py.Str(output["permissionDecision"]));
-            Assert.Contains("README.md", Py.Str(output["permissionDecisionReason"]));
+            Assert.Equal("PreToolUse", JsonRead.Str(output["hookEventName"]));
+            Assert.Equal("deny", JsonRead.Str(output["permissionDecision"]));
+            Assert.Contains("README.md", JsonRead.Str(output["permissionDecisionReason"]));
         }
 
         Assert.Null(Hook("search-guard", Payload("Write", new JsonObject { ["file_path"] = Path.Combine(Wt, "README.md"), ["content"] = "x" })));
@@ -283,8 +283,8 @@ public sealed class WriteFenceTests : HookCase
             },
         });
         Tick();
-        var info = (JsonObject)PyJson.Read(Path.Combine(Home, "guard", $"{sid}.json"))!;
-        Assert.Equal((Wt, "off"), (Py.Str(info["root"]), Py.Str(info["mode"])));
+        var info = (JsonObject)AiflowJson.Read(Path.Combine(Home, "guard", $"{sid}.json"))!;
+        Assert.Equal((Wt, "off"), (JsonRead.Str(info["root"]), JsonRead.Str(info["mode"])));
     }
 
     [Fact]
@@ -327,8 +327,8 @@ public sealed class WriteFenceTests : HookCase
             },
         });
         Tick();
-        var info = (JsonObject)PyJson.Read(Path.Combine(Home, "guard", $"{sid}.json"))!;
-        Assert.Equal([write], info["write_roots"]!.AsArray().Select(x => Py.Str(x)));
+        var info = (JsonObject)AiflowJson.Read(Path.Combine(Home, "guard", $"{sid}.json"))!;
+        Assert.Equal([write], info["write_roots"]!.AsArray().Select(x => JsonRead.Str(x)));
 
         // the hook lets the session write there, and only there
         var payload = Payload("Write", new JsonObject { ["file_path"] = Path.Combine(write, "a.md"), ["content"] = "x" });
@@ -360,9 +360,9 @@ public sealed class WriteFenceTests : HookCase
             },
         });
         Tick();
-        var first = (JsonObject)PyJson.Read(Path.Combine(Home, "guard", $"{withWindow}.json"))!;
-        var second = (JsonObject)PyJson.Read(Path.Combine(Home, "guard", $"{without}.json"))!;
-        Assert.Equal(220_000, Py.Int(first["window"]));
+        var first = (JsonObject)AiflowJson.Read(Path.Combine(Home, "guard", $"{withWindow}.json"))!;
+        var second = (JsonObject)AiflowJson.Read(Path.Combine(Home, "guard", $"{without}.json"))!;
+        Assert.Equal(220_000, JsonRead.Int(first["window"]));
         Assert.False(second.ContainsKey("window"));
     }
 

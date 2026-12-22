@@ -2,8 +2,8 @@ using System.Globalization;
 
 namespace Aiflow.Core.Tests;
 
-/// <summary><c>round(x, n)</c> and <c>f"{x:.Nf}"</c> as Python does them: half to even on the exact binary value.</summary>
-public sealed class PyNumberTests
+/// <summary>Rounding half to even on the exact binary value, as a number and as text.</summary>
+public sealed class ExactNumbersTests
 {
     [Theory]
     [InlineData(0.5, 0, "0")]
@@ -22,14 +22,14 @@ public sealed class PyNumberTests
     [InlineData(1e22, 0, "10000000000000000000000")]
     [InlineData(5e-324, 3, "0.000")]
     public void FixedIsTheExactHalfEvenText(double x, int digits, string expected) =>
-        Assert.Equal(expected, Py.Fixed(x, digits));
+        Assert.Equal(expected, ExactNumbers.Fixed(x, digits));
 
     [Fact]
-    public void FixedPrintsSpecialValuesAsPythonDoes()
+    public void FixedPrintsNanAndInfinityAsWords()
     {
-        Assert.Equal("nan", Py.Fixed(double.NaN, 1));
-        Assert.Equal("inf", Py.Fixed(double.PositiveInfinity, 1));
-        Assert.Equal("-inf", Py.Fixed(double.NegativeInfinity, 1));
+        Assert.Equal("nan", ExactNumbers.Fixed(double.NaN, 1));
+        Assert.Equal("inf", ExactNumbers.Fixed(double.PositiveInfinity, 1));
+        Assert.Equal("-inf", ExactNumbers.Fixed(double.NegativeInfinity, 1));
     }
 
     [Theory]
@@ -40,13 +40,13 @@ public sealed class PyNumberTests
     [InlineData(0.8333333, 2, 0.83)]
     [InlineData(12.34565, 4, 12.3456)]  // the binary value is 12.34564999…
     public void RoundGivesAFloat(double x, int digits, double expected) =>
-        Assert.Equal(expected, Py.Round(x, digits));
+        Assert.Equal(expected, ExactNumbers.Round(x, digits));
 
     [Fact]
     public void RoundKeepsNonFiniteValues()
     {
-        Assert.True(double.IsNaN(Py.Round(double.NaN, 2)));
-        Assert.Equal(double.PositiveInfinity, Py.Round(double.PositiveInfinity, 2));
+        Assert.True(double.IsNaN(ExactNumbers.Round(double.NaN, 2)));
+        Assert.Equal(double.PositiveInfinity, ExactNumbers.Round(double.PositiveInfinity, 2));
     }
 
     [Theory]
@@ -56,7 +56,7 @@ public sealed class PyNumberTests
     [InlineData(-0.5, 0)]
     [InlineData(-1.5, -2)]
     [InlineData(40.2, 40)]
-    public void RoundIntGoesToTheEvenInteger(double x, long expected) => Assert.Equal(expected, Py.RoundInt(x));
+    public void RoundIntGoesToTheEvenInteger(double x, long expected) => Assert.Equal(expected, ExactNumbers.RoundInt(x));
 
     [Fact]
     public void TheCurrentCultureDoesNotChangeTheText()
@@ -65,9 +65,9 @@ public sealed class PyNumberTests
         try
         {
             CultureInfo.CurrentCulture = new CultureInfo("de-DE");
-            Assert.Equal("1234.6", Py.Fixed(1234.5678, 1));
-            Assert.Equal(0.12, Py.Round(0.125, 2));
-            Assert.Equal(2.5, Py.Float(System.Text.Json.Nodes.JsonValue.Create("2.5")));
+            Assert.Equal("1234.6", ExactNumbers.Fixed(1234.5678, 1));
+            Assert.Equal(0.12, ExactNumbers.Round(0.125, 2));
+            Assert.Equal(2.5, JsonRead.Float(System.Text.Json.Nodes.JsonValue.Create("2.5")));
         }
         finally
         {

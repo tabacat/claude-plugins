@@ -68,7 +68,7 @@ public sealed class Store
             return null;
         }
 
-        if (new Store(root, clock).Tasks().Any(t => Py.AsString(t["state"]) is not { } s || !TaskStates.Terminal.Contains(s)))
+        if (new Store(root, clock).Tasks().Any(t => JsonRead.AsString(t["state"]) is not { } s || !TaskStates.Terminal.Contains(s)))
         {
             return null;
         }
@@ -76,17 +76,17 @@ public sealed class Store
         Directory.Move(old, fresh);
         var store = new Store(root, clock);
         var configPath = Path.Combine(fresh, "config.json");
-        if (PyJson.Read(configPath) is JsonObject cfg && cfg["protected_paths"] is JsonArray paths
-            && paths.Any(p => Py.AsString(p) == "runs/**"))
+        if (AiflowJson.Read(configPath) is JsonObject cfg && cfg["protected_paths"] is JsonArray paths
+            && paths.Any(p => JsonRead.AsString(p) == "runs/**"))
         {
             var renamed = new JsonArray();
             foreach (var p in paths)
             {
-                renamed.Add(Py.AsString(p) == "runs/**" ? JsonValue.Create(".aiflow/**") : p?.DeepClone());
+                renamed.Add(JsonRead.AsString(p) == "runs/**" ? JsonValue.Create(".aiflow/**") : p?.DeepClone());
             }
 
             cfg["protected_paths"] = renamed;
-            PyJson.Write(configPath, cfg);
+            AiflowJson.Write(configPath, cfg);
         }
 
         var gitignore = Path.Combine(root, ".gitignore");
@@ -94,7 +94,7 @@ public sealed class Store
         {
             var raw = new UTF8Encoding(false, throwOnInvalidBytes: true).GetString(File.ReadAllBytes(gitignore));
             var eol = raw.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-            var lines = Py.SplitLines(raw);
+            var lines = TextTools.SplitLines(raw);
             if (!lines.Contains(".aiflow/"))
             {
                 lines = lines.Select(x => x.Trim() is "runs/" or "runs" or "/runs/" or "/runs" ? ".aiflow/" : x).ToList();
@@ -119,17 +119,17 @@ public sealed class Store
     /// </summary>
     public static JsonObject SyncQueue(JsonObject q)
     {
-        var every = Py.Or(q["pauses"], null) as JsonObject ?? [];
+        var every = JsonRead.Or(q["pauses"], null) as JsonObject ?? [];
         var pauses = every.Where(p => !TaskStates.ReviewPauses.Contains(p.Key)).ToList();
         if (pauses.Count > 0)
         {
             var reason = pauses
-                .OrderBy(p => Py.Truthy((p.Value as JsonObject)?["until"]))
-                .ThenBy(p => Py.Str(Py.Or((p.Value as JsonObject)?["at"], JsonValue.Create(string.Empty))), StringComparer.Ordinal)
+                .OrderBy(p => JsonRead.Truthy((p.Value as JsonObject)?["until"]))
+                .ThenBy(p => JsonRead.Str(JsonRead.Or((p.Value as JsonObject)?["at"], JsonValue.Create(string.Empty))), StringComparer.Ordinal)
                 .First();
             var paused = Copy(reason.Value);
             paused["reason"] = reason.Key;
-            paused["reasons"] = Strings(Py.Sorted(pauses.Select(p => p.Key)));
+            paused["reasons"] = Strings(TextTools.Sorted(pauses.Select(p => p.Key)));
             q["paused"] = paused;
         }
         else
@@ -137,7 +137,7 @@ public sealed class Store
             q["paused"] = null;
         }
 
-        var hold = Py.Sorted(every.Select(p => p.Key).Where(TaskStates.ReviewPauses.Contains));
+        var hold = TextTools.Sorted(every.Select(p => p.Key).Where(TaskStates.ReviewPauses.Contains));
         if (hold.Count > 0)
         {
             var reviewHold = Copy(every[hold[0]]);
@@ -149,7 +149,7 @@ public sealed class Store
             q["review_hold"] = null;
         }
 
-        var locks = Py.Or(q["review_locks"], null);
+        var locks = JsonRead.Or(q["review_locks"], null);
         q["review_lock"] = locks is JsonArray { Count: > 0 } list ? list[0]?.DeepClone() : null;
         return q;
     }
@@ -161,7 +161,7 @@ public sealed class Store
     public JsonObject Config()
     {
         var cfg = DefaultsConfig();
-        Merge(cfg, PyJson.Read(ConfigPath) as JsonObject ?? []);
+        Merge(cfg, AiflowJson.Read(ConfigPath) as JsonObject ?? []);
         return cfg;
     }
 
@@ -187,7 +187,7 @@ public sealed class Store
     public static JsonObject ServiceDefaults(string home)
     {
         var output = new JsonObject();
-        if (PyJson.Read(Path.Combine(home, "config.json")) is not JsonObject file)
+        if (AiflowJson.Read(Path.Combine(home, "config.json")) is not JsonObject file)
         {
             return output;
         }
@@ -244,7 +244,7 @@ public sealed class Store
     /// </summary>
     public List<string> MigrateConfig()
     {
-        if (PyJson.Read(ConfigPath) is not JsonObject user)
+        if (AiflowJson.Read(ConfigPath) is not JsonObject user)
         {
             return [];
         }
@@ -274,7 +274,7 @@ public sealed class Store
 
         if (added.Count > 0)
         {
-            PyJson.Write(ConfigPath, user);
+            AiflowJson.Write(ConfigPath, user);
         }
 
         return added;
@@ -282,18 +282,18 @@ public sealed class Store
 
     /// <summary><c>advice</c>: advice about project settings left from the defaults of earlier versions: key → text.</summary>
     public Dictionary<string, string> Advice() =>
-        PyJson.Read(ConfigPath) is JsonObject user ? Settings.StaleSettings(user) : [];
+        AiflowJson.Read(ConfigPath) is JsonObject user ? Settings.StaleSettings(user) : [];
 
     /// <summary><c>new_advice</c>: advice the project has not heard yet. Each is given once: <c>advice.json</c> remembers.</summary>
     public Dictionary<string, string> NewAdvice()
     {
         var path = Path.Combine(Runs, "advice.json");
-        var seen = (Py.Or((PyJson.Read(path) as JsonObject)?["seen"], null) as JsonArray ?? [])
-            .Select(Py.AsString).OfType<string>().ToList();
+        var seen = (JsonRead.Or((AiflowJson.Read(path) as JsonObject)?["seen"], null) as JsonArray ?? [])
+            .Select(JsonRead.AsString).OfType<string>().ToList();
         var fresh = Advice().Where(a => !seen.Contains(a.Key)).ToDictionary(a => a.Key, a => a.Value);
         if (fresh.Count > 0)
         {
-            PyJson.Write(path, new JsonObject { ["seen"] = Strings(Py.Sorted(seen.Concat(fresh.Keys).Distinct())) });
+            AiflowJson.Write(path, new JsonObject { ["seen"] = Strings(TextTools.Sorted(seen.Concat(fresh.Keys).Distinct())) });
         }
 
         return fresh;
@@ -302,18 +302,18 @@ public sealed class Store
     /// <summary><c>set_config</c>: changes one key of <c>.aiflow/config.json</c> and keeps the rest of the file as it is.</summary>
     public void SetConfig(string key, JsonNode? value)
     {
-        if (PyJson.Read(ConfigPath) is not JsonObject user)
+        if (AiflowJson.Read(ConfigPath) is not JsonObject user)
         {
             throw new AiflowError(Lang.L(".aiflow/config.json не найден или повреждён — выполните aiflow init",
                 ".aiflow/config.json is missing or damaged — run aiflow init"));
         }
 
         user[key] = value?.DeepClone();
-        PyJson.Write(ConfigPath, user);
+        AiflowJson.Write(ConfigPath, user);
     }
 
     /// <summary>The project's own <c>.aiflow/config.json</c> as it is on disk, without the defaults; null when missing or damaged.</summary>
-    public JsonObject? UserConfig() => PyJson.Read(ConfigPath) as JsonObject;
+    public JsonObject? UserConfig() => AiflowJson.Read(ConfigPath) as JsonObject;
 
     /// <summary>
     /// Changes several keys of <c>.aiflow/config.json</c> in one write and keeps the rest of the file as it is. A dotted
@@ -323,14 +323,14 @@ public sealed class Store
     /// </summary>
     public void UpdateConfig(IReadOnlyDictionary<string, JsonNode?> set, IEnumerable<string> reset)
     {
-        if (PyJson.Read(ConfigPath) is not JsonObject user)
+        if (AiflowJson.Read(ConfigPath) is not JsonObject user)
         {
             throw new AiflowError(Lang.L(".aiflow/config.json не найден или повреждён — выполните aiflow init",
                 ".aiflow/config.json is missing or damaged — run aiflow init"));
         }
 
         ApplyUpdate(user, set, reset);
-        PyJson.Write(ConfigPath, user);
+        AiflowJson.Write(ConfigPath, user);
     }
 
     /// <summary>
@@ -402,34 +402,34 @@ public sealed class Store
     /// </summary>
     public JsonObject Queue()
     {
-        var q = Py.Or(PyJson.Read(Path.Combine(Runs, "queue.json")), null) as JsonObject ?? [];
+        var q = JsonRead.Or(AiflowJson.Read(Path.Combine(Runs, "queue.json")), null) as JsonObject ?? [];
         if (q["pauses"] is not JsonObject)
         {
             var old = q["paused"];
             q["pauses"] = old is JsonObject o
-                ? new JsonObject { [Py.Str(Py.Or(o["reason"], JsonValue.Create("manual")))] = o.DeepClone() }
+                ? new JsonObject { [JsonRead.Str(JsonRead.Or(o["reason"], JsonValue.Create("manual")))] = o.DeepClone() }
                 : new JsonObject();
         }
 
         if (q["review_locks"] is not JsonArray)
         {
-            q["review_locks"] = Py.Truthy(q["review_lock"]) ? new JsonArray(q["review_lock"]!.DeepClone()) : new JsonArray();
+            q["review_locks"] = JsonRead.Truthy(q["review_lock"]) ? new JsonArray(q["review_lock"]!.DeepClone()) : new JsonArray();
         }
 
         return SyncQueue(q);
     }
 
     /// <summary><c>save_queue</c>.</summary>
-    public void SaveQueue(JsonObject q) => PyJson.Write(Path.Combine(Runs, "queue.json"), SyncQueue(q));
+    public void SaveQueue(JsonObject q) => AiflowJson.Write(Path.Combine(Runs, "queue.json"), SyncQueue(q));
 
     /// <summary>The folder of a task; an id that is not one name (<see cref="TaskStates.IsTaskFolder"/>) has none.</summary>
     private string TaskFolder(string tid) => TaskStates.IsTaskFolder(tid)
         ? Path.Combine(Runs, tid)
-        : throw new AiflowError(Lang.L($"недопустимый id задачи: {PyJson.Line(tid)}", $"not a task id: {PyJson.Line(tid)}"));
+        : throw new AiflowError(Lang.L($"недопустимый id задачи: {AiflowJson.Line(tid)}", $"not a task id: {AiflowJson.Line(tid)}"));
 
     // a file of the task folder; an id that is not one name has no task
     private JsonNode? ReadOf(string tid, string file) =>
-        TaskStates.IsTaskFolder(tid) ? PyJson.Read(Path.Combine(TaskFolder(tid), file)) : null;
+        TaskStates.IsTaskFolder(tid) ? AiflowJson.Read(Path.Combine(TaskFolder(tid), file)) : null;
 
     /// <summary>The fingerprint of the diff the reviewer approved.</summary>
     public string ApprovedPath(string tid) => Path.Combine(TaskFolder(tid), "approved.json");
@@ -455,19 +455,19 @@ public sealed class Store
         var output = new List<JsonObject>();
         foreach (var dir in Directory.GetDirectories(Runs).Order(StringComparer.Ordinal))
         {
-            if (PyJson.Read(Path.Combine(dir, "task.json")) is JsonObject t && Py.Truthy(t["id"]))
+            if (AiflowJson.Read(Path.Combine(dir, "task.json")) is JsonObject t && JsonRead.Truthy(t["id"]))
             {
                 output.Add(t);
             }
         }
 
         return output
-            .OrderBy(t => Py.Truthy(t["created_at"]) ? Py.Str(t["created_at"]) : string.Empty, StringComparer.Ordinal)
-            .ThenBy(t => Py.Str(t["id"]), StringComparer.Ordinal)
+            .OrderBy(t => JsonRead.Truthy(t["created_at"]) ? JsonRead.Str(t["created_at"]) : string.Empty, StringComparer.Ordinal)
+            .ThenBy(t => JsonRead.Str(t["id"]), StringComparer.Ordinal)
             .ToList();
     }
 
-    public void SaveTask(JsonObject t) => PyJson.Write(TaskPath(Py.Str(t["id"])), t);
+    public void SaveTask(JsonObject t) => AiflowJson.Write(TaskPath(JsonRead.Str(t["id"])), t);
 
     public JsonNode? Report(string tid) => ReadOf(tid, "report.json");
 
@@ -484,7 +484,7 @@ public sealed class Store
             line[key] = value?.DeepClone();
         }
 
-        PyJson.AppendLine(Path.Combine(dir, "log.jsonl"), PyJson.Line(line));
+        AiflowJson.AppendLine(Path.Combine(dir, "log.jsonl"), AiflowJson.Line(line));
     }
 
     /// <summary><c>event</c>: a line of the project journal <c>events.jsonl</c>.</summary>
@@ -492,13 +492,13 @@ public sealed class Store
     {
         var ev = new JsonObject { ["at"] = Time.Iso(_clock), ["kind"] = kind, ["task"] = tid, ["text"] = text };
         Directory.CreateDirectory(Runs);
-        PyJson.AppendLine(Path.Combine(Runs, "events.jsonl"), PyJson.Line(ev));
+        AiflowJson.AppendLine(Path.Combine(Runs, "events.jsonl"), AiflowJson.Line(ev));
         return ev;
     }
 
     /// <summary><c>events</c>: the last <paramref name="limit"/> lines of the journal; lines that do not parse are skipped.</summary>
     public List<JsonNode?> Events(int limit = 50) =>
-        ParseLines(Py.Last(ReadLines(Path.Combine(Runs, "events.jsonl")), limit));
+        ParseLines(TextTools.Last(ReadLines(Path.Combine(Runs, "events.jsonl")), limit));
 
     /// <summary><c>command</c>: queues a command for the next queue pass. Returns its id: it can be dropped until then.</summary>
     public string Command(JsonObject cmd)
@@ -513,7 +513,7 @@ public sealed class Store
                 line[key] = value?.DeepClone();
             }
 
-            PyJson.AppendLine(CommandsPath, PyJson.Line(line));
+            AiflowJson.AppendLine(CommandsPath, AiflowJson.Line(line));
         }
         finally
         {
@@ -590,8 +590,8 @@ public sealed class Store
         try
         {
             var left = Taken();
-            var cid = Py.AsString(cmd["cid"]);
-            var i = left.FindIndex(c => string.IsNullOrEmpty(cid) ? JsonNode.DeepEquals(c, cmd) : Py.AsString(c["cid"]) == cid);
+            var cid = JsonRead.AsString(cmd["cid"]);
+            var i = left.FindIndex(c => string.IsNullOrEmpty(cid) ? JsonNode.DeepEquals(c, cmd) : JsonRead.AsString(c["cid"]) == cid);
             if (i >= 0)
             {
                 left.RemoveAt(i);
@@ -603,7 +603,7 @@ public sealed class Store
             }
 
             var tmp = Path.Combine(Runs, $".commands.taken.{Environment.ProcessId}.tmp");
-            File.WriteAllBytes(tmp, PyJson.TextModeBytes(string.Concat(left.Select(c => PyJson.Line(c) + "\n"))));
+            File.WriteAllBytes(tmp, AiflowJson.TextModeBytes(string.Concat(left.Select(c => AiflowJson.Line(c) + "\n"))));
             return WhenFree(() => File.Move(tmp, TakenPath, overwrite: true));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -632,7 +632,7 @@ public sealed class Store
         try
         {
             var cmds = PendingCommands();
-            var gone = cmds.OfType<JsonObject>().FirstOrDefault(c => Py.AsString(c["cid"]) == cid);
+            var gone = cmds.OfType<JsonObject>().FirstOrDefault(c => JsonRead.AsString(c["cid"]) == cid);
             if (gone is null)
             {
                 return null;
@@ -640,7 +640,7 @@ public sealed class Store
 
             var rest = cmds.Where(c => !ReferenceEquals(c, gone));
             var tmp = Path.Combine(Runs, $".commands.{Environment.ProcessId}.tmp");
-            File.WriteAllBytes(tmp, PyJson.TextModeBytes(string.Concat(rest.Select(c => PyJson.Line(c) + "\n"))));
+            File.WriteAllBytes(tmp, AiflowJson.TextModeBytes(string.Concat(rest.Select(c => AiflowJson.Line(c) + "\n"))));
             File.Move(tmp, CommandsPath, overwrite: true);
             return gone;
         }
@@ -665,8 +665,8 @@ public sealed class Store
         {
             try
             {
-                var text = Utf8.GetString(PyJson.ReadShared(path));
-                return Py.SplitLines(text.Replace("\r\n", "\n", StringComparison.Ordinal));
+                var text = Utf8.GetString(AiflowJson.ReadShared(path));
+                return TextTools.SplitLines(text.Replace("\r\n", "\n", StringComparison.Ordinal));
             }
             catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
             {
@@ -684,7 +684,7 @@ public sealed class Store
         var output = new List<JsonNode?>();
         foreach (var line in lines)
         {
-            if (PyJson.TryParse(line, out var node))
+            if (AiflowJson.TryParse(line, out var node))
             {
                 output.Add(node);
             }

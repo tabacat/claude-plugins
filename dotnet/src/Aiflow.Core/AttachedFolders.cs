@@ -205,8 +205,8 @@ public static class AttachedFolders
     /// <summary>The recorded <c>folder_times</c> of a task as a dictionary (empty when none).</summary>
     public static Dictionary<string, string> TimesOf(JsonObject task) =>
         (task[TaskKeys.FolderTimes] as JsonObject ?? [])
-            .Where(kv => Py.AsString(kv.Value) is not null)
-            .ToDictionary(kv => kv.Key, kv => Py.Str(kv.Value), StringComparer.Ordinal);
+            .Where(kv => JsonRead.AsString(kv.Value) is not null)
+            .ToDictionary(kv => kv.Key, kv => JsonRead.Str(kv.Value), StringComparer.Ordinal);
 
     /// <summary>
     /// The folder changed after the plan: its modification now is later than the one recorded at the planner launch.
@@ -398,7 +398,7 @@ public static class AttachedFolders
         var access = "read";
         if (o["access"] is not null)
         {
-            access = Py.AsString(o["access"])?.Trim() ?? string.Empty;
+            access = JsonRead.AsString(o["access"])?.Trim() ?? string.Empty;
             if (!Accesses.Contains(access))
             {
                 return Lang.L("access: read или write", "access: read or write");
@@ -413,7 +413,7 @@ public static class AttachedFolders
         var given = new HashSet<string>(StringComparer.Ordinal);
         foreach (var r in roles)
         {
-            var role = Py.AsString(r);
+            var role = JsonRead.AsString(r);
             if (role is null || !Roles.Contains(role))
             {
                 return Lang.L("roles: только planner, worker, reviewer", "roles: only planner, worker, reviewer");

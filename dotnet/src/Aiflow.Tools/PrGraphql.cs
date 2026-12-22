@@ -56,10 +56,10 @@ public static class PrGraphql
         return new JsonObject
         {
             ["state"] = node["state"]?.DeepClone(),
-            ["isDraft"] = Py.Truthy(node["isDraft"]),
+            ["isDraft"] = JsonRead.Truthy(node["isDraft"]),
             ["headRefOid"] = node["headRefOid"]?.DeepClone(),
             ["headRefName"] = node["headRefName"]?.DeepClone(),
-            ["body"] = Py.Or(node["body"], string.Empty)?.DeepClone(),
+            ["body"] = JsonRead.Or(node["body"], string.Empty)?.DeepClone(),
             ["additions"] = node["additions"]?.DeepClone(),
             ["deletions"] = node["deletions"]?.DeepClone(),
             ["mergedAt"] = node["mergedAt"]?.DeepClone(),
@@ -67,7 +67,7 @@ public static class PrGraphql
             ["comments"] = Truthy(Obj(node["comments"])?["nodes"]),
             ["reviews"] = Truthy(Obj(node["reviews"])?["nodes"]),
             ["statusCheckRollup"] = new JsonArray([.. Items(Obj(rollup?["contexts"])?["nodes"])
-                .Where(Py.Truthy)
+                .Where(JsonRead.Truthy)
                 .Select(x => x is JsonObject o ? CheckFromGraphql(o).DeepClone() : x!.DeepClone())]),
         };
     }
@@ -77,5 +77,5 @@ public static class PrGraphql
 
     private static IEnumerable<JsonNode?> Items(JsonNode? node) => node is JsonArray a ? a : [];
 
-    private static JsonArray Truthy(JsonNode? nodes) => new([.. Items(nodes).Where(Py.Truthy).Select(x => x!.DeepClone())]);
+    private static JsonArray Truthy(JsonNode? nodes) => new([.. Items(nodes).Where(JsonRead.Truthy).Select(x => x!.DeepClone())]);
 }

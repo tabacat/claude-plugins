@@ -136,7 +136,7 @@ public sealed class NodeClient : INodeClient
             return new JsonObject { ["ok"] = false, ["data"] = null, ["error"] = "expired" };
         }
 
-        if (Py.AsString(cmd["action"]) is not { Length: > 0 } action)
+        if (JsonRead.AsString(cmd["action"]) is not { Length: > 0 } action)
         {
             return new JsonObject { ["ok"] = false, ["data"] = null, ["error"] = "bad_command" };
         }
@@ -147,9 +147,9 @@ public sealed class NodeClient : INodeClient
             ["project"] = cmd["project"]?.DeepClone(),
             ["id"] = cmd["task"]?.DeepClone(),
             ["value"] = cmd["value"]?.DeepClone(),
-            ["later"] = Py.Truthy(cmd["later"]),
+            ["later"] = JsonRead.Truthy(cmd["later"]),
         };
-        var issuedBy = Py.Truthy(cmd["issued_by"]) ? Py.Str(cmd["issued_by"]) : "?";
+        var issuedBy = JsonRead.Truthy(cmd["issued_by"]) ? JsonRead.Str(cmd["issued_by"]) : "?";
         int code;
         JsonObject data;
         try
@@ -167,7 +167,7 @@ public sealed class NodeClient : INodeClient
             return new JsonObject { ["ok"] = true, ["data"] = data, ["error"] = null };
         }
 
-        var error = Py.Truthy(data["error"]) ? Py.Str(data["error"]) : $"HTTP {code}";
+        var error = JsonRead.Truthy(data["error"]) ? JsonRead.Str(data["error"]) : $"HTTP {code}";
         return new JsonObject { ["ok"] = false, ["data"] = data, ["error"] = error };
     }
 
@@ -189,15 +189,15 @@ public sealed class NodeClient : INodeClient
         var node = NodeFiles.LoadNode();
         var ident = node is null
             ? null
-            : new Ident(Py.Str(node["origin"]), Py.Str(node["node_id"]), Py.Truthy(node["joined_at"]) ? Py.Str(node["joined_at"]) : null);
+            : new Ident(JsonRead.Str(node["origin"]), JsonRead.Str(node["node_id"]), JsonRead.Truthy(node["joined_at"]) ? JsonRead.Str(node["joined_at"]) : null);
         lock (_lock)
         {
             if (ident != _ident)
             {
                 (_ident, _token, _tokenExp, _pendingUntil) = (ident, null, 0, 0);
                 var status = NodeFiles.LoadStatus();
-                _blocked = ident is not null && Py.AsString(status["node_id"]) == ident.NodeId
-                    && Py.AsString(status["status"]) is "revoked" or "not_joined"
+                _blocked = ident is not null && JsonRead.AsString(status["node_id"]) == ident.NodeId
+                    && JsonRead.AsString(status["status"]) is "revoked" or "not_joined"
                     ? ident
                     : null;
                 _changed.Set();
@@ -265,12 +265,12 @@ public sealed class NodeClient : INodeClient
             }
 
             var (code, data) = NodeHttp.Request("POST", ident.Origin, "/node/v1/challenge", new JsonObject { ["node_id"] = ident.NodeId });
-            if (code != 200 || data is not JsonObject c || !Py.Truthy(c["challenge"]))
+            if (code != 200 || data is not JsonObject c || !JsonRead.Truthy(c["challenge"]))
             {
                 throw new AiflowError(NodeHttp.ErrorText(code, data));
             }
 
-            var challenge = Py.Str(c["challenge"]);
+            var challenge = JsonRead.Str(c["challenge"]);
             (code, data) = NodeHttp.Request("POST", ident.Origin, "/node/v1/token", new JsonObject
             {
                 ["node_id"] = ident.NodeId,
@@ -278,16 +278,16 @@ public sealed class NodeClient : INodeClient
                 ["signature"] = NodeIdentity.Sign(NodeKey.SigningString(NodeKey.PurposeToken, ident.Origin, ident.NodeId, challenge)),
             });
             var answer = data as JsonObject ?? [];
-            if (code == 200 && Py.Truthy(answer["token"]))
+            if (code == 200 && JsonRead.Truthy(answer["token"]))
             {
                 var now = Now();
-                _token = Py.Str(answer["token"]);
+                _token = JsonRead.Str(answer["token"]);
                 _tokenExp = Math.Min(NodeFiles.ParseZulu(answer["expires_at"]) ?? now + 3600, now + 3600);
                 NodeFiles.SaveStatus(new JsonObject { ["node_id"] = ident.NodeId, ["status"] = "approved", ["last_ok_at"] = NodeFiles.Zulu(_clock) });
                 return _token;
             }
 
-            var status = Py.AsString(answer["status"]);
+            var status = JsonRead.AsString(answer["status"]);
             if (code == 403 && status is "pending" or "revoked")
             {
                 NodeFiles.SaveStatus(new JsonObject { ["node_id"] = ident.NodeId, ["status"] = status });
@@ -305,7 +305,7 @@ public sealed class NodeClient : INodeClient
                 throw new BlockedException(status);
             }
 
-            if (code == 401 && Py.AsString(answer["error"]) == "unknown_node")
+            if (code == 401 && JsonRead.AsString(answer["error"]) == "unknown_node")
             {
                 _blocked = ident;
                 NodeFiles.SaveStatus(new JsonObject { ["node_id"] = ident.NodeId, ["status"] = "not_joined" });
@@ -410,7 +410,7 @@ public sealed class NodeClient : INodeClient
 
         try
         {
-            if (PyJson.Parse(File.ReadAllText(path, Encoding.UTF8)) is not JsonObject data || data["results"] is not JsonArray results)
+            if (AiflowJson.Parse(File.ReadAllText(path, Encoding.UTF8)) is not JsonObject data || data["results"] is not JsonArray results)
             {
                 throw new FormatException("'results'");
             }
@@ -422,7 +422,7 @@ public sealed class NodeClient : INodeClient
                     throw new FormatException(L("ожидалась пара [id, ответ]", "a pair [id, result] was expected"));
                 }
 
-                seen[Py.Str(pair[0])] = pair[1]?.DeepClone();
+                seen[JsonRead.Str(pair[0])] = pair[1]?.DeepClone();
             }
 
             return seen;
@@ -458,17 +458,17 @@ public sealed class NodeClient : INodeClient
             results.Add(new JsonArray(id, result?.DeepClone()));
         }
 
-        PyJson.Write(NodeFiles.FileOf("seen.json"), new JsonObject { ["results"] = results });
+        AiflowJson.Write(NodeFiles.FileOf("seen.json"), new JsonObject { ["results"] = results });
     }
 
     private void Handle(Ident ident, JsonNode? item)
     {
-        if (item is not JsonObject cmd || !Py.Truthy(cmd["id"]))
+        if (item is not JsonObject cmd || !JsonRead.Truthy(cmd["id"]))
         {
             return;
         }
 
-        var id = Py.Str(cmd["id"]);
+        var id = JsonRead.Str(cmd["id"]);
         if (!_seen.TryGetValue(id, out var result) || result is null)
         {
             // a redelivery gets the stored result and is not run again

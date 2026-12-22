@@ -37,7 +37,7 @@ public sealed class PluginFilesTests
     [Fact]
     public void Mcp_server_is_the_installed_app()
     {
-        var mcp = PyJson.Parse(File.ReadAllText(Path.Combine(Plugin, ".mcp.json")));
+        var mcp = AiflowJson.Parse(File.ReadAllText(Path.Combine(Plugin, ".mcp.json")));
 
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{"mcpServers": {"aiflow": {"command": "aiflow", "args": ["mcp"]}}}"""), mcp));
     }
@@ -45,8 +45,8 @@ public sealed class PluginFilesTests
     [Fact]
     public void Hooks_and_monitors_call_aiflow_from_path()
     {
-        var commands = Commands(PyJson.Parse(File.ReadAllText(Path.Combine(Plugin, "hooks", "hooks.json"))))
-            .Concat(Commands(PyJson.Parse(File.ReadAllText(Path.Combine(Plugin, "monitors", "monitors.json")))))
+        var commands = Commands(AiflowJson.Parse(File.ReadAllText(Path.Combine(Plugin, "hooks", "hooks.json"))))
+            .Concat(Commands(AiflowJson.Parse(File.ReadAllText(Path.Combine(Plugin, "monitors", "monitors.json")))))
             .ToList();
 
         Assert.NotEmpty(commands);
@@ -64,7 +64,7 @@ public sealed class PluginFilesTests
     [InlineData("PostToolUse")]
     public void The_search_guard_sees_both_shells(string evt)
     {
-        var hooks = PyJson.Parse(File.ReadAllText(Path.Combine(Plugin, "hooks", "hooks.json")));
+        var hooks = AiflowJson.Parse(File.ReadAllText(Path.Combine(Plugin, "hooks", "hooks.json")));
         var group = Assert.Single(hooks!["hooks"]![evt]!.AsArray(), g => Commands(g).Contains("aiflow hook search-guard"));
         var tools = group!["matcher"]!.GetValue<string>().Split('|');
 
@@ -75,7 +75,7 @@ public sealed class PluginFilesTests
     [Fact]
     public void The_message_guard_sees_SendMessage()
     {
-        var hooks = PyJson.Parse(File.ReadAllText(Path.Combine(Plugin, "hooks", "hooks.json")));
+        var hooks = AiflowJson.Parse(File.ReadAllText(Path.Combine(Plugin, "hooks", "hooks.json")));
         var group = Assert.Single(hooks!["hooks"]!["PreToolUse"]!.AsArray(), g => Commands(g).Contains("aiflow hook message-guard"));
 
         Assert.Equal("SendMessage", group!["matcher"]!.GetValue<string>());

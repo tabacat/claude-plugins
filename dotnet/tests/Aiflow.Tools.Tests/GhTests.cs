@@ -51,7 +51,7 @@ public sealed class LabelsTests : RussianTests
     [Fact]
     public void ALabelNamedInTheDefaultsForAllProjectsGetsItsColour()
     {
-        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["labels"] = new JsonObject { ["approved"] = "ok-go" } });
+        AiflowJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["labels"] = new JsonObject { ["approved"] = "ok-go" } });
 
         _gh.CreateLabel("ok-go");
 
@@ -125,7 +125,7 @@ public sealed class GhTests
                 repo[$"p{n}"] = new JsonObject { ["state"] = "OPEN", ["isDraft"] = null, ["body"] = null };
             }
 
-            return RecordingRunner.Result(call, stdout: PyJson.Line(new JsonObject { ["data"] = new JsonObject { ["repository"] = repo } }));
+            return RecordingRunner.Result(call, stdout: AiflowJson.Line(new JsonObject { ["data"] = new JsonObject { ["repository"] = repo } }));
         });
         var gh = new GH(".", "gh", runner, _ => { });
         gh.Prefetch([.. Enumerable.Range(1, 45).Reverse(), 0, 3]);
@@ -175,7 +175,7 @@ public sealed class GhTests
             Run("lint", "push", "completed", "success", "2026-12-13T10:01:00Z"),
             Run("pr-only", "pull_request", "completed", "failure", "2026-12-13T10:04:00Z"),
             Run("lint", "push", "completed", "failure", "2026-12-13T09:00:00Z"));
-        var runner = new RecordingRunner(call => RecordingRunner.Result(call, stdout: PyJson.Line(runs)));
+        var runner = new RecordingRunner(call => RecordingRunner.Result(call, stdout: AiflowJson.Line(runs)));
         var gh = new GH(".", "gh", runner, _ => { });
         var latest = gh.PushRuns("master")!;
         Assert.Equal(["ci:workflow_dispatch", "lint:push"], latest.Select(r => $"{r["workflowName"]}:{r["event"]}"));
@@ -184,12 +184,12 @@ public sealed class GhTests
         latest[1]["conclusion"] = "timed_out";
         Assert.Same(latest[1], gh.LastPushRun("master", latest));
         latest[0]["status"] = "queued";
-        Assert.Equal("""{"status": "in_progress"}""", PyJson.Line(gh.LastPushRun("master", latest)));
+        Assert.Equal("""{"status": "in_progress"}""", AiflowJson.Line(gh.LastPushRun("master", latest)));
         Assert.Null(gh.LastPushRun("master", []));
 
         // only pull_request workflows: no push run at all
         var prOnly = new JsonArray(Run("pr-only", "pull_request", "completed", "failure", "2026-12-13T10:04:00Z"));
-        var none = new GH(".", "gh", new RecordingRunner(call => RecordingRunner.Result(call, stdout: PyJson.Line(prOnly))), _ => { });
+        var none = new GH(".", "gh", new RecordingRunner(call => RecordingRunner.Result(call, stdout: AiflowJson.Line(prOnly))), _ => { });
         Assert.Empty(none.PushRuns("master")!);
         Assert.Null(none.LastPushRun("master", none.PushRuns("master")!));
 
@@ -197,8 +197,8 @@ public sealed class GhTests
         var going = new JsonArray(
             Run("ci", "push", "in_progress", string.Empty, "2026-12-13T10:05:00Z"),
             Run("lint", "push", "completed", "success", "2026-12-13T10:01:00Z"));
-        var running = new GH(".", "gh", new RecordingRunner(call => RecordingRunner.Result(call, stdout: PyJson.Line(going))), _ => { });
-        Assert.Equal("""{"status": "in_progress"}""", PyJson.Line(running.LastPushRun("master", running.PushRuns("master")!)));
+        var running = new GH(".", "gh", new RecordingRunner(call => RecordingRunner.Result(call, stdout: AiflowJson.Line(going))), _ => { });
+        Assert.Equal("""{"status": "in_progress"}""", AiflowJson.Line(running.LastPushRun("master", running.PushRuns("master")!)));
     }
 
     [Fact]
@@ -243,7 +243,7 @@ public sealed class GhTests
     [Fact]
     public void PrFromGraphqlFlattensTheChecks()
     {
-        var node = PyJson.Parse("""
+        var node = AiflowJson.Parse("""
             {"state": "OPEN", "isDraft": true, "headRefOid": "abc", "headRefName": "ai/a", "body": "b", "additions": 1,
              "deletions": 2, "mergedAt": null, "labels": {"nodes": [{"name": "x"}, null]},
              "comments": {"nodes": [{"author": {"login": "me"}, "body": "hi", "createdAt": "t"}]},
@@ -255,10 +255,10 @@ public sealed class GhTests
             """)!.AsObject();
         Assert.Equal(
             """{"state": "OPEN", "isDraft": true, "headRefOid": "abc", "headRefName": "ai/a", "body": "b", "additions": 1, "deletions": 2, "mergedAt": null, "labels": [{"name": "x"}], "comments": [{"author": {"login": "me"}, "body": "hi", "createdAt": "t"}], "reviews": [{"author": {"login": "me"}, "state": "COMMENTED", "submittedAt": "t"}], "statusCheckRollup": [{"__typename": "CheckRun", "name": "build", "runId": 9, "event": "pull_request", "workflowFile": ".github/workflows/ci.yml", "workflowName": "ci"}, {"__typename": "StatusContext", "context": "ext", "state": "SUCCESS"}]}""",
-            PyJson.Line(PrGraphql.PrFromGraphql(node)));
+            AiflowJson.Line(PrGraphql.PrFromGraphql(node)));
         Assert.Equal(
             """{"state": null, "isDraft": false, "headRefOid": null, "headRefName": null, "body": "", "additions": null, "deletions": null, "mergedAt": null, "labels": [], "comments": [], "reviews": [], "statusCheckRollup": []}""",
-            PyJson.Line(PrGraphql.PrFromGraphql([])));
+            AiflowJson.Line(PrGraphql.PrFromGraphql([])));
     }
 
     [Fact]

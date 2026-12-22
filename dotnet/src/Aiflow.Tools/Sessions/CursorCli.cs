@@ -34,8 +34,8 @@ public sealed class CursorCli(string root, HostedSeams? seams = null) : HolderCl
 
     protected override JsonObject LaunchOf(JsonObject record)
     {
-        var force = Py.AsString(record["mode"]) == "bypassPermissions";
-        return Launch(Py.Str(record["sid"]), Py.AsString(record["model"]), force, Py.Str(record["cwd"]), TurnEnv(record));
+        var force = JsonRead.AsString(record["mode"]) == "bypassPermissions";
+        return Launch(JsonRead.Str(record["sid"]), JsonRead.AsString(record["model"]), force, JsonRead.Str(record["cwd"]), TurnEnv(record));
     }
 
     private JsonObject Launch(string sid, string? model, bool force, string cwd, JsonObject env)
@@ -68,8 +68,8 @@ public sealed class CursorCli(string root, HostedSeams? seams = null) : HolderCl
     protected override void Prepare(JsonObject record)
     {
         WriteRules(record, "instructions.md");
-        var cwd = Py.Str(record["cwd"]);
-        if (Py.AsString(record["mode"]) == "bypassPermissions" || !Directory.Exists(cwd))
+        var cwd = JsonRead.Str(record["cwd"]);
+        if (JsonRead.AsString(record["mode"]) == "bypassPermissions" || !Directory.Exists(cwd))
         {
             return;
         }
@@ -85,7 +85,7 @@ public sealed class CursorCli(string root, HostedSeams? seams = null) : HolderCl
         JsonObject file;
         try
         {
-            file = File.Exists(path) && PyJson.Read(path) is JsonObject read ? read : [];
+            file = File.Exists(path) && AiflowJson.Read(path) is JsonObject read ? read : [];
         }
         catch (System.Text.Json.JsonException)
         {
@@ -109,19 +109,19 @@ public sealed class CursorCli(string root, HostedSeams? seams = null) : HolderCl
 
         foreach (var rule in Rules(record))
         {
-            if (!allow.Any(a => Py.AsString(a) == rule))
+            if (!allow.Any(a => JsonRead.AsString(a) == rule))
             {
                 allow.Add(rule);
             }
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        PyJson.Write(path, file);
+        AiflowJson.Write(path, file);
         Exclude(cwd, ConfigFile);
-        if (!Py.Truthy(record[RulesWritten]))
+        if (!JsonRead.Truthy(record[RulesWritten]))
         {
             record[RulesWritten] = true;
-            HostedSessions.Update(Py.Str(record["sid"]), r => r[RulesWritten] = true, Home);
+            HostedSessions.Update(JsonRead.Str(record["sid"]), r => r[RulesWritten] = true, Home);
         }
     }
 
@@ -132,7 +132,7 @@ public sealed class CursorCli(string root, HostedSeams? seams = null) : HolderCl
     public IReadOnlyList<string> Rules(JsonObject record)
     {
         List<string> rules = ["Shell(*)"];
-        if (Py.AsString(record["mode"]) == "plan")
+        if (JsonRead.AsString(record["mode"]) == "plan")
         {
             return rules;
         }
@@ -144,16 +144,16 @@ public sealed class CursorCli(string root, HostedSeams? seams = null) : HolderCl
 
     // the writes in the job folder and the attached folders
     private IEnumerable<string> FolderRules(JsonObject record) =>
-        Dirs(record).Prepend(HostedSessions.JobDir(Py.Str(record["sid"]), Home))
+        Dirs(record).Prepend(HostedSessions.JobDir(JsonRead.Str(record["sid"]), Home))
             .Select(folder => $"Write({Path.TrimEndingDirectorySeparator(folder).Replace('\\', '/')}/**)");
 
     // the rules of the session leave the config of the working copy (the next turn of another session there writes its
     // own again); a file left with nothing else in it goes
     protected override void Removing(JsonObject record)
     {
-        var cwd = Py.Str(record["cwd"]);
+        var cwd = JsonRead.Str(record["cwd"]);
         var path = Path.Combine(cwd, ".cursor", "cli.json");
-        if (!Py.Truthy(record[RulesWritten]) || cwd.Length == 0 || !File.Exists(path) || Tracked(cwd, ConfigFile))
+        if (!JsonRead.Truthy(record[RulesWritten]) || cwd.Length == 0 || !File.Exists(path) || Tracked(cwd, ConfigFile))
         {
             return;
         }
@@ -161,7 +161,7 @@ public sealed class CursorCli(string root, HostedSeams? seams = null) : HolderCl
         JsonObject file;
         try
         {
-            if (PyJson.Read(path) is not JsonObject read)
+            if (AiflowJson.Read(path) is not JsonObject read)
             {
                 return;
             }
@@ -178,14 +178,14 @@ public sealed class CursorCli(string root, HostedSeams? seams = null) : HolderCl
         var permissions = file["permissions"] as JsonObject;
         if (permissions?["allow"] is JsonArray allow)
         {
-            foreach (var rule in allow.Where(a => Py.AsString(a) is { } s && mine.Contains(s)).ToList())
+            foreach (var rule in allow.Where(a => JsonRead.AsString(a) is { } s && mine.Contains(s)).ToList())
             {
                 allow.Remove(rule);
             }
         }
 
         var empty = file.Count == 1 && permissions is { Count: <= 2 }
-            && (permissions["allow"] as JsonArray ?? []).All(a => Py.AsString(a) is "Shell(*)" or "Write(**)")
+            && (permissions["allow"] as JsonArray ?? []).All(a => JsonRead.AsString(a) is "Shell(*)" or "Write(**)")
             && (permissions["deny"] as JsonArray ?? []).Count == 0;
         if (empty && !OtherSessions(record, cwd))
         {
@@ -193,12 +193,12 @@ public sealed class CursorCli(string root, HostedSeams? seams = null) : HolderCl
         }
         else
         {
-            PyJson.Write(path, file);
+            AiflowJson.Write(path, file);
         }
     }
 
     // another Cursor session of aiflow works in the same folder (the planner and the worker share a working copy)
     private bool OtherSessions(JsonObject record, string cwd) => HostedSessions.All(Home).Any(r =>
-        Py.AsString(r["tool"]) == Tool && Py.AsString(r["sid"]) != Py.AsString(record["sid"])
-        && string.Equals(Py.AsString(r["cwd"]), cwd, StringComparison.OrdinalIgnoreCase));
+        JsonRead.AsString(r["tool"]) == Tool && JsonRead.AsString(r["sid"]) != JsonRead.AsString(record["sid"])
+        && string.Equals(JsonRead.AsString(r["cwd"]), cwd, StringComparison.OrdinalIgnoreCase));
 }

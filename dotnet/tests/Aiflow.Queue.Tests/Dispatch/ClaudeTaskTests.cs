@@ -29,7 +29,7 @@ public sealed class ClaudeTaskTests : ProjectCase
 
     private JsonObject Options => (JsonObject)_cc.Turns[^1]["launch"]!["claude"]!;
 
-    private string LastPrompt => Py.Str(_cc.Turns[^1]["prompt"]);
+    private string LastPrompt => JsonRead.Str(_cc.Turns[^1]["prompt"]);
 
     private int Stops => _cc.Commands.Count(c => c.Count == 3 && c[1] == "stop" && c[2] == OldId);
 
@@ -76,11 +76,11 @@ public sealed class ClaudeTaskTests : ProjectCase
         Tick();
 
         var entry = Entry("a", role);
-        var sid = Py.Str(entry["id"]);
+        var sid = JsonRead.Str(entry["id"]);
         Assert.Equal(CliCatalog.Claude, HostedSessions.ToolOf(sid));
-        Assert.Equal(Py.Str(HostedSessions.Read(sid)!["thread_id"]), Py.Str(entry["session_id"]));
-        Assert.True(Guid.TryParse(Py.Str(entry["session_id"]), out _));
-        Assert.Equal(agent, Py.Str(Options["agent"]));
+        Assert.Equal(JsonRead.Str(HostedSessions.Read(sid)!["thread_id"]), JsonRead.Str(entry["session_id"]));
+        Assert.True(Guid.TryParse(JsonRead.Str(entry["session_id"]), out _));
+        Assert.Equal(agent, JsonRead.Str(Options["agent"]));
     }
 
     [Fact]
@@ -109,7 +109,7 @@ public sealed class ClaudeTaskTests : ProjectCase
         Tick();
         Tick();
 
-        Assert.Contains("ещё одно", Py.Str(Assert.Single(_cc.Channel)["text"]));
+        Assert.Contains("ещё одно", JsonRead.Str(Assert.Single(_cc.Channel)["text"]));
         Assert.False(File.Exists(Path.Combine(AiflowPaths.InboxDirs().Item1, Conversation("a", "worker") + ".json")));
     }
 
@@ -124,7 +124,7 @@ public sealed class ClaudeTaskTests : ProjectCase
 
         Assert.Contains(Texts(events, "error"), x => x.Contains(CliCatalog.Find("claude")!.Install, StringComparison.Ordinal));
         Assert.Equal("new", State("a"));
-        Assert.True(Py.Truthy(Task("h")["hold"])); // the pass did the rest
+        Assert.True(JsonRead.Truthy(Task("h")["hold"])); // the pass did the rest
     }
 
     [Fact]
@@ -175,13 +175,13 @@ public sealed class ClaudeTaskTests : ProjectCase
 
         Assert.Equal(1, Stops);
         var entry = Entry("a", "worker");
-        Assert.Equal((OldId, Uuid), (Py.Str(entry["continues"]), Py.Str(entry["session_id"])));
-        Assert.StartsWith("claude-", Py.Str(entry["id"]), StringComparison.Ordinal);
-        Assert.Equal("aiflow:worker", Py.Str(Options["agent"]));
+        Assert.Equal((OldId, Uuid), (JsonRead.Str(entry["continues"]), JsonRead.Str(entry["session_id"])));
+        Assert.StartsWith("claude-", JsonRead.Str(entry["id"]), StringComparison.Ordinal);
+        Assert.Equal("aiflow:worker", JsonRead.Str(Options["agent"]));
         Assert.Contains("without a final report", LastPrompt);
 
         // imported once: the next wake is in the same session
-        _cc.Finish(Py.Str(entry["id"]));
+        _cc.Finish(JsonRead.Str(entry["id"]));
         Amend("a", "ещё одно");
         Tick();
         Assert.Equal(2, ((JsonArray)Task("a")["sessions"]!["worker"]!).Count);
@@ -195,7 +195,7 @@ public sealed class ClaudeTaskTests : ProjectCase
         var events = Tick();
 
         Assert.Contains("resumed", Kinds(events));
-        Assert.Equal(Uuid, Py.Str(HostedSessions.Read(Sid("a", "worker"))!["thread_id"]));
+        Assert.Equal(Uuid, JsonRead.Str(HostedSessions.Read(Sid("a", "worker"))!["thread_id"]));
         Assert.Equal("in_progress", State("a"));
     }
 
@@ -211,7 +211,7 @@ public sealed class ClaudeTaskTests : ProjectCase
 
         Amend("a", "ещё одно");
         Tick();
-        Assert.Equal("aiflow:session", Py.Str(Options["agent"]));
+        Assert.Equal("aiflow:session", JsonRead.Str(Options["agent"]));
     }
 
     [Fact]
@@ -220,7 +220,7 @@ public sealed class ClaudeTaskTests : ProjectCase
         Old("a", "worker", "in_progress", "planner: a", finished: false);
         Tick();
 
-        Assert.Equal("aiflow:planner", Py.Str(Options["agent"]));
+        Assert.Equal("aiflow:planner", JsonRead.Str(Options["agent"]));
     }
 
     [Fact]
@@ -266,23 +266,23 @@ public sealed class ClaudeTaskTests : ProjectCase
         Tick();
 
         Assert.Equal(2, ((JsonArray)Task("a")["sessions"]!["worker"]!).Count);
-        Assert.Equal(1, Py.Int(Usage.TaskCycles(Task("a"))["worker"]));
+        Assert.Equal(1, JsonRead.Int(Usage.TaskCycles(Task("a"))["worker"]));
     }
 
     [Fact]
     public void The_project_chat_of_an_older_aiflow_is_stopped_and_replaced()
     {
-        PyJson.Write(Path.Combine(Store.Runs, "orchestrator_chat.json"), new JsonObject { ["sid"] = OldId, ["session_id"] = Uuid });
+        AiflowJson.Write(Path.Combine(Store.Runs, "orchestrator_chat.json"), new JsonObject { ["sid"] = OldId, ["session_id"] = Uuid });
 
         var (sid, started) = Coordinator.Open(Store, Clis);
 
         Assert.True(started);
         Assert.Equal(1, Stops);
         Assert.Null(_cc.Turns[^1]["prompt"]); // the chat is ready without a turn of the model
-        Assert.Equal("aiflow:orchestrator", Py.Str(Options["agent"]));
-        Assert.Contains("aiflow status --intake-rules", Py.Str(Options["systemPrompt"]!["append"]));
-        var mark = (JsonObject)PyJson.Read(Path.Combine(Store.Runs, "orchestrator_chat.json"))!;
-        Assert.Equal((sid, _cc.Cli.SessionId(sid)), (Py.Str(mark["sid"]), Py.Str(mark["session_id"])));
+        Assert.Equal("aiflow:orchestrator", JsonRead.Str(Options["agent"]));
+        Assert.Contains("aiflow status --intake-rules", JsonRead.Str(Options["systemPrompt"]!["append"]));
+        var mark = (JsonObject)AiflowJson.Read(Path.Combine(Store.Runs, "orchestrator_chat.json"))!;
+        Assert.Equal((sid, _cc.Cli.SessionId(sid)), (JsonRead.Str(mark["sid"]), JsonRead.Str(mark["session_id"])));
         Assert.Equal((sid, false), Coordinator.Open(Store, Clis));
     }
 
@@ -293,7 +293,7 @@ public sealed class ClaudeTaskTests : ProjectCase
         Env.Trust(home);
         var cc = new FakeAgentCli(CliCatalog.Claude, home);
         var clis = new SessionClis([cc.Cli]);
-        PyJson.Write(Path.Combine(home, HomeCoordinator.MarkFile), new JsonObject { ["sid"] = OldId, ["session_id"] = Uuid });
+        AiflowJson.Write(Path.Combine(home, HomeCoordinator.MarkFile), new JsonObject { ["sid"] = OldId, ["session_id"] = Uuid });
 
         var (sid, started) = HomeCoordinator.Open(home, clis);
 
@@ -302,7 +302,7 @@ public sealed class ClaudeTaskTests : ProjectCase
         Assert.Equal(Uuid, cc.Cli.SessionId(sid));
         var turn = Assert.Single(cc.Turns);
         Assert.Null(turn["prompt"]);
-        Assert.Contains("aiflow-home", Py.Str(turn["launch"]!["claude"]!["systemPrompt"]!["append"]));
+        Assert.Contains("aiflow-home", JsonRead.Str(turn["launch"]!["claude"]!["systemPrompt"]!["append"]));
         Assert.Equal((sid, false), HomeCoordinator.Open(home, clis));
 
         cc.Cli.Stop(sid);
@@ -315,10 +315,10 @@ public sealed class ClaudeTaskTests : ProjectCase
         var home = Env.AiflowHome;
         var clis = new SessionClis([new FakeAgentCli(CliCatalog.Claude, home).Cli]);
         var mark = new JsonObject { ["sid"] = OldId, ["session_id"] = Uuid };
-        PyJson.Write(Path.Combine(home, HomeCoordinator.MarkFile), mark);
+        AiflowJson.Write(Path.Combine(home, HomeCoordinator.MarkFile), mark);
 
         Assert.Throws<HomeCoordinator.NotTrustedError>(() => HomeCoordinator.Open(home, clis));
 
-        Assert.True(JsonNode.DeepEquals(mark, PyJson.Read(Path.Combine(home, HomeCoordinator.MarkFile)))); // the conversation is not lost
+        Assert.True(JsonNode.DeepEquals(mark, AiflowJson.Read(Path.Combine(home, HomeCoordinator.MarkFile)))); // the conversation is not lost
     }
 }

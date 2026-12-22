@@ -127,7 +127,7 @@ public sealed partial class ServiceHost
             meterWarmer.Dispose();
             meterStore?.Dispose();
             var info = Path.Combine(home, "service.json");
-            if ((Py.Int((PyJson.Read(info) as JsonObject)?["pid"]) ?? 0) == Environment.ProcessId)
+            if ((JsonRead.Int((AiflowJson.Read(info) as JsonObject)?["pid"]) ?? 0) == Environment.ProcessId)
             {
                 File.Delete(info);
             }
@@ -207,7 +207,7 @@ public sealed partial class ServiceHost
             return stopped;
         }
 
-        Seams.Kill(Py.Int(other["pid"]) ?? 0, false);
+        Seams.Kill(JsonRead.Int(other["pid"]) ?? 0, false);
         if (ServiceInstance.Acquire(home, TimeSpan.FromSeconds(10)) is { } killed)
         {
             return killed;
@@ -220,7 +220,7 @@ public sealed partial class ServiceHost
     /// <summary><c>_write_info</c>: <c>service.json</c> with the pid, the version, the panel port and its error.</summary>
     public void WriteInfo()
     {
-        PyJson.Write(Path.Combine(ServiceClient.Home(), "service.json"), new JsonObject
+        AiflowJson.Write(Path.Combine(ServiceClient.Home(), "service.json"), new JsonObject
         {
             ["pid"] = Environment.ProcessId,
             ["version"] = BuildInfo.Version,
@@ -305,5 +305,5 @@ public sealed partial class ServiceHost
 #pragma warning restore CA1031
     }
 
-    private static string PidOf(JsonObject data) => Py.Truthy(data["pid"]) ? Py.Str(data["pid"]) : "?";
+    private static string PidOf(JsonObject data) => JsonRead.Truthy(data["pid"]) ? JsonRead.Str(data["pid"]) : "?";
 }

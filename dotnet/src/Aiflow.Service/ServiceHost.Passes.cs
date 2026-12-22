@@ -245,26 +245,26 @@ public sealed partial class ServiceHost
         var err = Errors[k] = new JsonObject
         {
             ["text"] = text,
-            ["count"] = (Py.Int(prev["count"]) ?? 0) + 1,
-            ["since"] = Py.Truthy(prev["since"]) ? Py.Str(prev["since"]) : Time.Iso(Seams.Clock),
+            ["count"] = (JsonRead.Int(prev["count"]) ?? 0) + 1,
+            ["since"] = JsonRead.Truthy(prev["since"]) ? JsonRead.Str(prev["since"]) : Time.Iso(Seams.Clock),
             ["at"] = Time.Iso(Seams.Clock),
-            ["notified"] = Py.Truthy(prev["notified"]),
+            ["notified"] = JsonRead.Truthy(prev["notified"]),
         };
         try
         {
             // the panel shows the failure on the project card until a pass goes through
-            PyJson.Write(Path.Combine(store.Runs, TickError), err);
-            if (!Py.Truthy(prev["text"]) || Py.Str(prev["text"]) != text)
+            AiflowJson.Write(Path.Combine(store.Runs, TickError), err);
+            if (!JsonRead.Truthy(prev["text"]) || JsonRead.Str(prev["text"]) != text)
             {
                 store.Event("error", null, text); // into the log once, until the error changes
             }
 
             Feed.Changed();
             // a notification only when the failure repeats, and not in the quiet time after a sleep
-            if ((Py.Int(err["count"]) ?? 0) >= TickErrorNotifyAfter && !Py.Truthy(err["notified"]) && !Toasts.Quiet())
+            if ((JsonRead.Int(err["count"]) ?? 0) >= TickErrorNotifyAfter && !JsonRead.Truthy(err["notified"]) && !Toasts.Quiet())
             {
                 err["notified"] = true;
-                PyJson.Write(Path.Combine(store.Runs, TickError), err);
+                AiflowJson.Write(Path.Combine(store.Runs, TickError), err);
                 // the failure toast names the project always, even when the service runs one project
                 Toasts.Add(ToastTexts.Items(cfg, [new JsonObject { ["kind"] = "error", ["text"] = text }], CliName(store.Root),
                     ToastPanelOf(store)));
@@ -280,5 +280,5 @@ public sealed partial class ServiceHost
     private ToastPanel? ToastPanelOf(Store store) =>
         ToastTexts.PanelOf(store, ServiceState.PanelUrl(ServiceState.Info()), Seams.AppLinks());
 
-    private static string CliName(string root) => Path.GetFileName(PyPath.Pure(root).TrimEnd('/', '\\'));
+    private static string CliName(string root) => Path.GetFileName(RealPath.Pure(root).TrimEnd('/', '\\'));
 }

@@ -23,7 +23,7 @@ public sealed class PluginHarnessTests : CliCase
 
     private string Staged(string tool) => PluginStage.PluginFolder(Env.AiflowHome, tool);
 
-    private string Binary => Py.Str(Autostart.DesktopEntry(Desktop)["command"]);
+    private string Binary => JsonRead.Str(Autostart.DesktopEntry(Desktop)["command"]);
 
     private static JsonObject Json(string path) => JsonNode.Parse(File.ReadAllText(path))!.AsObject();
 
@@ -73,8 +73,8 @@ public sealed class PluginHarnessTests : CliCase
 
         var plugin = Staged("codex");
         Assert.Equal(Version, PluginStage.Version(plugin));
-        Assert.Equal(Version, Py.Str(Json(Path.Combine(plugin, ".codex-plugin", "plugin.json"))["version"]));
-        Assert.Equal(Binary, Py.Str(Json(Path.Combine(plugin, "mcp.json"))["mcpServers"]!["aiflow"]!["command"]));
+        Assert.Equal(Version, JsonRead.Str(Json(Path.Combine(plugin, ".codex-plugin", "plugin.json"))["version"]));
+        Assert.Equal(Binary, JsonRead.Str(Json(Path.Combine(plugin, "mcp.json"))["mcpServers"]!["aiflow"]!["command"]));
         Assert.True(File.Exists(Path.Combine(plugin, "skills", "intake", "SKILL.md")));
         Assert.True(File.Exists(Path.Combine(plugin, "AIFLOW.md")));
         Assert.True(File.Exists(Path.Combine(PluginStage.Root(Env.AiflowHome, "codex"), ".agents", "plugins", "marketplace.json")));
@@ -170,8 +170,8 @@ public sealed class PluginHarnessTests : CliCase
         var staged = Staged(tool);
         Assert.Equal([$"extensions install {staged}{consent}"], Runner.Args.Select(Line));
         var json = Json(Path.Combine(staged, manifest));
-        Assert.Equal((Version, "AIFLOW.md"), (Py.Str(json["version"]), Py.Str(json["contextFileName"])));
-        Assert.Equal(Binary, Py.Str(json["mcpServers"]!["aiflow"]!["command"]));
+        Assert.Equal((Version, "AIFLOW.md"), (JsonRead.Str(json["version"]), JsonRead.Str(json["contextFileName"])));
+        Assert.Equal(Binary, JsonRead.Str(json["mcpServers"]!["aiflow"]!["command"]));
         Assert.True(File.Exists(Path.Combine(staged, "hooks", "hooks.json")));
 
         // the CLI copied it: the next run updates the copy, and the row reads its stamp
@@ -209,11 +209,11 @@ public sealed class PluginHarnessTests : CliCase
         var staged = Staged("opencode").Replace('\\', '/');
         var config = Json(OpencodeConfig);
         Assert.Equal(["theme", "skills", "mcp", "agent"], config.Select(p => p.Key));
-        Assert.Equal(["/mine", staged + "/skills"], config["skills"]!["paths"]!.AsArray().Select(p => Py.Str(p)));
+        Assert.Equal(["/mine", staged + "/skills"], config["skills"]!["paths"]!.AsArray().Select(p => JsonRead.Str(p)));
         Assert.Equal(["other", "aiflow"], config["mcp"]!.AsObject().Select(p => p.Key));
-        Assert.Equal("local", Py.Str(config["mcp"]!["aiflow"]!["type"]));
-        Assert.Equal([Binary, "mcp"], config["mcp"]!["aiflow"]!["command"]!.AsArray().Select(p => Py.Str(p)));
-        Assert.Equal("{file:" + staged + "/AIFLOW.md}", Py.Str(config["agent"]!["aiflow"]!["prompt"]));
+        Assert.Equal("local", JsonRead.Str(config["mcp"]!["aiflow"]!["type"]));
+        Assert.Equal([Binary, "mcp"], config["mcp"]!["aiflow"]!["command"]!.AsArray().Select(p => JsonRead.Str(p)));
+        Assert.Equal("{file:" + staged + "/AIFLOW.md}", JsonRead.Str(config["agent"]!["aiflow"]!["prompt"]));
         Assert.Equal(new PluginEntry(true, Version, Version), new Harnesses(HarnessEnv).Get("opencode").InstalledPlugin());
 
         var bytes = File.ReadAllBytes(OpencodeConfig);

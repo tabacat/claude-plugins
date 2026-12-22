@@ -139,7 +139,7 @@ public sealed partial class GH : IGh
             throw new AiflowError("gh " + string.Join(' ', args.Take(3)) + ": " + CommandText.Head(CommandText.Or(p.Stderr, p.Stdout).Trim(), 300));
         }
 
-        return PyJson.Parse(p.Stdout.Length > 0 ? p.Stdout : "null");
+        return AiflowJson.Parse(p.Stdout.Length > 0 ? p.Stdout : "null");
     }
 
     public JsonObject Pr(int number, string fields)
@@ -256,7 +256,7 @@ public sealed partial class GH : IGh
             return null;
         }
 
-        return [.. Py.SplitLines(p.Stdout).Select(x => x.Trim()).Where(x => x.Length > 0)];
+        return [.. TextTools.SplitLines(p.Stdout).Select(x => x.Trim()).Where(x => x.Length > 0)];
     }
 
     public ProcessResult CreateLabel(string name)
@@ -309,20 +309,20 @@ public sealed partial class GH : IGh
     {
         var p = Call(["run", "list", "--branch", branch, "--limit", "40",
             "--json", "conclusion,status,url,headSha,event,workflowName,createdAt,databaseId,attempt,displayTitle"]);
-        if (p.ExitCode != 0 || !PyJson.TryParse(p.Stdout.Length > 0 ? p.Stdout : "[]", out var parsed))
+        if (p.ExitCode != 0 || !AiflowJson.TryParse(p.Stdout.Length > 0 ? p.Stdout : "[]", out var parsed))
         {
             return null;
         }
 
         var runs = parsed is JsonArray a ? a.OfType<JsonObject>().ToList() : [];
-        var onPush = runs.Where(r => Py.AsString(r["event"]) == "push").Select(r => Key(r["workflowName"])).ToHashSet();
+        var onPush = runs.Where(r => JsonRead.AsString(r["event"]) == "push").Select(r => Key(r["workflowName"])).ToHashSet();
         var latest = new List<JsonObject>();
         var taken = new HashSet<string>();
         foreach (var r in runs)
         {
             // gh gives the newest first
             var wf = Key(r["workflowName"]);
-            if (onPush.Contains(wf) && Py.AsString(r["event"]) is "push" or "workflow_dispatch" && taken.Add(wf))
+            if (onPush.Contains(wf) && JsonRead.AsString(r["event"]) is "push" or "workflow_dispatch" && taken.Add(wf))
             {
                 latest.Add(r);
             }
@@ -339,12 +339,12 @@ public sealed partial class GH : IGh
             return null;
         }
 
-        if (runs.Any(r => Py.AsString(r["status"]) != "completed"))
+        if (runs.Any(r => JsonRead.AsString(r["status"]) != "completed"))
         {
             return new JsonObject { ["status"] = "in_progress" };
         }
 
-        var red = runs.FirstOrDefault(r => Py.AsString(r["conclusion"]) is "failure" or "timed_out" or "startup_failure");
+        var red = runs.FirstOrDefault(r => JsonRead.AsString(r["conclusion"]) is "failure" or "timed_out" or "startup_failure");
         if (red is not null)
         {
             return red;
@@ -374,7 +374,7 @@ public sealed partial class GH : IGh
         try
         {
             using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            data = PyJson.Parse(_http.GetStringAsync(GithubStatusUrl, cancel.Token).GetAwaiter().GetResult());
+            data = AiflowJson.Parse(_http.GetStringAsync(GithubStatusUrl, cancel.Token).GetAwaiter().GetResult());
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException
             or InvalidOperationException or IOException)
@@ -384,16 +384,16 @@ public sealed partial class GH : IGh
 
         var components = (data as JsonObject)?["components"] as JsonArray ?? [];
         return [.. components.OfType<JsonObject>()
-            .Where(c => Py.AsString(c["name"]) is { } name && OutageComponents.Contains(name)
-                && Py.AsString(c["status"]) is "partial_outage" or "major_outage")
-            .Select(c => Py.Str(c["name"]))];
+            .Where(c => JsonRead.AsString(c["name"]) is { } name && OutageComponents.Contains(name)
+                && JsonRead.AsString(c["status"]) is "partial_outage" or "major_outage")
+            .Select(c => JsonRead.Str(c["name"]))];
     }
 
     public (int Online, List<string> Offline)? Runners()
     {
         _slug ??= RepoSlug();
         var p = Call(["api", $"repos/{_slug}/actions/runners", "--jq", "[.runners[] | {name, status}]"]);
-        if (p.ExitCode != 0 || !PyJson.TryParse(p.Stdout.Length > 0 ? p.Stdout : "[]", out var parsed))
+        if (p.ExitCode != 0 || !AiflowJson.TryParse(p.Stdout.Length > 0 ? p.Stdout : "[]", out var parsed))
         {
             return null;
         }
@@ -404,8 +404,8 @@ public sealed partial class GH : IGh
         }
 
         var list = items.OfType<JsonObject>().ToList();
-        return (list.Count(x => Py.AsString(x["status"]) == "online"),
-            [.. list.Where(x => Py.AsString(x["status"]) != "online").Select(x => Py.Str(x["name"]))]);
+        return (list.Count(x => JsonRead.AsString(x["status"]) == "online"),
+            [.. list.Where(x => JsonRead.AsString(x["status"]) != "online").Select(x => JsonRead.Str(x["name"]))]);
     }
 
     public CiInfra? InfraFailure(long runId)
@@ -415,11 +415,11 @@ public sealed partial class GH : IGh
             return null;
         }
 
-        var jobNames = jobs.Select(j => Py.Str(j["name"])).ToList();
+        var jobNames = jobs.Select(j => JsonRead.Str(j["name"])).ToList();
         var names = string.Join(", ", jobNames);
-        if (!jobs.Any(j => Py.Truthy(j["failed"])))
+        if (!jobs.Any(j => JsonRead.Truthy(j["failed"])))
         {
-            var runners = string.Join(", ", Py.Sorted(jobs.Where(j => Py.Truthy(j["runner"])).Select(j => Py.Str(j["runner"])).Distinct()));
+            var runners = string.Join(", ", TextTools.Sorted(jobs.Where(j => JsonRead.Truthy(j["runner"])).Select(j => JsonRead.Str(j["runner"])).Distinct()));
             return new CiInfra("runner", Lang.L(
                 $"задания {names} упали без единого упавшего шага" + (runners.Length > 0 ? $" на раннере {runners}" : string.Empty)
                 + " — сбой раннера или сети, не кода",
@@ -453,7 +453,7 @@ public sealed partial class GH : IGh
         var p = Call(["api", $"repos/{_slug}/actions/runs/{runId}/jobs", "--jq",
             "[.jobs[] | select(.conclusion == \"failure\" or .conclusion == \"cancelled\") | "
             + "{name, runner: .runner_name, failed: [.steps[]? | select(.conclusion == \"failure\") | .name]}]"]);
-        if (p.ExitCode != 0 || !PyJson.TryParse(p.Stdout.Length > 0 ? p.Stdout : "[]", out var parsed))
+        if (p.ExitCode != 0 || !AiflowJson.TryParse(p.Stdout.Length > 0 ? p.Stdout : "[]", out var parsed))
         {
             return null;
         }
@@ -474,7 +474,7 @@ public sealed partial class GH : IGh
         }
 
         // a log row is "job<TAB>step<TAB>time message": the job and the step repeat on every row, only the message stays
-        var rows = Py.SplitLines(p.Stdout).Select(x => LogPrefixRegex().Replace(x, string.Empty, 1).TrimEnd()).ToList();
+        var rows = TextTools.SplitLines(p.Stdout).Select(x => LogPrefixRegex().Replace(x, string.Empty, 1).TrimEnd()).ToList();
         return FailedTests.Excerpt(rows, budget);
     }
 
@@ -499,9 +499,9 @@ public sealed partial class GH : IGh
         JsonNode? parsed;
         if (strict)
         {
-            parsed = PyJson.Parse(stdout.Length > 0 ? stdout : "{}");
+            parsed = AiflowJson.Parse(stdout.Length > 0 ? stdout : "{}");
         }
-        else if (!PyJson.TryParse(stdout.Length > 0 ? stdout : "{}", out parsed))
+        else if (!AiflowJson.TryParse(stdout.Length > 0 ? stdout : "{}", out parsed))
         {
             return null;
         }
@@ -510,9 +510,9 @@ public sealed partial class GH : IGh
         return data?["repository"] as JsonObject;
     }
 
-    private static string Key(JsonNode? node) => node is null ? "\0null" : PyJson.Line(node);
+    private static string Key(JsonNode? node) => node is null ? "\0null" : AiflowJson.Line(node);
 
-    private static string CreatedAt(JsonObject r) => Py.AsString(Py.Or(r["createdAt"], string.Empty)) ?? string.Empty;
+    private static string CreatedAt(JsonObject r) => JsonRead.AsString(JsonRead.Or(r["createdAt"], string.Empty)) ?? string.Empty;
 
     private string RepoSlug() => GhRepo(Root, null, _run, _ => Bin, _sleep);
 

@@ -16,13 +16,13 @@ public static class AfterMerge
     public static (string Reason, JsonObject Value) AfterMergeRerun(JsonObject t, IReadOnlyList<string> cmds, JsonNode? index,
         TimeProvider? clock = null)
     {
-        var am = Py.Or(t["after_merge"], null) as JsonObject;
-        if (Py.AsString(t["state"]) != "merged" || am is null || am.Count == 0 || cmds.Count == 0)
+        var am = JsonRead.Or(t["after_merge"], null) as JsonObject;
+        if (JsonRead.AsString(t["state"]) != "merged" || am is null || am.Count == 0 || cmds.Count == 0)
         {
             return ("state", []);
         }
 
-        if (!Py.Truthy(am["status"]))
+        if (!JsonRead.Truthy(am["status"]))
         {
             return ("busy", []);
         }
@@ -32,12 +32,12 @@ public static class AfterMerge
             return ("index", []);
         }
 
-        var stored = Py.Or(am["scripts"], null) as JsonArray ?? [];
+        var stored = JsonRead.Or(am["scripts"], null) as JsonArray ?? [];
         var scripts = new JsonArray();
         for (var i = 0; i < cmds.Count; i++)
         {
-            var s = i < stored.Count && stored[i] is JsonObject o && Py.AsString(o["cmd"]) == cmds[i] ? o : null;
-            var keep = s is not null && (i < from || (i > from && Py.AsString(s["status"]) == "ok"));
+            var s = i < stored.Count && stored[i] is JsonObject o && JsonRead.AsString(o["cmd"]) == cmds[i] ? o : null;
+            var keep = s is not null && (i < from || (i > from && JsonRead.AsString(s["status"]) == "ok"));
             scripts.Add(keep
                 ? s!.DeepClone()
                 : new JsonObject

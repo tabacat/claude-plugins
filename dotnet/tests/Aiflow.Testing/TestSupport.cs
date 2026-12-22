@@ -11,7 +11,7 @@ public sealed class TempProject : IDisposable
         Tmp = Path.Combine(Path.GetTempPath(), "aiflow-core-" + Guid.NewGuid().ToString("N"));
         Root = Path.Combine(Tmp, "repo");
         Directory.CreateDirectory(Path.Combine(Root, ".aiflow"));
-        PyJson.Write(Path.Combine(Root, ".aiflow", "config.json"),
+        AiflowJson.Write(Path.Combine(Root, ".aiflow", "config.json"),
             new JsonObject { ["watch_integration"] = true, ["plan_check"] = "off", ["base_fix"] = "off" });
         Home = Path.Combine(Tmp, "home");
         Store = new Store(Root, home: Home);

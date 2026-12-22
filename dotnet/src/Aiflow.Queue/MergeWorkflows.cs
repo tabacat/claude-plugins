@@ -32,20 +32,20 @@ public static class MergeWorkflows
     public static MergeCheck Inspect(string root, JsonObject task, RunProcess? run = null, TimeProvider? clock = null)
     {
         run ??= ProcessRunner.Default;
-        var p = run(["gh", "pr", "view", Py.Str(task["pr"]), "--json", "mergeCommit,mergedAt,baseRefName"], root, 60, null);
+        var p = run(["gh", "pr", "view", JsonRead.Str(task["pr"]), "--json", "mergeCommit,mergedAt,baseRefName"], root, 60, null);
         var data = p.ExitCode == 0 ? Parse(p.Stdout) : null;
         if (data is not JsonObject merge)
         {
             return new MergeCheck("wait", Lang.L("не удалось узнать коммит мержа", "could not read the merge commit"), 0, true);
         }
 
-        var sha = (Py.Or(merge["mergeCommit"], null) as JsonObject)?["oid"];
-        if (!Py.Truthy(sha))
+        var sha = (JsonRead.Or(merge["mergeCommit"], null) as JsonObject)?["oid"];
+        if (!JsonRead.Truthy(sha))
         {
             return new MergeCheck("ok", string.Empty, 0, false);
         }
 
-        p = run(["gh", "run", "list", "--commit", Py.Str(sha), "--limit", "50", "--json",
+        p = run(["gh", "run", "list", "--commit", JsonRead.Str(sha), "--limit", "50", "--json",
             "status,conclusion,workflowName,createdAt"], root, 60, null);
         if ((p.ExitCode == 0 ? Parse(p.Stdout) : null) is not JsonArray list)
         {
@@ -55,23 +55,23 @@ public static class MergeWorkflows
         var runs = list.OfType<JsonObject>().ToList();
         if (list.Count == 0)
         {
-            return Time.AgeMinutes(Py.AsString(merge["mergedAt"]), clock) < 3
+            return Time.AgeMinutes(JsonRead.AsString(merge["mergedAt"]), clock) < 3
                 ? new MergeCheck("wait", Lang.L("ждёт запуска workflow после мержа", "waits for the workflow to start after the merge"), 0, false)
                 : new MergeCheck("ok", string.Empty, 0, false);
         }
 
-        var going = runs.Where(r => Py.AsString(r["status"]) != "completed").ToList();
+        var going = runs.Where(r => JsonRead.AsString(r["status"]) != "completed").ToList();
         if (going.Count > 0)
         {
             var names = Names(going);
             return new MergeCheck("wait", Lang.L($"идёт {names}", $"running: {names}"), runs.Count, false);
         }
 
-        var branch = Py.Truthy(merge["baseRefName"]) ? Py.Str(merge["baseRefName"]) : null;
+        var branch = JsonRead.Truthy(merge["baseRefName"]) ? JsonRead.Str(merge["baseRefName"]) : null;
         var unread = false;
         var bad = runs.Where(r =>
         {
-            if (Py.AsString(r["conclusion"]) is "success" or "skipped" or "neutral")
+            if (JsonRead.AsString(r["conclusion"]) is "success" or "skipped" or "neutral")
             {
                 return false;
             }
@@ -103,31 +103,31 @@ public static class MergeWorkflows
         run ??= ProcessRunner.Default;
         var name = failed["workflowName"];
         var at = failed["createdAt"];
-        if (!Py.Truthy(name) || !Py.Truthy(at) || string.IsNullOrEmpty(branch))
+        if (!JsonRead.Truthy(name) || !JsonRead.Truthy(at) || string.IsNullOrEmpty(branch))
         {
             return (false, true);
         }
 
-        var p = run(["gh", "run", "list", "--workflow", Py.Str(name), "--branch", branch, "--status", "success",
+        var p = run(["gh", "run", "list", "--workflow", JsonRead.Str(name), "--branch", branch, "--status", "success",
             "--limit", "1", "--json", "createdAt"], root, 60, null);
         if (p.ExitCode != 0)
         {
             return (false, false);
         }
 
-        var since = Py.Str(at);
+        var since = JsonRead.Str(at);
         if (Parse(p.Stdout) is not JsonArray later)
         {
             return (false, false);
         }
 
         return (later.Any(x =>
-            string.CompareOrdinal(Py.Truthy((x as JsonObject)?["createdAt"]) ? Py.Str(x!["createdAt"]) : string.Empty, since) > 0), true);
+            string.CompareOrdinal(JsonRead.Truthy((x as JsonObject)?["createdAt"]) ? JsonRead.Str(x!["createdAt"]) : string.Empty, since) > 0), true);
     }
 
-    private static string Names(IEnumerable<JsonObject> runs) => string.Join(", ", Py.Sorted(
-        runs.Select(r => Py.Truthy(r["workflowName"]) ? Py.Str(r["workflowName"]) : "?").Distinct()));
+    private static string Names(IEnumerable<JsonObject> runs) => string.Join(", ", TextTools.Sorted(
+        runs.Select(r => JsonRead.Truthy(r["workflowName"]) ? JsonRead.Str(r["workflowName"]) : "?").Distinct()));
 
     private static JsonNode? Parse(string text) =>
-        PyJson.TryParse(text, out var node) ? node : null;
+        AiflowJson.TryParse(text, out var node) ? node : null;
 }

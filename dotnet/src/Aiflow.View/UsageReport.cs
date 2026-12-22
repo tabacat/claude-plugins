@@ -95,13 +95,13 @@ public static class UsageReport
 
         foreach (var t in tasks ?? store.Tasks())
         {
-            var id = Py.Str(t["id"]);
+            var id = JsonRead.Str(t["id"]);
             var own = new Dictionary<string, Acc>(StringComparer.Ordinal);
-            foreach (var (_, list) in Py.Or(t["sessions"], null) as JsonObject ?? [])
+            foreach (var (_, list) in JsonRead.Or(t["sessions"], null) as JsonObject ?? [])
             {
                 foreach (var e in (list as JsonArray ?? []).OfType<JsonObject>())
                 {
-                    Session(own, Py.AsString(e["session_id"]), m => new Acc(id, id, "task", m));
+                    Session(own, JsonRead.AsString(e["session_id"]), m => new Acc(id, id, "task", m));
                 }
             }
 
@@ -110,12 +110,12 @@ public static class UsageReport
             var review = new Dictionary<string, Acc>(StringComparer.Ordinal);
             foreach (var run in Usage.ReviewerRuns(store, id))
             {
-                if (!Inside(Py.AsString(run["at"])))
+                if (!Inside(JsonRead.AsString(run["at"])))
                 {
                     continue;
                 }
 
-                var model = Py.Truthy(run["model"]) ? Py.Str(run["model"]) : "opencode";
+                var model = JsonRead.Truthy(run["model"]) ? JsonRead.Str(run["model"]) : "opencode";
                 if (!review.TryGetValue(model, out var acc))
                 {
                     review[model] = acc = new Acc(id, Lang.L($"{id} · ревью", $"{id} · review"), "reviewer", $"{model} · opencode");
@@ -139,7 +139,7 @@ public static class UsageReport
         return new JsonObject
         {
             ["tasks"] = new JsonArray([.. Sorted(rows.Select(r => r.ToJson()))]),
-            ["unpriced"] = new JsonArray([.. Py.Sorted(unpriced).Select(m => (JsonNode?)m)]),
+            ["unpriced"] = new JsonArray([.. TextTools.Sorted(unpriced).Select(m => (JsonNode?)m)]),
         };
     }
 
@@ -158,7 +158,7 @@ public static class UsageReport
         {
             foreach (var u in b["unpriced"] as JsonArray ?? [])
             {
-                unpriced.Add(Py.Str(u));
+                unpriced.Add(JsonRead.Str(u));
             }
 
             var tasks = (b["tasks"] as JsonArray ?? []).OfType<JsonObject>().ToList();
@@ -168,7 +168,7 @@ public static class UsageReport
             }
 
             all.AddRange(tasks);
-            var cost = tasks.Sum(t => Py.Float(t["cost"]) ?? 0);
+            var cost = tasks.Sum(t => JsonRead.Float(t["cost"]) ?? 0);
             rows.Add((cost, name, new JsonObject
             {
                 ["project"] = key,
@@ -202,7 +202,7 @@ public static class UsageReport
         foreach (var t in tasks)
         {
             var tokens = Formats.Count(t["input"]) + Formats.Count(t["output"]) + Formats.Count(t["cache_write"]);
-            if (Py.Str(t["kind"]) == "reviewer")
+            if (JsonRead.Str(t["kind"]) == "reviewer")
             {
                 opencode += tokens;
                 reviews++;
@@ -217,7 +217,7 @@ public static class UsageReport
                 sums[k] += Formats.Count(t[Kinds[k]]);
             }
 
-            cost += Py.Float(t["cost"]) ?? 0;
+            cost += JsonRead.Float(t["cost"]) ?? 0;
         }
 
         var denominator = sums[0] + sums[2] + sums[3];
@@ -231,14 +231,14 @@ public static class UsageReport
             ["cache_read"] = sums[2],
             ["cache_write"] = sums[3],
             ["cache_percent"] = denominator > 0 ? (long)Math.Round(sums[2] * 100.0 / denominator, MidpointRounding.AwayFromZero) : null,
-            ["cost"] = Py.Round(cost, 4),
+            ["cost"] = ExactNumbers.Round(cost, 4),
         };
     }
 
     // the most expensive first; the same price by label, so the order does not jump between two requests
     private static IEnumerable<JsonNode?> Sorted(IEnumerable<JsonObject> tasks) =>
-        tasks.OrderByDescending(t => Py.Float(t["cost"]) ?? 0).ThenBy(t => Py.Str(t["label"]), StringComparer.Ordinal)
-            .ThenBy(t => Py.Str(t["model"]), StringComparer.Ordinal);
+        tasks.OrderByDescending(t => JsonRead.Float(t["cost"]) ?? 0).ThenBy(t => JsonRead.Str(t["label"]), StringComparer.Ordinal)
+            .ThenBy(t => JsonRead.Str(t["model"]), StringComparer.Ordinal);
 
     private sealed class Acc(string? id, string label, string kind, string model)
     {
@@ -268,7 +268,7 @@ public static class UsageReport
             ["output"] = _sums[1],
             ["cache_read"] = _sums[2],
             ["cache_write"] = _sums[3],
-            ["cost"] = Py.Round(_cost, 4),
+            ["cost"] = ExactNumbers.Round(_cost, 4),
         };
     }
 }

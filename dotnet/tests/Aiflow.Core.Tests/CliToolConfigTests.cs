@@ -104,7 +104,7 @@ public sealed class CliToolConfigTests : IDisposable
     [Fact]
     public void Tools_and_the_setup_mark_are_written_into_the_service_file_next_to_its_other_keys()
     {
-        PyJson.Write(Path.Combine(_p.Home, "config.json"), new JsonObject { ["ui_port"] = 9000 });
+        AiflowJson.Write(Path.Combine(_p.Home, "config.json"), new JsonObject { ["ui_port"] = 9000 });
 
         Assert.Empty(GlobalSettings.ReadTools(_p.Home));
         Assert.False(GlobalSettings.ToolsSetupDone(_p.Home));
@@ -118,6 +118,6 @@ public sealed class CliToolConfigTests : IDisposable
         Assert.Null(error);
         Assert.True(GlobalSettings.ToolsSetupDone(_p.Home));
         Assert.True(CliToolConfig.Enabled(GlobalSettings.ReadTools(_p.Home), "codex"));
-        Assert.Equal(9000, (int)PyJson.Read(Path.Combine(_p.Home, "config.json"))!["ui_port"]!);
+        Assert.Equal(9000, (int)AiflowJson.Read(Path.Combine(_p.Home, "config.json"))!["ui_port"]!);
     }
 }

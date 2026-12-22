@@ -31,14 +31,14 @@ public abstract class BaseCase : ProjectCase
         [.. (Store.Queue()["pauses"] as JsonObject ?? []).Select(p => p.Key).Order(StringComparer.Ordinal)];
 
     protected List<string> BaseFixTasks() =>
-        [.. Store.Tasks().Where(t => Py.Truthy(t["base_fix"])).Select(t => Py.Str(t["id"]))];
+        [.. Store.Tasks().Where(t => JsonRead.Truthy(t["base_fix"])).Select(t => JsonRead.Str(t["id"]))];
 
-    protected List<string> TaskIds() => [.. Store.Tasks().Select(t => Py.Str(t["id"]))];
+    protected List<string> TaskIds() => [.. Store.Tasks().Select(t => JsonRead.Str(t["id"]))];
 
     protected JsonObject? Hold() => PanelState()["review_hold"] as JsonObject;
 
     protected static string Joined(IEnumerable<JsonObject> events, string? kind = null) =>
-        string.Join(" ", events.Where(e => kind is null || Py.Str(e["kind"]) == kind).Select(e => Py.Str(e["text"])));
+        string.Join(" ", events.Where(e => kind is null || JsonRead.Str(e["kind"]) == kind).Select(e => JsonRead.Str(e["text"])));
 
     protected void ToQueue(Action<JsonObject> change)
     {
@@ -64,7 +64,7 @@ public sealed class RedBranchPausesTests : BaseCase
         Store.Command(new JsonObject { ["cmd"] = "resume" });
         Tick();
         Assert.Equal(["integration_red"], Pauses()); // a manual "resume" does not lift the red branch
-        Assert.Equal("u", Py.Str(Store.Queue()["pauses"]!["integration_red"]!["note"])); // the build address, for the panel
+        Assert.Equal("u", JsonRead.Str(Store.Queue()["pauses"]!["integration_red"]!["note"])); // the build address, for the panel
         Gh.PushRun = new JsonObject { ["status"] = "completed", ["conclusion"] = "success" };
         events = Tick();
         Assert.Empty(Pauses());
@@ -113,10 +113,10 @@ public sealed class BaseBranchCiTests : BaseCase
         Tick();
         var b = BaseCi()!;
         Assert.Equal(("master", "fail", "https://example.test/runs/deploy"),
-            (Py.Str(b["branch"]), Py.Str(b["state"]), Py.Str(b["url"])));
+            (JsonRead.Str(b["branch"]), JsonRead.Str(b["state"]), JsonRead.Str(b["url"])));
         Assert.Equal([("ci", "ok"), ("deploy", "fail")],
-            ((JsonArray)b["workflows"]!).Select(w => (Py.Str(w!["name"]), Py.Str(w["state"]))));
-        Assert.True(Py.Truthy(b["checked_at"]));
+            ((JsonArray)b["workflows"]!).Select(w => (JsonRead.Str(w!["name"]), JsonRead.Str(w["state"]))));
+        Assert.True(JsonRead.Truthy(b["checked_at"]));
     }
 
     [Fact]
@@ -124,11 +124,11 @@ public sealed class BaseBranchCiTests : BaseCase
     {
         Gh.Runs = [RunOf("ci"), RunOf("deploy", null, "in_progress")];
         Tick();
-        Assert.Equal("run", Py.Str(BaseCi()!["state"]));
-        Assert.Equal("https://example.test/runs/deploy", Py.Str(BaseCi()!["url"]));
+        Assert.Equal("run", JsonRead.Str(BaseCi()!["state"]));
+        Assert.Equal("https://example.test/runs/deploy", JsonRead.Str(BaseCi()!["url"]));
         Gh.Runs = [RunOf("ci"), RunOf("deploy", "cancelled")];
         Tick();
-        Assert.Equal("ok", Py.Str(BaseCi()!["state"]));
+        Assert.Equal("ok", JsonRead.Str(BaseCi()!["state"]));
     }
 
     [Fact]
@@ -149,11 +149,11 @@ public sealed class BaseBranchCiTests : BaseCase
     {
         Gh.Runs = [RunOf("ci")];
         Tick();
-        var checkedAt = Py.Str(BaseCi()!["checked_at"]);
+        var checkedAt = JsonRead.Str(BaseCi()!["checked_at"]);
         Gh.RunsDown = true;
         Tick();
-        Assert.Equal(checkedAt, Py.Str(BaseCi()!["checked_at"]));
-        Assert.Equal("ok", Py.Str(BaseCi()!["state"]));
+        Assert.Equal(checkedAt, JsonRead.Str(BaseCi()!["checked_at"]));
+        Assert.Equal("ok", JsonRead.Str(BaseCi()!["state"]));
     }
 
     [Fact]
@@ -204,7 +204,7 @@ public sealed class BaseBranchCiTests : BaseCase
     [Fact]
     public void ABranchWithTheSameLastPartIsNotTheBaseBranch()
     {
-        var branch = Py.Str(Store.Config()["base_branch"]);
+        var branch = JsonRead.Str(Store.Config()["base_branch"]);
         void Git(params string[] args) =>
             Assert.Equal(0, ProcessRunner.Run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", .. args], Store.Root, timeoutSeconds: 30).ExitCode);
         Git("init", "-q", "-b", "feature/" + branch);
@@ -227,7 +227,7 @@ public sealed class BaseBranchCiTests : BaseCase
         Assert.False(PanelState().ContainsKey("base_ci"));
         Gh.Runs = [RunOf("ci", "failure")];
         Tick();
-        Assert.Equal("fail", Py.Str(PanelState()["base_ci"]!["state"]));
+        Assert.Equal("fail", JsonRead.Str(PanelState()["base_ci"]!["state"]));
     }
 }
 
@@ -258,11 +258,11 @@ public sealed class RedBaseHoldsOnlyReviewsTests : BaseCase
         Tick();
         Assert.Equal("planning", State("a"));
         Assert.Equal("in_progress", State("p"));
-        var worker = Claude.Launched.First(x => Py.Str(x["agent"]) == "aiflow:worker");
-        Assert.Contains("The CI of the base branch master is red now", Py.Str(worker["prompt"])); // not to fix it
-        Assert.Contains(Url, Py.Str(worker["prompt"]));
-        var planner = Claude.Launched.First(x => Py.Str(x["name"]) == "planner: a");
-        Assert.DoesNotContain("is red now", Py.Str(planner["prompt"]));
+        var worker = Claude.Launched.First(x => JsonRead.Str(x["agent"]) == "aiflow:worker");
+        Assert.Contains("The CI of the base branch master is red now", JsonRead.Str(worker["prompt"])); // not to fix it
+        Assert.Contains(Url, JsonRead.Str(worker["prompt"]));
+        var planner = Claude.Launched.First(x => JsonRead.Str(x["name"]) == "planner: a");
+        Assert.DoesNotContain("is red now", JsonRead.Str(planner["prompt"]));
     }
 
     [Fact]
@@ -273,7 +273,7 @@ public sealed class RedBaseHoldsOnlyReviewsTests : BaseCase
         Tick();
         Assert.Equal("ready", State("a"));
         Assert.Empty(Spawned);
-        Assert.Equal("ревью начнётся, когда базовая ветка позеленеет", Py.Str(Row("a")["activity"]));
+        Assert.Equal("ревью начнётся, когда базовая ветка позеленеет", JsonRead.Str(Row("a")["activity"]));
         GreenTick();
         Assert.Equal("in_review", State("a"));
     }
@@ -289,9 +289,9 @@ public sealed class RedBaseHoldsOnlyReviewsTests : BaseCase
         var state = PanelState();
         Assert.Null(state["paused"]); // the icon, the status line and the chat say "pause" by it
         var hold = (JsonObject)state["review_hold"]!;
-        Assert.Equal(["integration_red"], ((JsonArray)hold["reasons"]!).Select(x => Py.Str(x)));
-        Assert.Equal(Url, Py.Str(hold["url"]));
-        Assert.Contains("почините ветку", Py.Str(hold["lifts"])); // aiflow does not fix it in these tests (base_fix: off)
+        Assert.Equal(["integration_red"], ((JsonArray)hold["reasons"]!).Select(x => JsonRead.Str(x)));
+        Assert.Equal(Url, JsonRead.Str(hold["url"]));
+        Assert.Contains("почините ветку", JsonRead.Str(hold["lifts"])); // aiflow does not fix it in these tests (base_fix: off)
         Assert.Null(PanelState([])["paused"]);
         GreenTick();
         Assert.Null(PanelState()["review_hold"]);
@@ -304,8 +304,8 @@ public sealed class RedBaseHoldsOnlyReviewsTests : BaseCase
         Store.Command(new JsonObject { ["cmd"] = "pause" });
         Tick();
         var state = PanelState();
-        Assert.Equal(["manual"], ((JsonArray)state["paused"]!["reasons"]!).Select(x => Py.Str(x)));
-        Assert.Equal(["integration_red"], ((JsonArray)state["review_hold"]!["reasons"]!).Select(x => Py.Str(x)));
+        Assert.Equal(["manual"], ((JsonArray)state["paused"]!["reasons"]!).Select(x => JsonRead.Str(x)));
+        Assert.Equal(["integration_red"], ((JsonArray)state["review_hold"]!["reasons"]!).Select(x => JsonRead.Str(x)));
     }
 
     [Fact]
@@ -333,7 +333,7 @@ public sealed class BaseFixTests : BaseCase
         Assert.Equal(["integration_red"], Pauses());
         Assert.Equal([7L], Gh.Reruns);
         Assert.Contains("base_fix", Kinds(events));
-        Assert.Equal(1, Py.Int(Fix()["reruns"]));
+        Assert.Equal(1, JsonRead.Int(Fix()["reruns"]));
         Assert.False(Fix().ContainsKey("task"));
         Tick(); // GitHub still shows the former, failed attempt: no rerun again and no task
         Assert.Equal([7L], Gh.Reruns);
@@ -367,22 +367,22 @@ public sealed class BaseFixTests : BaseCase
         Red(attempt: 2);
         var events = Tick();
         const string tid = "fix-base-abc1234";
-        Assert.Equal(tid, Py.Str(Fix()["task"]));
+        Assert.Equal(tid, JsonRead.Str(Fix()["task"]));
         var t = Task(tid);
-        Assert.True(Py.Truthy(t["base_fix"]) && Py.Truthy(t["direct"]));
-        Assert.Equal("complex", Py.Str(t["complexity"]));
+        Assert.True(JsonRead.Truthy(t["base_fix"]) && JsonRead.Truthy(t["direct"]));
+        Assert.Equal("complex", JsonRead.Str(t["complexity"]));
         foreach (var part in new[] { RunUrl, Sha, "FAIL Tests.Login_is_limited", "m1: UI kit, PR #11", "gh run view 7 --log-failed", "failed again" })
         {
-            Assert.Contains(part, Py.Str(t["text"]));
+            Assert.Contains(part, JsonRead.Str(t["text"]));
         }
 
         Assert.Contains(tid, Joined(events, "base_fix"));
 
         // the worker started at once, without a plan; a usual task goes too: the red branch holds only the review
         Assert.Equal(["integration_red"], Pauses());
-        Assert.Equal("in_progress", Py.Str(t["state"]));
-        var fixer = Claude.Launched.First(x => Py.Str(x["name"]) == $"worker: {tid}");
-        Assert.DoesNotContain("Another task corrects it", Py.Str(fixer["prompt"])); // this is that task
+        Assert.Equal("in_progress", JsonRead.Str(t["state"]));
+        var fixer = Claude.Launched.First(x => JsonRead.Str(x["name"]) == $"worker: {tid}");
+        Assert.DoesNotContain("Another task corrects it", JsonRead.Str(fixer["prompt"])); // this is that task
         Assert.Equal("planning", State("a"));
         Tick();
         Assert.Single(BaseFixTasks()); // one build, one task
@@ -404,7 +404,7 @@ public sealed class BaseFixTests : BaseCase
         Assert.Contains("home-server-2", Joined(events));
         Assert.Equal("planning", State("a")); // planning goes on
         var hold = ViewState.ReviewHoldState(Store.Queue(), [], new Dictionary<string, JsonObject>())!;
-        Assert.Equal("все раннеры CI офлайн", Py.Str(hold["title"]));
+        Assert.Equal("все раннеры CI офлайн", JsonRead.Str(hold["title"]));
         Assert.Contains("runners_offline", TaskStates.BlockingPauses((JsonObject)Store.Queue()["pauses"]!, new JsonObject { ["id"] = "a" }));
         Gh.RunnerState = (1, ["home-server-4"]);
         Tick();
@@ -475,7 +475,7 @@ public sealed class BaseFixTests : BaseCase
         Tick();
         Assert.Equal(["integration_red"], Pauses()); // under the limit: as before
         Assert.Equal([7L], Gh.Reruns);
-        Assert.Equal(1, Py.Int(CiInfraRecord.Read(Store.Root)["analysis"]?["n"]));
+        Assert.Equal(1, JsonRead.Int(CiInfraRecord.Read(Store.Root)["analysis"]?["n"]));
     }
 
     [Fact]
@@ -488,7 +488,7 @@ public sealed class BaseFixTests : BaseCase
         Assert.Empty(Pauses());
         Assert.Empty(Gh.Reruns);
         var told = Joined(events, "ci_no_runner");
-        Assert.Single(events, e => Py.Str(e["kind"]) == "ci_no_runner");
+        Assert.Single(events, e => JsonRead.Str(e["kind"]) == "ci_no_runner");
         Assert.Contains("analysis", told);
         Assert.Contains(RunUrl, told);
         Assert.DoesNotContain("base_red", Kinds(events));
@@ -547,7 +547,7 @@ public sealed class BaseFixTests : BaseCase
         Tick();
         Red(attempt: 2);
         Tick();
-        var tid = Py.Str(Fix()["task"]);
+        var tid = JsonRead.Str(Fix()["task"]);
         Patch(tid, new JsonObject { ["state"] = "cancelled" }); // the user cancelled it: a runner failed, not the code
         ToQueue(q => q["base_fix"]!["rerun_at"] = Ago(Dispatcher.BaseInfraRerunWait + 1));
         Gh.Infra = "задания analysis упали без единого упавшего шага";
@@ -587,7 +587,7 @@ public sealed class BaseFixTests : BaseCase
         Assert.Contains("GitHub", Joined(events, "paused"));
         Assert.DoesNotContain("спрошу", Joined(events, "paused"), StringComparison.Ordinal);
         Assert.Contains("30", Joined(events, "base_fix"));
-        Assert.Equal(RunUrl, Py.Str(((JsonObject)Store.Queue()["pauses"]!["integration_red"]!)["note"]));
+        Assert.Equal(RunUrl, JsonRead.Str(((JsonObject)Store.Queue()["pauses"]!["integration_red"]!)["note"]));
 
         for (var n = 2; n <= 6; n++)
         {
@@ -599,9 +599,9 @@ public sealed class BaseFixTests : BaseCase
             Assert.Equal(n, Gh.Reruns.Count);
         }
 
-        Assert.Equal(6, Py.Int(Fix()["infra_reruns"]));
+        Assert.Equal(6, JsonRead.Int(Fix()["infra_reruns"]));
         Assert.Empty(TaskIds());
-        Assert.Equal(CiInfraRecord.Limit, Py.Int(CiInfraRecord.Read(Store.Root)["install-linux"]?["n"])); // not bumped
+        Assert.Equal(CiInfraRecord.Limit, JsonRead.Int(CiInfraRecord.Read(Store.Root)["install-linux"]?["n"])); // not bumped
         Assert.Equal(["integration_red"], Pauses());
 
         Gh.PushRun = new JsonObject { ["status"] = "completed", ["conclusion"] = "success", ["headSha"] = Sha, ["attempt"] = 7 };
@@ -623,7 +623,7 @@ public sealed class BaseFixTests : BaseCase
         });
         Network();
         Tick(); // the same attempt: only the missing infra_kind makes it read again
-        Assert.Equal("network", Py.Str(Fix()["infra_kind"]));
+        Assert.Equal("network", JsonRead.Str(Fix()["infra_kind"]));
         Assert.Empty(TaskIds());
         Assert.Equal(2, Gh.Reruns.Count);
     }
@@ -650,7 +650,7 @@ public sealed class BaseFixTests : BaseCase
         Tick();
         Red(attempt: 2);
         var events = Tick();
-        Assert.Equal("fix-ci", Py.Str(Fix()["task"]));
+        Assert.Equal("fix-ci", JsonRead.Str(Fix()["task"]));
         Assert.Null(Store.Task("fix-base-abc1234"));
         Assert.Contains("fix-ci", Joined(events, "base_fix"));
         Tick();
@@ -664,8 +664,8 @@ public sealed class BaseFixTests : BaseCase
         Red();
         Tick();
         Assert.Empty(Gh.Reruns);
-        Assert.Equal("fix-base-abc1234", Py.Str(Fix()["task"]));
-        Assert.DoesNotContain("failed again", Py.Str(Task("fix-base-abc1234")["text"]));
+        Assert.Equal("fix-base-abc1234", JsonRead.Str(Fix()["task"]));
+        Assert.DoesNotContain("failed again", JsonRead.Str(Task("fix-base-abc1234")["text"]));
     }
 
     [Fact]
@@ -674,7 +674,7 @@ public sealed class BaseFixTests : BaseCase
         Gh.RerunOk = false;
         Red();
         Tick();
-        Assert.Equal("fix-base-abc1234", Py.Str(Fix()["task"]));
+        Assert.Equal("fix-base-abc1234", JsonRead.Str(Fix()["task"]));
     }
 
     [Fact]
@@ -685,7 +685,7 @@ public sealed class BaseFixTests : BaseCase
         ToQueue(q => q["base_fix"]!["rerun_at"] = Ago(Dispatcher.BaseRerunWait + 1));
         Tick();
         Assert.Equal([7L], Gh.Reruns);
-        Assert.Equal("fix-base-abc1234", Py.Str(Fix()["task"]));
+        Assert.Equal("fix-base-abc1234", JsonRead.Str(Fix()["task"]));
     }
 
     [Fact]
@@ -700,7 +700,7 @@ public sealed class BaseFixTests : BaseCase
         Gh.PushRun = next;
         Tick();
         Assert.Equal([7L, 8L], Gh.Reruns);
-        Assert.Equal("fff0000aaa", Py.Str(Fix()["sha"]));
+        Assert.Equal("fff0000aaa", JsonRead.Str(Fix()["sha"]));
     }
 
     [Fact]
@@ -748,23 +748,23 @@ public sealed class BaseFixTests : BaseCase
     [Fact]
     public void PanelSaysWhatAiflowDoes()
     {
-        string Note() => Py.Str(Hold()!["lifts"]);
+        string Note() => JsonRead.Str(Hold()!["lifts"]);
 
         Red();
         var events = Tick();
         Assert.Contains("перезапустил упавшие задания", Note());
         Assert.Contains("упал тест Tests.Login_is_limited", Note()); // what failed, not only "the branch is red"
-        Assert.True(Py.Truthy(Hold()!["rerun"]));
+        Assert.True(JsonRead.Truthy(Hold()!["rerun"]));
         Assert.Contains("упал тест Tests.Login_is_limited", Joined(events, "base_fix"));
         Red(attempt: 2);
         Tick();
         Assert.Contains("чинит задача fix-base-abc1234", Note());
-        Assert.False(Py.Truthy(Hold()!["rerun"])); // the rerun is over: the branch is red
+        Assert.False(JsonRead.Truthy(Hold()!["rerun"])); // the rerun is over: the branch is red
         Patch("fix-base-abc1234", new JsonObject { ["state"] = "needs_human" });
         Assert.Contains("ей нужны вы", Note());
         Patch("fix-base-abc1234", new JsonObject { ["state"] = "cancelled" });
         Assert.Contains("решите: поставить задачу на починку или продолжить ревью и мерж", Note()); // the user chooses
-        Assert.True(Py.Truthy(Hold()!["can_fix"]));
+        Assert.True(JsonRead.Truthy(Hold()!["can_fix"]));
     }
 
     [Fact]
@@ -798,7 +798,7 @@ public sealed class RedBaseAsksTheUserTests : BaseCase
     [Fact]
     public void DefaultIsToAsk()
     {
-        Assert.Equal("ask", Py.Str(Settings.DefaultConfig()["base_fix"]));
+        Assert.Equal("ask", JsonRead.Str(Settings.DefaultConfig()["base_fix"]));
         Assert.Equal(["ask", "auto", "off", "off", "off", "ask"],
             new JsonNode?[] { "ask", "auto", "off", "", null, "yes" }.Select(v => TaskStates.BaseFixMode(new JsonObject { ["base_fix"] = v })));
     }
@@ -806,7 +806,7 @@ public sealed class RedBaseAsksTheUserTests : BaseCase
     [Fact]
     public void FormerDefaultIsToldOnce()
     {
-        Assert.Contains("ask", Py.Str(Settings.StaleSettings(new JsonObject { ["base_fix"] = "auto" })["base_fix"]));
+        Assert.Contains("ask", JsonRead.Str(Settings.StaleSettings(new JsonObject { ["base_fix"] = "auto" })["base_fix"]));
         Assert.False(Settings.StaleSettings(new JsonObject { ["base_fix"] = "ask" }).ContainsKey("base_fix"));
     }
 
@@ -827,7 +827,7 @@ public sealed class RedBaseAsksTheUserTests : BaseCase
         Assert.Contains("GitHub", Joined(events, "paused"));
         Assert.DoesNotContain("спрошу", Joined(events, "paused"), StringComparison.Ordinal);
         Assert.False(Fix().ContainsKey("asked"));
-        Assert.False(Py.Truthy(Hold()!["ask"]));
+        Assert.False(JsonRead.Truthy(Hold()!["ask"]));
     }
 
     [Fact]
@@ -837,7 +837,7 @@ public sealed class RedBaseAsksTheUserTests : BaseCase
         var events = Tick();
         Assert.Equal([7L], Gh.Reruns);
         Assert.Contains("спрошу вас", Joined(events));
-        Assert.False(Py.Truthy(Hold()!["ask"]));
+        Assert.False(JsonRead.Truthy(Hold()!["ask"]));
         Red(attempt: 2);
         events = Tick();
         Assert.Empty(TaskIds()); // no task: the user decides
@@ -848,9 +848,9 @@ public sealed class RedBaseAsksTheUserTests : BaseCase
         }
 
         var hold = Hold()!;
-        Assert.True(Py.Truthy(hold["ask"]) && Py.Truthy(hold["can_fix"]));
-        Assert.False(Py.Truthy(hold["rerun"]));
-        Assert.Contains("решите", Py.Str(hold["lifts"]));
+        Assert.True(JsonRead.Truthy(hold["ask"]) && JsonRead.Truthy(hold["can_fix"]));
+        Assert.False(JsonRead.Truthy(hold["rerun"]));
+        Assert.Contains("решите", JsonRead.Str(hold["lifts"]));
         Assert.DoesNotContain("base_red", Kinds(Tick())); // the question is asked once
     }
 
@@ -861,12 +861,12 @@ public sealed class RedBaseAsksTheUserTests : BaseCase
         Store.Command(new JsonObject { ["cmd"] = "fix_base" });
         Tick();
         const string tid = "fix-base-abc1234";
-        Assert.Equal(tid, Py.Str(Fix()["task"]));
+        Assert.Equal(tid, JsonRead.Str(Fix()["task"]));
         Assert.False(Fix().ContainsKey("wanted"));
-        Assert.True(Py.Truthy(Task(tid)["base_fix"]));
+        Assert.True(JsonRead.Truthy(Task(tid)["base_fix"]));
         var hold = Hold()!;
-        Assert.False(Py.Truthy(hold["ask"]) || Py.Truthy(hold["can_fix"]));
-        Assert.Contains(tid, Py.Str(hold["lifts"]));
+        Assert.False(JsonRead.Truthy(hold["ask"]) || JsonRead.Truthy(hold["can_fix"]));
+        Assert.Contains(tid, JsonRead.Str(hold["lifts"]));
     }
 
     [Fact]
@@ -940,11 +940,11 @@ public sealed class RedBaseAsksTheUserTests : BaseCase
         Patch(tid, new JsonObject { ["state"] = "cancelled" });
         Tick();
         var hold = Hold()!;
-        Assert.True(Py.Truthy(hold["can_fix"]));
-        Assert.Contains("решите", Py.Str(hold["lifts"]));
+        Assert.True(JsonRead.Truthy(hold["can_fix"]));
+        Assert.Contains("решите", JsonRead.Str(hold["lifts"]));
         Store.Command(new JsonObject { ["cmd"] = "fix_base" });
         Tick();
-        Assert.Equal(tid + "-2", Py.Str(Fix()["task"])); // a new task, not the cancelled one
+        Assert.Equal(tid + "-2", JsonRead.Str(Fix()["task"])); // a new task, not the cancelled one
         Assert.Equal("in_progress", State(tid + "-2"));
     }
 
@@ -977,10 +977,10 @@ public sealed class RedBaseAsksTheUserTests : BaseCase
         Red();
         Tick();
         Assert.Empty(Gh.Reruns);
-        Assert.True(Py.Truthy(Hold()!["can_fix"]));
+        Assert.True(JsonRead.Truthy(Hold()!["can_fix"]));
         Store.Command(new JsonObject { ["cmd"] = "fix_base" });
         Tick(); // the command wrote the wish; the check of the same pass reads the build
-        Assert.Equal("fix-base-abc1234", Py.AsString(Fix()["task"]));
+        Assert.Equal("fix-base-abc1234", JsonRead.AsString(Fix()["task"]));
     }
 }
 
@@ -1010,7 +1010,7 @@ public sealed class EnglishBaseFixTests : BaseCase
         var task = Assert.Single(Texts(events, "base_fix"));
         Assert.Equal("fix-base-abc1234: branch master is red after the build rerun too — added a task to "
             + "fix it. Build: https://example.test/runs/7", task);
-        Assert.Equal("Fix master: CI red on abc1234", Py.Str(Task("fix-base-abc1234")["title"]));
+        Assert.Equal("Fix master: CI red on abc1234", JsonRead.Str(Task("fix-base-abc1234")["title"]));
         Gh.PushRun = new JsonObject { ["status"] = "completed", ["conclusion"] = "success", ["headSha"] = Sha, ["attempt"] = 3 };
         events = Tick();
         Assert.Equal(["the branch master is green again: review and merge continue"], Texts(events, "unpaused"));

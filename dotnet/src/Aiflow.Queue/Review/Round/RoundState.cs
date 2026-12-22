@@ -56,10 +56,10 @@ internal sealed class RoundState(RoundSetup setup, string login, JsonObject view
 
     /// <summary>Older comments of people are the discussion of the plan.</summary>
     public string? CommentsFloor { get; } =
-        Py.Truthy(setup.Task?["comments_floor"]) ? Py.Str(setup.Task!["comments_floor"]) : null;
+        JsonRead.Truthy(setup.Task?["comments_floor"]) ? JsonRead.Str(setup.Task!["comments_floor"]) : null;
 
     /// <summary>The commit of the round.</summary>
-    public string? Head { get; private set; } = Py.AsString(view["headRefOid"]);
+    public string? Head { get; private set; } = JsonRead.AsString(view["headRefOid"]);
 
     /// <summary>The round limit; a merge of the base branch raises it.</summary>
     public long MaxRounds { get; set; } = setup.MaxRounds;

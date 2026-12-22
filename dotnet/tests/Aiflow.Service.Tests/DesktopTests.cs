@@ -159,7 +159,7 @@ public sealed class DesktopTests : ServiceCase
     [Fact]
     public void Heal_brings_back_an_autostart_the_user_turned_on()
     {
-        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["autostart"] = true });
+        AiflowJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["autostart"] = true });
 
         Assert.Equal("автозапуск восстановлен, не было: autostart", Autostart.Heal(Places()));
         Assert.True(Autostart.Enabled(Places()));
@@ -170,7 +170,7 @@ public sealed class DesktopTests : ServiceCase
     public void Heal_leaves_an_autostart_that_was_never_chosen()
     {
         Assert.Equal(string.Empty, Autostart.Heal(Places()));
-        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["autostart"] = "yes" });
+        AiflowJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["autostart"] = "yes" });
         Assert.Equal(string.Empty, Autostart.Heal(Places()));
         Assert.False(Autostart.Enabled(Places()));
     }
@@ -384,8 +384,8 @@ public sealed class DesktopTests : ServiceCase
         var wrapper = Path.Combine(_user, ".local", "bin", "aiflow");
         Directory.CreateDirectory(Path.GetDirectoryName(wrapper)!);
         File.WriteAllText(wrapper, "#!/bin/sh\n# aiflow app: aiflow from the newest installed plugin version\nexec /old/aiflow cli \"$@\"\n");
-        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["lang"] = "ru" });
-        PyJson.Write(Path.Combine(Home, "projects.json"), new JsonObject { ["projects"] = new JsonArray() });
+        AiflowJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["lang"] = "ru" });
+        AiflowJson.Write(Path.Combine(Home, "projects.json"), new JsonObject { ["projects"] = new JsonArray() });
         Directory.CreateDirectory(Path.Combine(Home, "node"));
         File.WriteAllText(Path.Combine(Home, "node", "key"), "secret");
 
@@ -438,7 +438,7 @@ public sealed class DesktopTests : ServiceCase
         var places = Places("windows");
         var folder = Path.GetDirectoryName(Exe)!;
         var calls = new List<string>();
-        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["lang"] = "ru" });
+        AiflowJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["lang"] = "ru" });
         try
         {
             var done = InstallHooks.Install(places, Exe, () => calls.Add("start"));
@@ -893,7 +893,7 @@ public sealed class DesktopTests : ServiceCase
         return (key?.GetValue("DisplayName") as string, key?.GetValue("IconUri") as string);
     }
 
-    private JsonObject Config() => (JsonObject)PyJson.Read(Path.Combine(Home, "config.json"))!;
+    private JsonObject Config() => (JsonObject)AiflowJson.Read(Path.Combine(Home, "config.json"))!;
 
     private void DropTestKey()
     {

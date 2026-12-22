@@ -68,7 +68,7 @@ public static class RootlessCommands
             ev["fallback"] = false;
         }
 
-        foreach (var key in ev.Where(p => p.Value is null || Py.AsString(p.Value) == string.Empty).Select(p => p.Key).ToList())
+        foreach (var key in ev.Where(p => p.Value is null || JsonRead.AsString(p.Value) == string.Empty).Select(p => p.Key).ToList())
         {
             ev.Remove(key);
         }
@@ -77,9 +77,9 @@ public static class RootlessCommands
         if (res is null)
         {
             res = Events.Submit(c.Seams.Service.Projects(), ev, ServiceClient.Home(), clock: c.Seams.Time);
-            if (Py.Truthy(res["ok"]) && Py.Truthy(res["project"]))
+            if (JsonRead.Truthy(res["ok"]) && JsonRead.Truthy(res["project"]))
             {
-                var project = c.In(Py.Str(res["project"]));
+                var project = c.In(JsonRead.Str(res["project"]));
                 var store = project.Store(project.Root);
                 if (!CliContext.MonitorRuns(store))
                 {
@@ -88,14 +88,14 @@ public static class RootlessCommands
             }
         }
 
-        if (!Py.Truthy(res["ok"]))
+        if (!JsonRead.Truthy(res["ok"]))
         {
-            throw new AiflowError(L("событие не доставлено: ", "the event is not delivered: ") + Py.Str(res["error"]));
+            throw new AiflowError(L("событие не доставлено: ", "the event is not delivered: ") + JsonRead.Str(res["error"]));
         }
 
-        c.Print(Py.Truthy(res["duplicate"])
+        c.Print(JsonRead.Truthy(res["duplicate"])
             ? L("это событие уже доставлено", "this event is already delivered")
-            : $"{CliContext.Name(Py.Str(res["project"]))}/{Py.Str(res["task"])}: " + L("событие принято", "the event is accepted"));
+            : $"{CliContext.Name(JsonRead.Str(res["project"]))}/{JsonRead.Str(res["task"])}: " + L("событие принято", "the event is accepted"));
         return 0;
     }
 
@@ -115,10 +115,10 @@ public static class RootlessCommands
 
         var tasks = store.Tasks();
         var q = store.Queue();
-        var states = tasks.Select(t => Py.Str(t["state"])).ToList();
+        var states = tasks.Select(t => JsonRead.Str(t["state"])).ToList();
         var working = states.Count(s => s is "planning" or "plan_check" or "in_progress" or "in_review");
-        var waiting = tasks.Count(t => Py.Str(t["state"]) == "needs_human"
-            || (Py.Str(t["state"]) == "plan_review" && !TaskApproval.Of(t).Plan));
+        var waiting = tasks.Count(t => JsonRead.Str(t["state"]) == "needs_human"
+            || (JsonRead.Str(t["state"]) == "plan_review" && !TaskApproval.Of(t).Plan));
         var queued = states.Count(s => s is "new" or "approved" or "ready");
         var parts = new List<string>();
         if (working > 0)
@@ -136,7 +136,7 @@ public static class RootlessCommands
             parts.Add(L($"{waiting} ждут вас", $"{waiting} wait for you"));
         }
 
-        if (Py.Truthy(q["paused"]))
+        if (JsonRead.Truthy(q["paused"]))
         {
             parts.Add(L("пауза", "paused"));
         }

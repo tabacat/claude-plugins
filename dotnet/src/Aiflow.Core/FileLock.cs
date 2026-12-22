@@ -64,7 +64,7 @@ public sealed class FileLock(string path, double staleMinutes = 10, TimeProvider
                 using (var stream = new FileStream(Path, FileMode.CreateNew, FileAccess.Write,
                     FileShare.ReadWrite | FileShare.Delete))
                 {
-                    stream.Write(Encoding.ASCII.GetBytes(PyJson.Dumps(Body(extra, key))));
+                    stream.Write(Encoding.ASCII.GetBytes(AiflowJson.Dumps(Body(extra, key))));
                 }
 
                 _key = key;
@@ -121,7 +121,7 @@ public sealed class FileLock(string path, double staleMinutes = 10, TimeProvider
     /// </summary>
     public void Release()
     {
-        if (Held && ReadFile().Body?["key"] is { } key && Py.AsString(key) != _key)
+        if (Held && ReadFile().Body?["key"] is { } key && JsonRead.AsString(key) != _key)
         {
             Held = false;
             return;
@@ -146,12 +146,12 @@ public sealed class FileLock(string path, double staleMinutes = 10, TimeProvider
     }
 
     /// <summary><c>owner</c>: the pid of the live owner, or 0.</summary>
-    public long Owner() => ProcessInfo.OwnerAlive(PyJson.Read(Path) as JsonObject ?? []);
+    public long Owner() => ProcessInfo.OwnerAlive(AiflowJson.Read(Path) as JsonObject ?? []);
 
     /// <summary><c>data</c>: the body of the lock file, if its owner is alive.</summary>
     public JsonObject? Data()
     {
-        var info = PyJson.Read(Path) as JsonObject ?? [];
+        var info = AiflowJson.Read(Path) as JsonObject ?? [];
         return ProcessInfo.OwnerAlive(info) != 0 ? info : null;
     }
 
@@ -215,7 +215,7 @@ public sealed class FileLock(string path, double staleMinutes = 10, TimeProvider
         {
             try
             {
-                return PyJson.TryParse(Encoding.UTF8.GetString(PyJson.ReadShared(Path)), out var node)
+                return AiflowJson.TryParse(Encoding.UTF8.GetString(AiflowJson.ReadShared(Path)), out var node)
                     && node is JsonObject { Count: > 0 } body
                     ? (Found.Body, body)
                     : (Found.Empty, null);

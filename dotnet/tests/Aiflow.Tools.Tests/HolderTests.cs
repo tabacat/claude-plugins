@@ -95,7 +95,7 @@ public sealed class HolderTests : IDisposable
             Row(10, 2, "ask", new JsonObject { ["id"] = "per_1", ["ask_kind"] = "permission", ["text"] = "Run rm?", ["options"] = new JsonArray("once", "reject") }),
             Row(11, 2, "usage", new JsonObject { ["id"] = "s2", ["input"] = 99, ["output"] = 0, ["reasoning"] = 0, ["cache_read"] = 0, ["cache_write"] = 0 }),
         };
-        File.WriteAllText(HostedSessions.EventLog(sid), string.Concat(rows.Select(r => PyJson.Line(r) + "\n")));
+        File.WriteAllText(HostedSessions.EventLog(sid), string.Concat(rows.Select(r => AiflowJson.Line(r) + "\n")));
 
         var shown = HostedSessions.Shown(sid);
         Assert.Single(HostedSessions.Lines(sid), l => l.Show?.Contains("$ ls", StringComparison.Ordinal) == true); // replaced by id
@@ -111,9 +111,9 @@ public sealed class HolderTests : IDisposable
         Assert.Equal(10L, totals.LastInput);
 
         var talk = HostedSessions.Conversation(sid);
-        Assert.Contains(talk, m => Py.AsString(m["who"]) == "user" && Py.AsString(m["text"]) == "go");
-        Assert.Contains(talk, m => Py.AsString(m["who"]) == "assistant" && Py.AsString(m["text"]) == "first answer");
-        Assert.All(talk.Where(m => Py.AsString(m["who"]) == "user"), m => Assert.Equal("2026-12-01T10:00:00Z", Py.AsString(m["at"])));
+        Assert.Contains(talk, m => JsonRead.AsString(m["who"]) == "user" && JsonRead.AsString(m["text"]) == "go");
+        Assert.Contains(talk, m => JsonRead.AsString(m["who"]) == "assistant" && JsonRead.AsString(m["text"]) == "first answer");
+        Assert.All(talk.Where(m => JsonRead.AsString(m["who"]) == "user"), m => Assert.Equal("2026-12-01T10:00:00Z", JsonRead.AsString(m["at"])));
     }
 
     [Fact]
@@ -141,7 +141,7 @@ public sealed class HolderTests : IDisposable
                 },
             },
         ];
-        File.WriteAllText(HostedSessions.EventLog(sid), string.Concat(rows.Select(r => PyJson.Line(r) + "\n")));
+        File.WriteAllText(HostedSessions.EventLog(sid), string.Concat(rows.Select(r => AiflowJson.Line(r) + "\n")));
 
         Assert.False(HolderEvents.IsFormat(HostedSessions.Read(sid)));
         Assert.Contains(HostedSessions.Lines(sid), l => l.Talk == "old answer");
@@ -151,7 +151,7 @@ public sealed class HolderTests : IDisposable
         var totals = HostedSessions.Totals(sid)!;
         Assert.Equal(500L, N(totals.Models["m"]!["input"]));
         Assert.Equal(710L, totals.LastInput);
-        Assert.Contains(HostedSessions.Conversation(sid), m => Py.AsString(m["who"]) == "assistant" && Py.AsString(m["text"]) == "old answer");
+        Assert.Contains(HostedSessions.Conversation(sid), m => JsonRead.AsString(m["who"]) == "assistant" && JsonRead.AsString(m["text"]) == "old answer");
     }
 
     private FakeAgentCli Fake(string version = "1.19.5")
@@ -193,30 +193,30 @@ public sealed class HolderTests : IDisposable
             var launch = ((HolderCli)fake.Cli).ReviewerLaunch(Spec(sid, folder))!;
 
             Assert.Equal(("aiflow-reviewer", "m/x", "high", (long)major),
-                (Py.Str(launch["agent"]), Py.Str(launch["model"]), Py.Str(launch["variant"]), Py.Int(launch["major"])!.Value));
-            Assert.Equal(string.Empty, Py.Str(launch["env"]!["GH_TOKEN"]));
+                (JsonRead.Str(launch["agent"]), JsonRead.Str(launch["model"]), JsonRead.Str(launch["variant"]), JsonRead.Int(launch["major"])!.Value));
+            Assert.Equal(string.Empty, JsonRead.Str(launch["env"]!["GH_TOKEN"]));
             // the config of the working copy is not loaded: each major version has its own name for it
             Assert.Equal(("1", "1"),
-                (Py.Str(launch["env"]!["OPENCODE_DISABLE_PROJECT_CONFIG"]), Py.Str(launch["env"]!["OPENCODE_CONFIG_PROJECT_DISABLE"])));
+                (JsonRead.Str(launch["env"]!["OPENCODE_DISABLE_PROJECT_CONFIG"]), JsonRead.Str(launch["env"]!["OPENCODE_CONFIG_PROJECT_DISABLE"])));
             var job = HostedSessions.JobDir(sid, fake.Seams.Home);
-            var path = Py.Str(launch["env"]![OpencodeCli.ConfigVariable]);
+            var path = JsonRead.Str(launch["env"]![OpencodeCli.ConfigVariable]);
             Assert.Equal(Path.Combine(job, "opencode.json"), path);
             Assert.Equal("Only read.\n", File.ReadAllText(Path.Combine(job, "aiflow-reviewer.md")));
-            var config = (JsonObject)PyJson.Read(path)!;
+            var config = (JsonObject)AiflowJson.Read(path)!;
             var slashed = folder.Replace('\\', '/');
             if (major == 1)
             {
                 var permission = config["agent"]!["aiflow-reviewer"]!["permission"]!;
                 Assert.Equal(("deny", "deny", "allow"),
-                    (Py.Str(permission["edit"]), Py.Str(permission["task"]), Py.Str(permission["external_directory"]![slashed + "/**"])));
-                OnlyReads([.. ((JsonObject)permission["bash"]!).Select(x => (x.Key, Py.Str(x.Value)))]);
+                    (JsonRead.Str(permission["edit"]), JsonRead.Str(permission["task"]), JsonRead.Str(permission["external_directory"]![slashed + "/**"])));
+                OnlyReads([.. ((JsonObject)permission["bash"]!).Select(x => (x.Key, JsonRead.Str(x.Value)))]);
                 return;
             }
 
             var agent = config["agents"]!["aiflow-reviewer"]!;
-            Assert.Equal("Only read.\n", Py.Str(agent["system"]));
+            Assert.Equal("Only read.\n", JsonRead.Str(agent["system"]));
             var rules = agent["permissions"]!.AsArray()
-                .Select(x => (Action: Py.Str(x!["action"]), Resource: Py.Str(x["resource"]), Effect: Py.Str(x["effect"]))).ToList();
+                .Select(x => (Action: JsonRead.Str(x!["action"]), Resource: JsonRead.Str(x["resource"]), Effect: JsonRead.Str(x["effect"]))).ToList();
             Assert.Contains(("edit", "*", "deny"), rules);
             Assert.Contains(("subagent", "*", "deny"), rules);
             OnlyReads([.. rules.Where(x => x.Action == "shell").Select(x => (x.Resource, x.Effect))]);
@@ -285,8 +285,8 @@ public sealed class HolderTests : IDisposable
 
             var launch = ((HolderCli)fake.Cli).ReviewerLaunch(spec)!;
 
-            var config = (JsonObject)PyJson.Read(Py.Str(launch["env"]![OpencodeCli.ConfigVariable]))!;
-            Assert.Equal("Acme", Py.Str(config["provider"]!["acme"]!["name"]));
+            var config = (JsonObject)AiflowJson.Read(JsonRead.Str(launch["env"]![OpencodeCli.ConfigVariable]))!;
+            Assert.Equal("Acme", JsonRead.Str(config["provider"]!["acme"]!["name"]));
             Assert.NotNull(config["agent"]!["aiflow-reviewer"]);
         }
         finally
@@ -313,8 +313,8 @@ public sealed class HolderTests : IDisposable
             foreach (var launch in fake.Turns.Select(t => t["launch"]!))
             {
                 Assert.Equal(("aiflow-reviewer", "m/x", config),
-                    (Py.Str(launch["agent"]), Py.Str(launch["model"]), Py.Str(launch["env"]![OpencodeCli.ConfigVariable])));
-                Assert.Equal(HolderCli.DefaultIdleMinutes, Py.Int(launch["idle_minutes"]));
+                    (JsonRead.Str(launch["agent"]), JsonRead.Str(launch["model"]), JsonRead.Str(launch["env"]![OpencodeCli.ConfigVariable])));
+                Assert.Equal(HolderCli.DefaultIdleMinutes, JsonRead.Int(launch["idle_minutes"]));
             }
 
             Assert.Equal(written, File.ReadAllText(config)); // never the config of a normal session, which may write
@@ -338,7 +338,7 @@ public sealed class HolderTests : IDisposable
             Assert.True(cli.Live(HostedSessions.Read(sid, fake.Seams.Home)!));
 
             Assert.Equal((true, null), cli.Close(sid));
-            Assert.Equal("close", Py.Str(Assert.Single(fake.Channel)["cmd"]));
+            Assert.Equal("close", JsonRead.Str(Assert.Single(fake.Channel)["cmd"]));
             Assert.False(cli.Live(HostedSessions.Read(sid, fake.Seams.Home)!));
 
             Assert.Equal((true, null), cli.Close(sid)); // already closed: nothing to send

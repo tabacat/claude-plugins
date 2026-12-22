@@ -13,13 +13,13 @@ public partial class Dispatcher
     /// </summary>
     internal bool DropFiles(JsonObject t)
     {
-        if (!TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty) || Py.Truthy(t["files_dropped"]))
+        if (!TaskStates.Terminal.Contains(JsonRead.AsString(t["state"]) ?? string.Empty) || JsonRead.Truthy(t["files_dropped"]))
         {
             return false;
         }
 
-        var days = Py.Float(Py.Or(Cfg["files_keep_days"], JsonValue.Create(0))) ?? 0;
-        var id = Py.Str(t["id"]);
+        var days = JsonRead.Float(JsonRead.Or(Cfg["files_keep_days"], JsonValue.Create(0))) ?? 0;
+        var id = JsonRead.Str(t["id"]);
         var folder = Path.Combine(Store.Runs, id, "files");
         if (!Directory.Exists(folder))
         {
@@ -57,11 +57,11 @@ public partial class Dispatcher
     /// </summary>
     internal string AfterMergeOutput(JsonObject t, JsonObject am, string? command = null)
     {
-        var rows = (Py.Or(am["scripts"], null) as JsonArray ?? [])
+        var rows = (JsonRead.Or(am["scripts"], null) as JsonArray ?? [])
             .Select((s, k) => (K: k, S: s as JsonObject))
-            .Where(x => x.S is not null && Py.AsString(x.S["status"]) == "fail")
+            .Where(x => x.S is not null && JsonRead.AsString(x.S["status"]) == "fail")
             .ToList();
-        int? i = rows.Where(x => !string.IsNullOrEmpty(command) && Py.AsString(x.S!["cmd"]) == command)
+        int? i = rows.Where(x => !string.IsNullOrEmpty(command) && JsonRead.AsString(x.S!["cmd"]) == command)
             .Select(x => (int?)x.K)
             .FirstOrDefault() ?? (rows.Count > 0 ? rows[0].K : null);
         var rel = Path.GetRelativePath(Store.Root, Store.Runs);
@@ -69,7 +69,7 @@ public partial class Dispatcher
             || Path.IsPathRooted(rel)
             ? ".aiflow"
             : rel.Replace('\\', '/');
-        var id = Py.Str(t["id"]);
+        var id = JsonRead.Str(t["id"]);
         return i is { } n ? $"{@base}/{id}/after_merge/{n}.log" : $"{@base}/{id}/after_merge.log";
     }
 
@@ -80,14 +80,14 @@ public partial class Dispatcher
     /// </summary>
     internal bool RunAfterMerge(JsonObject t)
     {
-        if (Py.Or(t["after_merge"], null) is not JsonObject am || Py.Truthy(am["status"]))
+        if (JsonRead.Or(t["after_merge"], null) is not JsonObject am || JsonRead.Truthy(am["status"]))
         {
             return false;
         }
 
-        var id = Py.Str(t["id"]);
+        var id = JsonRead.Str(t["id"]);
         // each run (the first, a rerun) has its own key: a failure is told once
-        var key = $"after_merge:{(Py.Truthy(am["wanted"]) ? Py.Str(am["wanted"]) : string.Empty)}";
+        var key = $"after_merge:{(JsonRead.Truthy(am["wanted"]) ? JsonRead.Str(am["wanted"]) : string.Empty)}";
         if (!am.ContainsKey("at"))
         {
             if (AfterMerging)
@@ -110,30 +110,30 @@ public partial class Dispatcher
             return true;
         }
 
-        var res = PyJson.Read(Path.Combine(Store.Runs, id, "after_merge.json")) as JsonObject ?? [];
-        var mine = Py.Truthy(res["at"]) && !Time.After(Py.AsString(am["at"]), Py.AsString(res["at"]));
-        if (mine && !Py.Truthy(res["status"]) && Py.Truthy(res["scripts"]) && !JsonNode.DeepEquals(res["scripts"], am["scripts"]))
+        var res = AiflowJson.Read(Path.Combine(Store.Runs, id, "after_merge.json")) as JsonObject ?? [];
+        var mine = JsonRead.Truthy(res["at"]) && !Time.After(JsonRead.AsString(am["at"]), JsonRead.AsString(res["at"]));
+        if (mine && !JsonRead.Truthy(res["status"]) && JsonRead.Truthy(res["scripts"]) && !JsonNode.DeepEquals(res["scripts"], am["scripts"]))
         {
             am["scripts"] = res["scripts"]!.DeepClone(); // a partial result: the scripts run one by one
             return true;
         }
 
-        if (Py.Truthy(res["status"]) && mine)
+        if (JsonRead.Truthy(res["status"]) && mine)
         {
-            if (Py.Truthy(res["scripts"]))
+            if (JsonRead.Truthy(res["scripts"]))
             {
                 am["scripts"] = res["scripts"]!.DeepClone();
             }
 
-            var status = Py.Str(res["status"]);
+            var status = JsonRead.Str(res["status"]);
             am["status"] = status;
             am["done_at"] = res["at"]?.DeepClone();
             AfterMerging = false;
             if (status != "done")
             {
-                var out_ = AfterMergeOutput(t, am, Py.AsString(res["command"]));
-                var command = Py.Truthy(res["command"]) ? Py.Str(res["command"]) : "?";
-                var code = Py.Str(res["code"]);
+                var out_ = AfterMergeOutput(t, am, JsonRead.AsString(res["command"]));
+                var command = JsonRead.Truthy(res["command"]) ? JsonRead.Str(res["command"]) : "?";
+                var code = JsonRead.Str(res["code"]);
                 Emit(t, "after_merge_failed", Lang.L(
                     $"{id}: команда после мержа «{command}» не удалась (код {code}); вывод — {out_}, кнопка «Вывод» в панели",
                     $"{id}: the after-merge command `{command}` failed (exit code {code}); output: {out_}, the \"Output\" button in the panel"),
@@ -146,9 +146,9 @@ public partial class Dispatcher
         if (ProcessInfo.OwnerAlive(am) == 0 && AgeMinutes(am["at"]) > 1)
         {
             am["status"] = "lost"; // the process is gone without a result (the machine was off): no second start
-            foreach (var s in Py.Or(am["scripts"], null) as JsonArray ?? [])
+            foreach (var s in JsonRead.Or(am["scripts"], null) as JsonArray ?? [])
             {
-                if (s is JsonObject row && Py.AsString(row["status"]) == "run")
+                if (s is JsonObject row && JsonRead.AsString(row["status"]) == "run")
                 {
                     row["status"] = "fail";
                 }

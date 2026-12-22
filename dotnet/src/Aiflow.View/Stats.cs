@@ -37,29 +37,29 @@ public static class Stats
     /// </summary>
     public static double? MergeHours(JsonObject t)
     {
-        if (Py.AsString(t["state"]) != "merged" || Time.ParseIso(TaskApproval.Of(t).ReviewedAt) is not { } approved)
+        if (JsonRead.AsString(t["state"]) != "merged" || Time.ParseIso(TaskApproval.Of(t).ReviewedAt) is not { } approved)
         {
             return null;
         }
 
         var merged = (t["history"] as JsonArray ?? []).OfType<JsonObject>()
-            .Where(h => Py.AsString(h["to"]) == "merged")
-            .Select(h => Time.ParseIso(Py.AsString(h["at"])))
+            .Where(h => JsonRead.AsString(h["to"]) == "merged")
+            .Select(h => Time.ParseIso(JsonRead.AsString(h["at"])))
             .Where(at => at is not null)
             .OrderBy(at => at!.Value)
-            .LastOrDefault() ?? Time.ParseIso(Py.AsString(t["state_at"]));
+            .LastOrDefault() ?? Time.ParseIso(JsonRead.AsString(t["state_at"]));
         return merged is { } m && m >= approved ? (m - approved).TotalSeconds / 3600 : null;
     }
 
     /// <summary><c>human_code</c>: the code of the reason a task went to "needs a human" (a key of <c>HumanCodes.Codes</c>).</summary>
     public static string HumanCode(JsonObject h)
     {
-        if (Py.AsString(h["code"]) is { } code && HumanCodes.Codes.ContainsKey(code))
+        if (JsonRead.AsString(h["code"]) is { } code && HumanCodes.Codes.ContainsKey(code))
         {
             return code;
         }
 
-        var note = (Py.Truthy(h["note"]) ? Py.Str(h["note"]) : string.Empty).ToLowerInvariant();
+        var note = (JsonRead.Truthy(h["note"]) ? JsonRead.Str(h["note"]) : string.Empty).ToLowerInvariant();
         foreach (var (candidate, words) in HumanCodes.CodeWords)
         {
             if (words.Any(w => note.Contains(w, StringComparison.Ordinal)))
@@ -101,14 +101,14 @@ public static class Stats
         var output = new OrderedDictionary<string, double>(StringComparer.Ordinal);
         var hist = (t["history"] as JsonArray ?? [])
             .OfType<JsonObject>()
-            .Select(h => (Entry: h, At: Time.ParseIso(Py.AsString(h["at"]))))
+            .Select(h => (Entry: h, At: Time.ParseIso(JsonRead.AsString(h["at"]))))
             .Where(h => h.At is not null)
             .OrderBy(h => h.At!.Value)
             .ToList();
         for (var i = 0; i < hist.Count; i++)
         {
             var start = hist[i].At!.Value;
-            var to = Py.AsString(hist[i].Entry["to"]);
+            var to = JsonRead.AsString(hist[i].Entry["to"]);
             DateTimeOffset end;
             if (i + 1 < hist.Count)
             {
@@ -148,8 +148,8 @@ public static class Stats
         var picked = new List<JsonObject>();
         foreach (var t in tasks ?? store.Tasks())
         {
-            var created = Time.ParseIso(Py.AsString(t["created_at"]));
-            var kind = Py.AsString(t["kind"]);
+            var created = Time.ParseIso(JsonRead.AsString(t["created_at"]));
+            var kind = JsonRead.AsString(t["kind"]);
             if (kind is not null && (TaskStates.TalkKinds.Contains(kind) || kind == "session")
                 || (since is { } from && created is { } at && at < from))
             {
@@ -170,7 +170,7 @@ public static class Stats
         foreach (var t in picked)
         {
             var toHuman = (t["history"] as JsonArray ?? []).OfType<JsonObject>()
-                .Where(h => Py.AsString(h["to"]) == "needs_human").ToList();
+                .Where(h => JsonRead.AsString(h["to"]) == "needs_human").ToList();
             asked += toHuman.Count > 0 ? 1 : 0;
             foreach (var h in toHuman)
             {
@@ -191,23 +191,23 @@ public static class Stats
                 Add(stages, MergeStage, mergeHours);
             }
 
-            var state = Py.AsString(t["state"]);
+            var state = JsonRead.AsString(t["state"]);
             if (state is null || !TaskStates.Finished.Contains(state))
             {
                 continue;
             }
 
-            var round = (reviews(Py.Str(t["id"])) as JsonObject)?["round"];
+            var round = (reviews(JsonRead.Str(t["id"])) as JsonObject)?["round"];
             if (state == "merged" && IsInt(round) is { } n && n > 0)
             {
                 rounds[n] = rounds.GetValueOrDefault(n) + 1;
             }
 
             var done = (t["history"] as JsonArray ?? []).OfType<JsonObject>()
-                .Where(h => Py.AsString(h["to"]) is { } to && TaskStates.Finished.Contains(to))
-                .Select(h => Py.AsString(h["at"])).ToList();
-            var finishedAt = done.Count > 0 ? done[^1] : Py.AsString(t["state_at"]);
-            if (Time.ParseIso(Py.AsString(t["created_at"])) is { } a && Time.ParseIso(finishedAt) is { } b)
+                .Where(h => JsonRead.AsString(h["to"]) is { } to && TaskStates.Finished.Contains(to))
+                .Select(h => JsonRead.AsString(h["at"])).ToList();
+            var finishedAt = done.Count > 0 ? done[^1] : JsonRead.AsString(t["state_at"]);
+            if (Time.ParseIso(JsonRead.AsString(t["created_at"])) is { } a && Time.ParseIso(finishedAt) is { } b)
             {
                 lead.Add(Math.Max(0.0, (b - a).TotalSeconds / 3600));
             }
@@ -246,7 +246,7 @@ public static class Stats
                 ["state"] = st,
                 ["label"] = StageLabelOf(st),
                 ["tasks"] = list.Count,
-                ["median"] = Py.Round(Median(list) ?? 0.0, 2),
+                ["median"] = ExactNumbers.Round(Median(list) ?? 0.0, 2),
                 ["total"] = R1(list.Sum()),
             });
         }
@@ -261,7 +261,7 @@ public static class Stats
                     ["role"] = role,
                     ["label"] = label,
                     ["tasks"] = list.Count,
-                    ["median"] = Py.RoundInt(Median(list) ?? 0),
+                    ["median"] = ExactNumbers.RoundInt(Median(list) ?? 0),
                 });
             }
         }
@@ -270,9 +270,9 @@ public static class Stats
         {
             ["days"] = days,
             ["tasks"] = picked.Count,
-            ["finished"] = picked.Count(t => Py.AsString(t["state"]) is { } s && TaskStates.Finished.Contains(s)),
-            ["cancelled"] = picked.Count(t => Py.AsString(t["state"]) == "cancelled"),
-            ["active"] = picked.Count(t => Py.AsString(t["state"]) is not { } s || !TaskStates.Terminal.Contains(s)),
+            ["finished"] = picked.Count(t => JsonRead.AsString(t["state"]) is { } s && TaskStates.Finished.Contains(s)),
+            ["cancelled"] = picked.Count(t => JsonRead.AsString(t["state"]) == "cancelled"),
+            ["active"] = picked.Count(t => JsonRead.AsString(t["state"]) is not { } s || !TaskStates.Terminal.Contains(s)),
             ["human"] = new JsonObject { ["tasks"] = asked, ["times"] = codes.Values.Sum(), ["codes"] = codeRows },
             ["rounds"] = new JsonObject
             {
@@ -290,8 +290,8 @@ public static class Stats
             ["cost"] = new JsonObject
             {
                 // round(sum([]), 2) is the integer 0
-                ["total"] = costs.Count == 0 ? JsonValue.Create(0) : JsonValue.Create(Py.Round(costs.Sum(), 2)),
-                ["median"] = costs.Count == 0 ? null : Py.Round(Median(costs) ?? 0.0, 2),
+                ["total"] = costs.Count == 0 ? JsonValue.Create(0) : JsonValue.Create(ExactNumbers.Round(costs.Sum(), 2)),
+                ["median"] = costs.Count == 0 ? null : ExactNumbers.Round(Median(costs) ?? 0.0, 2),
                 ["tasks"] = costs.Count,
             },
             // the model cycles per done task, by role: where a task spends its time
@@ -325,14 +325,14 @@ public static class Stats
         foreach (var c in (JsonArray)h["codes"]!)
         {
             o.Append("  ").Append(Formats.Count(c!["n"]).ToString(CultureInfo.InvariantCulture).PadLeft(3)).Append("  ")
-                .Append(Py.Str(c["label"])).Append('\n');
+                .Append(JsonRead.Str(c["label"])).Append('\n');
         }
 
         var r = (JsonObject)s["rounds"]!;
         if (Formats.Count(r["reviewed"]) != 0)
         {
-            var parts = string.Join(", ", ((JsonObject)r["by_round"]!).Select(p => $"{p.Key} — {Py.Str(p.Value)}"));
-            var average = Py.Str(r["average"]);
+            var parts = string.Join(", ", ((JsonObject)r["by_round"]!).Select(p => $"{p.Key} — {JsonRead.Str(p.Value)}"));
+            var average = JsonRead.Str(r["average"]);
             o.Append(Lang.L("Раундов ревью до одобрения: ", "Review rounds before approval: ")).Append(parts)
                 .Append(Lang.L($" (в среднем {average})", $" (average {average})")).Append('\n');
         }
@@ -340,8 +340,8 @@ public static class Stats
         var hours = (JsonObject)s["hours"]!;
         if (Formats.Count(hours["tasks"]) != 0)
         {
-            var med = Formats.Hours(Py.Float(hours["median"]));
-            var p90 = Formats.Hours(Py.Float(hours["p90"]));
+            var med = Formats.Hours(JsonRead.Float(hours["median"]));
+            var p90 = Formats.Hours(JsonRead.Float(hours["p90"]));
             o.Append(Lang.L(
                 $"От постановки до готовности: медиана {med}, 90% задач — до {p90}",
                 $"From queued to done: median {med}, 90% of tasks within {p90}")).Append('\n');
@@ -355,16 +355,16 @@ public static class Stats
                 "Time in stage (median over the tasks that were in it):")).Append('\n');
             foreach (var st in stageRows)
             {
-                o.Append("  ").Append(Formats.Hours(Py.Float(st!["median"])).PadLeft(8)).Append("  ").Append(Py.Str(st["label"]))
-                    .Append(" (").Append(Py.Str(st["tasks"])).Append(")\n");
+                o.Append("  ").Append(Formats.Hours(JsonRead.Float(st!["median"])).PadLeft(8)).Append("  ").Append(JsonRead.Str(st["label"]))
+                    .Append(" (").Append(JsonRead.Str(st["tasks"])).Append(")\n");
             }
         }
 
         var cost = (JsonObject)s["cost"]!;
         if (Formats.Count(cost["tasks"]) != 0)
         {
-            var med = "$" + Py.Fixed(Float(cost["median"]), 2);
-            var sum = "$" + Py.Fixed(Float(cost["total"]), 2);
+            var med = "$" + ExactNumbers.Fixed(Float(cost["median"]), 2);
+            var sum = "$" + ExactNumbers.Fixed(Float(cost["total"]), 2);
             o.Append(Lang.L(
                 $"Цена выполненной задачи по тарифам API: медиана {med}, всего {sum}",
                 $"Cost of a done task at API prices: median {med}, total {sum}")).Append('\n');
@@ -373,15 +373,15 @@ public static class Stats
         if (s["cycles"] is JsonArray { Count: > 0 } cycleRows)
         {
             o.Append(Lang.L("Циклов модели на выполненную задачу (медиана): ", "Model cycles per done task (median): "))
-                .Append(string.Join(", ", cycleRows.Select(c => $"{Py.Str(c!["label"])} — {Py.Str(c["median"])}"))).Append('\n');
+                .Append(string.Join(", ", cycleRows.Select(c => $"{JsonRead.Str(c!["label"])} — {JsonRead.Str(c["median"])}"))).Append('\n');
         }
 
         return o.ToString();
     }
 
-    private static double? R1(double? x) => x is { } v ? Py.Round(v, 1) : null;
+    private static double? R1(double? x) => x is { } v ? ExactNumbers.Round(v, 1) : null;
 
-    private static double Float(JsonNode? node) => Py.Float(node) ?? 0;
+    private static double Float(JsonNode? node) => JsonRead.Float(node) ?? 0;
 
     private static void Add(Dictionary<string, List<double>> into, string key, double value)
     {
@@ -396,7 +396,7 @@ public static class Stats
     // isinstance(x, int): a JSON integer (not a float, not a bool)
     private static long? IsInt(JsonNode? node) =>
         node is JsonValue v && v.GetValueKind() == JsonValueKind.Number
-        && long.TryParse(PyJson.NumberText(v), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var n)
+        && long.TryParse(AiflowJson.NumberText(v), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var n)
             ? n
             : null;
 }

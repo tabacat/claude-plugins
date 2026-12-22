@@ -100,13 +100,13 @@ public static partial class ProcessInfo
             return 0;
         }
 
-        var pid = Py.Int(Py.Or(obj["pid"], JsonValue.Create(0))) ?? 0;
+        var pid = JsonRead.Int(JsonRead.Or(obj["pid"], JsonValue.Create(0))) ?? 0;
         if (!PidAlive(pid))
         {
             return 0;
         }
 
-        var at = Time.ParseIso(Py.Truthy(obj["at"]) ? Py.Str(obj["at"]) : null);
+        var at = Time.ParseIso(JsonRead.Truthy(obj["at"]) ? JsonRead.Str(obj["at"]) : null);
         if (at is { } written)
         {
             var ts = written.ToUnixTimeMilliseconds() / 1000.0;

@@ -50,13 +50,13 @@ public static class SessionEndHook
     // folder covers a session whose full id is not written yet (only the short id is until a later pass)
     private static bool Belongs(JsonObject t, string root, string cwd, string sid)
     {
-        if (Py.AsString(t["state"]) is { } state && TaskStates.Terminal.Contains(state))
+        if (JsonRead.AsString(t["state"]) is { } state && TaskStates.Terminal.Contains(state))
         {
             return false;
         }
 
-        var id = Py.Str(t["id"]);
-        if (id.Length > 0 && PyPath.Inside(cwd, Path.Combine(root, ".claude", "worktrees", id)))
+        var id = JsonRead.Str(t["id"]);
+        if (id.Length > 0 && RealPath.Inside(cwd, Path.Combine(root, ".claude", "worktrees", id)))
         {
             return true;
         }
@@ -68,7 +68,7 @@ public static class SessionEndHook
 
         foreach (var (_, list) in t["sessions"] as JsonObject ?? [])
         {
-            if ((list as JsonArray ?? []).OfType<JsonObject>().Any(e => Py.AsString(e["session_id"]) == sid))
+            if ((list as JsonArray ?? []).OfType<JsonObject>().Any(e => JsonRead.AsString(e["session_id"]) == sid))
             {
                 return true;
             }

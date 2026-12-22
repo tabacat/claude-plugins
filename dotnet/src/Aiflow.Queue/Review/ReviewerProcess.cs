@@ -190,7 +190,7 @@ public static partial class ReviewerProcess
                     continue;
                 }
 
-                if (PyJson.TryParse(text, out var node) && node is JsonObject ev && Py.Truthy(ev["type"]))
+                if (AiflowJson.TryParse(text, out var node) && node is JsonObject ev && JsonRead.Truthy(ev["type"]))
                 {
                     events.Add(ev);
                     onEvent?.Invoke(ev);

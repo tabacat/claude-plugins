@@ -37,7 +37,7 @@ public static partial class PromptHook
         {
             try
             {
-                if (HookIO.ReadJson(Path.Combine(dir, name)) is JsonObject o && Py.AsString(HookIO.Get(o, "session_id")) == sid)
+                if (HookIO.ReadJson(Path.Combine(dir, name)) is JsonObject o && JsonRead.AsString(HookIO.Get(o, "session_id")) == sid)
                 {
                     return true;
                 }
@@ -98,7 +98,7 @@ public static partial class PromptHook
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var tmp = Path.ChangeExtension(path, ".tmp");
-            File.WriteAllBytes(tmp, Encoding.UTF8.GetBytes(PyJson.Line(new JsonObject { ["items"] = kept })));
+            File.WriteAllBytes(tmp, Encoding.UTF8.GetBytes(AiflowJson.Line(new JsonObject { ["items"] = kept })));
             File.Move(tmp, path, overwrite: true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

@@ -16,7 +16,7 @@ public static class GhEnvCommand
     public static int Run(CliContext c)
     {
         var data = c.Seams.StdinIsTerminal() ? null : Input(c.ReadStdin());
-        var cwd = data?["cwd"] is { } given && Py.Truthy(given) ? Py.Str(given) : c.Seams.CurrentDirectory();
+        var cwd = data?["cwd"] is { } given && JsonRead.Truthy(given) ? JsonRead.Str(given) : c.Seams.CurrentDirectory();
         var login = GhAccount.For(cwd);
         var target = c.Seams.Environment("CLAUDE_ENV_FILE");
         if (login.Length > 0 && !string.IsNullOrEmpty(target))
@@ -47,7 +47,7 @@ public static class GhEnvCommand
     {
         try
         {
-            return PyJson.Parse(text.Length > 0 ? text : "{}") as JsonObject;
+            return AiflowJson.Parse(text.Length > 0 ? text : "{}") as JsonObject;
         }
         catch (Exception e) when (e is System.Text.Json.JsonException or ArgumentException)
         {

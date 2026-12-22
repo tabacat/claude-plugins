@@ -13,7 +13,7 @@ internal sealed class NodeActions(PanelContext context)
     /// <summary><c>node_join</c>: <c>aiflow node join</c> from the panel. One node per machine: no project.</summary>
     internal (int, JsonObject) NodeJoin(JsonObject body)
     {
-        var name = OneLine(Py.Truthy(body["name"]) ? Py.Str(body["name"]) : string.Empty, int.MaxValue);
+        var name = OneLine(JsonRead.Truthy(body["name"]) ? JsonRead.Str(body["name"]) : string.Empty, int.MaxValue);
         var r = NodeCli.Enroll(Value(body).Trim(), name.Length > 0 ? name : null, fresh: false, _c.Clock);
         return r.Code != 0
             ? Error(400, r.Message)

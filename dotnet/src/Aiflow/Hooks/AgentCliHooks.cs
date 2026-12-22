@@ -41,7 +41,7 @@ public static class QwenHook
         }
 
         var input = copy["tool_input"] as JsonObject ?? [];
-        switch (Py.AsString(copy["tool_name"]))
+        switch (JsonRead.AsString(copy["tool_name"]))
         {
             case "run_shell_command" or "shell":
                 copy["tool_name"] = "Bash";
@@ -61,7 +61,7 @@ public static class QwenHook
     }
 
     private static string FilePath(JsonObject input) =>
-        Py.AsString(input["file_path"]) ?? Py.AsString(input["absolute_path"]) ?? Py.AsString(input["path"]) ?? string.Empty;
+        JsonRead.AsString(input["file_path"]) ?? JsonRead.AsString(input["absolute_path"]) ?? JsonRead.AsString(input["path"]) ?? string.Empty;
 }
 
 /// <summary>
@@ -80,7 +80,7 @@ public static class AntigravityHook
             return [];
         }
 
-        var evt = Py.AsString(data["hookEventName"]) ?? Py.AsString(data["hook_event_name"]) ?? string.Empty;
+        var evt = JsonRead.AsString(data["hookEventName"]) ?? JsonRead.AsString(data["hook_event_name"]) ?? string.Empty;
         var payload = new JsonObject
         {
             ["session_id"] = session,
@@ -99,7 +99,7 @@ public static class AntigravityHook
 
         if (data["toolCall"] is JsonObject call)
         {
-            var name = Py.AsString(call["name"]) ?? string.Empty;
+            var name = JsonRead.AsString(call["name"]) ?? string.Empty;
             var args = call["args"] as JsonObject ?? call["parameters"] as JsonObject ?? [];
             (payload["tool_name"], payload["tool_input"]) = name switch
             {
@@ -119,7 +119,7 @@ public static class AntigravityHook
     /// </summary>
     public static JsonObject? Answer(JsonObject? answer)
     {
-        if (answer?["hookSpecificOutput"] is JsonObject specific && Py.AsString(specific["permissionDecision"]) == "deny")
+        if (answer?["hookSpecificOutput"] is JsonObject specific && JsonRead.AsString(specific["permissionDecision"]) == "deny")
         {
             return new JsonObject
             {
@@ -132,5 +132,5 @@ public static class AntigravityHook
     }
 
     private static string? First(JsonObject o, params string[] keys) =>
-        keys.Select(k => Py.AsString(o[k])).FirstOrDefault(v => !string.IsNullOrEmpty(v));
+        keys.Select(k => JsonRead.AsString(o[k])).FirstOrDefault(v => !string.IsNullOrEmpty(v));
 }

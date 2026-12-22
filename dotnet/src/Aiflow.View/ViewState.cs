@@ -57,21 +57,21 @@ public static partial class ViewState
         var byId = new Dictionary<string, JsonObject>();
         foreach (var t in tasks)
         {
-            byId[Py.Str(t["id"])] = t;
+            byId[JsonRead.Str(t["id"])] = t;
         }
 
         // commands of the panel and the CLI the queue has not run yet: the buttons of the task stay off after a reload
         var waitingCmds = new Dictionary<string, JsonArray>();
         foreach (var c in memo is null ? store.PendingCommands() : memo.PendingCommands(store))
         {
-            if (c is JsonObject cmd && Py.Truthy(cmd["id"]))
+            if (c is JsonObject cmd && JsonRead.Truthy(cmd["id"]))
             {
                 var kind = Text(cmd["cmd"]) ?? string.Empty;
-                var keys = new List<string> { Py.Str(cmd["id"]) };
-                if (kind == "cancel" && Py.Truthy(cmd["with_dependents"]))
+                var keys = new List<string> { JsonRead.Str(cmd["id"]) };
+                if (kind == "cancel" && JsonRead.Truthy(cmd["with_dependents"]))
                 {
                     // the dependents of this project that the queued cancel takes with it are busy too
-                    keys.AddRange((Py.Or(cmd["confirmed"], null) as JsonArray ?? []).Select(x => Py.Str(x)).Where(x => !x.Contains('/')));
+                    keys.AddRange((JsonRead.Or(cmd["confirmed"], null) as JsonArray ?? []).Select(x => JsonRead.Str(x)).Where(x => !x.Contains('/')));
                 }
 
                 foreach (var key in keys)
@@ -86,7 +86,7 @@ public static partial class ViewState
             }
         }
 
-        var maxRounds = Py.Int(cfg["max_rounds"]) ?? 0;
+        var maxRounds = JsonRead.Int(cfg["max_rounds"]) ?? 0;
         // the inputs every row shares: a change rebuilds every kept row
         var shared = memo is null ? string.Empty
             : string.Join("\n", Lang.Current, repoUrl, panel, project, pricesKey, cfg.ToJsonString());
@@ -95,7 +95,7 @@ public static partial class ViewState
         {
             JsonObject Fresh() => TaskRow(store, t, tasks, byId, cfg, q, sessions, repoUrl, clock, prices, windows, projectUsage,
                 waitingCmds, maxRounds, project, panel, reviews, info);
-            var id = Py.Str(t["id"]);
+            var id = JsonRead.Str(t["id"]);
             if (memo is null)
             {
                 output.Add(Fresh());
@@ -138,26 +138,26 @@ public static partial class ViewState
         {
             ["version"] = version ?? BuildInfo.Current,
             ["lang"] = Lang.Current,
-            ["repo"] = Path.GetFileName(PyPath.Pure(store.Root)),
+            ["repo"] = Path.GetFileName(RealPath.Pure(store.Root)),
             ["repo_url"] = repoUrl,
             ["base"] = C(cfg["base_branch"]),
         };
-        if (Py.Truthy(q["base_ci"]))
+        if (JsonRead.Truthy(q["base_ci"]))
         {
             state["base_ci"] = C(q["base_ci"]); // CI/CD of the base branch: no data, no field
         }
 
         // CD of the last merge: the dispatcher reads it, the state only passes it on (ok | fail | running, else null)
-        var cdState = Py.AsString((Py.Or(q["cd"], null) as JsonObject)?["state"]);
+        var cdState = JsonRead.AsString((JsonRead.Or(q["cd"], null) as JsonObject)?["state"]);
         state["cd"] = cdState is "ok" or "fail" or "running" ? cdState : null;
         state["paused"] = PausedState(q);
         state["review_hold"] = ReviewHoldState(q, cfg, byId, clock);
         state["review_lock"] = C(q["review_lock"]);
         state["concurrency"] = C(cfg["concurrency"]);
         state["monitor_pid"] = new FileLock(Path.Combine(store.Runs, "monitor.lock")).Owner();
-        state["tick_error"] = C(PyJson.Read(Path.Combine(store.Runs, "tick_error.json"))); // the queue pass fails: the service writes it
+        state["tick_error"] = C(AiflowJson.Read(Path.Combine(store.Runs, "tick_error.json"))); // the queue pass fails: the service writes it
         state["usage"] = totalUsage;
-        state["cost"] = Py.Round(totalCost, 4);
+        state["cost"] = ExactNumbers.Round(totalCost, 4);
         state["unpriced"] = new JsonArray([.. unpriced.Select(u => (JsonNode?)u)]);
         state["coordinator"] = coordinator; // the "Give a task" chats: in the project total, of no task
         state["tasks"] = output;
@@ -178,12 +178,12 @@ public static partial class ViewState
     /// </summary>
     private static bool Keepable(Store store, JsonObject t, JsonObject? sessions)
     {
-        if (State(t) is not { } st || !StateCache.Final(st) || Py.AsString(t["kind"]) == "goal")
+        if (State(t) is not { } st || !StateCache.Final(st) || JsonRead.AsString(t["kind"]) == "goal")
         {
             return false;
         }
 
-        var id = Py.Str(t["id"]);
+        var id = JsonRead.Str(t["id"]);
         if (File.Exists(Path.Combine(store.Runs, id, "phase.json")))
         {
             return false;
@@ -194,8 +194,8 @@ public static partial class ViewState
             return true;
         }
 
-        return !File.Exists(ServeFile.ServePath(store, id)) && !Py.Truthy(t["limit_stopped"])
-            && Py.AsString(CurrentSession(t, sessions)["state"]) != "working";
+        return !File.Exists(ServeFile.ServePath(store, id)) && !JsonRead.Truthy(t["limit_stopped"])
+            && JsonRead.AsString(CurrentSession(t, sessions)["state"]) != "working";
     }
 
     /// <summary>
@@ -206,7 +206,7 @@ public static partial class ViewState
     private static string RowInputs(Store store, JsonObject t, JsonObject? sessions, JsonObject q,
         Dictionary<string, JsonArray> waitingCmds, string shared, string taskKey)
     {
-        var id = Py.Str(t["id"]);
+        var id = JsonRead.Str(t["id"]);
         var dir = Path.Combine(store.Runs, id);
         var parts = new List<string>
         {
@@ -215,7 +215,7 @@ public static partial class ViewState
             StateCache.FileKey(Path.Combine(dir, "review.json")),
             StateCache.FileKey(Path.Combine(dir, "reviewer.json")),
             StateCache.FileKey(Path.Combine(dir, "report.json")), // Reported: a new report hides "waiting for your answer"
-            Items(q["review_locks"]).Any(x => Py.AsString(x) == id) ? "locked" : "free",
+            Items(q["review_locks"]).Any(x => JsonRead.AsString(x) == id) ? "locked" : "free",
             waitingCmds.TryGetValue(id, out var cmds) ? cmds.ToJsonString() : "[]",
         };
         var afterMerge = Path.Combine(dir, "after_merge");
@@ -226,7 +226,7 @@ public static partial class ViewState
         {
             foreach (var x in Items(Obj(t["sessions"])?[role]))
             {
-                var sid = Py.Str((x as JsonObject)?["id"]);
+                var sid = JsonRead.Str((x as JsonObject)?["id"]);
                 parts.Add(sid + "=" + (sessions?[sid]?.ToJsonString() ?? string.Empty));
             }
         }
@@ -242,9 +242,9 @@ public static partial class ViewState
         {
             foreach (var x in Items(Obj(t["sessions"])?[role]))
             {
-                if (x is JsonObject e && Py.Truthy(e["session_id"]))
+                if (x is JsonObject e && JsonRead.Truthy(e["session_id"]))
                 {
-                    parts.Add(SessionMeter.Generation(Py.Str(e["session_id"])).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    parts.Add(SessionMeter.Generation(JsonRead.Str(e["session_id"])).ToString(System.Globalization.CultureInfo.InvariantCulture));
                 }
             }
         }
@@ -259,26 +259,26 @@ public static partial class ViewState
         Dictionary<string, JsonArray> waitingCmds,
         long cfgRounds, string project, string panel, Func<string, JsonNode?> reviews, StateBuildInfo? info)
     {
-        var id = Py.Str(t["id"]);
+        var id = JsonRead.Str(t["id"]);
         var st = State(t);
         var terminal = st is not null && TaskStates.Terminal.Contains(st);
         var waitsFor = st is "new" or "approved" ? Deps.WaitingDeps(store, t, byId) : [];
         var (usage, cost, _) = Prices.Priced(Usage.TaskUsage(t), prices);
         Usage.Add(projectUsage, Usage.TaskUsage(t));
         var cur = CurrentSession(t, sessions);
-        var curState = Py.AsString(cur["state"]);
+        var curState = JsonRead.AsString(cur["state"]);
         var listed = SessionList(store, t, sessions, prices, windows, terminal, info);
         var review = Obj(reviews(id)) ?? [];
         var pr = t["pr"];
         var unplanned = Amendments.Unplanned(t);
-        var reworking = st == "plan_review" && Py.AsString(cur["role"]) == "planner" && curState == "working" && unplanned.Count == 0;
+        var reworking = st == "plan_review" && JsonRead.AsString(cur["role"]) == "planner" && curState == "working" && unplanned.Count == 0;
         // read report.json only when it matters: a blocked session of an open task
         var reported = curState == "blocked" && !terminal && Reported(store, t, cur);
         var needs = Needs(t, st, cur, unplanned, reworking, clock, reported);
-        var doingSelf = st == "planning" && Py.AsString(t["route"]) == "self";
-        var goal = Py.AsString(t["kind"]) == "goal" ? GoalView(t, tasks, cfg, needs) : null;
+        var doingSelf = st == "planning" && JsonRead.AsString(t["route"]) == "self";
+        var goal = JsonRead.AsString(t["kind"]) == "goal" ? GoalView(t, tasks, cfg, needs) : null;
         var pending = ScriptsPending(t, cfg);
-        var (stage, skipped) = BoardPosition(t, Py.Truthy(pr), pending, IsMerging(store, t) || ApprovalPending(store, t));
+        var (stage, skipped) = BoardPosition(t, JsonRead.Truthy(pr), pending, IsMerging(store, t) || ApprovalPending(store, t));
         var maxRounds = cfgRounds + Count(t["extra_rounds"]);
         var wanted = ProtectedPaths.WantedPaths(t, review, cfg);
         var reason = Text(t["human_reason"]) ?? string.Empty;
@@ -289,22 +289,22 @@ public static partial class ViewState
             ["title"] = t.TryGetPropertyValue("title", out var title) ? C(title) : (JsonNode)string.Empty,
             ["state"] = st,
             ["label"] = Label(t, st, doingSelf),
-            ["kind"] = C(Py.Or(t["kind"], "task")),
+            ["kind"] = C(JsonRead.Or(t["kind"], "task")),
             ["answer"] = st == "answered" ? C(Obj(t["answer"])?["summary"]) : st == "done" ? (JsonNode?)Usage.DoneNote(t) : null,
             ["stage"] = stage,
             ["skipped"] = new JsonArray([.. skipped.Select(i => (JsonNode?)i)]),
             ["complexity"] = C(t["complexity"]),
             ["pr"] = C(pr),
-            ["pr_state"] = Py.Truthy(pr) ? C(Py.Or(st == "merged" ? JsonValue.Create("merged") : t["pr_state"], null)) : null,
-            ["pr_url"] = Py.Truthy(pr) && repoUrl.Length > 0 ? $"{repoUrl}/pull/{Py.Str(pr)}" : null,
+            ["pr_state"] = JsonRead.Truthy(pr) ? C(JsonRead.Or(st == "merged" ? JsonValue.Create("merged") : t["pr_state"], null)) : null,
+            ["pr_url"] = JsonRead.Truthy(pr) && repoUrl.Length > 0 ? $"{repoUrl}/pull/{JsonRead.Str(pr)}" : null,
             ["rounds"] = C(review["round"]),
             ["max_rounds"] = maxRounds,
-            ["allowed_paths"] = C(Py.Or(t["allowed_protected_paths"], new JsonArray())),
+            ["allowed_paths"] = C(JsonRead.Or(t["allowed_protected_paths"], new JsonArray())),
             ["tokens"] = Usage.TaskTokens(t),
             ["cycles"] = Usage.TaskCycles(t),
             ["steps"] = new JsonArray([.. Usage.TaskSteps(t, clock)]),
             ["usage"] = usage,
-            ["cost"] = Py.Round(cost, 4),
+            ["cost"] = ExactNumbers.Round(cost, 4),
             ["session"] = cur,
             ["sessions"] = new JsonArray([.. listed]),
             ["session_steps"] = SessionSteps(store, t, sessions, reviews),
@@ -317,43 +317,43 @@ public static partial class ViewState
             ["waits_for"] = new JsonArray([.. waitsFor.Select(w => (JsonNode?)w)]),
             ["serve"] = terminal ? new JsonArray() : new JsonArray([.. ServeFile.View(store, id)]),
             ["ci"] = st is "ready" or "in_review" ? C(t["ci"]) : null,
-            ["ci_checks"] = C(Py.Or(t["ci_checks"], null)),
+            ["ci_checks"] = C(JsonRead.Or(t["ci_checks"], null)),
             ["step_scripts"] = new JsonArray([.. StepScripts(t, cfg, store.Runs)]),
             ["scripts_pending"] = pending,
             ["models"] = Models(t),
             ["reviewer_session"] = C(ReviewerSession(store, id)?["session"]),
-            ["depends_on"] = C(Py.Or(t["depends_on"], new JsonArray())),
+            ["depends_on"] = C(JsonRead.Or(t["depends_on"], new JsonArray())),
             ["state_at"] = C(t["state_at"]),
             ["split_of"] = C(t["split_of"]),
-            ["split_into"] = C(Py.Or(t["split_into"], new JsonArray())),
+            ["split_into"] = C(JsonRead.Or(t["split_into"], new JsonArray())),
             ["goal"] = C(t["goal"]),
-            ["goal_round"] = Py.Truthy(t["goal"]) ? C(t["goal_round"]) : null,
+            ["goal_round"] = JsonRead.Truthy(t["goal"]) ? C(t["goal_round"]) : null,
             ["goal_info"] = goal,
             ["created_at"] = C(t["created_at"]),
             ["updated_at"] = TaskUpdatedAt(t),
             ["active_at"] = LastActivity(store, t, curState, clock),
             ["open_url"] = panel.Length > 0 ? PanelLinks.TaskOpenUrl(project, id, panel, app: false) : null,
-            ["launching"] = Py.Truthy(t["launching"]),
-            ["review_lock"] = Items(q["review_locks"]).Any(x => Py.AsString(x) == id),
+            ["launching"] = JsonRead.Truthy(t["launching"]),
+            ["review_lock"] = Items(q["review_locks"]).Any(x => JsonRead.AsString(x) == id),
             ["amendments"] = Items(t["amendments"]).Count(),
-            ["amend_pending"] = Amendments.Active(t).Count(a => !Py.Truthy(a["delivered_at"])),
+            ["amend_pending"] = Amendments.Active(t).Count(a => !JsonRead.Truthy(a["delivered_at"])),
             // protected paths the task needs and has not got: the "Allow paths…" button stays until they are allowed
             ["wants_paths"] = new JsonArray([.. wanted.Select(w => (JsonNode?)w)]),
             // the planner's open questions from the plan: the panel shows them instead of the "Approve plan" button
-            ["questions"] = st == "plan_review" ? C(Py.Or(t["plan_questions"], new JsonArray())) : new JsonArray(),
+            ["questions"] = st == "plan_review" ? C(JsonRead.Or(t["plan_questions"], new JsonArray())) : new JsonArray(),
             // the plan is approved, the queue pass has not moved the task on yet: the panel hides "Approve plan"
             ["plan_approved"] = st == "plan_review" && TaskApproval.Of(t).Plan,
-            ["asks_paths"] = wanted.Count > 0 || (Py.Truthy(t["path_asked"]) && !terminal)
+            ["asks_paths"] = wanted.Count > 0 || (JsonRead.Truthy(t["path_asked"]) && !terminal)
                 || (st == "needs_human" && ProtectedPaths.PathAskRegex().IsMatch(reason) && !ProtectedPaths.DeniedRegex().IsMatch(reason)),
         };
-        if (goal is not null && !Py.Truthy(row["activity"]) && st is not null && TaskStates.GoalStates.Contains(st))
+        if (goal is not null && !JsonRead.Truthy(row["activity"]) && st is not null && TaskStates.GoalStates.Contains(st))
         {
             row["activity"] = C(goal["text"]);
         }
 
         // The task waits for the user and its row on the board is empty: it looks stuck. The "Waiting for you" block says
         // it, but people look at the row too.
-        if (needs is not null && !Py.Truthy(row["activity"]))
+        if (needs is not null && !JsonRead.Truthy(row["activity"]))
         {
             row["activity"] = Lang.L("ждёт вас: ", "waiting for you: ") + needs;
         }
@@ -370,7 +370,7 @@ public static partial class ViewState
             if (list.Count > 0)
             {
                 var e = list[^1] as JsonObject ?? [];
-                var live = Obj(sessions?[Py.Str(e["id"])]) ?? [];
+                var live = Obj(sessions?[JsonRead.Str(e["id"])]) ?? [];
                 return new JsonObject
                 {
                     ["role"] = role,
@@ -395,7 +395,7 @@ public static partial class ViewState
             foreach (var x in Items(Obj(t["sessions"])?[role]))
             {
                 n++;
-                if (x is JsonObject e && Py.Truthy(e["id"]) && Py.Truthy(e["session_id"]))
+                if (x is JsonObject e && JsonRead.Truthy(e["id"]) && JsonRead.Truthy(e["session_id"]))
                 {
                     every.Add((role, n, e));
                 }
@@ -414,14 +414,14 @@ public static partial class ViewState
                     ["started_at"] = C(x.E["started_at"]),
                     ["model"] = C(x.E["model"]),
                     ["purpose"] = SessionPurpose(t, x.N, x.E),
-                    ["state"] = C(Obj(sessions?[Py.Str(x.E["id"])])?["state"]),
+                    ["state"] = C(Obj(sessions?[JsonRead.Str(x.E["id"])])?["state"]),
                 };
                 if (Text(x.E["continues"]) is { } continues)
                 {
                     s["continues"] = continues; // the session this one continues (a wake resumed it as a new one)
                 }
 
-                if (HostedSessions.Chat(Py.Str(x.E["id"])))
+                if (HostedSessions.Chat(JsonRead.Str(x.E["id"])))
                 {
                     s["chat"] = true; // a session in the holder: the console shows it as a chat
                 }
@@ -429,13 +429,13 @@ public static partial class ViewState
                 // context share, cost and tokens from the transcript; absent while the session has no answer yet. In the
                 // service the value comes from the cache and a stale one is computed in the background, sessions of
                 // open tasks first
-                var sessionId = Py.Str(x.E["session_id"]);
+                var sessionId = JsonRead.Str(x.E["session_id"]);
                 if (info is not null)
                 {
                     info.MeterReads++;
                 }
 
-                var (meta, stale) = SessionMeter.Read(sessionId, Text(x.E["model"]), Py.Int(x.E["window"]) ?? 0, prices, windows);
+                var (meta, stale) = SessionMeter.Read(sessionId, Text(x.E["model"]), JsonRead.Int(x.E["window"]) ?? 0, prices, windows);
                 if (stale)
                 {
                     SessionMeter.Queue?.Enqueue(sessionId, active: !terminal);
@@ -448,7 +448,7 @@ public static partial class ViewState
 
                 if (meta.Cost is { } sessionCost)
                 {
-                    s["cost"] = Py.Round(sessionCost, 4);
+                    s["cost"] = ExactNumbers.Round(sessionCost, 4);
                 }
 
                 if (meta.Tokens is { } sessionTokens)
@@ -458,21 +458,21 @@ public static partial class ViewState
 
                 return s;
             })
-            .Concat(ReviewerSessions(store, Py.Str(t["id"])));
+            .Concat(ReviewerSessions(store, JsonRead.Str(t["id"])));
         return [.. listed.OrderBy(s => Text(s["started_at"]) ?? string.Empty, StringComparer.Ordinal).Cast<JsonNode?>()];
     }
 
     // the role of the current session wrote a report that the queue has not applied yet: the session ended its turn with
     // the report, it does not wait for an answer. The next pass moves the task on (plan_ready: to the plan review)
     private static bool Reported(Store store, JsonObject t, JsonObject cur) =>
-        store.Report(Py.Str(t["id"])) is JsonObject rep && rep.Count > 0
-        && Py.AsString(rep["role"]) == Py.AsString(cur["role"]) && !JsonNode.DeepEquals(rep["rid"], t["report_seen"]);
+        store.Report(JsonRead.Str(t["id"])) is JsonObject rep && rep.Count > 0
+        && JsonRead.AsString(rep["role"]) == JsonRead.AsString(cur["role"]) && !JsonNode.DeepEquals(rep["rid"], t["report_seen"]);
 
     // what the task waits from the user, or null
     private static string? Needs(JsonObject t, string? st, JsonObject cur, List<JsonObject> unplanned, bool reworking, TimeProvider? clock,
         bool reported)
     {
-        var curState = Py.AsString(cur["state"]);
+        var curState = JsonRead.AsString(cur["state"]);
         var approval = TaskApproval.Of(t);
         if (st == "plan_review" && approval.PlanHeldSince is not null)
         {
@@ -502,25 +502,25 @@ public static partial class ViewState
         if (st == "plan_review" && !approval.Plan)
         {
             var needs = Lang.L("обсудить и одобрить план", "discuss and approve the plan");
-            if (Py.Truthy(t["plan_questions"]))
+            if (JsonRead.Truthy(t["plan_questions"]))
             {
                 var n = Items(t["plan_questions"]).Count();
                 needs = Lang.L($"ответить на вопросы планировщика ({n}): пока они открыты, план не одобрить",
                     $"answer the planner's questions ({n}): the plan cannot be approved while they are open");
             }
 
-            if (Py.Truthy(t["split_into"]))
+            if (JsonRead.Truthy(t["split_into"]))
             {
                 // the task was split: only the plan of its first part is approved
-                var into = Items(t["split_into"]).Select(Py.Str).ToList();
+                var into = Items(t["split_into"]).Select(JsonRead.Str).ToList();
                 var parts = into.Count + 1;
                 var rest = string.Join(", ", into);
                 needs += Lang.L($" первой части (всего частей: {parts}; остальные: {rest})",
                     $" of the first part (parts in all: {parts}; the others: {rest})");
             }
-            else if (Py.Truthy(t["split_of"]))
+            else if (JsonRead.Truthy(t["split_of"]))
             {
-                var of = Py.Str(t["split_of"]);
+                var of = JsonRead.Str(t["split_of"]);
                 needs += Lang.L($" этой части задачи {of}", $" of this part of task {of}");
             }
 
@@ -540,7 +540,7 @@ public static partial class ViewState
 
         if (st == "discussing" && curState is "done" or "blocked")
         {
-            return Py.AsString(t["kind"]) == "ask"
+            return JsonRead.AsString(t["kind"]) == "ask"
                 ? Lang.L("вопрос ждёт вас — откройте сессию", "the question is waiting for you — open the session")
                 : Lang.L("обсуждение ждёт вас — откройте сессию", "the discussion is waiting for you — open the session");
         }
@@ -552,15 +552,15 @@ public static partial class ViewState
             var waits = t["waits"];
             var recorded = JsonNode.DeepEquals(Obj(waits)?["sid"], cur["id"]) ? waits : null;
             var said = Text(Obj(recorded)?["text"]) ?? string.Empty;
-            var answering = st == "plan_check" && Py.AsString(Obj(t["plan_check"])?["phase"]) == "answering";
-            if (recorded is not null || Py.Truthy(cur["waiting"]) || answering)
+            var answering = st == "plan_check" && JsonRead.AsString(Obj(t["plan_check"])?["phase"]) == "answering";
+            if (recorded is not null || JsonRead.Truthy(cur["waiting"]) || answering)
             {
                 if (said.Length > 0)
                 {
                     return Lang.L($"сессия ждёт ответа: {said}", $"the session is waiting for your answer: {said}");
                 }
 
-                var what = Py.Truthy(cur["waiting"]) ? Py.Str(cur["waiting"]) : Lang.L("вопрос", "question");
+                var what = JsonRead.Truthy(cur["waiting"]) ? JsonRead.Str(cur["waiting"]) : Lang.L("вопрос", "question");
                 return Lang.L($"сессия ждёт ответа ({what})", $"the session is waiting for your answer ({what})");
             }
         }
@@ -573,19 +573,19 @@ public static partial class ViewState
         bool reworking, List<JsonObject> unplanned, JsonObject q, string? curState, long maxRounds, TimeProvider? clock,
         Func<string, JsonNode?> reviews)
     {
-        if (Py.Truthy(t["hold"]) && !terminal)
+        if (JsonRead.Truthy(t["hold"]) && !terminal)
         {
             return HoldText(t);
         }
 
         if (doingSelf)
         {
-            var note = Py.Truthy(t["route_note"]) ? Py.Str(t["route_note"]) : null;
+            var note = JsonRead.Truthy(t["route_note"]) ? JsonRead.Str(t["route_note"]) : null;
             return Lang.L("планировщик делает сам, PR появится по готовности", "the planner does it, the PR appears when it is ready")
                 + (note is not null ? Lang.L($". Что делает: {note}", $". Doing: {note}") : string.Empty);
         }
 
-        if (Py.Truthy(t["limit_stopped"]) && !terminal)
+        if (JsonRead.Truthy(t["limit_stopped"]) && !terminal)
         {
             return LimitText(q, clock);
         }
@@ -602,7 +602,7 @@ public static partial class ViewState
 
         if (reworking)
         {
-            return Py.Truthy(t["plan_questions"])
+            return JsonRead.Truthy(t["plan_questions"])
                 ? Lang.L("планировщик вносит ваши ответы в план: одобрить или ответить снова можно после этого",
                     "the planner is putting your answers into the plan: approve or answer again after that")
                 : Lang.L("планировщик дорабатывает план: одобрить можно после этого",
@@ -616,7 +616,7 @@ public static partial class ViewState
                 $"the planner is adding addition {nums} to the plan: the plan is ready after that");
         }
 
-        if (st == "ready" && Py.Truthy(q["review_hold"]) && !Py.Truthy(q["paused"])
+        if (st == "ready" && JsonRead.Truthy(q["review_hold"]) && !JsonRead.Truthy(q["paused"])
             && TaskStates.BlockingPauses(Obj(q["pauses"]), t).Count > 0)
         {
             return Lang.L("ревью начнётся, когда базовая ветка позеленеет", "the review starts when the base branch turns green");
@@ -632,7 +632,7 @@ public static partial class ViewState
             return Lang.L("планировщик делает сам", "the planner does it");
         }
 
-        if (st == "discussing" && Py.AsString(t["kind"]) == "ask")
+        if (st == "discussing" && JsonRead.AsString(t["kind"]) == "ask")
         {
             return Lang.L("вопрос", "question");
         }
@@ -651,7 +651,7 @@ public static partial class ViewState
         var output = new JsonObject();
         foreach (var f in Aiflow.Core.Models.ModelFields)
         {
-            if (Py.Truthy(t[f]))
+            if (JsonRead.Truthy(t[f]))
             {
                 output[f] = C(t[f]);
             }

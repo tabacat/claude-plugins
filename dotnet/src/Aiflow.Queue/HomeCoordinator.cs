@@ -70,18 +70,18 @@ public static class HomeCoordinator
     private static (string Sid, bool Started) OpenLocked(string home, string skill, SessionClis clis)
     {
         var markPath = Path.Combine(home, MarkFile);
-        var mark = PyJson.Read(markPath) as JsonObject ?? [];
-        var markSession = Py.AsString(Py.Or(mark["session_id"], null));
-        var tool = Py.Truthy(Store.Defaults(home)["coordinator_tool"])
-            ? Py.Str(Store.Defaults(home)["coordinator_tool"]).Trim() : CliCatalog.Claude;
-        var markSid = Py.AsString(Py.Or(mark["sid"], null));
+        var mark = AiflowJson.Read(markPath) as JsonObject ?? [];
+        var markSession = JsonRead.AsString(JsonRead.Or(mark["session_id"], null));
+        var tool = JsonRead.Truthy(Store.Defaults(home)["coordinator_tool"])
+            ? JsonRead.Str(Store.Defaults(home)["coordinator_tool"]).Trim() : CliCatalog.Claude;
+        var markSid = JsonRead.AsString(JsonRead.Or(mark["sid"], null));
         // the session id of Claude Code has no tool in it: the short id says which CLI the chat is on
         var markTool = HostedSessions.ToolOf(markSid) ?? HostedSessions.ToolOf(markSession) ?? CliCatalog.Claude;
         // Claude Code finds the skill by itself; the other CLIs get its text in the instructions
         var system = tool == CliCatalog.Claude ? Prompt(skill) : Prompt(skill) + "\n\n" + AppFiles.Text(AppFiles.HomeSkill);
         if (markSession is not null && markTool == tool)
         {
-            if (markSid is not null && clis.Sessions().TryGetValue(markSid, out var live) && Py.AsString(live["state"]) != "stopped")
+            if (markSid is not null && clis.Sessions().TryGetValue(markSid, out var live) && JsonRead.AsString(live["state"]) != "stopped")
             {
                 return (markSid, false);
             }
@@ -135,7 +135,7 @@ public static class HomeCoordinator
     }
 
     private static void Write(string markPath, string sid, string? sessionId) =>
-        PyJson.Write(markPath, new JsonObject
+        AiflowJson.Write(markPath, new JsonObject
         {
             ["sid"] = sid,
             ["session_id"] = sessionId,

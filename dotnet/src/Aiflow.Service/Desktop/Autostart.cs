@@ -106,7 +106,7 @@ public static class Autostart
     public static void Remember(DesktopPlaces p, bool enable)
     {
         var path = Path.Combine(p.Home(), "config.json");
-        var file = PyJson.Read(path);
+        var file = AiflowJson.Read(path);
         if (file is not null and not JsonObject)
         {
             return;
@@ -122,7 +122,7 @@ public static class Autostart
         try
         {
             Directory.CreateDirectory(p.Home());
-            PyJson.Write(path, cfg);
+            AiflowJson.Write(path, cfg);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -254,7 +254,7 @@ public static class Autostart
             return string.Empty;
         }
 
-        var cfg = PyJson.Read(Path.Combine(p.Home(), "config.json"));
+        var cfg = AiflowJson.Read(Path.Combine(p.Home(), "config.json"));
         if (cfg is not null and not JsonObject)
         {
             return string.Empty;

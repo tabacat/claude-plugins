@@ -23,7 +23,7 @@ public sealed class EnqueueCommandTests : CliCase
         var (code, stdout, _) = Run("enqueue", path);
         Assert.Equal(0, code);
         Assert.StartsWith("В очереди: 1 — a\n", stdout);
-        Assert.Equal("сделать экспорт", Py.Str(Task("a")["text"]));
+        Assert.Equal("сделать экспорт", JsonRead.Str(Task("a")["text"]));
     }
 
     [Fact]
@@ -32,7 +32,7 @@ public sealed class EnqueueCommandTests : CliCase
         byte[] bom = [0xEF, 0xBB, 0xBF];
         Assert.Equal(0, RunWithBytes([.. bom, .. Encoding.UTF8.GetBytes("{\"id\": \"a\", \"text\": \"тест\"}")], "enqueue").Code);
         Assert.Equal(0, RunWithBytes(Encoding.UTF8.GetBytes("{\"id\": \"b\", \"text\": \"тест\"}"), "enqueue", "-").Code);
-        Assert.Equal(("тест", "тест"), (Py.Str(Task("a")["text"]), Py.Str(Task("b")["text"])));
+        Assert.Equal(("тест", "тест"), (JsonRead.Str(Task("a")["text"]), JsonRead.Str(Task("b")["text"])));
     }
 
     [Fact]
@@ -74,8 +74,8 @@ public sealed class EnqueueCommandTests : CliCase
             new JsonObject { ["id"] = "c1", ["text"] = "one", ["worker_context"] = "1M" },
             new JsonObject { ["id"] = "c2", ["text"] = "two", ["planner_context"] = 200000 }));
         Assert.Equal(0, Run("enqueue", tasks, "--separate").Code);
-        Assert.Equal("1000000", Py.Str(Task("c1")["worker_context"]));
-        Assert.Equal("200000", Py.Str(Task("c2")["planner_context"]));
+        Assert.Equal("1000000", JsonRead.Str(Task("c1")["worker_context"]));
+        Assert.Equal("200000", JsonRead.Str(Task("c2")["planner_context"]));
     }
 
     [Fact]
@@ -107,7 +107,7 @@ public sealed class EnqueueCommandTests : CliCase
             new JsonObject { ["id"] = "x", ["text"] = "t" },
             new JsonObject { ["id"] = "y", ["text"] = "t", ["depends_on"] = new JsonArray("x") }));
         Assert.Equal(0, Run("enqueue", chain, "--separate").Code);
-        Assert.Equal(["old", "x", "y"], Store.Tasks().Select(t => Py.Str(t["id"])).Order());
+        Assert.Equal(["old", "x", "y"], Store.Tasks().Select(t => JsonRead.Str(t["id"])).Order());
     }
 
     [Fact]
@@ -161,15 +161,15 @@ public sealed class EnqueueCommandTests : CliCase
         // the parts need no --separate
         Assert.Equal(0, Run("enqueue", "--split-of", "big", "--title", "Первая часть", parts).Code);
         var (p2, p3, big) = (Task("p2"), Task("p3"), Task("big"));
-        Assert.Equal(("big", "docs/design", "opus"), (Py.Str(p2["split_of"]), Py.Str(p2["ui"]), Py.Str(p2["worker_model"])));
-        Assert.Equal(["big"], ((JsonArray)p2["depends_on"]!).Select(Py.Str));
-        Assert.Equal("big", Py.Str(p3["split_of"]));
-        Assert.Equal(["p2"], ((JsonArray)p3["depends_on"]!).Select(Py.Str));
-        Assert.Equal(["p2", "p3"], ((JsonArray)big["split_into"]!).Select(Py.Str));
-        Assert.Equal("Первая часть", Py.Str(big["title"]));
+        Assert.Equal(("big", "docs/design", "opus"), (JsonRead.Str(p2["split_of"]), JsonRead.Str(p2["ui"]), JsonRead.Str(p2["worker_model"])));
+        Assert.Equal(["big"], ((JsonArray)p2["depends_on"]!).Select(JsonRead.Str));
+        Assert.Equal("big", JsonRead.Str(p3["split_of"]));
+        Assert.Equal(["p2"], ((JsonArray)p3["depends_on"]!).Select(JsonRead.Str));
+        Assert.Equal(["p2", "p3"], ((JsonArray)big["split_into"]!).Select(JsonRead.Str));
+        Assert.Equal("Первая часть", JsonRead.Str(big["title"]));
         var split = (JsonObject)((JsonArray)big["history"]!)[^1]!;
-        Assert.Equal("split", Py.Str(split["event"]));
-        Assert.Equal(["p2", "p3"], ((JsonArray)split["into"]!).Select(Py.Str));
+        Assert.Equal("split", JsonRead.Str(split["event"]));
+        Assert.Equal(["p2", "p3"], ((JsonArray)split["into"]!).Select(JsonRead.Str));
         Patch("big", new JsonObject { ["state"] = "merged" });
         var merged = Run("enqueue", "--split-of", "big", WriteTasks(new JsonObject { ["id"] = "p4", ["text"] = "ещё" }));
         Assert.Equal(1, merged.Code);
@@ -185,7 +185,7 @@ public sealed class EnqueueCommandTests : CliCase
             new JsonObject { ["id"] = "fix-ci", ["text"] = "почини CI на master", ["base_fix"] = true },
             new JsonObject { ["id"] = "talk", ["text"] = "обсудим", ["kind"] = "discuss", ["base_fix"] = true },
             new JsonObject { ["id"] = "plain", ["text"] = "обычная", ["base_fix"] = "yes" }))).Code);
-        Assert.True(Py.Truthy(Task("fix-ci")["base_fix"]));
+        Assert.True(JsonRead.Truthy(Task("fix-ci")["base_fix"]));
         Assert.False(Task("talk").ContainsKey("base_fix")); // a discussion fixes nothing
         Assert.False(Task("plain").ContainsKey("base_fix"));
         var second = Run("enqueue", WriteTasks(new JsonObject { ["id"] = "fix-ci-2", ["text"] = "поправь CI", ["base_fix"] = true }));
@@ -200,7 +200,7 @@ public sealed class EnqueueCommandTests : CliCase
         // UserMessageGoesWhole.test_the_users_message_is_attached_when_the_coordinator_retold_it of test_dispatcher.py
         Said("coord", Message);
         Assert.Equal(0, Run("enqueue", WriteTasks(new JsonObject { ["id"] = "csv", ["text"] = "Экспорт в CSV" })).Code);
-        Assert.Equal(Message, Py.Str(Task("csv")["user_message"]));
+        Assert.Equal(Message, JsonRead.Str(Task("csv")["user_message"]));
         Assert.False(File.Exists(PromptsFile("coord"))); // does not go to the next task
         Assert.Equal(0, Run("enqueue", WriteTasks(new JsonObject { ["id"] = "next", ["text"] = "другое" })).Code);
         Assert.False(Task("next").ContainsKey("user_message"));
@@ -211,7 +211,7 @@ public sealed class EnqueueCommandTests : CliCase
     {
         Said("coord", Message, "Для всех отчётов");
         Run("enqueue", WriteTasks(new JsonObject { ["id"] = "csv", ["text"] = Message }));
-        Assert.Equal(Message + "\n\nДля всех отчётов", Py.Str(Task("csv")["user_message"]));
+        Assert.Equal(Message + "\n\nДля всех отчётов", JsonRead.Str(Task("csv")["user_message"]));
     }
 
     [Fact]
@@ -236,7 +236,7 @@ public sealed class EnqueueCommandTests : CliCase
     public void OldMessagesAreNotAttached()
     {
         Environment.SetEnvironmentVariable("CLAUDE_CODE_SESSION_ID", "coord");
-        PyJson.Write(PromptsFile("coord"), new JsonObject
+        AiflowJson.Write(PromptsFile("coord"), new JsonObject
         {
             ["items"] = new JsonArray(new JsonObject { ["at"] = "2020-01-01T00:00:00+00:00", ["text"] = Message }),
         });
@@ -252,13 +252,13 @@ public sealed class EnqueueCommandTests : CliCase
         QueueRound("a", "b");
         var events = Tick();
         Assert.Equal("goal_waiting", State("g"));
-        Assert.Equal([("g", 1L), ("g", 1L)], new[] { "a", "b" }.Select(i => (Py.Str(Task(i)["goal"]), Py.Int(Task(i)["goal_round"]) ?? 0)));
+        Assert.Equal([("g", 1L), ("g", 1L)], new[] { "a", "b" }.Select(i => (JsonRead.Str(Task(i)["goal"]), JsonRead.Int(Task(i)["goal_round"]) ?? 0)));
         Assert.Contains("goal_round", Kinds(events));
-        Assert.Equal(["a", "b"], ((JsonArray)((JsonArray)Task("g")["goal_log"]!)[0]!["tasks"]!).Select(Py.Str));
+        Assert.Equal(["a", "b"], ((JsonArray)((JsonArray)Task("g")["goal_log"]!)[0]!["tasks"]!).Select(JsonRead.Str));
         Assert.Contains("критерии", File.ReadAllText(Path.Combine(Store.Runs, "g", "goal-notes.md")));
         // the tasks of a goal are ordinary tasks: their planners already work
         Assert.Equal(["planning"], new[] { State("a"), State("b") }.Distinct());
-        Assert.Contains("step of the goal g", Py.Str(Claude.Launched[^1]["prompt"]));
+        Assert.Contains("step of the goal g", JsonRead.Str(Claude.Launched[^1]["prompt"]));
     }
 
     [Fact]
@@ -270,7 +270,7 @@ public sealed class EnqueueCommandTests : CliCase
         QueueRound("a");
         Tick();
         Assert.Equal(0, Run("enqueue", "--split-of", "a", WriteTasks(new JsonObject { ["id"] = "a2", ["text"] = "вторая часть" })).Code);
-        Assert.Equal(("g", 1L), (Py.Str(Task("a2")["goal"]), Py.Int(Task("a2")["goal_round"]) ?? 0));
+        Assert.Equal(("g", 1L), (JsonRead.Str(Task("a2")["goal"]), JsonRead.Int(Task("a2")["goal_round"]) ?? 0));
         var talk = Run("enqueue", "--goal", "g", WriteTasks(new JsonObject { ["id"] = "talk", ["text"] = "x", ["kind"] = "discuss" }));
         Assert.Equal(1, talk.Code);
         Assert.Equal("aiflow: --goal: talk is kind discuss; the tasks of a goal are ordinary tasks\n", talk.Err);
@@ -281,7 +281,7 @@ public sealed class EnqueueCommandTests : CliCase
     {
         // test_goal_task_kind_and_rounds_in_intake of test_goal.py, through the command
         Assert.Equal(0, Run("enqueue", WriteTasks(new JsonObject { ["id"] = "g", ["text"] = "цель", ["kind"] = "goal", ["goal_rounds"] = 3 })).Code);
-        Assert.Equal(3, Py.Int(Task("g")["goal_max_rounds"]));
+        Assert.Equal(3, JsonRead.Int(Task("g")["goal_max_rounds"]));
         var rules = File.ReadAllText(Path.Combine(Testing.RepoPaths.Root, "plugins", "aiflow", "skills", "intake", "SKILL.md"));
         Assert.Contains("\"kind\": \"goal\"", rules);
     }
@@ -290,7 +290,7 @@ public sealed class EnqueueCommandTests : CliCase
     private void Said(string sid, params string[] texts)
     {
         Environment.SetEnvironmentVariable("CLAUDE_CODE_SESSION_ID", sid);
-        PyJson.Write(PromptsFile(sid), new JsonObject
+        AiflowJson.Write(PromptsFile(sid), new JsonObject
         {
             ["items"] = new JsonArray([.. texts.Select(t => (JsonNode?)new JsonObject { ["at"] = Ago(1), ["text"] = t })]),
         });

@@ -33,7 +33,7 @@ public static partial class CodexHook
             copy["session_id"] = session;
         }
 
-        var tool = Py.AsString(copy["tool_name"]);
+        var tool = JsonRead.AsString(copy["tool_name"]);
         var input = copy["tool_input"] as JsonObject ?? [];
         if (tool is not null && Shells.Contains(tool))
         {
@@ -50,8 +50,8 @@ public static partial class CodexHook
 
         if (tool == "apply_patch")
         {
-            var patch = Py.AsString(input["input"]) ?? Py.AsString(input["patch"])
-                ?? (input["command"] is JsonArray arr && arr.Count > 1 ? Py.AsString(arr[^1]) : Py.AsString(input["command"]))
+            var patch = JsonRead.AsString(input["input"]) ?? JsonRead.AsString(input["patch"])
+                ?? (input["command"] is JsonArray arr && arr.Count > 1 ? JsonRead.AsString(arr[^1]) : JsonRead.AsString(input["command"]))
                 ?? string.Empty;
             return Edits(copy, patch);
         }
@@ -68,7 +68,7 @@ public static partial class CodexHook
         var node = input["command"] ?? input["cmd"];
         if (node is JsonArray list)
         {
-            var words = list.Select(Py.AsString).OfType<string>().ToList();
+            var words = list.Select(JsonRead.AsString).OfType<string>().ToList();
             if (words.Count >= 3 && ShellPrograms.Contains(Path.GetFileName(words[0]))
                 && words[1] is "-c" or "-lc" or "-Command" or "/c" or "-NoProfile")
             {
@@ -78,7 +78,7 @@ public static partial class CodexHook
             return string.Join(' ', words);
         }
 
-        return Py.AsString(node);
+        return JsonRead.AsString(node);
     }
 
     /// <summary>The files a patch of Codex adds, changes, deletes or moves to.</summary>

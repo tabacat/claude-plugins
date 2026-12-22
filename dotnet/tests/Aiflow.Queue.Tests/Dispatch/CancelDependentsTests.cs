@@ -13,8 +13,8 @@ public sealed class CancelDependentsTests : ProjectCase
     public CancelDependentsTests()
     {
         _lib = Path.Combine(Project.Tmp, "lib");
-        PyJson.Write(Path.Combine(_lib, ".aiflow", "config.json"), new JsonObject { ["description"] = "shared packages" });
-        PyJson.Write(Path.Combine(Env.AiflowHome, "projects.json"), new JsonObject
+        AiflowJson.Write(Path.Combine(_lib, ".aiflow", "config.json"), new JsonObject { ["description"] = "shared packages" });
+        AiflowJson.Write(Path.Combine(Env.AiflowHome, "projects.json"), new JsonObject
         {
             ["projects"] = new JsonArray(new JsonObject { ["root"] = Project.Root }, new JsonObject { ["root"] = _lib }),
         });
@@ -103,9 +103,9 @@ public sealed class CancelDependentsTests : ProjectCase
         Assert.Empty(r.Warnings);
         Assert.False(r.FreedSlot); // no session, no review place
         Assert.Equal(("cancelled", "cancelled"), (State("a"), State("b")));
-        Assert.Equal("cancelled", Py.Str(Other.Task("x")!["state"]));
-        Assert.Contains("вместе с a", Py.Str(((JsonArray)Task("b")["history"]!).Last()!["note"]), StringComparison.Ordinal);
-        Assert.Contains("вместе с repo/a", Py.Str(((JsonArray)Other.Task("x")!["history"]!).Last()!["note"]), StringComparison.Ordinal);
+        Assert.Equal("cancelled", JsonRead.Str(Other.Task("x")!["state"]));
+        Assert.Contains("вместе с a", JsonRead.Str(((JsonArray)Task("b")["history"]!).Last()!["note"]), StringComparison.Ordinal);
+        Assert.Contains("вместе с repo/a", JsonRead.Str(((JsonArray)Other.Task("x")!["history"]!).Last()!["note"]), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -128,7 +128,7 @@ public sealed class CancelDependentsTests : ProjectCase
         Assert.Equal(["a"], r.Cancelled);
         Assert.Contains(r.Warnings, w => w.StartsWith("lib:", StringComparison.Ordinal) && w.Contains('x'));
         Assert.Equal("cancelled", State("a"));
-        Assert.Equal("new", Py.Str(Other.Task("x")!["state"]));
+        Assert.Equal("new", JsonRead.Str(Other.Task("x")!["state"]));
     }
 
     [Fact]
@@ -249,7 +249,7 @@ public sealed class CancelDependentsTests : ProjectCase
         var events = Tick();
 
         Assert.NotEqual("cancelled", State("a"));
-        Assert.Contains(events, e => Py.Str(e["text"]).Contains("не снята", StringComparison.Ordinal));
-        Assert.True(Py.Truthy(Task("h")["hold"]));
+        Assert.Contains(events, e => JsonRead.Str(e["text"]).Contains("не снята", StringComparison.Ordinal));
+        Assert.True(JsonRead.Truthy(Task("h")["hold"]));
     }
 }

@@ -81,11 +81,11 @@ public sealed class AttachedFoldersTests : IDisposable
 
         var entries = AttachedFolders.StateEntries(cfg)!;
         var ok = entries[0]!.AsObject();
-        Assert.Equal(("ok", 2L, false), (Py.Str(ok["status"]), (long)ok["files"]!, (bool)ok["files_capped"]!));
-        Assert.True(DateTimeOffset.TryParse(Py.Str(ok["modified"]), out _));
-        Assert.Equal(design, Py.Str(ok["path"]));
+        Assert.Equal(("ok", 2L, false), (JsonRead.Str(ok["status"]), (long)ok["files"]!, (bool)ok["files_capped"]!));
+        Assert.True(DateTimeOffset.TryParse(JsonRead.Str(ok["modified"]), out _));
+        Assert.Equal(design, JsonRead.Str(ok["path"]));
         var missing = entries[1]!.AsObject();
-        Assert.Equal(("missing", 0L), (Py.Str(missing["status"]), (long)missing["files"]!));
+        Assert.Equal(("missing", 0L), (JsonRead.Str(missing["status"]), (long)missing["files"]!));
         Assert.Null(missing["modified"]);
 
         Assert.Null(AttachedFolders.StateEntries([]));

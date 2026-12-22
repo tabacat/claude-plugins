@@ -14,7 +14,7 @@ public static class BaseInfra
     /// <summary><c>base_infra_rerun_minutes</c>: minutes between the reruns; smaller than 5 or invalid gives 30.</summary>
     public static int Minutes(JsonObject? cfg)
     {
-        var n = Py.Int(Py.Or(cfg?["base_infra_rerun_minutes"], DefaultMinutes)) ?? DefaultMinutes;
+        var n = JsonRead.Int(JsonRead.Or(cfg?["base_infra_rerun_minutes"], DefaultMinutes)) ?? DefaultMinutes;
         return n < MinMinutes ? DefaultMinutes : (int)Math.Min(n, int.MaxValue);
     }
 }

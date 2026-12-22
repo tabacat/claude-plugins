@@ -31,7 +31,7 @@ public sealed class ServiceProcessTests : CliCase
         var port = FreePort();
         // the test's own AIFLOW_HOME keeps `up` from starting the service through WMI (Windows): that process has no
         // environment and would not see this home
-        PyJson.Write(Path.Combine(Env.AiflowHome, "config.json"), new JsonObject { ["ui_port"] = port });
+        AiflowJson.Write(Path.Combine(Env.AiflowHome, "config.json"), new JsonObject { ["ui_port"] = port });
         var lockFile = Path.Combine(Env.AiflowHome, "service.lock");
         var infoFile = Path.Combine(Env.AiflowHome, "service.json");
         try
@@ -40,19 +40,19 @@ public sealed class ServiceProcessTests : CliCase
             Assert.True(up.Code == 0, up.Err);
             Assert.Contains($"Проект {Path.GetFileName(Root)} добавлен в службу.", up.Out, StringComparison.Ordinal);
 
-            var held = (JsonObject)PyJson.Read(lockFile)!;
-            var info = (JsonObject)PyJson.Read(infoFile)!;
-            var pid = Py.Int(info["pid"]);
+            var held = (JsonObject)AiflowJson.Read(lockFile)!;
+            var info = (JsonObject)AiflowJson.Read(infoFile)!;
+            var pid = JsonRead.Int(info["pid"]);
             Assert.NotNull(pid);
             Assert.NotEqual(Environment.ProcessId, pid);
-            Assert.Equal(pid, Py.Int(held["pid"]));
-            Assert.Equal(port, Py.Int(info["port"]));
+            Assert.Equal(pid, JsonRead.Int(held["pid"]));
+            Assert.Equal(port, JsonRead.Int(info["port"]));
             Assert.True(ProcessInfo.PidAlive(pid!.Value));
 
             var projects = Wrapper("projects");
             Assert.True(projects.Code == 0, projects.Err);
             Assert.Contains($"pid {pid}", projects.Out, StringComparison.Ordinal);
-            Assert.True(projects.Out.Contains(PyPath.Pure(Root), StringComparison.Ordinal), projects.Out);
+            Assert.True(projects.Out.Contains(RealPath.Pure(Root), StringComparison.Ordinal), projects.Out);
 
             var down = Wrapper("down");
             Assert.True(down.Code == 0, down.Err);
@@ -62,7 +62,7 @@ public sealed class ServiceProcessTests : CliCase
         finally
         {
             // the service must not outlive the test, whatever failed
-            if (PyJson.Read(infoFile) is JsonObject left && Py.Int(left["pid"]) is long alive and > 0)
+            if (AiflowJson.Read(infoFile) is JsonObject left && JsonRead.Int(left["pid"]) is long alive and > 0)
             {
                 try
                 {

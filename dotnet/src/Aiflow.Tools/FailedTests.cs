@@ -46,7 +46,7 @@ public static partial class FailedTests
     {
         log ??= string.Empty;
         var names = new List<string>();
-        foreach (var row in Py.SplitLines(log))
+        foreach (var row in TextTools.SplitLines(log))
         {
             var u = UnittestFailedRegex().Match(row);
             if (u.Success)
@@ -72,7 +72,7 @@ public static partial class FailedTests
                 if (!name.Contains('/', StringComparison.Ordinal) && !name.Contains("::", StringComparison.Ordinal)
                     && !name.Contains(' ', StringComparison.Ordinal))
                 {
-                    name = string.Join('.', Py.Last(name.Split('.'), 2));
+                    name = string.Join('.', TextTools.Last(name.Split('.'), 2));
                 }
 
                 name = name.Length > 100 ? name[..100] + "…" : name;
@@ -136,7 +136,7 @@ public static partial class FailedTests
             if (body.Count > UnittestBlockRows)
             {
                 // the cause is at the end of the traceback: the middle of a long one is left out
-                body = [.. body.Take(3), "…", .. Py.Last(body, UnittestBlockRows - 4)];
+                body = [.. body.Take(3), "…", .. TextTools.Last(body, UnittestBlockRows - 4)];
             }
 
             if (blockKeys.Add(rows[i]))

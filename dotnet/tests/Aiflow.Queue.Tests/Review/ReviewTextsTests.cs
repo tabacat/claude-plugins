@@ -21,7 +21,7 @@ public sealed class ReviewTextsTests
     {
         var late = Obj("""{"createdAt": "2026-11-21T10:00:00Z", "body": "поправь", "author": {"login": "me"}, "authorAssociation": "OWNER"}""");
         var undated = Obj("""{"createdAt": "", "body": "<!-- ai-review-reply -->", "author": {"login": "me"}, "authorAssociation": "OWNER"}""");
-        Assert.Equal(["поправь"], Human([undated, late]).Select(c => Py.Str(c["text"])));
+        Assert.Equal(["поправь"], Human([undated, late]).Select(c => JsonRead.Str(c["text"])));
     }
 
     [Fact]
@@ -59,8 +59,8 @@ public sealed class ReviewTextsTests
         }).ToList();
         var left = Human(comments, Sample());
         Assert.Equal(2, left.Count);
-        Assert.EndsWith("keep it", Py.Str(left[0]["text"]), StringComparison.Ordinal);
-        Assert.EndsWith("rename it", Py.Str(left[1]["text"]), StringComparison.Ordinal);
+        Assert.EndsWith("keep it", JsonRead.Str(left[0]["text"]), StringComparison.Ordinal);
+        Assert.EndsWith("rename it", JsonRead.Str(left[1]["text"]), StringComparison.Ordinal);
         Assert.Equal(6, Human(comments).Count);
     }
 
@@ -74,7 +74,7 @@ public sealed class ReviewTextsTests
             Comment("outsider", "CONTRIBUTOR", ReviewTexts.HumanMarker + "\nmarked outside request", "2026-12-13T10:02:00Z"),
             Comment("outsider", null, ReviewTexts.ReviewMarker + "\nreview lookalike", "2026-12-13T10:03:00Z"),
         };
-        Assert.Equal(["plain request"], Human(comments).Select(c => Py.Str(c["text"])));
+        Assert.Equal(["plain request"], Human(comments).Select(c => JsonRead.Str(c["text"])));
         // the review account is trusted without an association
         var bot = Comment("review-bot", null, ReviewTexts.HumanMarker + "\nfrom the review", "2026-12-13T10:04:00Z");
         Assert.Single(Human([bot], reviewLogin: "review-bot"));
@@ -89,7 +89,7 @@ public sealed class ReviewTextsTests
             Comment("owner", "OWNER", "please rename it", "2026-12-13T10:00:00Z"),
             Comment("outsider", "NONE", ReviewTexts.ReplyMarker + "\nfixed", "2026-12-13T10:05:00Z"),
         };
-        Assert.Equal(["please rename it"], Human(comments).Select(c => Py.Str(c["text"])));
+        Assert.Equal(["please rename it"], Human(comments).Select(c => JsonRead.Str(c["text"])));
     }
 
     [Fact]
@@ -159,7 +159,7 @@ public sealed class ReviewTextsTests
         return c;
     }
 
-    private static JsonObject Obj(string text) => (JsonObject)PyJson.Parse(text)!;
+    private static JsonObject Obj(string text) => (JsonObject)AiflowJson.Parse(text)!;
 
     private static JsonObject Sample() => new()
     {

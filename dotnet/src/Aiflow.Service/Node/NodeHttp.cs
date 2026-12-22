@@ -108,7 +108,7 @@ public static class NodeHttp
         request.Headers.TryAddWithoutValidation("User-Agent", $"aiflow/{BuildInfo.Current}");
         if (body is not null)
         {
-            var data = Encoding.UTF8.GetBytes(PyJson.Line(body));
+            var data = Encoding.UTF8.GetBytes(AiflowJson.Line(body));
             if (compress)
             {
                 using var buffer = new MemoryStream();
@@ -161,8 +161,8 @@ public static class NodeHttp
             return $"HTTP {code}";
         }
 
-        var error = Py.Truthy(o["error"]) ? Py.Str(o["error"]) : string.Empty;
-        var detail = Py.Or(o["message"], o["raw"]) is { } d && Py.Truthy(d) ? Py.Str(d) : string.Empty;
+        var error = JsonRead.Truthy(o["error"]) ? JsonRead.Str(o["error"]) : string.Empty;
+        var detail = JsonRead.Or(o["message"], o["raw"]) is { } d && JsonRead.Truthy(d) ? JsonRead.Str(d) : string.Empty;
         return $"HTTP {code}: {error} {detail}".Trim();
     }
 
@@ -249,7 +249,7 @@ public static class NodeHttp
         var text = Encoding.UTF8.GetString(raw);
         try
         {
-            return PyJson.Parse(text);
+            return AiflowJson.Parse(text);
         }
         catch (Exception e) when (e is JsonException or ArgumentException)
         {

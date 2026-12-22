@@ -66,7 +66,7 @@ public sealed class HostedSessionsTests : IDisposable
         Assert.Equal(new[] { FakeClaude.Sid(1), sid! }.Order(StringComparer.Ordinal), map.Keys.Order(StringComparer.Ordinal));
         var entry = map[sid!];
         Assert.Equal(("worker: a", "codex", $"thread-{sid}", "done"),
-            (Py.AsString(entry["name"]), Py.AsString(entry["tool"]), Py.AsString(entry["sessionId"]), Py.AsString(entry["state"])));
+            (JsonRead.AsString(entry["name"]), JsonRead.AsString(entry["tool"]), JsonRead.AsString(entry["sessionId"]), JsonRead.AsString(entry["state"])));
     }
 
     [Fact]
@@ -89,45 +89,45 @@ public sealed class HostedSessionsTests : IDisposable
         Assert.Equal(string.Empty, output);
         Assert.StartsWith("codex-", sid, StringComparison.Ordinal);
         var first = Assert.Single(_codex.Turns);
-        var argv = ((JsonArray)first["argv"]!).Select(a => Py.Str(a)).ToList();
+        var argv = ((JsonArray)first["argv"]!).Select(a => JsonRead.Str(a)).ToList();
         Assert.Equal([FakeCodex.HolderExe, "--home", _env.AiflowHome, "--start", argv[4], "--sid", sid!], argv);
-        Assert.Equal("do it", Py.Str(first["prompt"]));
+        Assert.Equal("do it", JsonRead.Str(first["prompt"]));
         var launch = Launch(first);
-        Assert.Equal(("codex", "codex-cli 0.179.0", 0L), (Py.AsString(launch["harness"]), Py.AsString(launch["version"]), Py.Int(launch["major"])));
-        Assert.Equal(["/fake/bin/codex", "app-server"], ((JsonArray)launch["serve_argv"]!).Select(a => Py.Str(a)));
-        Assert.Equal((_root, "gpt-5.2", "high"), (Py.Str(launch["cwd"]), Py.AsString(launch["model"]), Py.AsString(launch["effort"])));
-        Assert.Equal(sid, Py.AsString(launch["env"]!["AIFLOW_SESSION"]));
-        Assert.Equal("high", Py.AsString(launch["codex"]!["turn"]!["effort"]));
+        Assert.Equal(("codex", "codex-cli 0.179.0", 0L), (JsonRead.AsString(launch["harness"]), JsonRead.AsString(launch["version"]), JsonRead.Int(launch["major"])));
+        Assert.Equal(["/fake/bin/codex", "app-server"], ((JsonArray)launch["serve_argv"]!).Select(a => JsonRead.Str(a)));
+        Assert.Equal((_root, "gpt-5.2", "high"), (JsonRead.Str(launch["cwd"]), JsonRead.AsString(launch["model"]), JsonRead.AsString(launch["effort"])));
+        Assert.Equal(sid, JsonRead.AsString(launch["env"]!["AIFLOW_SESSION"]));
+        Assert.Equal("high", JsonRead.AsString(launch["codex"]!["turn"]!["effort"]));
 
         var thread = Thread(first);
         Assert.Equal((_root, "gpt-5.2", "workspace-write", "on-request"),
-            (Py.Str(thread["cwd"]), Py.AsString(thread["model"]), Py.AsString(thread["sandbox"]), Py.AsString(thread["approvalPolicy"])));
-        Assert.Contains("Codex", Py.Str(thread["developerInstructions"]));
+            (JsonRead.Str(thread["cwd"]), JsonRead.AsString(thread["model"]), JsonRead.AsString(thread["sandbox"]), JsonRead.AsString(thread["approvalPolicy"])));
+        Assert.Contains("Codex", JsonRead.Str(thread["developerInstructions"]));
         Assert.Contains(Directory.EnumerateFiles(Path.Combine(_env.AiflowHome, "app"), "worker.md", SearchOption.AllDirectories),
             p => p.Replace('\\', '/').Contains("/cli/codex/", StringComparison.Ordinal));
 
         // the config of codex: typed values under dotted keys
         var config = Config(first);
         Assert.Equal(System.Text.Json.JsonValueKind.True, config["sandbox_workspace_write.network_access"]!.GetValueKind());
-        var roots = ((JsonArray)config["sandbox_workspace_write.writable_roots"]!).Select(r => Py.Str(r)).ToList();
+        var roots = ((JsonArray)config["sandbox_workspace_write.writable_roots"]!).Select(r => JsonRead.Str(r)).ToList();
         Assert.Equal([HostedSessions.JobDir(sid!), shared], roots);
         Assert.Equal(System.Text.Json.JsonValueKind.Number, config["model_auto_compact_token_limit"]!.GetValueKind());
-        Assert.Equal(200_000L, Py.Int(config["model_auto_compact_token_limit"]));
-        Assert.Equal("aiflow", Py.AsString(config["mcp_servers.aiflow.command"]));
-        Assert.Equal(["mcp"], ((JsonArray)config["mcp_servers.aiflow.args"]!).Select(a => Py.Str(a)));
-        Assert.Equal("aiflow hook search-guard --cli codex", Py.AsString(config["hooks"]!["PreToolUse"]![0]!["hooks"]![0]!["command"]));
+        Assert.Equal(200_000L, JsonRead.Int(config["model_auto_compact_token_limit"]));
+        Assert.Equal("aiflow", JsonRead.AsString(config["mcp_servers.aiflow.command"]));
+        Assert.Equal(["mcp"], ((JsonArray)config["mcp_servers.aiflow.args"]!).Select(a => JsonRead.Str(a)));
+        Assert.Equal("aiflow hook search-guard --cli codex", JsonRead.AsString(config["hooks"]!["PreToolUse"]![0]!["hooks"]![0]!["command"]));
 
         var record = HostedSessions.Read(sid!)!;
-        Assert.Equal((HostedSessions.Idle, $"thread-{sid}"), (Py.AsString(record["status"]), Py.AsString(record["thread_id"])));
-        Assert.Equal((HolderCli.Runner, HolderEvents.Format), (Py.AsString(record["runner"]), Py.AsString(record["format"])));
+        Assert.Equal((HostedSessions.Idle, $"thread-{sid}"), (JsonRead.AsString(record["status"]), JsonRead.AsString(record["thread_id"])));
+        Assert.Equal((HolderCli.Runner, HolderEvents.Format), (JsonRead.AsString(record["runner"]), JsonRead.AsString(record["format"])));
         Assert.Equal("done", HostedSessions.LastWords(sid!));
 
         // the holder closed after its turn: the next message starts a holder on the same thread
         var (again, _) = cli.Resume(sid!, "next", new LaunchSpec { Effort = "minimal-not-in-catalogue" });
         Assert.Equal(sid, again);
         var second = _codex.Turns[^1];
-        Assert.Equal("next", Py.Str(second["prompt"]));
-        Assert.Equal($"thread-{sid}", Py.AsString(HostedSessions.Read(sid!)!["thread_id"]));
+        Assert.Equal("next", JsonRead.Str(second["prompt"]));
+        Assert.Equal($"thread-{sid}", JsonRead.AsString(HostedSessions.Read(sid!)!["thread_id"]));
         // an effort outside the catalogue is not passed: Codex keeps its own
         Assert.Null(Launch(second)["effort"]);
         Assert.Empty((JsonObject)Launch(second)["codex"]!["turn"]!);
@@ -143,7 +143,7 @@ public sealed class HostedSessionsTests : IDisposable
 
         Assert.Single(_codex.Turns, t => t["launch"] is not null); // one holder start
         var send = Assert.Single(_codex.Channel);
-        Assert.Equal(("send", "more"), (Py.AsString(send["cmd"]), Py.AsString(send["text"])));
+        Assert.Equal(("send", "more"), (JsonRead.AsString(send["cmd"]), JsonRead.AsString(send["text"])));
         Assert.Equal(2, File.ReadAllLines(HostedSessions.EventLog(sid!)).Count(l => l.Contains("\"turn_start\"", StringComparison.Ordinal)));
     }
 
@@ -153,7 +153,7 @@ public sealed class HostedSessionsTests : IDisposable
         static (long?, string?, long?, string?) Window(string sid)
         {
             var r = HostedSessions.Read(sid)!;
-            return (Py.Int(r["window"]), Py.AsString(r["window_source"]), Py.Int(r["window_default"]), Py.AsString(r["window_setting"]));
+            return (JsonRead.Int(r["window"]), JsonRead.AsString(r["window_source"]), JsonRead.Int(r["window_default"]), JsonRead.AsString(r["window_setting"]));
         }
 
         static LaunchSpec Role(long window) => new() { Name = "x", Prompt = "go", Window = window, WindowDefault = window, WindowSetting = "worker_context" };
@@ -182,7 +182,7 @@ public sealed class HostedSessionsTests : IDisposable
         var (sid, _) = _codex.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go", Mode = "bypassPermissions" });
 
         var thread = Thread(_codex.Turns[^1]);
-        Assert.Equal(("danger-full-access", "never"), (Py.AsString(thread["sandbox"]), Py.AsString(thread["approvalPolicy"])));
+        Assert.Equal(("danger-full-access", "never"), (JsonRead.AsString(thread["sandbox"]), JsonRead.AsString(thread["approvalPolicy"])));
         Assert.DoesNotContain(Config(_codex.Turns[^1]), kv => kv.Key.StartsWith("sandbox_workspace_write", StringComparison.Ordinal));
         Assert.NotNull(sid);
     }
@@ -195,7 +195,7 @@ public sealed class HostedSessionsTests : IDisposable
         var path = Path.Combine(_root, ".claude", "worktrees", "t1");
         var add = Assert.Single(_codex.Commands, c => c[0] == "git");
         Assert.Equal(["git", "-C", _root, "worktree", "add", "--detach", path], add);
-        Assert.Equal(path, Py.Str(HostedSessions.Read(sid!)!["cwd"]));
+        Assert.Equal(path, JsonRead.Str(HostedSessions.Read(sid!)!["cwd"]));
 
         _codex.Cli.Launch(new LaunchSpec { Name = "worker: t1", Prompt = "go", Worktree = "t1" });
         Assert.Single(_codex.Commands, c => c[0] == "git"); // it exists: no second git worktree add
@@ -207,19 +207,19 @@ public sealed class HostedSessionsTests : IDisposable
         _codex.FailTurn = true;
         var (sid, _) = _codex.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" });
         var record = HostedSessions.Read(sid!)!;
-        Assert.Equal((HostedSessions.Failed, "model refused"), (Py.AsString(record["status"]), Py.AsString(record["error"])));
-        Assert.Equal("blocked", Py.AsString(_codex.Cli.Sessions()[sid!]["state"]));
+        Assert.Equal((HostedSessions.Failed, "model refused"), (JsonRead.AsString(record["status"]), JsonRead.AsString(record["error"])));
+        Assert.Equal("blocked", JsonRead.AsString(_codex.Cli.Sessions()[sid!]["state"]));
 
         _codex.FailTurn = false;
         _codex.RunTurns = false;
         var (live, _) = _codex.Cli.Launch(new LaunchSpec { Name = "y", Prompt = "go" });
-        Assert.Equal("working", Py.AsString(_codex.Cli.Sessions()[live!]["state"]));
+        Assert.Equal("working", JsonRead.AsString(_codex.Cli.Sessions()[live!]["state"]));
         _codex.Live.Clear(); // the host died without writing the end of its turn
 
         var entry = _codex.Cli.Sessions()[live!];
-        Assert.Equal("blocked", Py.AsString(entry["state"]));
-        Assert.Contains(Lang.L("без результата", "without a result"), Py.Str(entry["error"]));
-        Assert.Equal(HostedSessions.Failed, Py.AsString(HostedSessions.Read(live!)!["status"]));
+        Assert.Equal("blocked", JsonRead.AsString(entry["state"]));
+        Assert.Contains(Lang.L("без результата", "without a result"), JsonRead.Str(entry["error"]));
+        Assert.Equal(HostedSessions.Failed, JsonRead.AsString(HostedSessions.Read(live!)!["status"]));
     }
 
     [Fact]
@@ -227,14 +227,14 @@ public sealed class HostedSessionsTests : IDisposable
     {
         _codex.RunTurns = false;
         var (sid, _) = _codex.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" });
-        Assert.Equal("working", Py.AsString(_codex.Cli.Sessions()[sid!]["state"]));
+        Assert.Equal("working", JsonRead.AsString(_codex.Cli.Sessions()[sid!]["state"]));
 
         // the holder of the running turn takes it (it steers the message into the turn)
         Assert.Equal(sid, _codex.Cli.Resume(sid!, "more", new LaunchSpec()).Sid);
-        Assert.Equal("more", Py.AsString(Assert.Single(_codex.Channel)["text"]));
+        Assert.Equal("more", JsonRead.AsString(Assert.Single(_codex.Channel)["text"]));
         Assert.Single(_codex.Turns, t => t["launch"] is not null);
 
-        Assert.Equal(HostedSessions.Idle, Py.AsString(_codex.Finish(sid!)!["status"]));
+        Assert.Equal(HostedSessions.Idle, JsonRead.AsString(_codex.Finish(sid!)!["status"]));
     }
 
     [Fact]
@@ -242,11 +242,11 @@ public sealed class HostedSessionsTests : IDisposable
     {
         _codex.RunTurns = false;
         var (sid, _) = _codex.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" });
-        var pid = Py.Int(HostedSessions.Read(sid!)!["pid"])!.Value;
+        var pid = JsonRead.Int(HostedSessions.Read(sid!)!["pid"])!.Value;
 
         Assert.True(_codex.Cli.Stop(sid!));
         Assert.Equal([pid], _codex.Killed);
-        Assert.Equal("stopped", Py.AsString(_codex.Cli.Sessions()[sid!]["state"]));
+        Assert.Equal("stopped", JsonRead.AsString(_codex.Cli.Sessions()[sid!]["state"]));
 
         Assert.True(_codex.Cli.Rm(sid!));
         Assert.Null(HostedSessions.Read(sid!));
@@ -290,7 +290,7 @@ public sealed class HostedSessionsTests : IDisposable
     {
         _codex.Version = "codex-cli 1.2.3-alpha";
         _codex.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" });
-        Assert.Equal(("codex-cli 1.2.3-alpha", 1L), (Py.AsString(Launch(_codex.Turns[^1])["version"]), Py.Int(Launch(_codex.Turns[^1])["major"])));
+        Assert.Equal(("codex-cli 1.2.3-alpha", 1L), (JsonRead.AsString(Launch(_codex.Turns[^1])["version"]), JsonRead.Int(Launch(_codex.Turns[^1])["major"])));
 
         var silent = new CodexCli(_root, _codex.Seams with { Run = (argv, _, _, _) => new ProcessResult([.. argv], 1, string.Empty, "unknown") });
         Assert.NotNull(silent.Launch(new LaunchSpec { Name = "y", Prompt = "go" }).Sid);
@@ -306,7 +306,7 @@ public sealed class HostedSessionsTests : IDisposable
 
         var totals = HostedSessions.Totals(sid!)!;
         var row = (JsonObject)totals.Models["gpt-5.2"]!;
-        Assert.Equal((2000L, 400L, 600L), (Py.Int(row["input"]), Py.Int(row["cache_read"]), Py.Int(row["output"])));
+        Assert.Equal((2000L, 400L, 600L), (JsonRead.Int(row["input"]), JsonRead.Int(row["cache_read"]), JsonRead.Int(row["output"])));
 
         var meta = SessionMeter.Measure(sid!, "gpt-5.2", 0, Prices.Table(), Prices.Windows());
         Assert.Equal(2600, meta.Tokens);
@@ -324,7 +324,7 @@ public sealed class HostedSessionsTests : IDisposable
         // the window of the launch (`*_context`): the input of the last turn, 1200, over 4000
         Assert.Equal(30, SessionMeter.Measure(sid!, "gpt-5.2", 4000, Prices.Table(), Prices.Windows()).Context);
 
-        PyJson.Write(Path.Combine(_env.AiflowHome, "config.json"), new JsonObject
+        AiflowJson.Write(Path.Combine(_env.AiflowHome, "config.json"), new JsonObject
         {
             ["prices"] = new JsonObject { ["gpt-5"] = new JsonObject { ["input"] = 1.0, ["output"] = 10.0, ["cache_read"] = 0.1 } },
             ["context_windows"] = new JsonObject { ["gpt-5"] = 10_000 },
@@ -345,14 +345,14 @@ public sealed class HostedSessionsTests : IDisposable
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var usage = Transcripts.Usage(sid!, seen, at => at is null ? null : "work")!;
 
-        Assert.Equal((2000L, 600L, 400L, 2L, 0L), (Py.Int(usage["input"]), Py.Int(usage["output"]), Py.Int(usage["cache_read"]),
-            Py.Int(usage["cycles"]), Py.Int(usage["sub_cycles"])));
-        Assert.Equal("gpt-5.2", Py.AsString(usage["model"]));
-        Assert.Equal(2L, Py.Int(usage["models"]!["gpt-5.2"]!["cycles"]));
-        Assert.Equal(2L, Py.Int(usage["steps"]!["work"]!["cycles"]));
+        Assert.Equal((2000L, 600L, 400L, 2L, 0L), (JsonRead.Int(usage["input"]), JsonRead.Int(usage["output"]), JsonRead.Int(usage["cache_read"]),
+            JsonRead.Int(usage["cycles"]), JsonRead.Int(usage["sub_cycles"])));
+        Assert.Equal("gpt-5.2", JsonRead.AsString(usage["model"]));
+        Assert.Equal(2L, JsonRead.Int(usage["models"]!["gpt-5.2"]!["cycles"]));
+        Assert.Equal(2L, JsonRead.Int(usage["steps"]!["work"]!["cycles"]));
 
         var again = Transcripts.Usage(sid!, seen)!; // counted in another session of the task already
-        Assert.Equal((0L, 0L), (Py.Int(again["input"]), Py.Int(again["cycles"])));
+        Assert.Equal((0L, 0L), (JsonRead.Int(again["input"]), JsonRead.Int(again["cycles"])));
         Assert.Null(Transcripts.Usage("codex-00000000"));
     }
 
@@ -372,7 +372,7 @@ public sealed class HostedSessionsTests : IDisposable
             line["seq"] = ++seq;
             line["at"] = Time.Iso();
             line["turn"] = 1;
-            HostedSessions.Append(sid!, PyJson.Line(line));
+            HostedSessions.Append(sid!, AiflowJson.Line(line));
         }
 
         var (messages, total) = Transcripts.Messages(sid!);
@@ -380,8 +380,8 @@ public sealed class HostedSessionsTests : IDisposable
         Assert.Equal(5, total);
         Assert.Equal(
             [("user", "do it"), ("tool", "Bash: git status"), ("assistant", "done"), ("tool", "Write: A.cs"), ("tool", "aiflow.aiflow_tasks")],
-            messages.Select(m => (Py.Str(m["who"]), Py.Str(m["text"]))));
-        Assert.All(messages, m => Assert.NotNull(Py.AsString(m["at"])));
+            messages.Select(m => (JsonRead.Str(m["who"]), JsonRead.Str(m["text"]))));
+        Assert.All(messages, m => Assert.NotNull(JsonRead.AsString(m["at"])));
         Assert.Equal(2, Transcripts.Messages(sid!, limit: 2).Messages.Count);
     }
 
@@ -415,13 +415,13 @@ public sealed class HostedSessionsTests : IDisposable
             },
         })
         {
-            HostedSessions.Append(sid, PyJson.Line(line));
+            HostedSessions.Append(sid, AiflowJson.Line(line));
         }
 
         Assert.Equal("old reply", HostedSessions.LastWords(sid));
-        Assert.Contains(Transcripts.Messages(sid).Messages, m => Py.Str(m["text"]) == "Bash: git status");
+        Assert.Contains(Transcripts.Messages(sid).Messages, m => JsonRead.Str(m["text"]) == "Bash: git status");
         var row = (JsonObject)HostedSessions.Totals(sid)!.Models["gpt-5.2"]!;
-        Assert.Equal((1000L, 200L, 300L), (Py.Int(row["input"]), Py.Int(row["cache_read"]), Py.Int(row["output"])));
+        Assert.Equal((1000L, 200L, 300L), (JsonRead.Int(row["input"]), JsonRead.Int(row["cache_read"]), JsonRead.Int(row["output"])));
     }
 
     [Theory]
@@ -443,13 +443,13 @@ public sealed class HostedSessionsTests : IDisposable
         var hooks = CodexCli.Hooks(["C:/Program Files/aiflow.exe"]);
 
         Assert.Equal(["PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop"], hooks.Select(kv => kv.Key));
-        Assert.Equal("Bash|shell|apply_patch|Edit|Write", Py.AsString(hooks["PreToolUse"]![0]!["matcher"]));
+        Assert.Equal("Bash|shell|apply_patch|Edit|Write", JsonRead.AsString(hooks["PreToolUse"]![0]!["matcher"]));
         var inbox = (JsonObject)hooks["PostToolUse"]![0]!;
         Assert.False(inbox.ContainsKey("matcher"));
         Assert.Equal(("command", "\"C:/Program Files/aiflow.exe\" hook inbox --cli codex"),
-            (Py.AsString(inbox["hooks"]![0]!["type"]), Py.AsString(inbox["hooks"]![0]!["command"])));
-        Assert.Equal("search-guard", Py.Str(hooks["PostToolUse"]![1]!["hooks"]![0]!["command"]).Split(' ')[^3]);
-        Assert.Equal("\"C:/Program Files/aiflow.exe\" hook inbox --cli codex", Py.AsString(hooks["Stop"]![0]!["hooks"]![0]!["command"]));
+            (JsonRead.AsString(inbox["hooks"]![0]!["type"]), JsonRead.AsString(inbox["hooks"]![0]!["command"])));
+        Assert.Equal("search-guard", JsonRead.Str(hooks["PostToolUse"]![1]!["hooks"]![0]!["command"]).Split(' ')[^3]);
+        Assert.Equal("\"C:/Program Files/aiflow.exe\" hook inbox --cli codex", JsonRead.AsString(hooks["Stop"]![0]!["hooks"]![0]!["command"]));
     }
 
     [Fact]
@@ -457,12 +457,12 @@ public sealed class HostedSessionsTests : IDisposable
     {
         var launch = CodexCli.ReviewLaunch(["node", "/npm/codex.js"], "gpt-5.5", "xhigh", "/work/repo");
 
-        Assert.Equal(("codex", "/work/repo", "gpt-5.5"), (Py.AsString(launch["harness"]), Py.AsString(launch["cwd"]), Py.AsString(launch["model"])));
-        Assert.Equal(["node", "/npm/codex.js", "app-server"], ((JsonArray)launch["serve_argv"]!).Select(a => Py.Str(a)));
+        Assert.Equal(("codex", "/work/repo", "gpt-5.5"), (JsonRead.AsString(launch["harness"]), JsonRead.AsString(launch["cwd"]), JsonRead.AsString(launch["model"])));
+        Assert.Equal(["node", "/npm/codex.js", "app-server"], ((JsonArray)launch["serve_argv"]!).Select(a => JsonRead.Str(a)));
         var thread = (JsonObject)launch["codex"]!["thread"]!;
         Assert.Equal(("read-only", "never", true, "gpt-5.5"),
-            (Py.AsString(thread["sandbox"]), Py.AsString(thread["approvalPolicy"]), Py.Truthy(thread["ephemeral"]), Py.AsString(thread["model"])));
-        Assert.Equal("xhigh", Py.AsString(launch["codex"]!["turn"]!["effort"]));
+            (JsonRead.AsString(thread["sandbox"]), JsonRead.AsString(thread["approvalPolicy"]), JsonRead.Truthy(thread["ephemeral"]), JsonRead.AsString(thread["model"])));
+        Assert.Equal("xhigh", JsonRead.AsString(launch["codex"]!["turn"]!["effort"]));
 
         var plain = CodexCli.ReviewLaunch(["codex"], string.Empty, "max", "/work/repo");
         Assert.False(((JsonObject)plain["codex"]!["thread"]!).ContainsKey("model"));

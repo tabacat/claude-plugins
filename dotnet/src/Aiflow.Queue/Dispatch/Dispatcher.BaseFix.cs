@@ -17,19 +17,19 @@ public partial class Dispatcher
     /// </summary>
     public JsonObject RedBuild()
     {
-        var red = Py.Or(Q["base_red"], null) as JsonObject ?? [];
-        if (Py.Truthy(red["sha"]))
+        var red = JsonRead.Or(Q["base_red"], null) as JsonObject ?? [];
+        if (JsonRead.Truthy(red["sha"]))
         {
             return red;
         }
 
-        var fix = Py.Or(Q["base_fix"], null) as JsonObject ?? [];
-        var pause = Py.Or((Py.Or(Q["pauses"], null) as JsonObject)?["integration_red"], null) as JsonObject;
-        var note = Py.Str(Py.Or(pause?["note"], string.Empty));
+        var fix = JsonRead.Or(Q["base_fix"], null) as JsonObject ?? [];
+        var pause = JsonRead.Or((JsonRead.Or(Q["pauses"], null) as JsonObject)?["integration_red"], null) as JsonObject;
+        var note = JsonRead.Str(JsonRead.Or(pause?["note"], string.Empty));
         return new JsonObject
         {
-            ["sha"] = Py.Or(fix["sha"], note)?.DeepClone(),
-            ["url"] = Py.Or(fix["url"], note.StartsWith("http", StringComparison.Ordinal) ? note : string.Empty)?.DeepClone(),
+            ["sha"] = JsonRead.Or(fix["sha"], note)?.DeepClone(),
+            ["url"] = JsonRead.Or(fix["url"], note.StartsWith("http", StringComparison.Ordinal) ? note : string.Empty)?.DeepClone(),
         };
     }
 
@@ -63,27 +63,27 @@ public partial class Dispatcher
     {
         var @base = BaseBranch;
         var red = RedBuild();
-        if (!RedHolds() || !Py.Truthy(red["sha"]))
+        if (!RedHolds() || !JsonRead.Truthy(red["sha"]))
         {
             Emit(null, "pause_kept", Lang.L($"ветка {@base} сейчас не держит ревью и мерж: чинить нечего",
                 $"branch {@base} does not hold review and merge now: nothing to fix"));
             return;
         }
 
-        var fix = Py.Or(Q["base_fix"], null) as JsonObject ?? [];
+        var fix = JsonRead.Or(Q["base_fix"], null) as JsonObject ?? [];
         if (!JsonNode.DeepEquals(fix["sha"], red["sha"]))
         {
             fix = new JsonObject
             {
                 ["sha"] = red["sha"]?.DeepClone(),
-                ["url"] = Py.Or(red["url"], string.Empty)?.DeepClone(),
+                ["url"] = JsonRead.Or(red["url"], string.Empty)?.DeepClone(),
                 ["reruns"] = 0,
             };
         }
 
         if (BusyBaseFix() is { } busy)
         {
-            var id = Py.Str(busy["id"]);
+            var id = JsonRead.Str(busy["id"]);
             Emit(null, "pause_kept", Lang.L($"ветку {@base} уже чинит задача {id}: вторую не ставлю",
                 $"the task {id} already fixes the branch {@base}: no second task"));
             return;
@@ -97,10 +97,10 @@ public partial class Dispatcher
     public JsonObject BaseFixFor(JsonObject r)
     {
         var sha = RunSha(r);
-        var fix = Py.Or(Q["base_fix"], null) as JsonObject ?? [];
-        if (Py.AsString(fix["sha"]) != sha)
+        var fix = JsonRead.Or(Q["base_fix"], null) as JsonObject ?? [];
+        if (JsonRead.AsString(fix["sha"]) != sha)
         {
-            fix = new JsonObject { ["sha"] = sha, ["url"] = Py.Or(r["url"], string.Empty)?.DeepClone(), ["reruns"] = 0 };
+            fix = new JsonObject { ["sha"] = sha, ["url"] = JsonRead.Or(r["url"], string.Empty)?.DeepClone(), ["reruns"] = 0 };
         }
 
         Q["base_fix"] = fix;
@@ -115,14 +115,14 @@ public partial class Dispatcher
     /// </summary>
     public bool RunnerNeverComes(JsonObject r, JsonObject fix)
     {
-        if (Py.Truthy(fix["wanted"]) || FixTaskBusy(fix))
+        if (JsonRead.Truthy(fix["wanted"]) || FixTaskBusy(fix))
         {
             return false;
         }
 
         ReadBaseInfra(r, fix);
-        List<string> jobs = [.. (fix["infra_jobs"] as JsonArray ?? []).Select(Py.Str)];
-        if (!Py.Truthy(fix["infra"]) || Py.AsString(fix["infra_kind"]) != "runner" || jobs.Count == 0)
+        List<string> jobs = [.. (fix["infra_jobs"] as JsonArray ?? []).Select(JsonRead.Str)];
+        if (!JsonRead.Truthy(fix["infra"]) || JsonRead.AsString(fix["infra_kind"]) != "runner" || jobs.Count == 0)
         {
             return false;
         }
@@ -144,7 +144,7 @@ public partial class Dispatcher
         {
             var n = string.Join(", ", told);
             var limit = CiInfraRecord.Limit;
-            var url = Py.Str(Py.Or(fix["url"], Py.Or(r["url"], string.Empty)));
+            var url = JsonRead.Str(JsonRead.Or(fix["url"], JsonRead.Or(r["url"], string.Empty)));
             Emit(null, "ci_no_runner", Lang.L(
                 $"ветка {@base}: задания {n} не получили раннер и после {limit} перезапусков. Больше их не "
                 + "перезапускаю, а ревью и мерж из-за них не держу. Почините раннер или уберите задание из workflow. "
@@ -165,34 +165,34 @@ public partial class Dispatcher
     public void FixBase(JsonObject r, JsonObject fix)
     {
         // the fix task was cancelled: no second one for the same build, but a runner failure is still rerun
-        var task = Py.Truthy(fix["task"]) ? ById.GetValueOrDefault(Py.Str(fix["task"])) : null;
-        var state = task is null ? null : Py.AsString(task["state"]);
+        var task = JsonRead.Truthy(fix["task"]) ? ById.GetValueOrDefault(JsonRead.Str(fix["task"])) : null;
+        var state = task is null ? null : JsonRead.AsString(task["state"]);
         var dropped = state == "cancelled";
-        var wanted = Py.Truthy(fix["wanted"]); // the user asked for a fix task (fix_base)
+        var wanted = JsonRead.Truthy(fix["wanted"]); // the user asked for a fix task (fix_base)
         if (FixTaskBusy(fix))
         {
             return;
         }
 
         var @base = BaseBranch;
-        var attempt = Py.Int(Py.Or(r["attempt"], 1)) ?? 1;
+        var attempt = JsonRead.Int(JsonRead.Or(r["attempt"], 1)) ?? 1;
         if (SameNumber(fix["rerun_attempt"], attempt) && AgeMinutes(fix["rerun_at"]) < BaseRerunWait)
         {
             return; // the rerun is asked for, but GitHub still shows the former, failed attempt
         }
 
-        var runId = Py.Int(r["databaseId"]);
+        var runId = JsonRead.Int(r["databaseId"]);
         if (wanted)
         {
             ReadBaseInfra(r, fix); // without the user's request RunnerNeverComes has already read it
         }
 
-        if (Py.Truthy(fix["infra"]) && !wanted)
+        if (JsonRead.Truthy(fix["infra"]) && !wanted)
         {
             // not the code: no task, the failed jobs are rerun every BASE_INFRA_RERUN_WAIT minutes until the runner or
             // the network is back. A rerun that waits in the GitHub queue does not come here: check_integration looks
             // at finished builds only
-            var network = Py.AsString(fix["infra_kind"]) == "network";
+            var network = JsonRead.AsString(fix["infra_kind"]) == "network";
             if (AgeMinutes(fix["rerun_at"]) < (network ? BaseInfra.Minutes(Cfg) : BaseInfraRerunWait))
             {
                 return;
@@ -213,10 +213,10 @@ public partial class Dispatcher
                 var n = Count(fix, "infra_reruns") + 1;
                 fix["infra_reruns"] = n;
                 var every = IntText(BaseInfra.Minutes(Cfg));
-                var buildUrl = Py.Str(fix["url"]);
+                var buildUrl = JsonRead.Str(fix["url"]);
                 if (n == 1)
                 {
-                    var why = Py.Str(fix["infra"]);
+                    var why = JsonRead.Str(fix["infra"]);
                     Emit(null, "base_fix", Lang.L($"ветка {@base}: {why}. Задачу на починку не ставлю: "
                         + $"перезапускаю упавшие задания раз в {every} мин, пока сборка не пройдёт. {buildUrl}",
                         $"branch {@base}: {why}. No fix task: I rerun the failed jobs "
@@ -234,17 +234,17 @@ public partial class Dispatcher
 
             if (Gh.RerunFailed(runId ?? 0))
             {
-                var first = !Py.Truthy(fix["rerun_at"]);
+                var first = !JsonRead.Truthy(fix["rerun_at"]);
                 fix["rerun_at"] = Iso();
                 fix["rerun_attempt"] = attempt;
 
                 // the count is per project: a new commit of the base and a PR do not reset it, and the limit stops the reruns
-                CiInfraRecord.Bump(Store.Root, [.. (fix["infra_jobs"] as JsonArray ?? []).Select(Py.Str)],
-                    Py.Str(Py.Or(fix["url"], Py.Or(r["url"], string.Empty))));
+                CiInfraRecord.Bump(Store.Root, [.. (fix["infra_jobs"] as JsonArray ?? []).Select(JsonRead.Str)],
+                    JsonRead.Str(JsonRead.Or(fix["url"], JsonRead.Or(r["url"], string.Empty))));
                 if (first)
                 {
-                    var why = Py.Str(fix["infra"]);
-                    var url = Py.Str(fix["url"]);
+                    var why = JsonRead.Str(fix["infra"]);
+                    var url = JsonRead.Str(fix["url"]);
                     var wait = IntText(BaseInfraRerunWait);
                     Emit(null, "base_fix", Lang.L($"ветка {@base}: {why}. Задачу на починку не ставлю: "
                         + $"перезапускаю упавшие задания раз в {wait} мин, "
@@ -263,9 +263,9 @@ public partial class Dispatcher
             return;
         }
 
-        var limit = Py.Int(Py.Or(Cfg["base_fix_reruns"], 0)) ?? 0;
+        var limit = JsonRead.Int(JsonRead.Or(Cfg["base_fix_reruns"], 0)) ?? 0;
         var reruns = Count(fix, "reruns");
-        if (!wanted && reruns < limit && Py.Truthy(r["databaseId"]) && !SameNumber(fix["rerun_attempt"], attempt))
+        if (!wanted && reruns < limit && JsonRead.Truthy(r["databaseId"]) && !SameNumber(fix["rerun_attempt"], attempt))
         {
             // what failed: before the rerun, since after it GitHub gives the log of the new attempt, still running
             var failed = FailedTests.Of(Gh.FailedLog(runId ?? 0));
@@ -275,7 +275,7 @@ public partial class Dispatcher
                 fix["rerun_at"] = Iso();
                 fix["rerun_attempt"] = attempt;
                 fix["failed"] = failed;
-                var url = Py.Str(fix["url"]);
+                var url = JsonRead.Str(fix["url"]);
                 var auto = TaskStates.BaseFixMode(Cfg) == "auto";
                 var plural = failed.Length > 0 && char.IsDigit(failed[0]) ? "и" : string.Empty;
                 Emit(null, "base_fix", Lang.L($"ветка {@base}: в сборке упал{plural} "
@@ -295,11 +295,11 @@ public partial class Dispatcher
             // No task by itself: another task may already fix the branch, and the build may fail not because of the
             // code. It happened: a worker reran yesterday's build of the base branch, it failed because of a runner,
             // and the queue added a second fix of what the worker already fixed in its PR.
-            if (!Py.Truthy(fix["asked"]))
+            if (!JsonRead.Truthy(fix["asked"]))
             {
                 fix["asked"] = Iso();
-                var rerun = Py.Truthy(fix["reruns"]);
-                var url = Py.Str(fix["url"]);
+                var rerun = JsonRead.Truthy(fix["reruns"]);
+                var url = JsonRead.Str(fix["url"]);
                 Emit(null, "base_red", Lang.L(
                     $"ветка {@base} красная" + (rerun ? " и после перезапуска сборки" : string.Empty) + ": ревью и мерж ждут. "
                     + "Решите в панели: поставить задачу на починку (aiflow fix-base) или продолжить ревью и мерж "
@@ -323,14 +323,14 @@ public partial class Dispatcher
     public string EnqueueBaseFix(JsonObject r, JsonObject fix)
     {
         var @base = BaseBranch;
-        var sha = Py.Str(Py.Or(r["headSha"], string.Empty));
+        var sha = JsonRead.Str(JsonRead.Or(r["headSha"], string.Empty));
         var url = Get(r, "url");
 
         // the base is already being fixed: the user added a task ("base_fix": true) or an earlier fix-base is left.
         // It happened: "fix the CI" came 17 seconds before fix-base-<sha>, and two sessions fixed the same thing
         if (BusyBaseFix() is { } busy)
         {
-            var id = Py.Str(busy["id"]);
+            var id = JsonRead.Str(busy["id"]);
             Emit(busy, "base_fix", Lang.L($"ветка {@base} красная — её уже чинит задача {id}, новую не ставлю. "
                 + $"Сборка: {url}",
                 $"branch {@base} is red; the task {id} already fixes it, no new task. "
@@ -342,7 +342,7 @@ public partial class Dispatcher
             ? Head(sha, 7).ToLowerInvariant()
             : Now().ToString("MMddHHmm", CultureInfo.InvariantCulture));
         var old = Store.Task(tid);
-        if (old is not null && !TaskStates.Terminal.Contains(Py.AsString(old["state"]) ?? string.Empty))
+        if (old is not null && !TaskStates.Terminal.Contains(JsonRead.AsString(old["state"]) ?? string.Empty))
         {
             return tid; // the task for this commit is already there (queue.json lost the record of it)
         }
@@ -355,11 +355,11 @@ public partial class Dispatcher
         }
 
         var recent = ById.Values
-            .Where(t => Py.AsString(t["state"]) == "merged" && Py.Truthy(t["pr"]))
-            .OrderByDescending(t => Py.AsString(Py.Or(t["state_at"], null)) ?? string.Empty, StringComparer.Ordinal)
+            .Where(t => JsonRead.AsString(t["state"]) == "merged" && JsonRead.Truthy(t["pr"]))
+            .OrderByDescending(t => JsonRead.AsString(JsonRead.Or(t["state_at"], null)) ?? string.Empty, StringComparer.Ordinal)
             .Take(3)
             .ToList();
-        var log = Py.Truthy(r["databaseId"]) ? Gh.FailedLog(Py.Int(r["databaseId"]) ?? 0) : string.Empty;
+        var log = JsonRead.Truthy(r["databaseId"]) ? Gh.FailedLog(JsonRead.Int(r["databaseId"]) ?? 0) : string.Empty;
         var head = Head(sha, 7);
         var title = Lang.L($"Починить {@base}: CI красный на {(head.Length > 0 ? head : "последнем коммите")}",
             $"Fix {@base}: CI red on {(head.Length > 0 ? head : "the last commit")}");
@@ -376,7 +376,7 @@ public partial class Dispatcher
         Store.Log(tid, new JsonObject { ["created"] = "base_fix", ["run"] = r["url"]?.DeepClone() });
         ById[tid] = t;
         Tasks.Add(t);
-        var rerun = Py.Truthy(fix["reruns"]);
+        var rerun = JsonRead.Truthy(fix["reruns"]);
         Emit(t, "base_fix", Lang.L($"{tid}: ветка {@base} красная" + (rerun ? " и после перезапуска сборки" : string.Empty)
             + $" — поставил задачу на починку. Сборка: {url}",
             $"{tid}: branch {@base} is red" + (rerun ? " after the build rerun too" : string.Empty)
@@ -388,13 +388,13 @@ public partial class Dispatcher
     // the user asked for a new one
     private bool FixTaskBusy(JsonObject fix)
     {
-        if (!Py.Truthy(fix["task"]))
+        if (!JsonRead.Truthy(fix["task"]))
         {
             return false;
         }
 
-        var state = ById.GetValueOrDefault(Py.Str(fix["task"])) is { } task ? Py.AsString(task["state"]) : null;
-        return state != "cancelled" && !(Py.Truthy(fix["wanted"]) && state is not null && TaskStates.Terminal.Contains(state));
+        var state = ById.GetValueOrDefault(JsonRead.Str(fix["task"])) is { } task ? JsonRead.AsString(task["state"]) : null;
+        return state != "cancelled" && !(JsonRead.Truthy(fix["wanted"]) && state is not null && TaskStates.Terminal.Contains(state));
     }
 
     // read_base_infra: why the build failed, the runner or the code. Read once per attempt: each attempt has its own
@@ -402,15 +402,15 @@ public partial class Dispatcher
     // names of the jobs
     private void ReadBaseInfra(JsonObject r, JsonObject fix)
     {
-        var attempt = Py.Int(Py.Or(r["attempt"], 1)) ?? 1;
+        var attempt = JsonRead.Int(JsonRead.Or(r["attempt"], 1)) ?? 1;
 
         // a record of an earlier version has no infra_kind: it is read once more, whatever infra_attempt says
-        if (!Py.Truthy(r["databaseId"]) || (SameNumber(fix["infra_attempt"], attempt) && fix.ContainsKey("infra_kind")))
+        if (!JsonRead.Truthy(r["databaseId"]) || (SameNumber(fix["infra_attempt"], attempt) && fix.ContainsKey("infra_kind")))
         {
             return;
         }
 
-        var runId = Py.Int(r["databaseId"]) ?? 0;
+        var runId = JsonRead.Int(r["databaseId"]) ?? 0;
         var found = Gh.InfraFailure(runId);
         var infra = found is { Kind.Length: > 0 } ? found : null;
         fix["infra"] = infra?.Text ?? string.Empty;
@@ -427,12 +427,12 @@ public partial class Dispatcher
     }
 
     // "integration_red" in q["pauses"]
-    private bool RedHolds() => (Py.Or(Q["pauses"], null) as JsonObject)?.ContainsKey("integration_red") ?? false;
+    private bool RedHolds() => (JsonRead.Or(Q["pauses"], null) as JsonObject)?.ContainsKey("integration_red") ?? false;
 
     // a task that fixes the base branch and is not finished
     private JsonObject? BusyBaseFix() =>
-        Tasks.FirstOrDefault(t => Py.Truthy(t["base_fix"])
-            && !TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty));
+        Tasks.FirstOrDefault(t => JsonRead.Truthy(t["base_fix"])
+            && !TaskStates.Terminal.Contains(JsonRead.AsString(t["state"]) ?? string.Empty));
 
     // re.fullmatch(r"[0-9a-fA-F]{7,}", sha)
     [GeneratedRegex(@"\A[0-9a-fA-F]{7,}\z")]

@@ -85,8 +85,8 @@ public sealed class ClaudeCodeHarness(HarnessEnv env) : IHarness
             return HarnessStep.Failed([e.Message], []);
         }
 
-        var command = Py.Str(entry["command"]);
-        var args = entry["args"] is JsonArray a ? a.Select(x => Py.Str(x)).ToList() : [];
+        var command = JsonRead.Str(entry["command"]);
+        var args = entry["args"] is JsonArray a ? a.Select(x => JsonRead.Str(x)).ToList() : [];
         string[] add = ["mcp", "add", "--transport", "stdio", "--scope", "user", Plugin, "--", command, .. args];
         var addLine = "claude " + string.Join(' ', add.Select(Quote));
         if (env.Which("claude") is not { } exe)
@@ -145,8 +145,8 @@ public sealed class ClaudeCodeHarness(HarnessEnv env) : IHarness
             }
 
             var entry = items.OfType<JsonObject>()
-                .FirstOrDefault(o => Py.AsString(o["id"]) is { } id && id.StartsWith(Plugin + "@", StringComparison.Ordinal));
-            return entry is null ? new PluginEntry(false, null) : new PluginEntry(true, ShortVersion(Py.AsString(entry["version"])));
+                .FirstOrDefault(o => JsonRead.AsString(o["id"]) is { } id && id.StartsWith(Plugin + "@", StringComparison.Ordinal));
+            return entry is null ? new PluginEntry(false, null) : new PluginEntry(true, ShortVersion(JsonRead.AsString(entry["version"])));
         }
         catch (JsonException)
         {
@@ -183,7 +183,7 @@ public sealed class ClaudeCodeHarness(HarnessEnv env) : IHarness
             {
                 foreach (var item in items)
                 {
-                    var id = item is JsonObject o ? Py.AsString(o["id"]) : null;
+                    var id = item is JsonObject o ? JsonRead.AsString(o["id"]) : null;
                     if (id is not null && id.StartsWith(Plugin + "@", StringComparison.Ordinal) && id.Length > Plugin.Length + 1
                         && !output.Contains(id[(Plugin.Length + 1)..]))
                     {

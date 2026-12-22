@@ -22,7 +22,7 @@ internal sealed class CiStep
         _setup = state.Setup;
         var cfg = _setup.Config;
         _required = CiChecks.CiRequired(cfg, _setup.Runner.Cwd);
-        _appearMinutes = cfg.ContainsKey("ci_appear_minutes") ? RoundValues.Float(Py.Or(cfg["ci_appear_minutes"], null)) : 10;
+        _appearMinutes = cfg.ContainsKey("ci_appear_minutes") ? RoundValues.Float(JsonRead.Or(cfg["ci_appear_minutes"], null)) : 10;
         _timeoutMinutes = RoundValues.Float(cfg["ci_timeout_minutes"]);
     }
 
@@ -46,7 +46,7 @@ internal sealed class CiStep
             }
         }
 
-        if (CiChecks.PendingChecks(checks) && (!cfg.ContainsKey("review_during_ci") || Py.Truthy(cfg["review_during_ci"]))
+        if (CiChecks.PendingChecks(checks) && (!cfg.ContainsKey("review_during_ci") || JsonRead.Truthy(cfg["review_during_ci"]))
             && !violations && _state.Reused is null)
         {
             _state.Watch = new CiWatch(r, _setup.Pr, _timeoutMinutes, checks, Bad, seams.Clock, seams.CiPollSeconds);
@@ -134,7 +134,7 @@ internal sealed class CiStep
     {
         // while we waited, the queue stopped (CI runners offline, the branch turned red): not a review failure
         _setup.EndIfPaused();
-        var minutes = Py.Str(_setup.Config["ci_timeout_minutes"]);
+        var minutes = JsonRead.Str(_setup.Config["ci_timeout_minutes"]);
         _setup.Outcome.Error(Lang.L($"CI не завершился за {minutes} мин", $"CI did not finish in {minutes} min"));
     }
 
@@ -147,7 +147,7 @@ internal sealed class CiStep
             EndOnRunnerFailure(failed, names, infra);
         }
 
-        var limit = Py.Int(Py.Or(_setup.Config["max_ci_fixes"], null)) ?? 0;
+        var limit = JsonRead.Int(JsonRead.Or(_setup.Config["max_ci_fixes"], null)) ?? 0;
         if (_setup.TaskId is { } tid && limit != 0 && MergeHelpers.BumpStreak(_setup.Root, tid, "ci_failed") > limit)
         {
             _setup.LabelNeedsHuman();
@@ -167,7 +167,7 @@ internal sealed class CiStep
     // the project: so it was, the count of the task was reset by the outcome ci_failed and never reached the limit.
     private void EndOnRunnerFailure(List<JsonObject> failed, JsonArray names, Dictionary<string, InfraRun> infra)
     {
-        var jobs = Py.Sorted(infra.Values.SelectMany(v => v.Jobs).Distinct()).ToList();
+        var jobs = TextTools.Sorted(infra.Values.SelectMany(v => v.Jobs).Distinct()).ToList();
         var spent = CiInfraRecord.Exhausted(CiInfraRecord.Read(_setup.Root), jobs, CiChecks.CiInfraReruns);
         if (spent.Count > 0)
         {
@@ -194,7 +194,7 @@ internal sealed class CiStep
             _setup.Runner.GhRun(["run", "rerun", runId, "--failed"], check: false);
         }
 
-        var url = failed.Select(c => c["link"]).Where(Py.Truthy).Select(Py.Str).FirstOrDefault() ?? string.Empty;
+        var url = failed.Select(c => c["link"]).Where(JsonRead.Truthy).Select(JsonRead.Str).FirstOrDefault() ?? string.Empty;
         CiInfraRecord.Bump(_setup.Root, jobs, url);
         var what = string.Join("; ", infra.Values.Select(v => v.Text));
         _setup.Outcome.Finish("ci_rerun", data: new JsonObject

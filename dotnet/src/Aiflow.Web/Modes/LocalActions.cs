@@ -57,7 +57,7 @@ public sealed class LocalActions(IReadOnlyDictionary<string, ActionHandler> hand
             return Error(403, "local_only");
         }
 
-        if (remote && Py.Truthy(request["id"]) && !TaskStates.IsTaskFolder(Py.AsString(request["id"])))
+        if (remote && JsonRead.Truthy(request["id"]) && !TaskStates.IsTaskFolder(JsonRead.AsString(request["id"])))
         {
             return Error(400, "bad_command");
         }
@@ -83,7 +83,7 @@ public sealed class LocalActions(IReadOnlyDictionary<string, ActionHandler> hand
                 var all = projects.Stores();
                 store = all.FirstOrDefault(e => e.Key == key).Value;
                 storeKey = key;
-                if (store is null && all.Count == 1 && !Py.Truthy(request["project"]))
+                if (store is null && all.Count == 1 && !JsonRead.Truthy(request["project"]))
                 {
                     (storeKey, store) = all[0];
                 }
@@ -112,9 +112,9 @@ public sealed class LocalActions(IReadOnlyDictionary<string, ActionHandler> hand
 
             var reply = handler(store, request, origin);
             if (reply.Status < 400 && handled is not null && store is not null && HandlesTask.Contains(entry.Name)
-                && Py.Truthy(request["id"]))
+                && JsonRead.Truthy(request["id"]))
             {
-                handled(storeKey, Py.Str(request["id"]));
+                handled(storeKey, JsonRead.Str(request["id"]));
             }
 
             return reply;
@@ -147,7 +147,7 @@ public sealed class LocalActions(IReadOnlyDictionary<string, ActionHandler> hand
     /// The local panel only: <c>open_orchestrator</c> is not open to the server.
     /// </summary>
     private static bool HomeCoordinator(ActionInfo? entry, JsonObject request) =>
-        entry?.Name == "open_orchestrator" && Py.Truthy(request["home"]);
+        entry?.Name == "open_orchestrator" && JsonRead.Truthy(request["home"]);
 
     /// <summary>The project is closed to the server: <c>"remote": false</c> in its config.</summary>
     private static bool Closed(Store store) => store.Config()["remote"] is JsonValue v && v.GetValueKind() == JsonValueKind.False;

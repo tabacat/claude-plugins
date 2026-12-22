@@ -143,8 +143,8 @@ public static class ServiceCommands
         var data = host.State.Ensure();
         var url = ServiceState.PanelUrl(data);
         var count = c.Seams.Service.Projects().Count;
-        c.Print(Lang.L($"Служба aiflow {ServiceState.BuildOf(data)} работает (pid {Py.Str(data["pid"])}); проектов: {count}",
-            $"The aiflow service {ServiceState.BuildOf(data)} is running (pid {Py.Str(data["pid"])}); projects: {count}")
+        c.Print(Lang.L($"Служба aiflow {ServiceState.BuildOf(data)} работает (pid {JsonRead.Str(data["pid"])}); проектов: {count}",
+            $"The aiflow service {ServiceState.BuildOf(data)} is running (pid {JsonRead.Str(data["pid"])}); projects: {count}")
             + (url.Length > 0 ? Lang.L($"; панель: {url}", $"; panel: {url}") : string.Empty));
         if (c.Args.Flag("open") && url.Length > 0)
         {
@@ -200,8 +200,8 @@ public static class ServiceCommands
         var state = new ServiceState(seams);
         var data = state.Ensure();
         var url = ServiceState.PanelUrl(data);
-        c.Print(Lang.L($"Служба aiflow {ServiceState.BuildOf(data)} работает (pid {Py.Str(data["pid"])})",
-            $"The aiflow service {ServiceState.BuildOf(data)} is running (pid {Py.Str(data["pid"])})")
+        c.Print(Lang.L($"Служба aiflow {ServiceState.BuildOf(data)} работает (pid {JsonRead.Str(data["pid"])})",
+            $"The aiflow service {ServiceState.BuildOf(data)} is running (pid {JsonRead.Str(data["pid"])})")
             + (url.Length > 0 ? Lang.L($"; панель: {url}", $"; panel: {url}") : string.Empty));
         if (url.Length == 0)
         {
@@ -290,8 +290,8 @@ public static class ServiceCommands
         var data = ServiceState.Info();
         var on = AutostartOf(c);
         var state = data is not null
-            ? Lang.L($"работает, pid {Py.Str(data["pid"])}, версия {ServiceState.BuildOf(data)}",
-                $"running, pid {Py.Str(data["pid"])}, version {ServiceState.BuildOf(data)}")
+            ? Lang.L($"работает, pid {JsonRead.Str(data["pid"])}, версия {ServiceState.BuildOf(data)}",
+                $"running, pid {JsonRead.Str(data["pid"])}, version {ServiceState.BuildOf(data)}")
             : Lang.L("не запущена", "not running");
         var url = data is null ? string.Empty : ServiceState.PanelUrl(data);
         c.Print(Lang.L($"Служба: {state}; автозапуск: {(on ? "включён" : "выключен")}", $"Service: {state}; start at sign-in: {(on ? "on" : "off")}")
@@ -314,11 +314,11 @@ public static class ServiceCommands
             {
                 var live = st.Tasks().Count(t =>
                 {
-                    var s = t["state"] is null ? string.Empty : Py.Str(t["state"]);
+                    var s = t["state"] is null ? string.Empty : JsonRead.Str(t["state"]);
                     return !TaskStates.Terminal.Contains(s) && s != "answered";
                 });
                 note = Lang.L($"задач в работе: {live}", $"tasks in work: {live}")
-                    + (Py.Truthy(st.Queue()["paused"]) ? Lang.L(", пауза", ", paused") : string.Empty);
+                    + (JsonRead.Truthy(st.Queue()["paused"]) ? Lang.L(", пауза", ", paused") : string.Empty);
             }
 
             c.Print($"  {CliContext.Name(project),-24} {note,-28} {project}");
@@ -383,7 +383,7 @@ public static class ServiceCommands
             if (url.Length == 0)
             {
                 throw new AiflowError(Lang.L("панель службы недоступна: ", "the service panel is not available: ")
-                    + (Py.Truthy(data["panel_error"]) ? Py.Str(data["panel_error"])
+                    + (JsonRead.Truthy(data["panel_error"]) ? JsonRead.Str(data["panel_error"])
                         : Lang.L("выключена (ui_port: 0 в ~/.aiflow/config.json)", "turned off (ui_port: 0 in ~/.aiflow/config.json)")));
             }
 
@@ -423,7 +423,7 @@ public static class ServiceCommands
         var pidFile = Path.Combine(store.Runs, "ui.pid");
         try
         {
-            PyJson.Write(pidFile, new JsonObject { ["pid"] = Environment.ProcessId, ["port"] = own, ["at"] = Time.Iso(c.Clock) });
+            AiflowJson.Write(pidFile, new JsonObject { ["pid"] = Environment.ProcessId, ["port"] = own, ["at"] = Time.Iso(c.Clock) });
             var address = $"http://127.0.0.1:{own}/";
             c.Print(Lang.L($"Панель aiflow: {address}  (остановить: Ctrl+C или aiflow ui --stop)",
                 $"aiflow panel: {address}  (to stop: Ctrl+C or aiflow ui --stop)"));
@@ -608,7 +608,7 @@ public static class ServiceCommands
     public static bool StopUi(Store store, ServiceSeams seams)
     {
         var path = Path.Combine(store.Runs, "ui.pid");
-        var pid = ProcessInfo.OwnerAlive(PyJson.Read(path));
+        var pid = ProcessInfo.OwnerAlive(AiflowJson.Read(path));
         var ok = pid != 0 && seams.Kill(pid, true);
         File.Delete(path);
         return ok;

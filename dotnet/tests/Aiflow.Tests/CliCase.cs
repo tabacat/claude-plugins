@@ -61,7 +61,7 @@ public sealed class FakePanel : HttpMessageHandler
             throw new HttpRequestException("connection refused");
         }
 
-        var body = PyJson.Parse(request.Content!.ReadAsStringAsync(cancellationToken).GetAwaiter().GetResult()) as JsonObject ?? [];
+        var body = AiflowJson.Parse(request.Content!.ReadAsStringAsync(cancellationToken).GetAwaiter().GetResult()) as JsonObject ?? [];
         var path = request.RequestUri!.AbsolutePath;
         Requests.Add((path, request.Headers.TryGetValues("X-Aiflow-Token", out var tokens) ? tokens.Single() : null,
             request.Content.Headers.ContentType?.MediaType, body));
@@ -70,7 +70,7 @@ public sealed class FakePanel : HttpMessageHandler
             return new HttpResponseMessage(NotifyStatus) { Content = new StringContent(NotifyAnswer, Encoding.UTF8, "application/json") };
         }
 
-        Actions.Add((Py.Str(body["action"]), Py.Str(body["project"])));
+        Actions.Add((JsonRead.Str(body["action"]), JsonRead.Str(body["project"])));
         OnAction?.Invoke();
         return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"ok\": true}", Encoding.UTF8, "application/json") };
     }
@@ -212,7 +212,7 @@ public abstract class CliCase : IDisposable
         SpawnSetup = (_, _, _) => Environment.ProcessId,
         SpawnReview = (_, t, _) =>
         {
-            Spawned.Add(Py.Str(t["id"]));
+            Spawned.Add(JsonRead.Str(t["id"]));
             return Environment.ProcessId;
         },
         SpawnPlanCheck = (_, _, _) => Environment.ProcessId,
@@ -324,7 +324,7 @@ public abstract class CliCase : IDisposable
     protected string WriteTasks(JsonNode items, string name = "tasks.json")
     {
         var path = Path.Combine(Tmp, name);
-        File.WriteAllText(path, PyJson.Dumps(items), new UTF8Encoding(false));
+        File.WriteAllText(path, AiflowJson.Dumps(items), new UTF8Encoding(false));
         return path;
     }
 
@@ -360,18 +360,18 @@ public abstract class CliCase : IDisposable
     protected void SetConfig(JsonObject values)
     {
         var path = Path.Combine(Root, ".aiflow", "config.json");
-        var cfg = PyJson.Read(path) as JsonObject ?? [];
+        var cfg = AiflowJson.Read(path) as JsonObject ?? [];
         foreach (var (key, value) in values)
         {
             cfg[key] = value?.DeepClone();
         }
 
-        PyJson.Write(path, cfg);
+        AiflowJson.Write(path, cfg);
     }
 
     protected JsonObject Task(string tid, Store? store = null) => (store ?? Store).Task(tid) ?? throw new InvalidOperationException(tid);
 
-    protected string State(string tid, Store? store = null) => Py.Str(Task(tid, store)["state"]);
+    protected string State(string tid, Store? store = null) => JsonRead.Str(Task(tid, store)["state"]);
 
     protected void Patch(string tid, JsonObject fields)
     {
@@ -384,7 +384,7 @@ public abstract class CliCase : IDisposable
         Store.SaveTask(t);
     }
 
-    protected string Sid(string tid, string role) => Py.Str(((JsonArray)Task(tid)["sessions"]![role]!)[^1]!["id"]);
+    protected string Sid(string tid, string role) => JsonRead.Str(((JsonArray)Task(tid)["sessions"]![role]!)[^1]!["id"]);
 
     /// <summary>A queue pass of the project (or of <paramref name="store"/>) with the fakes, as a pass of the service.</summary>
     protected List<JsonObject> Tick(Store? store = null) => new Dispatcher(store ?? Store, Claude.With(Root), Gh, Spawners).Tick();
@@ -393,7 +393,7 @@ public abstract class CliCase : IDisposable
         string? complexity = null) =>
         Reports.WriteReport(Root, tid, role, status, pr, summary, details, complexity);
 
-    protected static List<string> Kinds(IEnumerable<JsonObject> events) => [.. events.Select(e => Py.Str(e["kind"]))];
+    protected static List<string> Kinds(IEnumerable<JsonObject> events) => [.. events.Select(e => JsonRead.Str(e["kind"]))];
 
     /// <summary><c>ago</c>: the time <paramref name="minutes"/> minutes ago.</summary>
     protected static string Ago(double minutes) => Time.Iso(DateTimeOffset.UtcNow - TimeSpan.FromMinutes(minutes));

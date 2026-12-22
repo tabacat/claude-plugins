@@ -15,7 +15,7 @@ public static class Reports
         string? effort = null, TimeProvider? clock = null, string? context = null)
     {
         var store = new Store(root, clock);
-        if (!Py.Truthy(store.Task(tid)))
+        if (!JsonRead.Truthy(store.Task(tid)))
         {
             throw new AiflowError(Lang.L($"задача {tid} не найдена в {store.Runs}", $"task {tid} not found in {store.Runs}"));
         }
@@ -43,7 +43,7 @@ public static class Reports
             }
         }
 
-        PyJson.Write(Path.Combine(store.Runs, tid, "report.json"), rep);
+        AiflowJson.Write(Path.Combine(store.Runs, tid, "report.json"), rep);
         store.Log(tid, new JsonObject { ["report"] = rep.DeepClone() });
         return rep;
     }

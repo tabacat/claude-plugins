@@ -20,11 +20,11 @@ public sealed class HomeCoordinatorTests : IDisposable
         Assert.True(started);
         var launch = Assert.Single(_claude.Launched);
         Assert.Equal((null, HomeCoordinator.Name, null, sid),
-            (Py.AsString(launch["agent"]), Py.AsString(launch["name"]), Py.AsString(launch["prompt"]), Py.AsString(launch["sid"])));
+            (JsonRead.AsString(launch["agent"]), JsonRead.AsString(launch["name"]), JsonRead.AsString(launch["prompt"]), JsonRead.AsString(launch["sid"])));
         Assert.False(launch.ContainsKey("model"));
-        Assert.Contains("aiflow-home", Py.Str(launch["system"]));
+        Assert.Contains("aiflow-home", JsonRead.Str(launch["system"]));
         var mark = Mark();
-        Assert.Equal((sid, FakeClaude.Uuid(1)), (Py.AsString(mark["sid"]), Py.AsString(mark["session_id"])));
+        Assert.Equal((sid, FakeClaude.Uuid(1)), (JsonRead.AsString(mark["sid"]), JsonRead.AsString(mark["session_id"])));
     }
 
     [Fact]
@@ -50,9 +50,9 @@ public sealed class HomeCoordinatorTests : IDisposable
         Assert.True(started);
         Assert.Equal(sid, resumed);
         var resume = Assert.Single(_claude.Resumed);
-        Assert.Null(Py.AsString(resume["prompt"]));
+        Assert.Null(JsonRead.AsString(resume["prompt"]));
         Assert.Single(_claude.Launched);
-        Assert.Equal(FakeClaude.Uuid(1), Py.AsString(Mark()["session_id"]));
+        Assert.Equal(FakeClaude.Uuid(1), JsonRead.AsString(Mark()["session_id"]));
     }
 
     [Fact]
@@ -67,7 +67,7 @@ public sealed class HomeCoordinatorTests : IDisposable
         Assert.True(started);
         Assert.NotEqual(sid, fresh);
         Assert.Equal(2, _claude.Launched.Count);
-        Assert.Equal(fresh, Py.AsString(Mark()["sid"]));
+        Assert.Equal(fresh, JsonRead.AsString(Mark()["sid"]));
     }
 
     [Fact]
@@ -111,7 +111,7 @@ public sealed class HomeCoordinatorTests : IDisposable
     [Fact]
     public void Coordinator_tool_of_the_defaults_runs_the_chat_on_codex_and_a_change_replaces_it()
     {
-        PyJson.Write(Path.Combine(_home, "config.json"), new JsonObject { ["coordinator_tool"] = "codex" });
+        AiflowJson.Write(Path.Combine(_home, "config.json"), new JsonObject { ["coordinator_tool"] = "codex" });
         var codex = new FakeCodex(_home, home: _home);
         var clis = new SessionClis([_claude, codex.Cli]);
 
@@ -121,22 +121,22 @@ public sealed class HomeCoordinatorTests : IDisposable
         Assert.Equal("codex", HostedSessions.ToolOf(sid));
         Assert.Empty(_claude.Launched);
         var turn = Assert.Single(codex.Turns);
-        Assert.Equal(_home, Py.Str(turn["cwd"]));
-        Assert.Contains("aiflow-home", Py.Str(HostedSessions.Read(sid, _home)!["instructions"]));
-        Assert.Equal((sid, sid), (Py.AsString(Mark()["sid"]), Py.AsString(Mark()["session_id"])));
+        Assert.Equal(_home, JsonRead.Str(turn["cwd"]));
+        Assert.Contains("aiflow-home", JsonRead.Str(HostedSessions.Read(sid, _home)!["instructions"]));
+        Assert.Equal((sid, sid), (JsonRead.AsString(Mark()["sid"]), JsonRead.AsString(Mark()["session_id"])));
 
         Assert.Equal((sid, false), HomeCoordinator.Open(_home, clis)); // its turn ended: the same chat
         codex.Cli.Stop(sid);
         var (resumed, again) = HomeCoordinator.Open(_home, clis);
         Assert.Equal((sid, true), (resumed, again)); // stopped: a new holder on its thread, without a message
         Assert.Single(codex.Turns, t => t["prompt"] is not null);
-        Assert.Equal("thread-" + sid, Py.AsString(HostedSessions.Read(sid, _home)!["thread_id"]));
+        Assert.Equal("thread-" + sid, JsonRead.AsString(HostedSessions.Read(sid, _home)!["thread_id"]));
 
-        PyJson.Write(Path.Combine(_home, "config.json"), new JsonObject { ["coordinator_tool"] = "claude" });
+        AiflowJson.Write(Path.Combine(_home, "config.json"), new JsonObject { ["coordinator_tool"] = "claude" });
         var (fresh, _) = HomeCoordinator.Open(_home, clis);
         Assert.NotEqual(sid, fresh);
         Assert.Single(_claude.Launched);
     }
 
-    private JsonObject Mark() => (JsonObject)PyJson.Read(Path.Combine(_home, HomeCoordinator.MarkFile))!;
+    private JsonObject Mark() => (JsonObject)AiflowJson.Read(Path.Combine(_home, HomeCoordinator.MarkFile))!;
 }

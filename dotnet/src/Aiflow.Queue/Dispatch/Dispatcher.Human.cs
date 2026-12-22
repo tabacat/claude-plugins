@@ -13,13 +13,13 @@ public partial class Dispatcher
     /// </summary>
     public void AdvNeedsHuman(JsonObject t)
     {
-        if (ContinuedByHuman(t) || !Py.Truthy(t["pr"]))
+        if (ContinuedByHuman(t) || !JsonRead.Truthy(t["pr"]))
         {
             return;
         }
 
         var pr = Gh.Pr(PrNumber(t), "state,labels,reviews");
-        if (Py.AsString(pr["state"]) == "MERGED")
+        if (JsonRead.AsString(pr["state"]) == "MERGED")
         {
             FinishMerged(t);
             return;
@@ -31,10 +31,10 @@ public partial class Dispatcher
         if (TaskApproval.Of(t).Reviewed)
         {
             ScanComments(t);
-            input = ReviewedAfterApproval(t, pr) || Amendments.Active(t).Any(a => !Py.Truthy(a["delivered_at"]));
+            input = ReviewedAfterApproval(t, pr) || Amendments.Active(t).Any(a => !JsonRead.Truthy(a["delivered_at"]));
         }
 
-        var labels = (pr["labels"] as JsonArray ?? []).Select(lb => Py.AsString(lb?["name"])).ToHashSet();
+        var labels = (pr["labels"] as JsonArray ?? []).Select(lb => JsonRead.AsString(lb?["name"])).ToHashSet();
         if (input || labels.Contains(Label("retry")))
         {
             t["retry_requested"] = true;
@@ -49,7 +49,7 @@ public partial class Dispatcher
     public bool ContinuedByHuman(JsonObject t)
     {
         var w = t["human_watch"] as JsonObject;
-        var role = Py.AsString(Py.Or(w?["role"], null));
+        var role = JsonRead.AsString(JsonRead.Or(w?["role"], null));
         var prev = StageBeforeHuman(t);
         if (w is null || role is null || P.StageRole.GetValueOrDefault(prev ?? string.Empty) != role)
         {
@@ -57,13 +57,13 @@ public partial class Dispatcher
         }
 
         var st = SState(Cur(t, role));
-        var rep = Store.Report(Py.Str(t["id"])) as JsonObject ?? [];
-        var rid = Py.AsString(rep["rid"]);
-        var newReport = Py.AsString(rep["role"]) == role && rid is not null && rid != Py.AsString(w["report"]);
-        var seen = Py.AsString(w["seen"]);
+        var rep = Store.Report(JsonRead.Str(t["id"])) as JsonObject ?? [];
+        var rid = JsonRead.AsString(rep["rid"]);
+        var newReport = JsonRead.AsString(rep["role"]) == role && rid is not null && rid != JsonRead.AsString(w["report"]);
+        var seen = JsonRead.AsString(w["seen"]);
         // A wake-up once seen stays in human_watch until the task is back at its stage: "seen" follows the session,
         // so on the next pass the same wake-up would not count as new (and the session may have ended its turn since)
-        var woke = Py.Truthy(w["woke"]) || (st == "working" && seen != "working");
+        var woke = JsonRead.Truthy(w["woke"]) || (st == "working" && seen != "working");
         if (st != seen)
         {
             w["seen"] = st;
@@ -75,17 +75,17 @@ public partial class Dispatcher
         }
 
         // The approval did not see what the human told the session. A report "approved" is of a round after that.
-        if (role == "worker" && !(newReport && Py.AsString(rep["status"]) == "approved") && !Withdraw(t))
+        if (role == "worker" && !(newReport && JsonRead.AsString(rep["status"]) == "approved") && !Withdraw(t))
         {
             w["woke"] = true;
             return false;
         }
 
-        var id = Py.Str(t["id"]);
+        var id = JsonRead.Str(t["id"]);
         if (prev == "in_review")
         {
             var locks = SetDefaultArray(Q, "review_locks");
-            if (!locks.Any(x => Py.AsString(x) == id))
+            if (!locks.Any(x => JsonRead.AsString(x) == id))
             {
                 // aiflow review of this task already runs (the session started it after the reply): the task takes
                 // its place over the limit, as in adv_ready; otherwise nobody reads the result of the round
@@ -109,7 +109,7 @@ public partial class Dispatcher
         t.Remove("human_action");
         t.Remove("human_watch");
         t.Remove("auto_resumed");
-        if (Py.Truthy(t["pr"]))
+        if (JsonRead.Truthy(t["pr"]))
         {
             Gh.RemoveLabel(PrNumber(t), Label("needs_human"));
         }
@@ -127,9 +127,9 @@ public partial class Dispatcher
     /// </summary>
     public void LiftReviewLimit(JsonObject t)
     {
-        var id = Py.Str(t["id"]);
+        var id = JsonRead.Str(t["id"]);
         var rv = Store.Review(id) as JsonObject ?? [];
-        if (Py.AsString(rv["status"]) != "limit_reached")
+        if (JsonRead.AsString(rv["status"]) != "limit_reached")
         {
             return;
         }
@@ -147,7 +147,7 @@ public partial class Dispatcher
 
         var retryRounds = Count(Cfg, "retry_rounds");
         var more = Math.Max(1, retryRounds == 0 ? 2 : retryRounds);
-        var extra = (Py.Int(rv["rounds_done"]) ?? 0) + more - (Py.Int(Cfg["max_rounds"]) ?? 0);
+        var extra = (JsonRead.Int(rv["rounds_done"]) ?? 0) + more - (JsonRead.Int(Cfg["max_rounds"]) ?? 0);
         if (extra > Count(t, "extra_rounds"))
         {
             t["extra_rounds"] = extra;
@@ -167,7 +167,7 @@ public partial class Dispatcher
             return; // retry_requested stays: the next pass tries again
         }
 
-        var id = Py.Str(t["id"]);
+        var id = JsonRead.Str(t["id"]);
         t["retry_requested"] = false;
         LiftReviewLimit(t);
         // the human has seen all the session reported until now: a report written while the task waited for the
@@ -177,19 +177,19 @@ public partial class Dispatcher
             t["report_seen"] = stale["rid"]?.DeepClone();
         }
 
-        var reason = Py.Truthy(t["human_reason"]) ? Py.Str(t["human_reason"]) : Lang.L("нужен человек", "needs you");
+        var reason = JsonRead.Truthy(t["human_reason"]) ? JsonRead.Str(t["human_reason"]) : Lang.L("нужен человек", "needs you");
         var note = t["retry_note"];
         t.Remove("retry_note");
-        if (Py.Truthy(note))
+        if (JsonRead.Truthy(note))
         {
-            reason += Lang.L($"»; {Py.Str(note)}; «продолжай", $"\"; {Py.Str(note)}; \"continue");
+            reason += Lang.L($"»; {JsonRead.Str(note)}; «продолжай", $"\"; {JsonRead.Str(note)}; \"continue");
         }
 
         t["human_reason"] = null;
         t.Remove("human_action");
         t.Remove("human_watch");
         t.Remove("deps_checked");
-        if (Py.Truthy(t["pr"]))
+        if (JsonRead.Truthy(t["pr"]))
         {
             Gh.RemoveLabel(PrNumber(t), Label("needs_human"));
             Gh.RemoveLabel(PrNumber(t), Label("retry"));
@@ -233,10 +233,10 @@ public partial class Dispatcher
         }
 
         var why = Lang.L($"повтор после «{reason}»", $"retry after \"{reason}\"");
-        if (Py.AsString(t["kind"]) == "goal")
+        if (JsonRead.AsString(t["kind"]) == "goal")
         {
             // a goal: the rounds ran out — as many again; the session stopped — the same session, else the round result again
-            if (Py.Truthy(t["goal_round"]) && Count(t, "goal_round") >= Goals.Rounds(t, Cfg))
+            if (JsonRead.Truthy(t["goal_round"]) && Count(t, "goal_round") >= Goals.Rounds(t, Cfg))
             {
                 t["goal_extra_rounds"] = Count(t, "goal_extra_rounds") + Goals.Rounds([], Cfg);
             }
@@ -245,7 +245,7 @@ public partial class Dispatcher
             {
                 SetState(t, prev, Lang.L("повтор: та же сессия", "retry: the same session"));
             }
-            else if (Py.Truthy(t["goal_round"]) || prev == "goal_waiting")
+            else if (JsonRead.Truthy(t["goal_round"]) || prev == "goal_waiting")
             {
                 SetState(t, "goal_waiting", Lang.L("повтор: итог круга сессии цели", "retry: the round result to the goal session"));
             }
@@ -273,13 +273,13 @@ public partial class Dispatcher
         // the session cannot come back: a new one. Without a PR the task starts over; with a PR and a plan that is
         // approved or not needed a new worker goes on in the same branch; otherwise the plan waits for its approval
         t["retry_pending"] = true;
-        if (!Py.Truthy(t["pr"]))
+        if (!JsonRead.Truthy(t["pr"]))
         {
             SetState(t, "new", Lang.L("повтор", "retry"));
         }
-        else if (TaskApproval.Of(t).Plan || TaskStates.IsDirect(t) || Py.AsString(t["route"]) == "self")
+        else if (TaskApproval.Of(t).Plan || TaskStates.IsDirect(t) || JsonRead.AsString(t["route"]) == "self")
         {
-            if (Py.AsString(t["route"]) == "self")
+            if (JsonRead.AsString(t["route"]) == "self")
             {
                 t["direct"] = true; // the planner did it itself and already opened the PR: a new worker goes on in it
             }
@@ -296,10 +296,10 @@ public partial class Dispatcher
 
     // the stage the task was in before it went to the human (the last move to needs_human)
     private static string? StageBeforeHuman(JsonObject t) =>
-        (t["history"] as JsonArray ?? []).OfType<JsonObject>().LastOrDefault(h => Py.AsString(h["to"]) == "needs_human") is { } h
-            ? Py.AsString(h["from"])
+        (t["history"] as JsonArray ?? []).OfType<JsonObject>().LastOrDefault(h => JsonRead.AsString(h["to"]) == "needs_human") is { } h
+            ? JsonRead.AsString(h["from"])
             : null;
 
     // cfg["labels"][name]
-    private string Label(string name) => Py.Str(Cfg["labels"]?[name]);
+    private string Label(string name) => JsonRead.Str(Cfg["labels"]?[name]);
 }

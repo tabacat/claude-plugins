@@ -49,7 +49,7 @@ internal static class ReviewArgs
             if (!long.TryParse(value.Trim().Replace("_", string.Empty, StringComparison.Ordinal), NumberStyles.AllowLeadingSign,
                     CultureInfo.InvariantCulture, out var number))
             {
-                return Error(stderr, $"argument --pr: invalid int value: {Py.Repr(value)}");
+                return Error(stderr, $"argument --pr: invalid int value: {TextTools.Quoted(value)}");
             }
 
             pr = number;

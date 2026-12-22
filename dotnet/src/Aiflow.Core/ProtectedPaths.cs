@@ -55,7 +55,7 @@ public static partial class ProtectedPaths
     /// </summary>
     public static List<string> WantedPaths(JsonObject t, JsonObject? review, JsonObject cfg)
     {
-        if (Py.AsString(t["state"]) is { } state && TaskStates.Terminal.Contains(state))
+        if (JsonRead.AsString(t["state"]) is { } state && TaskStates.Terminal.Contains(state))
         {
             return [];
         }
@@ -63,9 +63,9 @@ public static partial class ProtectedPaths
         var allowed = Strings(t["allowed_protected_paths"]);
         var protectedPaths = Strings(cfg["protected_paths"]);
         var output = new List<string>();
-        foreach (var c in (Py.Or(review?["comments"], null) as JsonArray ?? []).OfType<JsonObject>())
+        foreach (var c in (JsonRead.Or(review?["comments"], null) as JsonArray ?? []).OfType<JsonObject>())
         {
-            var f = (Py.Truthy(c["file"]) ? Py.Str(c["file"]) : string.Empty).Replace('\\', '/');
+            var f = (JsonRead.Truthy(c["file"]) ? JsonRead.Str(c["file"]) : string.Empty).Replace('\\', '/');
             if (f.Length > 0 && Globs.PathMatches(f, protectedPaths) && !Globs.PathMatches(f, allowed) && !output.Contains(f))
             {
                 output.Add(f);
@@ -95,10 +95,10 @@ public static partial class ProtectedPaths
             t["allowed_protected_paths"] = allowed = [];
         }
 
-        var changed = Py.Truthy(t["path_asked"]) || Py.Truthy(t["path_request"]);
+        var changed = JsonRead.Truthy(t["path_asked"]) || JsonRead.Truthy(t["path_request"]);
         foreach (var g in paths)
         {
-            if (!allowed.Any(a => Py.AsString(a) == g))
+            if (!allowed.Any(a => JsonRead.AsString(a) == g))
             {
                 allowed.Add(g);
                 changed = true;
@@ -124,17 +124,17 @@ public static partial class ProtectedPaths
             });
         }
 
-        var waits = Py.AsString(t["state"]) == "needs_human";
+        var waits = JsonRead.AsString(t["state"]) == "needs_human";
         if (waits)
         {
             // for the session, in Russian as the Python engine writes it
-            t["retry_note"] = "человек разрешил защищённые пути: " + string.Join(", ", allowed.Select(Py.Str));
+            t["retry_note"] = "человек разрешил защищённые пути: " + string.Join(", ", allowed.Select(JsonRead.Str));
         }
 
         store.SaveTask(t);
         if (changed)
         {
-            var id = Py.Str(t["id"]);
+            var id = JsonRead.Str(t["id"]);
             store.Event("config", id, Lang.L($"{id}: разрешены защищённые пути — ", $"{id}: protected paths allowed: ") + joined);
         }
 
@@ -156,7 +156,7 @@ public static partial class ProtectedPaths
     public static partial Regex PathNamedRegex();
 
     private static List<string> Strings(JsonNode? node) =>
-        (Py.Or(node, null) as JsonArray ?? []).Select(Py.Str).ToList();
+        (JsonRead.Or(node, null) as JsonArray ?? []).Select(JsonRead.Str).ToList();
 
     [GeneratedRegex(@"[,\s]+(?:and\s+|и\s+)?", RegexOptions.CultureInvariant)]
     private static partial Regex SplitRegex();

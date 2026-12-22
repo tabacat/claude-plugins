@@ -37,7 +37,7 @@ internal sealed class RoundOutcome(ReviewContext ctx, TextWriter stdout)
     {
         foreach (var f in items.OfType<JsonObject>())
         {
-            if (!_foreign.Any(x => Py.Str(x["id"]) == Py.Str(f["id"]) && Py.Str(x["kind"]) == Py.Str(f["kind"])))
+            if (!_foreign.Any(x => JsonRead.Str(x["id"]) == JsonRead.Str(f["id"]) && JsonRead.Str(x["kind"]) == JsonRead.Str(f["kind"])))
             {
                 _foreign.Add(f);
             }
@@ -58,7 +58,7 @@ internal sealed class RoundOutcome(ReviewContext ctx, TextWriter stdout)
         {
             try
             {
-                var tid = Py.Str(task["id"]);
+                var tid = JsonRead.Str(task["id"]);
                 var file = new JsonObject { ["at"] = Time.Iso(ctx.Clock), ["pr"] = ctx.Pr, ["round"] = ctx.Round };
                 foreach (var (key, value) in output)
                 {
@@ -70,7 +70,7 @@ internal sealed class RoundOutcome(ReviewContext ctx, TextWriter stdout)
                     file["foreign_comments"] = new JsonArray([.. _foreign.Select(f => (JsonNode)f.DeepClone())]);
                 }
 
-                PyJson.Write(Path.Combine(Store.StateDir(root), tid, "review.json"), file);
+                AiflowJson.Write(Path.Combine(Store.StateDir(root), tid, "review.json"), file);
                 if (status == "merge_conflict")
                 {
                     // the worker merges the base branch now: the review after it gets one round past the limit
@@ -79,8 +79,8 @@ internal sealed class RoundOutcome(ReviewContext ctx, TextWriter stdout)
 
                 if (ReviewRound.Reported.Contains(status))
                 {
-                    var summary = Py.Truthy(output["message"]) ? Py.Str(output["message"])
-                        : Py.Truthy(output["summary"]) ? Py.Str(output["summary"]) : status;
+                    var summary = JsonRead.Truthy(output["message"]) ? JsonRead.Str(output["message"])
+                        : JsonRead.Truthy(output["summary"]) ? JsonRead.Str(output["summary"]) : status;
                     Reports.WriteReport(root, tid, "worker", status, ctx.Pr, summary, clock: ctx.Clock);
                 }
             }
@@ -90,7 +90,7 @@ internal sealed class RoundOutcome(ReviewContext ctx, TextWriter stdout)
             }
         }
 
-        stdout.Write(PyJson.Text(output));
+        stdout.Write(AiflowJson.Text(output));
         throw new ReviewFinished(status, code);
     }
 
@@ -119,10 +119,10 @@ internal sealed class RoundOutcome(ReviewContext ctx, TextWriter stdout)
     {
         if (ctx.Root is { } root && ctx.Task is { } task)
         {
-            WriteMergeRound(root, Py.Str(task["id"]), round);
+            WriteMergeRound(root, JsonRead.Str(task["id"]), round);
         }
     }
 
     private void WriteMergeRound(string root, string tid, long? round) =>
-        PyJson.Write(MergeRoundPath(root, tid), new JsonObject { ["reviews"] = round, ["at"] = Time.Iso(ctx.Clock) });
+        AiflowJson.Write(MergeRoundPath(root, tid), new JsonObject { ["reviews"] = round, ["at"] = Time.Iso(ctx.Clock) });
 }

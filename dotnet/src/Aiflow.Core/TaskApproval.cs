@@ -17,22 +17,22 @@ public sealed class TaskApproval
     public static TaskApproval Of(JsonObject task) => new(task);
 
     /// <summary>The review of the PR is approved.</summary>
-    public bool Reviewed => Py.Truthy(_task[TaskKeys.ApprovedSha]);
+    public bool Reviewed => JsonRead.Truthy(_task[TaskKeys.ApprovedSha]);
 
     /// <summary>The approved commit.</summary>
-    public string? Commit => Py.AsString(_task[TaskKeys.ApprovedSha]);
+    public string? Commit => JsonRead.AsString(_task[TaskKeys.ApprovedSha]);
 
     /// <summary>When the review was approved.</summary>
-    public string? ReviewedAt => Py.AsString(_task[TaskKeys.ApprovedAt]);
+    public string? ReviewedAt => JsonRead.AsString(_task[TaskKeys.ApprovedAt]);
 
     /// <summary>The approved commit is not red in CI and waits for the merge.</summary>
-    public bool AwaitsMerge => Py.Truthy(_task[TaskKeys.AwaitingMerge]);
+    public bool AwaitsMerge => JsonRead.Truthy(_task[TaskKeys.AwaitingMerge]);
 
     /// <summary>The plan is approved.</summary>
-    public bool Plan => Py.Truthy(_task[TaskKeys.PlanApproved]);
+    public bool Plan => JsonRead.Truthy(_task[TaskKeys.PlanApproved]);
 
     /// <summary>Since when an approved plan waits for the planner to end its turn; null: it does not wait.</summary>
-    public string? PlanHeldSince => Py.AsString(Py.Or(_task[TaskKeys.ApproveHold], null));
+    public string? PlanHeldSince => JsonRead.AsString(JsonRead.Or(_task[TaskKeys.ApproveHold], null));
 
     /// <summary>The review approval is for the commit <paramref name="head"/> of the PR.</summary>
     public bool IsFor(JsonNode? head) => JsonNode.DeepEquals(_task[TaskKeys.ApprovedSha], head);

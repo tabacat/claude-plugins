@@ -20,7 +20,7 @@ public partial class Dispatcher
     internal (string Status, string Note) DepStatus(JsonObject t, string d, Dictionary<string, JsonObject>? byId = null)
     {
         var (otherStore, other) = Deps.DepTask(Store, d, byId ?? ById);
-        var st = Py.AsString(other?["state"]);
+        var st = JsonRead.AsString(other?["state"]);
         if (st is null or "cancelled")
         {
             return ("gone", "");
@@ -31,30 +31,30 @@ public partial class Dispatcher
             return ("wait", "");
         }
 
-        var published = Py.Or(t["deps_published"], null) as JsonArray ?? [];
-        if (string.IsNullOrEmpty(Deps.SplitDep(d).Project) || st == "done" || !Py.Truthy(other!["pr"])
-            || published.Any(x => Py.AsString(x) == d))
+        var published = JsonRead.Or(t["deps_published"], null) as JsonArray ?? [];
+        if (string.IsNullOrEmpty(Deps.SplitDep(d).Project) || st == "done" || !JsonRead.Truthy(other!["pr"])
+            || published.Any(x => JsonRead.AsString(x) == d))
         {
             return ("ok", "");
         }
 
         var otherCfg = otherStore!.Config();
-        if (otherCfg.ContainsKey("wait_workflows") && !Py.Truthy(otherCfg["wait_workflows"]))
+        if (otherCfg.ContainsKey("wait_workflows") && !JsonRead.Truthy(otherCfg["wait_workflows"]))
         {
             return ("ok", "");
         }
 
-        if (Py.Or((Py.Or(t["deps_checked"], null) as JsonObject)?[d], null) is JsonObject last && last.Count > 0
+        if (JsonRead.Or((JsonRead.Or(t["deps_checked"], null) as JsonObject)?[d], null) is JsonObject last && last.Count > 0
             && AgeMinutes(last["at"]) < 1)
         {
-            return (Py.AsString(Py.Or(last["status"], null)) ?? "wait", Py.AsString(Py.Or(last["note"], null)) ?? "");
+            return (JsonRead.AsString(JsonRead.Or(last["status"], null)) ?? "wait", JsonRead.AsString(JsonRead.Or(last["note"], null)) ?? "");
         }
 
         var (status, note) = _mergeWorkflows(otherStore.Root, other);
         if (status == "ok")
         {
             SetDefaultArray(t, "deps_published").Add(d);
-            (Py.Or(t["deps_checked"], null) as JsonObject)?.Remove(d);
+            (JsonRead.Or(t["deps_checked"], null) as JsonObject)?.Remove(d);
         }
         else
         {
@@ -66,7 +66,7 @@ public partial class Dispatcher
     }
 
     private static List<string> DependsOn(JsonObject t) =>
-        [.. (Py.Or(t["depends_on"], null) as JsonArray ?? []).Select(x => Py.Str(x))];
+        [.. (JsonRead.Or(t["depends_on"], null) as JsonArray ?? []).Select(x => JsonRead.Str(x))];
 
     /// <summary>
     /// <c>deps_broken</c>: a dependency that will not be done by itself (cancelled), or whose publication failed:
@@ -111,7 +111,7 @@ public partial class Dispatcher
     internal bool WaitForDeps(JsonObject t, string why)
     {
         var waits = DependsOn(t).Where(d => DepStatus(t, d).Status == "wait").ToList();
-        if (Py.Truthy(t["pr"]) || waits.Count == 0)
+        if (JsonRead.Truthy(t["pr"]) || waits.Count == 0)
         {
             return false;
         }
@@ -127,7 +127,7 @@ public partial class Dispatcher
     /// </summary>
     internal bool RetryWaitsForDeps(JsonObject t, string why)
     {
-        if (Py.Truthy(t["pr"]))
+        if (JsonRead.Truthy(t["pr"]))
         {
             return false;
         }
@@ -136,7 +136,7 @@ public partial class Dispatcher
         var early = Deps.PlansEarly(t);
         var waits = early
             ? DependsOn(t).Where(d => Deps.DepTask(Store, d, ById).Task is { } o
-                && Py.AsString(o["state"]) is not (null or "cancelled") && !Deps.InReviewOrFinished(o)).ToList()
+                && JsonRead.AsString(o["state"]) is not (null or "cancelled") && !Deps.InReviewOrFinished(o)).ToList()
             : DependsOn(t).Where(d => DepStatus(t, d).Status == "wait").ToList();
         if (waits.Count == 0)
         {
@@ -150,7 +150,7 @@ public partial class Dispatcher
     // the task waits in the queue for its dependencies: the state new and the event
     private void BackToQueue(JsonObject t, string why, List<string> waits, bool early)
     {
-        var id = Py.Str(t["id"]);
+        var id = JsonRead.Str(t["id"]);
         var names = string.Join(", ", waits);
         t["human_reason"] = null;
         t.Remove("human_action");
@@ -177,11 +177,11 @@ public partial class Dispatcher
             return false;
         }
 
-        var id = Py.Str(t["id"]);
+        var id = JsonRead.Str(t["id"]);
         var waits = DependsOn(t).Where(d => DepStatus(t, d).Status != "ok").ToList();
         var names = string.Join(", ", waits);
         var published = waits.Any(d => !string.IsNullOrEmpty(Deps.SplitDep(d).Project));
-        var text = $"The report {Py.Str(rep["status"])} for task {id} was refused: the dependency {names} is not merged"
+        var text = $"The report {JsonRead.Str(rep["status"])} for task {id} was refused: the dependency {names} is not merged"
             + (published ? " and published" : string.Empty) + " yet, so this task cannot be done now. Do not do it "
             + "yourself: write a plan (a draft PR with the plan, report plan_ready; a change you already made can stay "
             + "in its branch) or delegate it (report delegate). The work starts after the merge"
@@ -199,7 +199,7 @@ public partial class Dispatcher
         Touch(t, "planner");
         Emit(t, "report_rejected", Lang.L($"{id}: отчёт planner не принят — зависимость {names} ещё не смержена",
             $"{id}: the planner report was rejected — the dependency {names} is not merged yet"),
-            key: $"rejected:{Py.Str(rep["rid"])}");
+            key: $"rejected:{JsonRead.Str(rep["rid"])}");
         return true;
     }
 
@@ -218,7 +218,7 @@ public partial class Dispatcher
         // the list is always needed: by it the hook also keeps a task session from writing outside its worktree
         foreach (var t in tasks)
         {
-            if (TaskStates.Terminal.Contains(Py.AsString(t["state"]) ?? string.Empty))
+            if (TaskStates.Terminal.Contains(JsonRead.AsString(t["state"]) ?? string.Empty))
             {
                 continue;
             }
@@ -229,7 +229,7 @@ public partial class Dispatcher
                 var sid = SessionUuid(entry);
                 if (sid is not null && SidPattern().IsMatch(sid))
                 {
-                    var root = Py.AsString(Py.Or(entry?["cwd"], Py.Or(Sess(entry)?["cwd"], null))) ?? mine;
+                    var root = JsonRead.AsString(JsonRead.Or(entry?["cwd"], JsonRead.Or(Sess(entry)?["cwd"], null))) ?? mine;
                     var cli = Aiflow.Tools.Sessions.SessionClis.EntryTool(entry);
                     var info = new JsonObject
                     {
@@ -258,7 +258,7 @@ public partial class Dispatcher
                     }
 
                     // the launch window: the limit of the context
-                    if (Py.Int(entry?["window"]) is { } window && window > 0)
+                    if (JsonRead.Int(entry?["window"]) is { } window && window > 0)
                     {
                         info["window"] = window;
                     }
@@ -278,7 +278,7 @@ public partial class Dispatcher
                     JsonObject info;
                     try
                     {
-                        info = PyJson.Read(p) as JsonObject ?? [];
+                        info = AiflowJson.Read(p) as JsonObject ?? [];
                     }
                     catch (Exception e) when (e is System.Text.Json.JsonException or AiflowError)
                     {
@@ -291,7 +291,7 @@ public partial class Dispatcher
 
             foreach (var (sid, info) in have)
             {
-                if (Py.AsString(info["project"]) == mine && !want.ContainsKey(sid))
+                if (JsonRead.AsString(info["project"]) == mine && !want.ContainsKey(sid))
                 {
                     File.Delete(Path.Combine(folder, $"{sid}.json"));
                     File.Delete(Path.Combine(folder, $"{sid}.count"));
@@ -303,7 +303,7 @@ public partial class Dispatcher
                 if (!have.TryGetValue(sid, out var old) || !JsonNode.DeepEquals(old, info))
                 {
                     Directory.CreateDirectory(folder);
-                    PyJson.Write(Path.Combine(folder, $"{sid}.json"), info);
+                    AiflowJson.Write(Path.Combine(folder, $"{sid}.json"), info);
                 }
             }
         }
@@ -321,15 +321,15 @@ public partial class Dispatcher
     {
         foreach (var t in tasks)
         {
-            if (Py.Truthy(t["cleaned"]))
+            if (JsonRead.Truthy(t["cleaned"]))
             {
                 continue;
             }
 
             var entries = (t["sessions"] as JsonObject ?? [])
                 .SelectMany(kv => (kv.Value as JsonArray ?? []).OfType<JsonObject>()
-                    .Where(e => Py.Truthy(e["session_id"]))
-                    .Select(e => (At: Py.AsString(Py.Or(e["started_at"], null)) ?? "", Role: kv.Key, E: e)))
+                    .Where(e => JsonRead.Truthy(e["session_id"]))
+                    .Select(e => (At: JsonRead.AsString(JsonRead.Or(e["started_at"], null)) ?? "", Role: kv.Key, E: e)))
                 .OrderBy(x => x.At, StringComparer.Ordinal)
                 .ToList();
             var seen = new HashSet<string>();
@@ -337,7 +337,7 @@ public partial class Dispatcher
             var step = TaskStates.StepFinder(t, _clock); // the board step of the task at the time of the cycle
             foreach (var (_, role, e) in entries) // by time: the shared history goes to the session where it appeared
             {
-                var sid = Py.Str(e["session_id"]);
+                var sid = JsonRead.Str(e["session_id"]);
                 if (!counted.Add(sid))
                 {
                     continue; // one session in two roles (the planner did the task itself): counted once
@@ -363,7 +363,7 @@ public partial class Dispatcher
     /// <summary><c>add_reviewer_usage</c>: the tokens of the AI review of the task.</summary>
     internal void AddReviewerUsage(JsonObject t)
     {
-        if (Usage.ReviewerUsage(Store, Py.Str(t["id"]), TaskStates.StepFinder(t, _clock)) is { Count: > 0 } u)
+        if (Usage.ReviewerUsage(Store, JsonRead.Str(t["id"]), TaskStates.StepFinder(t, _clock)) is { Count: > 0 } u)
         {
             SetDefaultObject(t, "usage")["reviewer"] = u;
         }
@@ -375,10 +375,10 @@ public partial class Dispatcher
     /// <summary><c>check_batch_done</c>: nothing is left to do, and some tasks finished: the batch is announced once.</summary>
     internal void CheckBatchDone(List<JsonObject> tasks)
     {
-        string State(JsonObject t) => Py.AsString(t["state"]) ?? string.Empty;
+        string State(JsonObject t) => JsonRead.AsString(t["state"]) ?? string.Empty;
         var live = tasks.Where(t => !TaskStates.Terminal.Contains(State(t)) && State(t) is not ("needs_human" or "answered")
-            && !(TaskStates.TalkKinds.Contains(Py.AsString(t["kind"]) ?? "\0") || Py.AsString(t["kind"]) == "session"));
-        var unannounced = tasks.Where(t => TaskStates.Finished.Contains(State(t)) && !Py.Truthy(t["batch_announced"]))
+            && !(TaskStates.TalkKinds.Contains(JsonRead.AsString(t["kind"]) ?? "\0") || JsonRead.AsString(t["kind"]) == "session"));
+        var unannounced = tasks.Where(t => TaskStates.Finished.Contains(State(t)) && !JsonRead.Truthy(t["batch_announced"]))
             .ToList();
         if (live.Any() || unannounced.Count == 0)
         {
@@ -391,7 +391,7 @@ public partial class Dispatcher
             Store.SaveTask(t);
         }
 
-        var human = tasks.Where(t => State(t) == "needs_human").Select(t => Py.Str(t["id"])).ToList();
+        var human = tasks.Where(t => State(t) == "needs_human").Select(t => JsonRead.Str(t["id"])).ToList();
         var merged = unannounced.Count(t => State(t) == "merged");
         var parts = new List<string>();
         if (merged > 0)

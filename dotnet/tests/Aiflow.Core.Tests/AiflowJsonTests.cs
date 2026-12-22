@@ -3,8 +3,8 @@ using System.Text.Json.Nodes;
 
 namespace Aiflow.Core.Tests;
 
-/// <summary>JSON exactly as Python's <c>json.dumps</c> writes it; the expected strings are Python's output.</summary>
-public sealed class PyJsonTests : IDisposable
+/// <summary>The JSON format of the aiflow files, byte for byte.</summary>
+public sealed class AiflowJsonTests : IDisposable
 {
     // U+2028 is a line break for the C# compiler: the sample and the expected text name it by a placeholder.
     private static readonly string LineSeparator = ((char)0x2028).ToString();
@@ -15,12 +15,12 @@ public sealed class PyJsonTests : IDisposable
 
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "aiflow-json-" + Guid.NewGuid().ToString("N"));
 
-    public PyJsonTests() => Directory.CreateDirectory(_dir);
+    public AiflowJsonTests() => Directory.CreateDirectory(_dir);
 
     public void Dispose() => Directory.Delete(_dir, recursive: true);
 
     [Fact]
-    public void IndentedTextIsPythons()
+    public void TextHasATwoSpaceIndentAndAFinalNewline()
     {
         // json.dumps(data, ensure_ascii=False, indent=2) + "\n"
         var expected = """
@@ -66,14 +66,14 @@ public sealed class PyJsonTests : IDisposable
             """.ReplaceLineEndings("\n").Replace("<DEL>", ((char)0x7f).ToString(), StringComparison.Ordinal)
             .Replace("<LS>", LineSeparator, StringComparison.Ordinal);
 
-        Assert.Equal(expected, PyJson.Text(PyJson.Parse(Sample)));
+        Assert.Equal(expected, AiflowJson.Text(AiflowJson.Parse(Sample)));
     }
 
     [Fact]
-    public void IndentedOfAnyWidthIsPythons()
+    public void IndentedTakesAnyWidthAndAddsNoFinalNewline()
     {
         // json.dumps(data, ensure_ascii=False, indent=1): opencode.json of the reviewer; no final newline
-        var data = PyJson.Parse("""
+        var data = AiflowJson.Parse("""
             {"agent": {"aiflow-reviewer": {"cost": 0.002, "tools": {}, "list": [], "deep": [1, {"a": null, "b": true}]}}, "имя": "ревьюер"}
             """);
         var expected = """
@@ -95,22 +95,22 @@ public sealed class PyJsonTests : IDisposable
              "имя": "ревьюер"
             }
             """.ReplaceLineEndings("\n");
-        Assert.Equal(expected, PyJson.Indented(data, 1));
-        Assert.Equal(PyJson.Text(data), PyJson.Indented(data, 2) + "\n");
+        Assert.Equal(expected, AiflowJson.Indented(data, 1));
+        Assert.Equal(AiflowJson.Text(data), AiflowJson.Indented(data, 2) + "\n");
     }
 
     [Fact]
-    public void LineAndAsciiDumpsArePythons()
+    public void LineKeepsNonAsciiAndDumpsEscapesIt()
     {
         Assert.Equal("{\"a\": [1, 2.5, \"я\"], \"b\": {}, \"c\": null}",
-            PyJson.Line(PyJson.Parse("{\"a\":[1,2.5,\"я\"],\"b\":{},\"c\":null}")));
+            AiflowJson.Line(AiflowJson.Parse("{\"a\":[1,2.5,\"я\"],\"b\":{},\"c\":null}")));
 
         var body = new JsonObject { ["pid"] = 1, ["at"] = "x", ["note"] = "Привет é 😀 " + (char)0x7f };
         var u = "\\" + "u"; // the escapes of json.dumps, built so that no editor turns them into the letters
         Assert.Equal(
             "{\"pid\": 1, \"at\": \"x\", \"note\": \""
             + $"{u}041f{u}0440{u}0438{u}0432{u}0435{u}0442 {u}00e9 {u}d83d{u}de00 {u}007f\"}}",
-            PyJson.Dumps(body));
+            AiflowJson.Dumps(body));
     }
 
     [Theory]
@@ -128,20 +128,20 @@ public sealed class PyJsonTests : IDisposable
     [InlineData(5e-324, "5e-324")]
     [InlineData(double.NaN, "NaN")]
     [InlineData(double.PositiveInfinity, "Infinity")]
-    public void FloatsAreWrittenAsPythonRepr(double value, string expected) =>
-        Assert.Equal(expected, PyJson.FloatRepr(value));
+    public void FloatsHaveTheShortestDigitsAndAPointOrAnExponent(double value, string expected) =>
+        Assert.Equal(expected, AiflowJson.FloatText(value));
 
     [Fact]
     public void ClrNumbersAreWrittenByTheirType()
     {
-        Assert.Equal("[3, 3.0, 0.5, 7]", PyJson.Line(new JsonArray(3, 3.0, 0.5m, 7L)));
+        Assert.Equal("[3, 3.0, 0.5, 7]", AiflowJson.Line(new JsonArray(3, 3.0, 0.5m, 7L)));
     }
 
     [Fact]
     public void WriteIsTextModeUtf8WithoutBomAndLeavesNoTempFile()
     {
         var path = Path.Combine(_dir, "sub", "data.json");
-        PyJson.Write(path, new JsonObject { ["k"] = "я", ["l"] = new JsonArray(1) });
+        AiflowJson.Write(path, new JsonObject { ["k"] = "я", ["l"] = new JsonArray(1) });
 
         var expected = "{\n  \"k\": \"я\",\n  \"l\": [\n    1\n  ]\n}\n";
         if (OperatingSystem.IsWindows())
@@ -157,17 +157,17 @@ public sealed class PyJsonTests : IDisposable
     public void ReadGivesNullForMissingBrokenOrBomFiles()
     {
         var path = Path.Combine(_dir, "x.json");
-        Assert.Null(PyJson.Read(path));
+        Assert.Null(AiflowJson.Read(path));
 
         File.WriteAllText(path, "{broken");
-        Assert.Null(PyJson.Read(path));
+        Assert.Null(AiflowJson.Read(path));
 
         File.WriteAllBytes(path, [0xEF, 0xBB, 0xBF, (byte)'{', (byte)'}']);
-        Assert.Null(PyJson.Read(path));
+        Assert.Null(AiflowJson.Read(path));
 
         File.WriteAllText(path, "{\"a\": 1, \"b\": 2, \"a\": 3}");
-        var obj = Assert.IsType<JsonObject>(PyJson.Read(path));
-        Assert.Equal("{\"a\": 3, \"b\": 2}", PyJson.Line(obj)); // the last value, the first place, as json.loads
+        var obj = Assert.IsType<JsonObject>(AiflowJson.Read(path));
+        Assert.Equal("{\"a\": 3, \"b\": 2}", AiflowJson.Line(obj)); // the last value, the first place, as json.loads
     }
 
     [Fact]
@@ -175,6 +175,6 @@ public sealed class PyJsonTests : IDisposable
     {
         var path = Path.Combine(_dir, "n.json");
         File.WriteAllText(path, "[123456789012345678901234567890, -0, 1E+2]");
-        Assert.Equal("[123456789012345678901234567890, 0, 100.0]", PyJson.Line(PyJson.Read(path)));
+        Assert.Equal("[123456789012345678901234567890, 0, 100.0]", AiflowJson.Line(AiflowJson.Read(path)));
     }
 }

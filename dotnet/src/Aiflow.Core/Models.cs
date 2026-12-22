@@ -25,10 +25,10 @@ public static partial class Models
     {
         if (value is JsonObject o)
         {
-            return Py.Or(Py.Or(o[cx], o["simple"]), null);
+            return JsonRead.Or(JsonRead.Or(o[cx], o["simple"]), null);
         }
 
-        return Py.Or(value, null);
+        return JsonRead.Or(value, null);
     }
 
     /// <summary>
@@ -41,8 +41,8 @@ public static partial class Models
     {
         var isContext = field.EndsWith("_context", StringComparison.Ordinal);
         // a context size of 0, false or [] is a wrong value, not "as the project settings say"
-        var given = isContext && value is not null ? value : Py.Or(value, JsonValue.Create(string.Empty));
-        var v = Py.Str(given).Trim();
+        var given = isContext && value is not null ? value : JsonRead.Or(value, JsonValue.Create(string.Empty));
+        var v = JsonRead.Str(given).Trim();
         if (v.Length == 0 || v.ToLowerInvariant() is "default" or "по умолчанию" or "none")
         {
             return null;
@@ -62,13 +62,13 @@ public static partial class Models
         if (isContext)
         {
             return ContextSize(v) ?? throw new AiflowError(Lang.L(
-                $"{field}: размер окна контекста — число токенов от 100000 до 1000000, можно с k или m (200k, 1M), а не {Py.Repr(v)}",
-                $"{field}: the context window size is a number of tokens from 100000 to 1000000, also with k or m (200k, 1M), not {Py.Repr(v)}"));
+                $"{field}: размер окна контекста — число токенов от 100000 до 1000000, можно с k или m (200k, 1M), а не {TextTools.Quoted(v)}",
+                $"{field}: the context window size is a number of tokens from 100000 to 1000000, also with k or m (200k, 1M), not {TextTools.Quoted(v)}"));
         }
 
         if (!ModelName().IsMatch(v))
         {
-            var r = Py.Repr(v);
+            var r = TextTools.Quoted(v);
             throw new AiflowError(Lang.L(
                 $"{field}: {r} не похоже на имя модели (fable, opus, sonnet, haiku или полный id)",
                 $"{field}: {r} does not look like a model name (fable, opus, sonnet, haiku or a full id)"));
@@ -106,7 +106,7 @@ public static partial class Models
         var cx = PlannerLevel(t);
         var (model, effort) = kindDefault ?? (ByComplexity(cfg["planner_model"], cx),
             ByComplexity(cfg["planner_effort"], cx));
-        return (Py.Or(t["planner_model"], model), Py.Or(t["planner_effort"], effort));
+        return (JsonRead.Or(t["planner_model"], model), JsonRead.Or(t["planner_effort"], effort));
     }
 
     /// <summary>
@@ -114,21 +114,21 @@ public static partial class Models
     /// else <c>complex</c> (not assessed yet, or complex).
     /// </summary>
     public static string PlannerLevel(JsonObject t) =>
-        Py.Str(Py.Or(t["complexity"], JsonValue.Create(string.Empty))) is "trivial" or "simple" ? "simple" : "complex";
+        JsonRead.Str(JsonRead.Or(t["complexity"], JsonValue.Create(string.Empty))) is "trivial" or "simple" ? "simple" : "complex";
 
     /// <summary><c>worker_choice</c>: the worker's model and effort: the task's, then the Opus effort, then by complexity.</summary>
     public static (JsonNode? Model, JsonNode? Effort) WorkerChoice(JsonObject cfg, JsonObject t)
     {
-        var cx = Py.Str(Py.Or(t["complexity"], JsonValue.Create("simple")));
-        var model = Py.Or(t["worker_model"], ByComplexity(cfg["worker_model"], cx));
+        var cx = JsonRead.Str(JsonRead.Or(t["complexity"], JsonValue.Create("simple")));
+        var model = JsonRead.Or(t["worker_model"], ByComplexity(cfg["worker_model"], cx));
         var effort = t["worker_effort"];
-        var tool = Py.Str(Py.Or(ByComplexity(cfg["worker_tool"], cx), JsonValue.Create(CliTools.CliCatalog.Claude)));
-        if (!Py.Truthy(effort) && tool == CliTools.CliCatalog.Claude && Py.Str(Py.Or(model, JsonValue.Create(string.Empty))).ToLowerInvariant().Contains("opus", StringComparison.Ordinal))
+        var tool = JsonRead.Str(JsonRead.Or(ByComplexity(cfg["worker_tool"], cx), JsonValue.Create(CliTools.CliCatalog.Claude)));
+        if (!JsonRead.Truthy(effort) && tool == CliTools.CliCatalog.Claude && JsonRead.Str(JsonRead.Or(model, JsonValue.Create(string.Empty))).ToLowerInvariant().Contains("opus", StringComparison.Ordinal))
         {
-            effort = Py.Or(cfg["worker_opus_effort"], null);
+            effort = JsonRead.Or(cfg["worker_opus_effort"], null);
         }
 
-        return (model, Py.Or(effort, ByComplexity(cfg["worker_effort"], cx)));
+        return (model, JsonRead.Or(effort, ByComplexity(cfg["worker_effort"], cx)));
     }
 
     /// <summary>
@@ -139,15 +139,15 @@ public static partial class Models
     public static string ToolChoice(JsonObject cfg, JsonObject t, string role)
     {
         var value = role == "worker"
-            ? ByComplexity(cfg["worker_tool"], Py.Str(Py.Or(t["complexity"], JsonValue.Create("simple"))))
-            : Py.AsString(t["kind"]) switch
+            ? ByComplexity(cfg["worker_tool"], JsonRead.Str(JsonRead.Or(t["complexity"], JsonValue.Create("simple"))))
+            : JsonRead.AsString(t["kind"]) switch
             {
                 "goal" => cfg["goal_tool"],
                 "ask" => cfg["ask_tool"],
                 "discuss" => cfg["discuss_tool"],
                 _ => ByComplexity(cfg["planner_tool"], PlannerLevel(t)),
             };
-        return Py.AsString(value) is { Length: > 0 } tool ? tool : CliTools.CliCatalog.Claude;
+        return JsonRead.AsString(value) is { Length: > 0 } tool ? tool : CliTools.CliCatalog.Claude;
     }
 
     /// <summary>
@@ -158,9 +158,9 @@ public static partial class Models
     {
         var project = role == "planner"
             ? cfg["planner_context"]
-            : ByComplexity(cfg["worker_context"], Py.Str(Py.Or(t["complexity"], JsonValue.Create("simple"))));
-        var value = Py.Or(t[$"{role}_context"], project);
-        var n = Py.Int(Py.Or(value, JsonValue.Create(0)));
+            : ByComplexity(cfg["worker_context"], JsonRead.Str(JsonRead.Or(t["complexity"], JsonValue.Create("simple"))));
+        var value = JsonRead.Or(t[$"{role}_context"], project);
+        var n = JsonRead.Int(JsonRead.Or(value, JsonValue.Create(0)));
         if (n is not { } size)
         {
             return 0;
@@ -180,7 +180,7 @@ public static partial class Models
             return string.Empty;
         }
 
-        var near = Py.CloseMatches(model, known, n: 2, cutoff: 0.6);
+        var near = TextTools.CloseMatches(model, known, n: 2, cutoff: 0.6);
         return Lang.L(
             $"модели «{model}» нет в списке opencode models"
             + (near.Count > 0 ? $" — возможно, вы имели в виду {string.Join(" или ", near)}" : string.Empty)

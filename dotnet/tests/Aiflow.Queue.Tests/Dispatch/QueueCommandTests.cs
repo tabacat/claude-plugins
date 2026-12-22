@@ -43,7 +43,7 @@ public sealed class QueueCommandTests : BaseCase
         var error = Assert.Single(Texts(events, "error"));
         Assert.Contains("команда «limit_pause» не выполнена", error, StringComparison.Ordinal);
         Assert.Equal(["manual"], Pauses());
-        Assert.True(Py.Truthy(Task("b")["hold"]));
+        Assert.True(JsonRead.Truthy(Task("b")["hold"]));
         Assert.DoesNotContain("error", Kinds(Tick())); // it is not tried again
     }
 
@@ -73,7 +73,7 @@ public sealed class QueueCommandTests : BaseCase
         Tick();
 
         Assert.Equal("in_progress", State("a"));
-        Assert.False(Py.Truthy(Task("a")["retry_requested"]));
+        Assert.False(JsonRead.Truthy(Task("a")["retry_requested"]));
         Assert.InRange(Claude.Launched.Count + Claude.Resumed.Count, sessions, sessions + 1);
     }
 
@@ -169,9 +169,9 @@ public sealed class QueueCommandTests : BaseCase
 
         Tick();
 
-        Assert.Equal(["ci.yml"], ((JsonArray)Task("a")["allowed_protected_paths"]!).Select(x => Py.Str(x)));
+        Assert.Equal(["ci.yml"], ((JsonArray)Task("a")["allowed_protected_paths"]!).Select(x => JsonRead.Str(x)));
         Assert.Equal(history, ((JsonArray)Task("a")["history"]!).Count);
-        Assert.Single(Store.Events(100), e => Py.Str(e!["kind"]) == "config");
+        Assert.Single(Store.Events(100), e => JsonRead.Str(e!["kind"]) == "config");
     }
 
     [Fact]
@@ -184,12 +184,12 @@ public sealed class QueueCommandTests : BaseCase
         Directory.CreateDirectory(blocked);
 
         Tick();
-        Assert.Equal(3, Py.Int(Task("g")["goal_extra_rounds"]));
+        Assert.Equal(3, JsonRead.Int(Task("g")["goal_extra_rounds"]));
         Assert.Empty(Pauses());
 
         Directory.Delete(blocked);
         Tick();
-        Assert.Equal(3, Py.Int(Task("g")["goal_extra_rounds"]));
+        Assert.Equal(3, JsonRead.Int(Task("g")["goal_extra_rounds"]));
         Assert.Equal(["manual"], Pauses());
     }
 
@@ -285,14 +285,14 @@ public sealed class QueueCommandTests : BaseCase
         var lines = new List<string>
         {
             "pauses " + string.Join(' ', Pauses()),
-            $"base {Py.Str(Fix()["task"])} {Store.Queue().ContainsKey("base_red_ok")}",
+            $"base {JsonRead.Str(Fix()["task"])} {Store.Queue().ContainsKey("base_red_ok")}",
             $"sessions {Claude.Launched.Count} {Claude.Resumed.Count} {Claude.Stopped.Count}",
             $"scripts {AfterMerges.Count}",
         };
         foreach (var t in Store.Tasks())
         {
-            lines.Add(string.Join(' ', Py.Str(t["id"]), Py.Str(t["state"]), Py.Truthy(t["hold"]), Py.Truthy(t["plan_approved"]),
-                Py.Truthy(t["retry_requested"]), (t["amendments"] as JsonArray)?.Count ?? 0, Py.Int(t["goal_extra_rounds"]) ?? 0,
+            lines.Add(string.Join(' ', JsonRead.Str(t["id"]), JsonRead.Str(t["state"]), JsonRead.Truthy(t["hold"]), JsonRead.Truthy(t["plan_approved"]),
+                JsonRead.Truthy(t["retry_requested"]), (t["amendments"] as JsonArray)?.Count ?? 0, JsonRead.Int(t["goal_extra_rounds"]) ?? 0,
                 (t["allowed_protected_paths"] as JsonArray)?.Count ?? 0, (t["history"] as JsonArray)?.Count ?? 0));
         }
 

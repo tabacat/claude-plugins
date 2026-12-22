@@ -18,7 +18,7 @@ internal sealed class ReleaseCheck(ServiceSeams seams, Action<string> log)
         try
         {
             var r = seams.CheckUpdate();
-            var latest = Py.Truthy(r["update"]) ? Py.Str(r["latest"]) : null;
+            var latest = JsonRead.Truthy(r["update"]) ? JsonRead.Str(r["latest"]) : null;
             if (latest is not null && latest != NewerRelease)
             {
                 log($"доступна версия aiflow {latest} (сейчас {BuildInfo.Current}): обновить — в панели или aiflow update");
