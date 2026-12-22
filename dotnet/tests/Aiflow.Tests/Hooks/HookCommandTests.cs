@@ -5,6 +5,7 @@ public sealed class HookCommandTests : HookCase
 {
     [Theory]
     [InlineData("search-guard")]
+    [InlineData("message-guard")]
     [InlineData("prompt")]
     [InlineData("inbox")]
     [InlineData("session-end")]
@@ -22,9 +23,9 @@ public sealed class HookCommandTests : HookCase
     {
         var (code, output, err) = RunWithInput("{}", "hook", "nope");
         Assert.Equal((0, string.Empty), (code, output));
-        Assert.Equal("aiflow hook: unknown hook `nope`; known: search-guard, prompt, inbox, statusline, session-end\n", err);
+        Assert.Equal("aiflow hook: unknown hook `nope`; known: search-guard, message-guard, prompt, inbox, statusline, session-end\n", err);
         var none = RunWithInput("{}", "hook");
         Assert.Equal(0, none.Code);
-        Assert.Contains("known: search-guard, prompt, inbox, statusline, session-end", none.Err);
+        Assert.Contains("known: search-guard, message-guard, prompt, inbox, statusline, session-end", none.Err);
     }
 }

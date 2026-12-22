@@ -596,7 +596,7 @@ public static partial class SearchGuard
         e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or DecoderFallbackException
             or ArgumentException;
 
-    private static JsonObject Deny(string reason) => new()
+    internal static JsonObject Deny(string reason) => new()
     {
         ["hookSpecificOutput"] = new JsonObject
         {
