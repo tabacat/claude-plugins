@@ -231,7 +231,7 @@ test("usage has the context and the cost of its own turn, no tokens", async () =
   await ended(r, 2);
   const usage = r.of("usage");
   expect(usage.length).toBe(2);
-  expect(usage[0]).toMatchObject({ context: 5000, cost: 0.1, input: 0, output: 0, reasoning: 0, cache_read: 0, cache_write: 0 });
+  expect(usage[0]).toMatchObject({ context: 5000, window: 200000, cost: 0.1, input: 0, output: 0, reasoning: 0, cache_read: 0, cache_write: 0 });
   expect(usage[1].cost).toBeCloseTo(0.15);
   expect(usage[1].id).not.toBe(usage[0].id);
 });

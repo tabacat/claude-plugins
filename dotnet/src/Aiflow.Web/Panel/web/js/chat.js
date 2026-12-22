@@ -3,6 +3,7 @@
 // A line with a known id replaces its earlier line. The service decides chat or terminal (open_* answers kind "chat").
 import { $, T, TOKEN, api, esc, postAction, toast, toastErr } from "./core.js";
 import { ROLE_NAME, staleToken } from "./dialogs.js";
+import { closeContext, contextButton, contextClick, contextState, isContextClick, kTok, paintContext } from "./chat-context.js";
 
 // Чат сессии в держателе. Состояние вкладки — c.chat: события по ключу (id, иначе seq) в порядке прихода, последний
 // seq, статус сессии (событие session и status истории), раскрытые карточки инструментов, шаги вопроса, файлы поля.
@@ -22,18 +23,20 @@ export function chatStart(c) {
     const el = document.createElement("div");
     el.className = "chat";
     el.hidden = true;
-    el.innerHTML = `<div class="chfeed" role="log" aria-live="polite"></div><div class="chwork" hidden></div><div class="chin"></div><div class="chfoot"></div>`;
+    el.innerHTML = `<div class="chfeed" role="log" aria-live="polite"></div><div class="chwork" hidden></div><div class="chin"></div><div class="chfoot"></div>`
+      + `<div class="cxwin" role="dialog" aria-label="${T("Контекст сессии", "Context of the session")}" tabindex="-1" hidden></div>`;
     $("clog").append(el);
     c.chat = { el, sid: undefined, events: new Map(), seq: 0, status: null, open: new Set(), all: new Set(), wiz: {}, files: [], text: "", sending: false,
-      phase: "loading", es: null, retry: null, timer: null };
+      phase: "loading", es: null, retry: null, timer: null, ctx: contextState() };
     chatBind(c);
   }
   const ch = c.chat;
   if (ch.sid === c.sid && ch.phase !== "gone" && ch.phase !== "stopped") return chatPaint(c);
   chatStopFeed(ch);
+  closeContext(ch);
   // другая сессия (или та же после остановки): лента, черновик и файлы прежней не переходят в неё
   if (ch.sid !== c.sid) { ch.text = ""; ch.files = []; ch.sending = false; ch.el.querySelector(".chin").dataset.mode = ""; }
-  Object.assign(ch, { sid: c.sid || null, events: new Map(), seq: 0, status: null, open: new Set(), all: new Set(), wiz: {}, phase: c.sid ? "loading" : "none" });
+  Object.assign(ch, { sid: c.sid || null, events: new Map(), seq: 0, status: null, open: new Set(), all: new Set(), wiz: {}, ctx: contextState(), phase: c.sid ? "loading" : "none" });
   chatPaint(c);
   if (c.sid) chatLoad(c);
 }
@@ -50,6 +53,7 @@ export function chatBindTab(c, sid) {
 export function chatStop(c, remove) {
   if (!c.chat) return;
   chatStopFeed(c.chat);
+  closeContext(c.chat);
   if (remove) { c.chat.el.remove(); c.chat = null; return; }
   c.chat.el.hidden = true;
   // поток закрыт: та же сессия, выбранная снова, загружает историю заново (chatStart сравнивает phase)
@@ -300,8 +304,9 @@ export function chatPaint(c, bottom) {
   paintWork(c);
   paintInput(c);
   paintFoot(c);
+  paintContext(ch, chatEnded(c));
 }
-// Строка работы: три точки, что делает ход (инструмент, который идёт, иначе «Думаю») и сколько он идёт
+// Строка работы: три точки, что делает ход (инструмент, который идёт, иначе «Думаю»; между ходами — сжатие) и сколько он идёт
 function paintWork(c) {
   const ch = c.chat, box = ch.el.querySelector(".chwork");
   const on = ch.phase === "ready" && status(ch) === RUNNING;
@@ -311,7 +316,7 @@ function paintWork(c) {
   if (!on) return;
   let doing = null;
   for (const e of ch.events.values()) if (e.kind === "tool" && e.status === "running") doing = e;
-  const what = doing ? doing.title || doing.name || T("Команда", "Command") : T("Думаю", "Thinking");
+  const what = ch.status.compacting ? T("Сжимаю контекст", "Compacting the context") : doing ? doing.title || doing.name || T("Команда", "Command") : T("Думаю", "Thinking");
   const at = Date.parse((ch.status && ch.status.turn_at) || "");
   const tick = () => {
     const s = Number.isFinite(at) ? Math.max(0, Math.round((Date.now() - at) / 1000)) : null;
@@ -360,24 +365,29 @@ function paintInput(c) {
   if (files.dataset.html !== fh) { files.innerHTML = fh; files.dataset.html = fh; }
   files.hidden = !ch.files.length;
 }
-const kTok = (n) => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n);
 function paintFoot(c) {
   const ch = c.chat, box = ch.el.querySelector(".chfoot");
-  let cost = 0, tokens = 0, context = null, model = null, effort = null;
+  let cost = 0, tokens = 0, model = null, effort = null;
   for (const e of ch.events.values()) {
-    if (e.kind === "usage") { cost += e.cost || 0; tokens += (e.input || 0) + (e.output || 0); context = e.context ?? context; }
+    if (e.kind === "usage") { cost += e.cost || 0; tokens += (e.input || 0) + (e.output || 0); }
     else if (e.kind === "turn_start") { model = e.model; effort = e.effort; }
   }
   const s = ch.status || {};
   const parts = [];
   const me = [s.model || model, s.effort || effort].filter(Boolean).join(" · ");
   if (me) parts.push(`<span>${esc(me)}</span>`);
-  if (context !== null) parts.push(`<span>${T("контекст", "context")} ${kTok(context)}</span>`);
-  if (tokens) parts.push(`<span>${kTok(tokens)} ${T("токенов", "tokens")}</span>`);
-  if (cost) parts.push(`<span>$${cost.toFixed(cost < 1 ? 3 : 2)}</span>`);
+  const context = contextButton(ch);
+  if (context) parts.push(context);
+  const spent = [cost ? `$${cost.toFixed(cost < 1 ? 3 : 2)}` : "", tokens ? `${kTok(tokens)} ${T("токенов", "tokens")}` : ""].filter(Boolean).join(" · ");
+  if (spent) parts.push(`<span>${spent}</span>`);
   if (ch.sid) parts.push(`<span class="chsid">${esc(ch.sid)}</span>`);
-  const html = parts.join(`<span class="chsep">·</span>`);
-  if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
+  const html = parts.join("");
+  if (box.dataset.html !== html) {
+    const focused = !!document.activeElement && box.contains(document.activeElement);
+    box.innerHTML = html;
+    box.dataset.html = html;
+    if (focused && context) box.querySelector("[data-cxtoggle]").focus({ preventScroll: true });
+  }
   box.hidden = !parts.length;
 }
 
@@ -391,6 +401,11 @@ async function chatAct(c, action, value, fail) {
   try { await postAction(sessionValue(c, { action, value })); return true; }
   catch (e) { if (!e.silent) toastErr(fail + e.message); return false; }
   finally { if (c.chat === ch) { ch.sending = false; chatPaint(c); } }
+}
+// Порог сжатия этой сессии; отказ — уведомление, а окно возвращает прежний выбор
+async function chatWindow(c, tokens) {
+  try { await postAction(sessionValue(c, { action: "session_window", value: { tokens } })); return true; }
+  catch (e) { if (!e.silent) toastErr(T("Порог сжатия не изменён: ", "The compaction threshold was not changed: ") + e.message); return false; }
 }
 const readFile = (f) => new Promise((ok, no) => {
   const r = new FileReader();
@@ -454,6 +469,7 @@ function chatBind(c) {
     if (d.chgo) return chatSend(c);
     if (d.chstop) return chatAct(c, "session_interrupt", {}, T("Ход не остановлен: ", "The turn was not stopped: "));
     if (d.chcont) return chatAct(c, "session_continue", {}, T("Сессия не продолжена: ", "The session was not continued: "));
+    if (isContextClick(d)) return contextClick(ch, d, () => { if (c.chat === ch) chatPaint(c); }, (tokens) => chatWindow(c, tokens));
     const ask = ch.pending;
     if (!ask) return;
     const w = chatWiz(ch, ask);

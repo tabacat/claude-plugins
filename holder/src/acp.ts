@@ -318,7 +318,7 @@ export class Acp implements Adapter {
     }
     const update = params.update;
     if (update.sessionUpdate === "usage_update") {
-      this.usage(update.used, update.cost?.amount);
+      this.usage(update.used, num(update.size), update.cost?.amount);
       return;
     }
     if (!this.prompting) {
@@ -425,7 +425,7 @@ export class Acp implements Adapter {
   }
 
   // the agent reports the context and the cost of the whole session, no tokens; one line per turn, replaced as it grows
-  private usage(used: number, amount: number | undefined): void {
+  private usage(used: number, window: number, amount: number | undefined): void {
     if (amount !== undefined && amount !== this.cost) {
       if (amount < this.cost) {
         this.costBefore = 0; // the agent counts from zero again (it was restarted)
@@ -443,6 +443,7 @@ export class Acp implements Adapter {
       cache_write: 0,
       cost: Math.max(0, this.cost - this.costBefore),
       context: num(used),
+      ...(window > 0 ? { window } : {}),
     });
   }
 

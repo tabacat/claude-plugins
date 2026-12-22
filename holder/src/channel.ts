@@ -12,7 +12,8 @@ export type Command =
   | { cmd: "answer"; ask_id: string; reply: string | string[]; text?: string }
   | { cmd: "interrupt" }
   | { cmd: "close" }
-  | { cmd: "status" };
+  | { cmd: "status" }
+  | { cmd: "window"; tokens: number };
 
 export type Reply = { ok: boolean; error?: string; [key: string]: unknown };
 

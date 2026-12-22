@@ -500,6 +500,17 @@ public sealed class DemoModeTests() : LocalCase("ru")
         Assert.Equal(HttpStatusCode.NotFound, unknown.Status);
         Assert.True(answer.GetProperty("ok").GetBoolean());
 
+        // what fills the context, and the threshold that the page can change
+        var context = Assert.Single(events, e => e.GetProperty("kind").GetString() == "context");
+        var usage = events.Last(e => e.GetProperty("kind").GetString() == "usage");
+        Assert.Equal(usage.GetProperty("context").GetInt64(), context.GetProperty("used").GetInt64());
+        Assert.Equal(context.GetProperty("used").GetInt64(), context.GetProperty("categories").EnumerateArray()
+            .Where(c => c.GetProperty("key").GetString() != "autocompact_buffer").Sum(c => c.GetProperty("tokens").GetInt64()));
+        Assert.Equal(DemoFixture.ChatWindow, history.Json.GetProperty("status").GetProperty("window").GetInt64());
+        await host.SendAsync(HttpMethod.Post, "/api/action", $$$"""{"action":"session_window","value":{"sid":"{{{DemoFixture.ChatSid}}}","tokens":150000}}""");
+        var chosen = (await host.SendAsync(HttpMethod.Get, $"/api/session/{DemoFixture.ChatSid}/history", null)).Json.GetProperty("status");
+        Assert.Equal((150_000, DemoFixture.ChatWindow), (chosen.GetProperty("window").GetInt64(), chosen.GetProperty("window_default").GetInt64()));
+
         // the stream sends the events after ?after= and then the status
         using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var client = new HttpClient { BaseAddress = host.Address };

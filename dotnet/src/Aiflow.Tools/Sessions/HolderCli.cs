@@ -180,6 +180,37 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
     }
 
     /// <summary>
+    /// The compaction threshold of this session in tokens: a live holder takes it for the next turn end, else it goes into
+    /// the record and the next holder reads it there.
+    /// </summary>
+    public (bool Ok, string? Error) Window(string sid, long tokens)
+    {
+        if (HostedSessions.Read(sid, Home) is not { } record)
+        {
+            return (false, Lang.L($"нет сессии {sid}", $"there is no session {sid}"));
+        }
+
+        if (!Py.Truthy(record["compact"]))
+        {
+            return (false, Lang.L("порог сжатия этой сессии задаёт сам CLI",
+                "the CLI itself sets the compaction threshold of this session"));
+        }
+
+        if (Live(record))
+        {
+            var reply = Call(record, new JsonObject { ["cmd"] = "window", ["tokens"] = tokens });
+            return Ok(reply) ? (true, null) : (false, ErrorOf(reply));
+        }
+
+        HostedSessions.Update(sid, r =>
+        {
+            r["window"] = tokens;
+            r["window_source"] = "session";
+        }, Home);
+        return (true, null);
+    }
+
+    /// <summary>
     /// Opens a closed, stopped or failed session again without a turn: a holder on the same thread, status idle. With
     /// <paramref name="refuseRunning"/> a session whose turn runs is an error; an open idle one is left as it is.
     /// </summary>

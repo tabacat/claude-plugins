@@ -1,4 +1,16 @@
-import { type Adapter, type Ask, Http, keepStreaming, type Server, type Sink, toolTitle, usageOf } from "./adapter";
+import {
+  type Adapter,
+  type Ask,
+  CompactionStopped,
+  Http,
+  keepStreaming,
+  num,
+  type Server,
+  type Sink,
+  sleep,
+  toolTitle,
+  usageOf,
+} from "./adapter";
 import type { Question } from "./events";
 import { diffOf, errorText, perQuestion, splitModel } from "./opencode2";
 import type { Launch } from "./record";
@@ -11,7 +23,8 @@ const str = (v: unknown): string => (typeof v === "string" ? v : v == null ? "" 
 /**
  * opencode 1 (verified on 1.19.5): the classic surface of `opencode serve`. Parts come from `message.part.updated`
  * (a part is complete when its time has an end, a tool when its state is completed or error), turns from
- * `session.status`/`session.idle`/`session.error`, asks from `permission.asked` and `question.asked`.
+ * `session.status`/`session.idle`/`session.error`, asks from `permission.asked` and `question.asked`. A compaction
+ * is an assistant message with `summary: true`: it is not a reply, so its parts are not reported.
  */
 export class Opencode1 implements Adapter {
   readonly http: Http;
@@ -19,6 +32,13 @@ export class Opencode1 implements Adapter {
   private readonly abort = new AbortController();
   private readonly roles = new Map<string, string>();
   private readonly sent = new Set<string>();
+  private readonly summaries = new Set<string>();
+  /** The context window per `provider/model`, from the server's provider list. */
+  private readonly limits = new Map<string, number>();
+  /** The model of the last assistant message, `provider/model`. */
+  private model: string | null = null;
+  /** The running compaction: whether it started, what failed, and the call that ends the wait. */
+  private compaction: { busy: boolean; error: string; idle: () => void } | null = null;
   private sink: Sink | null = null;
 
   constructor(
@@ -26,6 +46,49 @@ export class Opencode1 implements Adapter {
     server: Server,
   ) {
     this.http = new Http(server.url, server.password);
+    this.model = launch.model ?? null;
+  }
+
+  private async loadLimits(): Promise<void> {
+    if (this.limits.size) {
+      return;
+    }
+    const list = obj(await this.http.call("GET", `/config/providers${this.q()}`)).providers;
+    for (const provider of (Array.isArray(list) ? list : []).map(obj)) {
+      for (const [id, model] of Object.entries(obj(provider.models))) {
+        const limit = num(obj(obj(model).limit).context);
+        if (limit > 0) {
+          this.limits.set(`${str(provider.id)}/${id}`, limit);
+        }
+      }
+    }
+  }
+
+  async compact(): Promise<{ after?: number }> {
+    const model = splitModel(this.model);
+    if (!model) {
+      throw new Error("the model of the session is not known");
+    }
+    let idle = () => {};
+    const ended = new Promise<void>((resolve) => {
+      idle = resolve;
+    });
+    const state = { busy: false, error: "", idle };
+    this.compaction = state;
+    try {
+      // the answer comes when the summary is ready (or the session was aborted); the session's idle follows at once
+      await this.http.call("POST", `/session/${this.session}/summarize${this.q()}`, { providerID: model.provider, modelID: model.id });
+      await Promise.race([ended, sleep(2000)]);
+      if (state.error) {
+        await sleep(300); // an abort reports idle twice
+        throw new Error(state.error);
+      }
+      // the size of the summary is not the size of the context (the system prompt and the tools are not in it), so
+      // the size after the compaction is not known until the next turn
+      return {};
+    } finally {
+      this.compaction = null;
+    }
   }
 
   private q(): string {
@@ -48,12 +111,14 @@ export class Opencode1 implements Adapter {
 
   watch(sink: Sink): void {
     this.sink = sink;
+    void this.loadLimits().catch(() => {}); // without it the usage has no window; the next send tries again
     keepStreaming(this.http, `/event${this.q()}`, (e) => this.onEvent(e), () => this.resync(), sink, this.abort.signal);
   }
 
   async send(text: string, _busy: boolean): Promise<"sent"> {
     // a prompt to a busy session waits in opencode's queue and runs after the current step
     this.sent.add(text);
+    void this.loadLimits().catch(() => {});
     const body: Obj = { parts: [{ type: "text", text }] };
     const model = splitModel(this.launch.model);
     if (model) {
@@ -105,10 +170,13 @@ export class Opencode1 implements Adapter {
     if (!sink || sid !== this.session) {
       return;
     }
+    if (this.compaction && this.compacting(this.compaction, type, p)) {
+      return;
+    }
     switch (type) {
       case "message.updated": {
         const info = obj(p.info);
-        this.roles.set(str(info.id), str(info.role));
+        this.message(info);
         break;
       }
       case "message.part.updated":
@@ -125,6 +193,9 @@ export class Opencode1 implements Adapter {
       }
       case "session.idle":
         sink.turnEnded("stop");
+        break;
+      case "session.compacted": // by opencode itself, during a turn
+        sink.part({ kind: "system", code: "compacted", text: "Контекст сжат" });
         break;
       case "session.error": {
         const error = obj(p.error);
@@ -153,9 +224,46 @@ export class Opencode1 implements Adapter {
     }
   }
 
+  private message(info: Obj): void {
+    const id = str(info.id);
+    this.roles.set(id, str(info.role));
+    if (info.summary === true) {
+      this.summaries.add(id);
+    } else if (info.role === "assistant" && info.providerID && info.modelID) {
+      this.model = `${str(info.providerID)}/${str(info.modelID)}`;
+    }
+  }
+
+  /** The state events of a compaction are not a turn; true when the event was one of them. */
+  private compacting(state: { busy: boolean; error: string; idle: () => void }, type: string, p: Obj): boolean {
+    switch (type) {
+      case "session.status":
+        state.busy ||= str(obj(p.status).type) === "busy";
+        return true;
+      case "session.idle":
+        // the turn before the compaction can report its idle late
+        if (state.busy) {
+          state.idle();
+        }
+        return true;
+      case "session.error": {
+        const error = obj(p.error);
+        state.error =
+          error.name === "MessageAbortedError"
+            ? CompactionStopped
+            : errorText(error) || str(error.name) || "opencode reported an error";
+        return true;
+      }
+      case "session.compacted":
+        return true;
+      default:
+        return false;
+    }
+  }
+
   private part(part: Obj): void {
     const sink = this.sink;
-    if (!sink || part.synthetic) {
+    if (!sink || part.synthetic || this.summaries.has(str(part.messageID))) {
       return;
     }
     const role = this.roles.get(str(part.messageID));
@@ -192,7 +300,7 @@ export class Opencode1 implements Adapter {
         });
       }
     } else if (type === "step-finish") {
-      sink.part(usageOf(part.tokens, part.cost, id));
+      sink.part(usageOf(part.tokens, part.cost, id, this.limits.get(this.model ?? "")));
     }
   }
 
@@ -206,7 +314,7 @@ export class Opencode1 implements Adapter {
     let lastDone = 0;
     for (const m of (Array.isArray(list) ? list : []).map(obj)) {
       const info = obj(m.info);
-      this.roles.set(str(info.id), str(info.role));
+      this.message(info);
       for (const part of (Array.isArray(m.parts) ? m.parts : []).map(obj)) {
         this.part(part);
       }

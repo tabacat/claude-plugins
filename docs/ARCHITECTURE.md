@@ -87,8 +87,16 @@
   Agent Client Protocol с `qwen --acp` и `cursor-agent acp` (`holder/src/acp.ts`, диалекты `acp-qwen.ts` и
   `acp-cursor.ts`), пишет
   единый лог событий `aiflow-events/1` (схема — `dotnet/protocol/session-events/`) и статус
-  записи, принимает команды по каналу `aiflow-holder-<sid>` (сообщение, ответ на вопрос, прерывание) и переживает
-  перезапуск сервиса. Простаивающую сессию она закрывает (`session_idle_minutes`). Панель читает лог через
+  записи, принимает команды по каналу `aiflow-holder-<sid>` (сообщение, ответ на вопрос, прерывание, порог сжатия) и
+  переживает перезапуск сервиса. Держатель сам сжимает контекст сессии: после хода, чей `usage.context` дошёл до
+  порога, он один раз просит CLI сжать историю. Порог — поле записи `window` (без него `window_default` роли:
+  `planner_context`, `worker_context`, у opencode всегда 200K, у остальных 500K); выбранный в панели
+  (`session_window`, `window_source: "session"`) пробуждение не перезаписывает. Codex, кроме того, сам сжимает историю
+  посреди хода на `model_auto_compact_token_limit` (порог записи на момент запуска держателя). Состав контекста —
+  событие `context`, только то, что сообщил CLI; окно «Контекст» чата (`js/chat-context.js`) считает долю от порога, а
+  не от окна модели. Antigravity CLI, Cursor CLI и Qwen Code сжать контекст по команде не умеют: порог для них не задаётся
+  (`compact: false`). Так же, если версия CLI ответила, что не знает маршрута сжатия: держатель помнит её в
+  `compact_missing` и пробует снова только после обновления CLI. Простаивающую сессию держатель закрывает (`session_idle_minutes`). Панель читает лог через
   `GET /api/session/<sid>/history` и `…/events` (SSE), команды шлёт действиями `session_*`: вкладка консоли такой
   сессии — чат (`Panel/web/js/chat.js`, `css/chat.css`) вместо xterm; `open_session` отвечает `kind: "chat"`, строки
   шагов держателя несут `chat: true`. Консоль CLI —
