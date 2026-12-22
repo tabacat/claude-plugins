@@ -59,6 +59,19 @@ public sealed class PluginFilesTests
         Assert.Contains("aiflow run --events", commands);
     }
 
+    [Theory]
+    [InlineData("PreToolUse")]
+    [InlineData("PostToolUse")]
+    public void The_search_guard_sees_both_shells(string evt)
+    {
+        var hooks = PyJson.Parse(File.ReadAllText(Path.Combine(Plugin, "hooks", "hooks.json")));
+        var group = Assert.Single(hooks!["hooks"]![evt]!.AsArray(), g => Commands(g).Contains("aiflow hook search-guard"));
+        var tools = group!["matcher"]!.GetValue<string>().Split('|');
+
+        Assert.Contains("Bash", tools);
+        Assert.Contains("PowerShell", tools);
+    }
+
     // every "command" string in a JSON tree
     private static IEnumerable<string> Commands(JsonNode? node) => node switch
     {
