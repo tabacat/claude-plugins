@@ -64,6 +64,15 @@ The service writes `launch` into the record, the holder reads it: `serve_argv`, 
   the session before its first prompt: `launch.mode` with `session/set_mode` (absent when the command line decides the
   mode), `launch.model` and `launch.effort` with `session/set_config_option`. A value that the agent does not offer
   fails the session with the values that it offers.
+- `claude`: `launch.serve_argv` is the installed Claude Code (the program, or node and its script), which the holder starts
+  through the Claude Agent SDK. `launch.claude` holds the options of the SDK: `agent`, `systemPrompt` (without it the
+  preset `claude_code`), `settings`, `permissionMode`, `additionalDirectories`, `model`, `effort`, `allowedTools`, and
+  `autocompact` (tokens, at least 100000), the flag `--autocompact` of the CLI. The user, project and local settings are
+  always loaded: the installed plugins come from them. The CLI gets the environment of the holder with `launch.env` over
+  it; an empty value removes the variable. `thread_id` is the session id of Claude Code: a UUID that the service writes or
+  the holder makes before the first message. `adapter_state.started` says that the CLI knows this id: without it the
+  conversation starts under the id, with it the CLI resumes it. An `agent` that the CLI does not list, or a
+  conversation that it refuses to resume, fails the start with that reason.
 
 Records of an older aiflow can have the harness `antigravity` (agy in stream-json mode). Their logs are in this format
 and stay readable; the next message writes a new `launch`, and `thread_id` is resumed over ACP.
@@ -106,6 +115,27 @@ How the ACP adapter writes its events:
 - `resume_unsupported` (`system`): the agent cannot load the earlier conversation; a new one started.
   `message_not_delivered` (`system`): the session ended while a message still waited for the end of the turn, or the
   agent refused a message into the running turn.
+
+How the claude adapter writes its events:
+
+- A turn begins with the message and ends at a `result` with no queued message and no live background task. When the
+  last background task ends, the CLI tells the agent by itself, and the turn waits for that reply. The reason is `stop`,
+  `interrupted`, or `error` with the text of the CLI (an API error, a usage limit). A failed `result` with messages still
+  queued is a `system` line `turn_error`, and the turn goes on. A message during a turn joins it.
+- `text` and `reasoning` have the id `<message uuid>:<block>`. A tool call is one `tool` with the id and the name that
+  Claude Code gives it (`Bash`, `Read`, `Edit`, …); an edit has its `diff`. The steps of a subagent are not logged: its
+  call is one tool.
+- `usage`: one line per message of the main conversation (`input` counts the cached tokens too, `cost` is 0). Each
+  `result` adds one more line with the rest (subagents, helper calls, reasoning) and the cost, as differences of the
+  totals that the CLI reports; the last totals are in `adapter_state.totals`. `window` is the window of the model.
+- `context` is written after each turn from the context usage of the CLI.
+- A permission request is `ask` `permission` (`once`, `always` when the CLI suggests a rule, `reject`); `AskUserQuestion`
+  is `ask` `question`. A finished plan (`ExitPlanMode`) is a `plan` line and a permission with the plan as its text.
+  Several at once are asked one after another. With the mode `dontAsk` the CLI refuses by itself and nothing is asked.
+- The compaction of the holder is the command `/compact`. A compaction that the CLI starts by itself is a `system` line
+  `context_compaction`.
+- The usage windows of the subscription are in `adapter_state.rate_limits`: `{"<window>": {"percent", "resets_at"}}` with
+  Unix seconds.
 
 `aiflow-holder once --launch <launch.json> --log <events.jsonl>` runs one turn of any harness with the prompt from
 stdin and no record or channel: it writes the events to `--log`, declines every ask, prints the last `text` of the

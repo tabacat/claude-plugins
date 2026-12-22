@@ -105,8 +105,10 @@ The plugin needs a minimum app version: when the app is older, every new session
 4. **Settings.** Pick the reviewer's tool and model in the project settings of the panel (section
    «Модели») or write `reviewer_tool` (default `opencode`; also `claude`, `codex`, `qwen`,
    `cursor` or an added CLI connected in «Инструменты») and `reviewer_model` in `.aiflow/config.json`
-   (for opencode: `opencode models deepseek`). A reviewer on a CLI other than opencode runs as one
-   non-interactive, read-only process per round; a malformed answer is repaired by a new run. Optionally put your own
+   (for opencode: `opencode models deepseek`). The reviewer on opencode, Claude Code, Qwen Code and Cursor CLI is a
+   read-only session that the panel shows as a chat; on Codex and an added CLI it is one non-interactive, read-only
+   process per round, and a malformed answer is repaired by a new run. Claude Code must be 2.1.354 or newer for this
+   (`npm install -g @anthropic-ai/claude-code`). Optionally put your own
    reviewer instructions in `.opencode/aiflow-reviewer.md` (the default is the plugin's
    `templates/reviewer.md`; aiflow runs it as the `aiflow-reviewer` agent through a separate opencode
    config, so it does not mix with the project's agents). Fill in `ci.yml` and add allow rules for the
@@ -785,7 +787,7 @@ published only if CI is green; if the build failed, the reviewer is stopped, its
 (the run is paid for), and the worker gets `ci_failed` as before. To make the reviewer wait for CI to
 finish, set `"review_during_ci": false`.
 
-Rounds after the first go in the opencode session of the previous round: the reviewer has already read
+Rounds after the first go in the reviewer's session of the previous round (opencode, Claude Code, Qwen Code, Cursor CLI): the reviewer has already read
 the plan, the diff and the code around the changes, so it gets only what changed since its previous
 round (`git diff <previous commit> <new>`), the worker's replies and the open threads. On a real PR the
 second round took 2 minutes and 7 steps this way, instead of 10 minutes and 52 steps in a new session,

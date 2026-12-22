@@ -116,19 +116,11 @@ public static class ReviewerTools
 
 /// <summary>
 /// The command line of one non-interactive run of a CLI that only reads and answers with text: the reviewer and the plan
-/// check on a CLI without a reviewer in a holder (<see cref="HolderCli.ReviewerLaunch"/>). Every CLI gets the whole prompt through stdin, or through a file when it cannot read
-/// stdin (a CLI the user added: <c>{prompt}</c>).
+/// check on a CLI without a reviewer in a holder (<see cref="HolderCli.ReviewerLaunch"/>): Codex and the CLIs the user
+/// added. The whole prompt goes through stdin, or through a file when the CLI cannot read stdin (<c>{prompt}</c>).
 /// </summary>
 public static class OneShotCommand
 {
-    /// <summary>The tools of a Claude Code reviewer: reading and the read-only git and gh commands of its instructions.</summary>
-    public const string ClaudeTools =
-        "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(gh pr view:*),Bash(gh pr diff:*)";
-
-    /// <summary>The short instruction of the command line; the task itself comes on stdin or in the file.</summary>
-    public const string Instruction =
-        "Do the review the input describes. You only read: change no file. Reply with exactly one JSON object.";
-
     /// <summary>
     /// The run: its argv, its stdin, and whether the prompt goes in <paramref name="promptFile"/> (the caller writes it
     /// there; stdin is empty then). A run in the holder has its launch: the caller writes <paramref name="Launch"/> to
@@ -146,14 +138,8 @@ public static class OneShotCommand
         Func<string, (string? Path, string? Error)>? holder = null)
     {
         var effort = tool.Effort;
-        List<string> argv = [tool.Exe];
         switch (tool.Custom is null ? tool.Id : null)
         {
-            case CliCatalog.Claude:
-                argv.AddRange(["-p", Instruction, "--output-format", "text", "--permission-mode", "dontAsk", "--allowedTools", ClaudeTools]);
-                AddIf(argv, "--model", model);
-                AddIf(argv, "--effort", effort);
-                return new Run(argv, prompt, false);
             case CliCatalog.Codex:
                 var (exe, error) = (holder ?? (h => HolderInstall.Ensure(h)))(home ?? AiflowPaths.Home());
                 if (exe is null)
@@ -178,12 +164,4 @@ public static class OneShotCommand
     /// the model; with no model the word goes, and the flag before it (<c>--model {model}</c>) too.
     /// </summary>
     public static List<string> Template(string run, string promptFile, string model) => CliToolConfig.Template(run, promptFile, model);
-
-    private static void AddIf(List<string> argv, string flag, string value)
-    {
-        if (value.Length > 0)
-        {
-            argv.AddRange([flag, value]);
-        }
-    }
 }

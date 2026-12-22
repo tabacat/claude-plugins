@@ -35,7 +35,9 @@ public static partial class Reviewer
             seams = seams with { OpencodeExe = () => r.Opencode };
         }
 
-        return SessionClis.HostedFor(ctx.Tool?.Id ?? CliCatalog.Opencode, ctx.Root ?? r.Cwd, seams) as HolderCli;
+        var (tool, root) = (ctx.Tool?.Id ?? CliCatalog.Opencode, ctx.Root ?? r.Cwd);
+        // by the tool `claude` a task session gets the background sessions of Claude Code: the reviewer runs in a holder
+        return tool == CliCatalog.Claude ? new ClaudeHolderCli(root, seams) : SessionClis.HostedFor(tool, root, seams) as HolderCli;
     }
 
     /// <summary>
@@ -466,7 +468,14 @@ public static partial class Reviewer
         var tool = latest.LastOrDefault(e => Py.AsString(e["kind"]) == "tool");
         var doing = tool is null ? null : ToolNote(new JsonObject
         {
-            ["tool"] = Py.AsString(tool["name"]) is "shell" or "execute" ? "bash" : tool["name"]?.DeepClone(),
+            ["tool"] = Py.AsString(tool["name"]) switch
+            {
+                "shell" or "execute" or "Bash" => "bash",
+                "Read" => "read",
+                "Grep" => "grep",
+                "Glob" => "glob",
+                var name => name,
+            },
             ["state"] = new JsonObject { ["input"] = tool["input"]?.DeepClone() },
         });
         ctx.SetPhase(plan ? "plan_reviewer" : "reviewer", new JsonObject

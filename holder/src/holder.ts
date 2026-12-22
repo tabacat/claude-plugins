@@ -5,6 +5,7 @@ import { cursor } from "./acp-cursor";
 import { qwen } from "./acp-qwen";
 import type { Adapter, Ask, Server, Sink, Source } from "./adapter";
 import { Channel, ChannelProtocol, type Command, type Reply, channelPath } from "./channel";
+import { Claude, claudeServer } from "./claude";
 import { Codex } from "./codex";
 import { type Event, EventLog } from "./events";
 import { Opencode1 } from "./opencode1";
@@ -26,7 +27,7 @@ export interface HolderDeps {
 }
 
 function unknownHarness(launch: Launch): Error {
-  return new Error(`the harness "${launch.harness}" is not supported by this aiflow-holder (supported: opencode, codex, acp)`);
+  return new Error(`the harness "${launch.harness}" is not supported by this aiflow-holder (supported: opencode, codex, acp, claude)`);
 }
 
 const AcpDialects: Record<string, () => AcpDialect> = { antigravity, cursor, qwen };
@@ -46,6 +47,8 @@ export function adapterFor(launch: Launch, server: Server, state: Record<string,
       return new Codex(launch, server);
     case "acp":
       return new Acp(launch, server, acpDialect(launch), state);
+    case "claude":
+      return new Claude(launch, server, state);
     case "opencode":
       break;
     default:
@@ -61,7 +64,8 @@ export function adapterFor(launch: Launch, server: Server, state: Record<string,
   }
 }
 
-/** Starts the agent's server: codex app-server and the ACP agents speak on stdio, opencode serves HTTP. */
+/** Starts the agent's server: codex app-server and the ACP agents speak on stdio, opencode serves HTTP; the
+ * Claude Agent SDK starts its CLI itself when the adapter opens. */
 export async function serverFor(launch: Launch): Promise<Server> {
   switch (harnessOf(launch)) {
     case "codex":
@@ -69,6 +73,8 @@ export async function serverFor(launch: Launch): Promise<Server> {
     case "acp":
       acpDialect(launch); // an unknown dialect starts nothing
       return startLines(launch.serve_argv, launch.cwd, launch.env);
+    case "claude":
+      return claudeServer(launch);
     case "opencode":
       return startServer(launch.serve_argv, launch.cwd, launch.env, (launch.major ?? 0) >= 2);
     default:
@@ -83,7 +89,8 @@ function agentName(launch: Launch | null): string {
   }
   const harness = harnessOf(launch);
   const version = launch.version?.trim();
-  const name = harness === "acp" ? (AcpDialects[launch.dialect ?? ""]?.().name ?? "the agent") : `the ${harness} server`;
+  const names: Partial<Record<string, string>> = { acp: AcpDialects[launch.dialect ?? ""]?.().name ?? "the agent", claude: "Claude Code" };
+  const name = names[harness] ?? `the ${harness} server`;
   return `${name}${version ? ` (${version})` : ""}`;
 }
 

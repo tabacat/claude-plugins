@@ -1,5 +1,6 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { ClaudeOptions } from "./claude";
 import { withLock } from "./lock";
 
 /** What the service writes for the holder: how to start the agent's server and the session in it. */
@@ -14,7 +15,7 @@ export interface Launch {
   idle_minutes?: number | null;
   /**
    * The agent: `opencode` (an HTTP server, the default for records without it), `codex` (`codex app-server`, JSON-RPC on
-   * stdio) or `acp` (the Agent Client Protocol on stdio).
+   * stdio), `acp` (the Agent Client Protocol on stdio) or `claude` (Claude Code over the Claude Agent SDK).
    */
   harness?: Harness;
   /** acp: whose extensions, login and words the agent has. */
@@ -31,9 +32,11 @@ export interface Launch {
   version?: string | null;
   /** codex: the params of `thread/start` / `thread/resume` and the extras of `turn/start`, ready from the service. */
   codex?: { thread?: Record<string, unknown>; turn?: Record<string, unknown> } | null;
+  /** claude: the options of the Claude Agent SDK, ready from the service. */
+  claude?: ClaudeOptions | null;
 }
 
-export type Harness = "opencode" | "codex" | "acp";
+export type Harness = "opencode" | "codex" | "acp" | "claude";
 
 /** The harness of a launch; a record of an older aiflow has none and is opencode. */
 export function harnessOf(launch: Launch): Harness {
@@ -80,7 +83,8 @@ export interface SessionRecord {
   compact_missing?: string | null;
   /** A compaction runs now. */
   compacting?: boolean;
-  /** What the adapter keeps across holder restarts (acp: `cost`, `preface_due`). */
+  /** What the adapter keeps across holder restarts (acp: `cost`, `preface_due`; claude: `started`, `totals`,
+   * `window`, `rate_limits`). */
   adapter_state?: Record<string, unknown> | null;
   [key: string]: unknown;
 }

@@ -311,13 +311,82 @@ public sealed class ReviewerTests : RussianTests
         Assert.Equal(("reject", null), (Py.AsString(answer["reply"]), Py.AsString(answer["text"])));
     }
 
+    // a call of the Claude Code reviewer; a one-shot run is an error
+    private JsonObject Claude(FakeAgentCli fake, long rnd, bool plan = false, (string, string)? resume = null, ReviewContext? ctx = null)
+    {
+        ctx ??= Context();
+        ctx.Tool = new ReviewerTool(CliCatalog.Claude, "Claude Code", "/fake/bin/claude", "high", null);
+        return Reviewer.CallReviewer(new FakeRunner(_p.Tmp), ctx, 7, rnd, 5, "sonnet", "full brief", Tmp(), plan: plan, resume: resume,
+            stream: (_, _, _, _, _, _, _, _) => throw new InvalidOperationException("a one-shot run"),
+            templates: FakeOpencode.Templates, hosted: fake.Seams, sleep: _ => { });
+    }
+
+    [Fact]
+    public void ClaudeReviewerRunsInAHolderAndTheNextRoundContinuesIt()
+    {
+        var fake = new FakeAgentCli(CliCatalog.Claude, _p.Root, home: _p.Home) { Reply = Verdict };
+
+        Assert.Equal("ок", Py.Str(Claude(fake, 1)["summary"]));
+        var sid = Py.Str(fake.Turns[0]["sid"]);
+        Assert.Equal(CliCatalog.Claude, HostedSessions.ToolOf(sid));
+        Assert.Equal("claude", Py.Str(fake.Turns[0]["launch"]!["harness"]));
+        Assert.EndsWith("full brief", Py.Str(fake.Turns[0]["prompt"]), StringComparison.Ordinal);
+
+        Assert.Equal("ок", Py.Str(Claude(fake, 2, resume: (sid, "what changed"))["summary"]));
+        Assert.Equal((2, sid), (fake.Turns.Count, Py.Str(fake.Turns[1]["sid"])));
+        Assert.DoesNotContain("full brief", Py.Str(fake.Turns[1]["prompt"]), StringComparison.Ordinal);
+        Assert.All(Usage.ReviewerRuns(_p.Store, "a"), run => Assert.Equal((sid, 2L), (Py.Str(run["hosted_sid"]), (long)run["steps"]!)));
+        Assert.True(HostedSessions.Chat(sid, _p.Home)); // the panel shows it as a chat
+    }
+
+    [Fact]
+    public void ClaudeSessionThatIsGoneGivesANewOneWithTheFullBrief()
+    {
+        var fake = new FakeAgentCli(CliCatalog.Claude, _p.Root, home: _p.Home) { Reply = Verdict };
+
+        Assert.Equal("ок", Py.Str(Claude(fake, 2, resume: ("claude-0000abcd", "what changed"))["summary"]));
+
+        var turn = Assert.Single(fake.Turns);
+        Assert.NotEqual("claude-0000abcd", Py.Str(turn["sid"]));
+        Assert.EndsWith("full brief", Py.Str(turn["prompt"]), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ClaudeChecksAPlanInAHolderToo()
+    {
+        var fake = new FakeAgentCli(CliCatalog.Claude, _p.Root, home: _p.Home) { Reply = """{"summary": "ок", "findings": []}""" };
+
+        Assert.Equal("ок", Py.Str(Claude(fake, 1, plan: true)["summary"]));
+
+        Assert.Equal("plan_reviewer", Py.Str(HostedSessions.Read(Py.Str(Assert.Single(fake.Turns)["sid"]), _p.Home)!["role"]));
+    }
+
+    [Theory]
+    [InlineData("2.1.100 (Claude Code)")]
+    [InlineData(null)]
+    public void OldOrMissingClaudeFailsTheReviewAndSaysWhatToInstall(string? version)
+    {
+        var fake = new FakeAgentCli(CliCatalog.Claude, _p.Root, home: _p.Home) { Installed = version is not null, ClaudeVersion = version ?? string.Empty };
+
+        var e = Assert.Throws<ReviewError>(() => Claude(fake, 1));
+
+        Assert.Contains("npm install -g @anthropic-ai/claude-code", e.Message, StringComparison.Ordinal);
+        Assert.Contains(version is null ? "claude не найден" : version, e.Message, StringComparison.Ordinal);
+        Assert.Empty(fake.Turns);
+    }
+
+    [Theory]
+    [InlineData("""{"tool": "read", "state": {"input": {"file_path": "C:\\repo\\a.cs"}}}""", "читает a.cs")]
+    [InlineData("""{"tool": "read", "state": {"input": {"path": "src/b.cs"}}}""", "читает b.cs")]
+    public void ToolNoteNamesTheFileOfAnyCli(string part, string note) => Assert.Equal(note, Reviewer.ToolNote(Json(part)));
+
     [Fact]
     public void HolderCliWithoutAReviewerLaunchRunsOneShot()
     {
         var fake = Fake();
         var cli = new OtherHolderCli(_p.Root, fake.Seams, reviews: false);
         var ctx = Context();
-        ctx.Tool = new ReviewerTool(CliCatalog.Claude, "Claude", "/bin/claude", string.Empty, null);
+        ctx.Tool = new ReviewerTool("custom-aider", "Aider", "/bin/aider", string.Empty, new CustomCli("custom-aider", "Aider", "aider -f {prompt}", null, true));
         var calls = 0;
 
         var data = Reviewer.CallReviewer(new FakeRunner(_p.Tmp), ctx, 7, 1, 5, string.Empty, "brief", Tmp(),

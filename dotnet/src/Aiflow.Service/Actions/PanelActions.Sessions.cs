@@ -117,8 +117,7 @@ public sealed partial class PanelActions
     {
         var value = body["value"] as JsonObject ?? [];
         var sid = Py.AsString(value["sid"]) ?? string.Empty;
-        var tool = HostedSessions.ToolOf(sid);
-        if (tool is null)
+        if (HostedSessions.ToolOf(sid) is null)
         {
             return Error(400, L($"некорректный id сессии: {sid}", $"invalid session id: {sid}"));
         }
@@ -130,7 +129,7 @@ public sealed partial class PanelActions
         }
 
         var root = store?.Root ?? Py.AsString(record["cwd"]) ?? seams?.Home ?? AiflowPaths.Home();
-        if (SessionClis.HostedFor(tool, root, seams) is not HolderCli cli)
+        if (SessionClis.OwnerOf(sid, root, seams) is not HolderCli cli)
         {
             return Error(400, L("эта сессия не работает в держателе", "this session does not run in a holder"));
         }
