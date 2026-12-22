@@ -41,6 +41,20 @@ The record of the session holds the threshold in tokens:
 After a `turn_end` with the reason `stop`, when the last `usage.context` of the turn reached the threshold, the holder asks
 the agent to compact once. A message that comes meanwhile waits and starts the next turn.
 
+## The launch
+
+The service writes `launch` into the record, the holder reads it. `launch.harness` picks the adapter:
+
+- `opencode` (or no field): the holder starts `launch.serve_argv` (`opencode serve`) and talks to its HTTP server;
+  `launch.major` picks the adapter of opencode 2 or 1.
+- `antigravity`: `launch.serve_argv` is `agy --input-format stream-json --output-format stream-json …`. The holder
+  runs it as the session's own process and writes a message as one line `{"event": "user", "message": {"content":
+  "…"}}` on its stdin. After a restart of the holder, `--conversation <thread_id>` continues the conversation. agy
+  takes a message only between turns: a message during a turn waits for the end of the turn. agy reports cumulative
+  tokens per process; the holder keeps the last totals in `adapter_state.usage_base` of the record and writes the
+  difference as the `usage` of the turn. agy asks no questions (no `ask` events), and a tool call that its policy
+  refuses comes as a `system` event with `code: "soft_deny"`.
+
 ## The holder channel, protocol 1
 
 A named pipe (Windows) or a Unix socket `aiflow-holder-<sid>`, for the current user only; the record has its path in
@@ -48,10 +62,11 @@ A named pipe (Windows) or a Unix socket `aiflow-holder-<sid>`, for the current u
 `{"ok": false, "error": "…"}`.
 
 1. `{"cmd": "hello", "protocol": 1, "token": "<holder.token>"}` first.
-2. `{"cmd": "send", "text": "…", "source": "queue" | "panel"}`: a message; during a turn the agent gets it in the turn.
+2. `{"cmd": "send", "text": "…", "source": "queue" | "panel"}`: a message; during a turn the agent gets it in the turn
+   (agy: after the turn; the `user` event is written when the message goes in).
 3. `{"cmd": "answer", "ask_id": "…", "reply": "once" | "always" | "reject" | ["<label>", …], "text": "…"}`.
 4. `{"cmd": "interrupt"}`: stops the turn; the session waits for the next message.
 5. `{"cmd": "status"}`: the state of the holder.
-6. `{"cmd": "close"}`: stops the agent's server and the holder.
+6. `{"cmd": "close"}`: stops the agent's server (agy: its process) and the holder.
 7. `{"cmd": "window", "tokens": 200000}`: sets the compaction threshold of this session; it applies from the next turn end.
    An error when the adapter cannot compact, and from a holder that does not know the command yet.

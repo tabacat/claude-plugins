@@ -134,10 +134,11 @@ export class Opencode2 implements Adapter {
     keepStreaming(this.http, "/api/event", (e) => this.onEvent(e), () => this.resync(), sink, this.abort.signal);
   }
 
-  async send(text: string, _busy: boolean): Promise<void> {
+  async send(text: string, _busy: boolean): Promise<"sent"> {
     void this.loadLimits().catch(() => {});
     // steer: a message to a running turn goes into it at the next step; to an idle session it starts a turn
     await this.http.call("POST", `/api/session/${this.session}/prompt`, { text, delivery: "steer" });
+    return "sent";
   }
 
   async interrupt(): Promise<void> {
@@ -166,7 +167,7 @@ export class Opencode2 implements Adapter {
     await this.http.call("POST", `/api/session/${this.session}/form/${ask.id}/reply`, { answer });
   }
 
-  close(): void {
+  async close(): Promise<void> {
     this.abort.abort();
   }
 

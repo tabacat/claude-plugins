@@ -241,20 +241,24 @@ public sealed class HolderEvents : HostedEvents
     /// <summary>The log is in the unified format.</summary>
     public static bool IsFormat(JsonObject? record) => Py.AsString(record?["format"]) == Format;
 
-    /// <summary>The lines of a log with each id only at its last line (a tool that ended replaces the running one).</summary>
+    /// <summary>
+    /// The lines of a log with each id only at its last line (a tool that ended replaces the running one). Only the
+    /// unified lines are merged: the lines of an older format before them (<see cref="MixedEvents"/>) stay as they are.
+    /// </summary>
     public static List<JsonObject> Latest(IEnumerable<JsonObject> events)
     {
         var list = events.ToList();
+        string? IdOf(JsonObject e) => MixedEvents.Unified(e) && Py.AsString(e["id"]) is { Length: > 0 } id ? id : null;
         var last = new Dictionary<string, int>(StringComparer.Ordinal);
         for (var i = 0; i < list.Count; i++)
         {
-            if (Py.AsString(list[i]["id"]) is { Length: > 0 } id)
+            if (IdOf(list[i]) is { } id)
             {
                 last[id] = i;
             }
         }
 
-        return [.. list.Where((e, i) => Py.AsString(e["id"]) is not { Length: > 0 } id || last[id] == i)];
+        return [.. list.Where((e, i) => IdOf(e) is not { } id || last[id] == i)];
     }
 
     public override TurnSignal Signal(JsonObject e) => default;
