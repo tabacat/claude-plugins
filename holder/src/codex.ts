@@ -91,6 +91,15 @@ export class Codex implements Adapter {
     return str(this.launch.version).trim() || "codex";
   }
 
+  // thread/start or turn/start; an error (a refusal, a server that has exited) names the codex version
+  private async start(method: "thread/start" | "turn/start", params: Obj): Promise<Obj> {
+    try {
+      return obj(await this.rpc.request(method, params));
+    } catch (e) {
+      throw new Error(`${this.version}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
   async open(threadId: string | null): Promise<string> {
     try {
       await this.rpc.request("initialize", {
@@ -107,10 +116,10 @@ export class Codex implements Adapter {
       try {
         result = obj(await this.rpc.request("thread/resume", { ...params, threadId, excludeTurns: true }));
       } catch (e) {
-        throw new Error(`codex could not resume the thread ${threadId}: ${e instanceof Error ? e.message : String(e)}`);
+        throw new Error(`${this.version}: could not resume the thread ${threadId}: ${e instanceof Error ? e.message : String(e)}`);
       }
     } else {
-      result = obj(await this.rpc.request("thread/start", params));
+      result = await this.start("thread/start", params);
     }
     this.thread = str(obj(result.thread).id) || threadId || "";
     if (!this.thread) {
@@ -134,7 +143,7 @@ export class Codex implements Adapter {
       }
     }
     const extras = obj(obj(this.launch.codex).turn);
-    const result = obj(await this.rpc.request("turn/start", { ...extras, threadId: this.thread, input }));
+    const result = await this.start("turn/start", { ...extras, threadId: this.thread, input });
     const id = str(obj(result.turn).id);
     if (id) {
       this.turnId = id;
@@ -196,7 +205,8 @@ export class Codex implements Adapter {
     this.cancelPending();
   }
 
-  // the requests that wait for a person get `cancel` (approvals) or no answer (questions)
+  // closes the requests that wait for a person: a command or file approval gets the decision `cancel`, a permissions
+  // approval grants nothing, a question gets an empty set of answers; the log has the answer "cancel" for each
   private cancelPending(): void {
     for (const [askId, p] of this.pending) {
       if (p.method === "item/tool/requestUserInput") {

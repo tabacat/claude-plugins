@@ -69,9 +69,10 @@ export const defaultDeps: HolderDeps = {
   exit: (code) => process.exit(code),
 };
 
-/** The words of a server exit for the log and the record. */
+/** The words of a server exit for the log and the record, with the full version of the CLI when the launch has it. */
 function exitText(launch: Launch | null, code: number | null, tail: string): string {
-  return `the ${launch ? harnessOf(launch) : "agent"} server exited (code ${code}) during the turn${tail ? `: ${tail.slice(-400)}` : ""}`;
+  const version = launch?.version?.trim();
+  return `the ${launch ? harnessOf(launch) : "agent"} server${version ? ` (${version})` : ""} exited (code ${code}) during the turn${tail ? `: ${tail.slice(-400)}` : ""}`;
 }
 
 export interface OnceResult {

@@ -119,8 +119,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
 
-      # No dependencies: the holder calls opencode's HTTP API with fetch and codex app-server over stdio with
-      # node:child_process, so there is nothing to install.
+      # No dependencies: the holder calls opencode's HTTP API with fetch, so there is nothing to install.
       - run: bun test
       - name: Compile
         run: |

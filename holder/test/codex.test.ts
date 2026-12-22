@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { itemEvent } from "../src/codex";
 import { adapterFor, runOnce } from "../src/holder";
 import { startStdio } from "../src/stdio";
 import { kinds, until } from "./fake";
@@ -247,9 +248,131 @@ describe("codex session", () => {
     await until(() => r.exits.length > 0);
     const end = r.lines().find((l) => l.kind === "turn_end");
     expect(end).toMatchObject({ reason: "error" });
-    expect(String(end?.error)).toContain("the codex server exited (code 3) during the turn: panic: out of memory");
+    expect(String(end?.error)).toContain("the codex server (codex-cli 0.179.0) exited (code 3) during the turn: panic: out of memory");
     expect(r.record().status).toBe("failed");
+    expect(r.record().error).toContain("codex-cli 0.179.0");
   });
+
+  test("a server that dies before it answers thread/start or turn/start fails with the codex version", async () => {
+    const opening = codexRig();
+    opening.fake.on("thread/start", () => {
+      throw new Error("the server exited (code 3)");
+    });
+    await opening.holder.start();
+    expect(opening.record()).toMatchObject({ status: "failed", error: "codex-cli 0.179.0: thread/start: the server exited (code 3)" });
+
+    const sending = codexRig();
+    await sending.holder.start();
+    sending.fake.on("turn/start", () => {
+      throw new Error("the server exited (code 3)");
+    });
+    await expect(sending.holder.send("go", "panel")).rejects.toThrow("codex-cli 0.179.0");
+    await until(() => sending.record().status === "failed");
+    expect(sending.record().error).toContain("codex-cli 0.179.0: turn/start: the server exited (code 3)");
+    await sending.holder.end("test");
+  });
+});
+
+describe("thread items", () => {
+  test("a plan is a text when it is complete", () => {
+    const item = { type: "plan", id: "p1", text: "1. read\n2. write" };
+    expect(itemEvent(item, true)).toBeNull();
+    expect(itemEvent(item, false)).toEqual({ kind: "text", id: "p1", text: "1. read\n2. write" });
+    expect(itemEvent({ ...item, text: "" }, false)).toBeNull();
+  });
+
+  test("a web search is a tool with its query", () => {
+    const item = { type: "webSearch", id: "w1", query: "bun spawn stdin" };
+    expect(itemEvent(item, true)).toMatchObject({ kind: "tool", id: "w1", name: "web_search", status: "running", input: { query: "bun spawn stdin" } });
+    expect(itemEvent(item, false)).toMatchObject({ kind: "tool", id: "w1", name: "web_search", status: "done" });
+  });
+
+  test("a dynamic tool call keeps its arguments, its text output and its failure", () => {
+    const item = {
+      type: "dynamicToolCall",
+      id: "d1",
+      tool: "lookup",
+      arguments: { key: "a" },
+      status: "completed",
+      success: true,
+      contentItems: [
+        { type: "inputText", text: "found " },
+        { type: "inputImage", imageUrl: "data:" },
+        { type: "inputText", text: "it" },
+      ],
+    };
+    expect(itemEvent({ ...item, status: "inProgress", success: null, contentItems: null }, true)).toMatchObject({ kind: "tool", id: "d1", status: "running", output: "" });
+    expect(itemEvent(item, false)).toMatchObject({ kind: "tool", id: "d1", name: "lookup", input: { key: "a" }, status: "done", output: "found it" });
+    expect(itemEvent({ ...item, success: false }, false)).toMatchObject({ status: "error" });
+  });
+
+  test("a compaction is one system event; an unknown item is not logged", () => {
+    const item = { type: "contextCompaction", id: "k1" };
+    expect(itemEvent(item, true)).toBeNull();
+    expect(itemEvent(item, false)).toMatchObject({ kind: "system", id: "k1", code: "context_compaction" });
+    expect(itemEvent({ type: "somethingNew", id: "x1" }, false)).toBeNull();
+  });
+});
+
+describe("the once command", () => {
+  // a process that speaks as codex app-server: the turn fails when the prompt has the word "fail"
+  const server = `
+    let buf = "";
+    const out = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
+    process.stdin.on("data", (d) => {
+      buf += d;
+      for (let nl = buf.indexOf("\\n"); nl >= 0; nl = buf.indexOf("\\n")) {
+        const m = JSON.parse(buf.slice(0, nl));
+        buf = buf.slice(nl + 1);
+        if (m.method === "initialize") out({ id: m.id, result: {} });
+        if (m.method === "thread/start") out({ id: m.id, result: { thread: { id: "thr_1" } } });
+        if (m.method === "turn/start") {
+          const prompt = m.params.input[0].text;
+          const failed = prompt.includes("fail");
+          out({ id: m.id, result: { turn: { id: "turn_1" } } });
+          if (!failed) out({ method: "item/completed", params: { threadId: "thr_1", item: { type: "agentMessage", id: "a1", text: "answer to: " + prompt } } });
+          const turn = failed ? { id: "turn_1", status: "failed", error: { message: "model not found" } } : { id: "turn_1", status: "completed" };
+          out({ method: "turn/completed", params: { threadId: "thr_1", turn } });
+        }
+      }
+    });
+    process.stdin.on("end", () => process.exit(0));
+  `;
+
+  async function run(prompt: string, withFiles = true) {
+    const dir = mkdtempSync(join(tmpdir(), "aiflow-once-cli-"));
+    const script = join(dir, "server.js");
+    const launch = join(dir, "launch.json");
+    const log = join(dir, "events.jsonl");
+    writeFileSync(script, server);
+    writeFileSync(launch, JSON.stringify({ ...CodexLaunch, serve_argv: [process.execPath, script], cwd: dir, env: {} }));
+    const main = join(import.meta.dir, "..", "src", "main.ts");
+    const child = Bun.spawn([process.execPath, main, "once", ...(withFiles ? ["--launch", launch, "--log", log] : [])], {
+      stdin: new Blob([prompt]),
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [stdout, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    return { stdout, stderr, code, log };
+  }
+
+  test("prints the last text and exits with 0", async () => {
+    const r = await run("review this");
+    expect({ code: r.code, stdout: r.stdout }).toEqual({ code: 0, stdout: "answer to: review this\n" });
+    expect(readFileSync(r.log, "utf8")).toContain('"turn_end"');
+  }, 20_000);
+
+  test("a failed turn exits with 1, its reason on stderr and nothing on stdout", async () => {
+    const r = await run("please fail");
+    expect({ code: r.code, stdout: r.stdout }).toEqual({ code: 1, stdout: "" });
+    expect(r.stderr).toContain("model not found");
+  }, 20_000);
+
+  test("without its files it exits with 2 and the usage", async () => {
+    const r = await run("", false);
+    expect({ code: r.code, stdout: r.stdout }).toEqual({ code: 2, stdout: "" });
+    expect(r.stderr).toContain("usage: aiflow-holder once");
+  }, 20_000);
 });
 
 describe("one turn without a session", () => {
