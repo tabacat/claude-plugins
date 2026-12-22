@@ -233,6 +233,95 @@ public sealed class ReviewerTests : RussianTests
     }
 
     [Fact]
+    public void FilesOfTheReviewerOutliveTheRoundAndFollowTheNextOne()
+    {
+        var (before, after) = (Path.Combine(_p.Tmp, "design"), Path.Combine(_p.Tmp, "specs"));
+        var fake = Fake();
+        JsonObject Round(long rnd, string folder, (string, string)? resume)
+        {
+            var tmp = Tmp();
+            var ctx = Context();
+            ctx.Folders = [folder];
+            Reviewer.CallReviewer(new FakeRunner(_p.Tmp), ctx, 7, rnd, 5, "m/x", "brief", tmp, resume: resume,
+                templates: FakeOpencode.Templates, hosted: fake.Seams, sleep: _ => { });
+            Directory.Delete(tmp, true); // as the round does at its end
+            var path = Py.Str(fake.Turns[^1]["launch"]!["env"]!["OPENCODE_CONFIG"]);
+            var job = HostedSessions.JobDir(Py.Str(fake.Turns[^1]["sid"]), _p.Home);
+            Assert.Equal(job, Path.GetDirectoryName(path));
+            Assert.True(File.Exists(Path.Combine(job, "aiflow-reviewer.md")));
+            var config = (JsonObject)PyJson.Read(path)!;
+            Assert.False(config.ContainsKey("permission")); // the config of a normal session allows edit and bash
+            return config["agent"]!["aiflow-reviewer"]!["permission"]!["external_directory"]!.AsObject();
+        }
+
+        var first = Round(1, before, null);
+        Assert.True(first.ContainsKey(before.Replace('\\', '/')));
+
+        var second = Round(2, after, (Py.Str(fake.Turns[0]["sid"]), "what changed"));
+        Assert.Equal(Py.Str(fake.Turns[0]["sid"]), Py.Str(fake.Turns[1]["sid"]));
+        Assert.True(second.ContainsKey(after.Replace('\\', '/')));
+        Assert.False(second.ContainsKey(before.Replace('\\', '/')));
+    }
+
+    [Fact]
+    public void AnyHolderCliWithAReviewerLaunchRunsTheRound()
+    {
+        var fake = Fake();
+        var cli = new OtherHolderCli(_p.Root, fake.Seams, reviews: true);
+        var ctx = Context();
+        ctx.Tool = new ReviewerTool(cli.Tool, "Other", "/bin/other", "high", null);
+        fake.Replies.Enqueue("I looked, it is fine.");
+
+        var data = Reviewer.CallReviewer(new FakeRunner(_p.Tmp), ctx, 7, 1, 5, "m/x", "brief", Tmp(),
+            stream: (_, _, _, _, _, _, _, _) => throw new InvalidOperationException("a one-shot run"),
+            templates: FakeOpencode.Templates, sleep: _ => { }, holder: cli);
+
+        Assert.Equal("ок", Py.Str(data["summary"]));
+        Assert.Equal(2, fake.Turns.Count); // the reply in text, then the repair in the same session
+        var sid = Py.Str(fake.Turns[0]["sid"]);
+        Assert.Equal(cli.Tool, HostedSessions.ToolOf(sid));
+        Assert.Equal((sid, "aiflow-reviewer"), (Py.Str(fake.Turns[1]["sid"]), Py.Str(fake.Turns[1]["launch"]!["agent"])));
+        Assert.Equal(cli.Tool, Py.Str(HostedSessions.Read(sid, _p.Home)!["tool"]));
+        Assert.All(Usage.ReviewerRuns(_p.Store, "a"), run => Assert.Equal(sid, Py.Str(run["hosted_sid"])));
+    }
+
+    [Fact]
+    public void HolderCliWithoutAReviewerLaunchRunsOneShot()
+    {
+        var fake = Fake();
+        var cli = new OtherHolderCli(_p.Root, fake.Seams, reviews: false);
+        var ctx = Context();
+        ctx.Tool = new ReviewerTool(CliCatalog.Claude, "Claude", "/bin/claude", string.Empty, null);
+        var calls = 0;
+
+        var data = Reviewer.CallReviewer(new FakeRunner(_p.Tmp), ctx, 7, 1, 5, string.Empty, "brief", Tmp(),
+            stream: (_, _, _, _, _, _, _, _) =>
+            {
+                calls++;
+                return new StreamResult(0, [], Verdict, string.Empty);
+            },
+            templates: FakeOpencode.Templates, sleep: _ => { }, holder: cli);
+
+        Assert.Equal(("ок", 1), (Py.Str(data["summary"]), calls));
+        Assert.Empty(fake.Turns);
+    }
+
+    // a holder CLI that is not opencode; without `reviews` it has the base's answer: no reviewer in a holder
+    private sealed class OtherHolderCli(string root, HostedSeams seams, bool reviews) : HolderCli(root, seams)
+    {
+        public override string Tool => "other";
+
+        protected override IReadOnlyList<string>? Program() => ["/bin/other"];
+
+        protected override string Instructions(LaunchSpec spec, string sid) => string.Empty;
+
+        protected override JsonObject LaunchOf(JsonObject record) => throw new InvalidOperationException("the launch is fixed");
+
+        public override JsonObject? ReviewerLaunch(ReviewerSpec spec) =>
+            reviews ? new JsonObject { ["agent"] = spec.Agent, ["model"] = spec.Model, ["cwd"] = spec.Cwd } : base.ReviewerLaunch(spec);
+    }
+
+    [Fact]
     public void LostSessionFallsBackToANewOneWithTheFullBrief()
     {
         var fake = Fake();

@@ -249,6 +249,39 @@ public sealed class SessionTabsTests : PanelCase
     }
 
     [Fact]
+    public void Reviewer_run_in_a_holder_opens_its_events_in_the_panel_and_outside()
+    {
+        const string Sid = "opencode-0000abcd";
+        Add("a", new JsonObject { ["state"] = "in_review" });
+        Directory.CreateDirectory(Path.Combine(Store.Runs, "a"));
+        File.WriteAllText(Path.Combine(Store.Runs, "a", "reviewer.json"), new JsonObject
+        {
+            ["runs"] = new JsonArray(
+                new JsonObject { ["session"] = "ses_old", ["dir"] = Root },
+                new JsonObject { ["session"] = "ses_new", ["hosted_sid"] = Sid, ["dir"] = Root }),
+        }.ToJsonString());
+        var terminals = new FakeTerminals();
+        var actions = PanelActions(terminals);
+
+        // the last run, and the same run by its opencode session id
+        foreach (var request in (JsonObject[])[new() { ["id"] = "a", ["target"] = "panel" }, new() { ["id"] = "a", ["sid"] = "ses_new", ["target"] = "panel" }])
+        {
+            var (status, body) = Run("open_reviewer", request, actions: actions);
+            Assert.Equal((200, "reviewer", Sid), (status, Py.AsString(body["kind"]), Py.AsString(body["sid"])));
+            Assert.Equal(["session-events", Sid, "--follow"], terminals.Opened[^1].Command.TakeLast(3));
+        }
+
+        // outside the panel: the same events
+        var outside = Run("open_reviewer", new JsonObject { ["id"] = "a", ["sid"] = "ses_new", ["target"] = "external" }, actions: actions);
+        Assert.Equal((200, $"aiflow session-events {Sid} --follow"), (outside.Status, Py.AsString(outside.Body["command"])));
+        Assert.Equal(["session-events", Sid, "--follow"], Assert.Single(Launched).Args.TakeLast(3));
+
+        // the run before the holder keeps opencode itself
+        Run("open_reviewer", new JsonObject { ["id"] = "a", ["sid"] = "ses_old", ["target"] = "panel" }, actions: actions);
+        Assert.Equal(["opencode", "-s", "ses_old"], terminals.Opened[^1].Command);
+    }
+
+    [Fact]
     public void Session_of_a_task_with_its_worktree_removed_opens_with_resume()
     {
         Add("a", new JsonObject

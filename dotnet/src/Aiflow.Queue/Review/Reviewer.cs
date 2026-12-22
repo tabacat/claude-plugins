@@ -375,12 +375,13 @@ public static partial class Reviewer
     /// session of the last round and its brief: it is continued first; when that fails, the usual attempts in new
     /// sessions with the full brief follow. <paramref name="stream"/> replaces <see cref="ReviewerProcess.StreamEvents"/>
     /// of a one-shot run; <paramref name="templates"/> the templates folder; <paramref name="hosted"/> the seams of the
-    /// holder CLI; <paramref name="sleep"/> the pause between two reads of the event log.
+    /// holder CLI; <paramref name="sleep"/> the pause between two reads of the event log; <paramref name="holder"/> the
+    /// holder CLI itself instead of the one of <see cref="ReviewContext.Tool"/>.
     /// </summary>
     public static JsonObject CallReviewer(IReviewRunner r, ReviewContext ctx, long pr, long rnd, long maxRounds, string model,
         string brief, string tmp, double idleMinutes = 5, double timeoutMinutes = 45, bool plan = false,
         Func<bool>? cancel = null, (string HostedSid, string Input)? resume = null, StreamEventsCall? stream = null,
-        string? templates = null, HostedSeams? hosted = null, Action<TimeSpan>? sleep = null)
+        string? templates = null, HostedSeams? hosted = null, Action<TimeSpan>? sleep = null, HolderCli? holder = null)
     {
         stream ??= (cmd, env, cwd, input, timeout, idle, onEvent, stop) =>
             ReviewerProcess.StreamEvents(cmd, env, cwd, input, timeout, idle, onEvent, stop, ctx.Clock);
@@ -393,7 +394,7 @@ public static partial class Reviewer
             : $"Review pull request #{pr}, round {rnd} of {maxRounds}. The brief follows this message: read the "
               + "plan and the diff yourself as it says. Reply with exactly one JSON object following your instructions.";
         var name = plan ? "plan-reviewer" : "reviewer";
-        if (ReviewerHolder(r, ctx, hosted) is { } cli)
+        if ((holder ?? ReviewerHolder(r, ctx, hosted)) is { } cli)
         {
             // the sid first: the launch writes the reviewer's files into its job folder
             var sid = HostedSessions.NewSid(cli.Tool);
