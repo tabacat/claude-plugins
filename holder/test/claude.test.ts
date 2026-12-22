@@ -480,6 +480,26 @@ test("after a turn the log has what fills the context, by the ids of the CLI", a
   });
 });
 
+test("a turn that still runs tells what fills the context, but not after each step", async () => {
+  const r = rig({}, { pending_prompt: "do it" });
+  const usage = (used: number) => ({ categories: [{ id: "messages", name: "Messages", tokens: used, kind: "used" }], totalTokens: used, maxTokens: 200_000 });
+  r.fake.contextUsage = { ...r.fake.contextUsage, ...usage(500) };
+  r.fake.turn = (cli) => {
+    cli.init();
+    cli.text("one", "m1", { input_tokens: 500 });
+  };
+  await r.holder.start();
+  await until(() => r.of("context").length === 1);
+  expect(r.of("turn_end")).toEqual([]);
+  r.fake.contextUsage = { ...r.fake.contextUsage, ...usage(900) };
+  r.fake.text("two", "m2", { input_tokens: 900 });
+  await until(() => r.of("usage").length === 2);
+  expect(r.of("context").map((l) => l.used)).toEqual([500]);
+  r.fake.result();
+  await until(() => r.of("context").length === 2); // the end of the turn asks again
+  expect(r.of("context")[1].used).toBe(900);
+});
+
 test("the windows of the usage limits stay in the record, as percent and with their time", async () => {
   const from = Date.now();
   const r = await play((cli) => {
