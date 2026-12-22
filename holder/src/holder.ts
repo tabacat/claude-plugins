@@ -126,6 +126,9 @@ const notSent = (e: unknown) => `could not send the prompt: ${messageOf(e)}`;
 /** The agent does not know the request of a compaction: HTTP 404/405, or codex's answer to an unknown method. */
 const NoCompactRoute = / HTTP 40[45]\b|unknown variant `thread\/compact\/start`/;
 
+/** During a turn the agent tells what fills the context at most this often. */
+const SnapshotMs = 60_000;
+
 /** 18400 as 18.4K. */
 export function short(tokens: number): string {
   const fixed = (n: number) => n.toFixed(1).replace(/\.0$/, "");
@@ -266,6 +269,8 @@ export class Holder implements Sink {
   private canCompact = false;
   /** The context of the last model step of the turn. */
   private lastContext = 0;
+  /** When the agent was last asked what fills the context. */
+  private snapshotAt = 0;
   private writes: Promise<unknown> = Promise.resolve();
   readonly log: EventLog;
 
@@ -659,6 +664,10 @@ export class Holder implements Sink {
   part(event: Event): void {
     if (this.write(event) && event.kind === "usage") {
       this.lastContext = event.context;
+      // a turn can take hours: its reader does not wait for the end to see what fills the context
+      if (this.inTurn && !this.compaction && Date.now() - this.snapshotAt >= SnapshotMs) {
+        void this.snapshot();
+      }
     }
     if (event.kind !== "tool" || !event.id) {
       return;
@@ -801,6 +810,7 @@ export class Holder implements Sink {
 
   /** Logs what fills the context now, when the agent tells. */
   private async snapshot(): Promise<void> {
+    this.snapshotAt = Date.now();
     try {
       const event = await this.adapter?.contextUsage?.();
       if (event && !this.ending) {

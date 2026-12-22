@@ -13,8 +13,8 @@ export type Row = { key: string; fold?: string } & (
   | { kind: "head"; model: string | null; effort: string | null }
   | { kind: "user"; text: string; own: boolean }
   | { kind: "text"; text: string }
-  /** The calls with nothing said between them. `live`: the one that runs now. */
-  | { kind: "tools"; tools: ToolItem[]; live: ToolEvent | null }
+  /** The calls with nothing said between them. `live`: the one that runs now. `only`: its fold has no other calls and opens them too. */
+  | { kind: "tools"; tools: ToolItem[]; live: ToolEvent | null; only?: boolean }
   /** The work of a finished turn, and how long it took. */
   | { kind: "fold"; ms: number }
   | { kind: "ask"; ask: AskEvent; answer: AnswerEvent | undefined }
@@ -52,10 +52,14 @@ interface Stretch {
 /** The work goes under one line; what was said last, the questions and the notices stay. */
 function folded({ rows, start, end, waited }: Stretch): Row[] {
   const first = rows.findIndex((row) => row.kind === "tools" || row.kind === "text");
-  if (!rows.some((row) => row.kind === "tools")) return rows;
+  const runs = rows.filter((row) => row.kind === "tools").length;
+  if (!runs) return rows;
   const answer = rows.findLast((row) => row.kind === "text");
   const key = `f${rows[first]!.key}`;
-  const out = rows.map((row) => (row.kind === "tools" || (row.kind === "text" && row !== answer) ? { ...row, fold: key } : row));
+  const out = rows.map((row): Row => {
+    if (row.kind === "tools") return { ...row, fold: key, only: runs === 1 };
+    return row.kind === "text" && row !== answer ? { ...row, fold: key } : row;
+  });
   return out.toSpliced(first, 0, { key, kind: "fold", ms: Math.max(0, end - start - waited) || 0 });
 }
 

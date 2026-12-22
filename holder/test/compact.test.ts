@@ -268,14 +268,19 @@ describe("opencode 2", () => {
 
   test("a compaction ends with its event; the size after it comes from the context route", async () => {
     const r = make(2, {}, { window: 100_000 });
-    r.fake.on("GET", path, () => usage(11_500));
+    let size = 120_000;
+    r.fake.on("GET", path, () => usage(size));
+    const contexts = () => r.lines().filter((l) => l.kind === "context");
     await over(r);
+    await until(() => contexts().length === 1); // the turn has told its context too
+    size = 11_500;
     r.fake.push(two("session.execution.started"));
     r.fake.push(two("session.compaction.ended", { reason: "manual", text: "summary" }));
     r.fake.push(two("session.execution.succeeded"));
-    await until(() => kinds(r.lines()).includes("context"));
+    await until(() => contexts().length === 2);
     expect(systems(r)).toEqual([["compacted", "Контекст сжат: 120K → 11.5K"]]);
-    expect(kinds(r.lines())).toEqual(["turn_start", "user", "usage", "turn_end", "system", "context"]);
+    expect(kinds(r.lines()).filter((kind) => kind !== "context")).toEqual(["turn_start", "user", "usage", "turn_end", "system"]);
+    expect(kinds(r.lines()).at(-1)).toBe("context");
   });
 
   test("a failed compaction is logged with its error", async () => {

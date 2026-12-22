@@ -56,6 +56,21 @@
   ], { status: "running", turn_at: new Date(Date.now() - 95_000).toISOString() }),
   prepare: (chat) => ["gitool:a1", "itool:a3"].forEach((key) => chat.open.add(key)),
 }} />
+<Story name="Finished turn, opened" args={{
+  history: after([
+    { kind: "turn_start", model: "sonnet", effort: "medium" },
+    { kind: "user", text: "The reviewer has left two remarks, look at them.", source: "queue" },
+    { kind: "text", id: "x1", text: "I look at the remarks." },
+    { kind: "tool", id: "a1", name: "Read", title: "search/index.py", status: "done", output: "def index():" },
+    { kind: "tool", id: "a2", name: "Bash", title: "Run the search tests", status: "done", output: "12 passed" },
+    { kind: "text", text: "Now the limit." },
+    { kind: "tool", id: "a3", name: "Edit", title: "search/suggest.py", status: "done", diff: [{ path: "search/suggest.py", added: 4, removed: 1 }] },
+    { kind: "tool", id: "a4", name: "Bash", title: "Run all the tests", status: "done", output: "80 passed" },
+    { kind: "text", text: "Both remarks are fixed: [search-suggest](http://127.0.0.1:8765/#open=search-suggest&project=ab12), [PR #61](https://example.com/pull/61)." },
+    { kind: "turn_end", reason: "stop" },
+  ]),
+  prepare: (chat) => ["fitext:x1", "gitool:a1"].forEach((key) => chat.open.add(key)),
+}} />
 <Story name="Messages that wait" args={{
   history: after([
     { kind: "user", text: "The reviewer has left two remarks, look at them.", source: "queue" },

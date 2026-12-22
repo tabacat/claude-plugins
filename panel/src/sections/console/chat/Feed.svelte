@@ -1,6 +1,6 @@
 <script lang="ts">
   import { T } from "../../../lib/lang.svelte.ts";
-  import { ROLES } from "./roles.ts";
+  import { ROLES, senderOf } from "./roles.ts";
   import AskCard from "./AskCard.svelte";
   import type { Chat } from "./chat.svelte.ts";
   import Dots from "./Dots.svelte";
@@ -57,9 +57,14 @@
 {#snippet changed(added: number, removed: number)}
   {#if added || removed}<span class="lines"><span class="plus">+{added}</span>{" "}<span class="minus">−{removed}</span></span>{/if}
 {/snippet}
-{#snippet run(key: string, tools: ToolItem[], live: ToolEvent | null)}
+{#snippet cards(tools: ToolItem[])}
+  {#each tools as item (item.key)}{@render card(item, () => toggle(chat.open, item.key))}{/each}
+{/snippet}
+{#snippet run(key: string, tools: ToolItem[], live: ToolEvent | null, only = false)}
   {#if tools.length === 1}
     {@render card(tools[0]!, () => toggleOnly(tools[0]!.key))}
+  {:else if only}
+    {@render cards(tools)}
   {:else}
     <WorkRow open={chat.open.has(key)} failed={tools.at(-1)!.tool.status === "error"} ontoggle={() => toggle(chat.open, key)}>
       {#if live}
@@ -68,9 +73,7 @@
         <span>{workSummary(tools.map(({ tool }) => tool))}</span>{@render changed(lines(tools, "added"), lines(tools, "removed"))}
       {/if}
     </WorkRow>
-    {#if chat.open.has(key)}
-      {#each tools as item (item.key)}{@render card(item, () => toggle(chat.open, item.key))}{/each}
-    {/if}
+    {#if chat.open.has(key)}<div class="row nested">{@render cards(tools)}</div>{/if}
   {/if}
 {/snippet}
 {#snippet pill(text: string, tone: string)}<div class={["pill", tone]}><span>{text}</span></div>{/snippet}
@@ -86,26 +89,31 @@
       <div class="empty">{T("Сессии нет: её запись удалена или не найдена.", "No session: its record is deleted or not found.")}</div>
     {:else}
       {#each rows as row (row.key)}
-        {#if row.kind === "head"}
-          <div class="role">
-            <span class={["avatar", who]} aria-hidden="true">{name.charAt(0)}</span><span class="who">{name.toLowerCase()}</span>
-            {#if row.model || row.effort}<span class="model">{[row.model, row.effort].filter(Boolean).join(" · ")}</span>{/if}
-          </div>
-        {:else if row.kind === "user"}
-          <div class={["user", { own: row.own }]}><div>{row.text}</div></div>
-        {:else if row.kind === "text"}
-          <Markdown text={row.text} />
-        {:else if row.kind === "fold"}
-          <WorkRow open={chat.open.has(row.key)} ruled ontoggle={() => toggle(chat.open, row.key)}>
-            <span>{T("Работал", "Worked for")} {workTime(row.ms)}</span>
-          </WorkRow>
-        {:else if row.kind === "tools"}
-          {@render run(row.key, row.tools, row.live)}
-        {:else if row.kind === "ask"}
-          <AskCard {chat} ask={row.ask} answer={row.answer} />
-        {:else}
-          {@render pill(row.text, row.tone)}
-        {/if}
+        <div class={["row", { nested: row.fold }]}>
+          {#if row.kind === "head"}
+            <div class="role">
+              <span class={["avatar", who]} aria-hidden="true">{name.charAt(0)}</span><span class="who">{name}</span>
+              {#if row.model || row.effort}<span class="model">{[row.model, row.effort].filter(Boolean).join(" · ")}</span>{/if}
+            </div>
+          {:else if row.kind === "user"}
+            <div class={["user", { own: row.own }]}>
+              {#if !row.own}<span class="from">{senderOf(role)}</span>{/if}
+              <div>{row.text}</div>
+            </div>
+          {:else if row.kind === "text"}
+            <Markdown text={row.text} onlink={(href) => chat.openLink(href)} />
+          {:else if row.kind === "fold"}
+            <WorkRow open={chat.open.has(row.key)} ruled ontoggle={() => toggle(chat.open, row.key)}>
+              <span>{T("Работал", "Worked for")} {workTime(row.ms)}</span>
+            </WorkRow>
+          {:else if row.kind === "tools"}
+            {@render run(row.key, row.tools, row.live, row.only)}
+          {:else if row.kind === "ask"}
+            <AskCard {chat} ask={row.ask} answer={row.answer} />
+          {:else}
+            {@render pill(row.text, row.tone)}
+          {/if}
+        </div>
       {/each}
       {#if chat.phase === "error"}{@render pill(T("Нет связи со службой — переподключаюсь…", "No connection to the service — reconnecting…"), "error")}{/if}
     {/if}
@@ -113,10 +121,14 @@
 </div>
 
 <style>
-  .feed { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 18px 8px; font-size: 13.5px; line-height: 1.55; }
-  .rows { display: flex; flex-direction: column; gap: 10px; min-height: 100%; }
+  .feed { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 18px 32px; font-size: 13.5px; line-height: 1.55; }
+  .rows, .row { display: flex; flex-direction: column; gap: 10px; }
+  .rows { min-height: 100%; }
+  /* Work inside of a fold or of a run: one step to the right for each level. */
+  .nested { margin-left: 20px; }
   .empty { margin: auto; color: var(--muted); font-size: 13px; }
-  .user { display: flex; justify-content: flex-end; }
+  .user { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+  .from { font-size: 11.5px; font-weight: 600; color: var(--muted); }
   .user div {
     max-width: 82%; background: var(--tip-bg); color: var(--tip-ink); border-radius: 14px 14px 4px 14px; padding: 8px 12px; white-space: pre-wrap;
     overflow-wrap: anywhere;

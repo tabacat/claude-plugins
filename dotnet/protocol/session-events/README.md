@@ -16,8 +16,8 @@ Rules for a reader:
 - The tokens of a turn are the sum of its `usage` lines (the last line of each id); a turn counts after its `turn_end`.
 - `usage.context` is how full the context is after the step. `usage.window` is the context window of the model, only when
   the agent reports it; a reader takes the window of the last `usage` that has one.
-- `context` (always with the id `context`) is a snapshot of what fills the context, written after a turn by an adapter
-  whose agent tells it. It is not a usage line: it changes neither tokens nor cost. Its categories are only those that the
+- `context` (always with the id `context`) is a snapshot of what fills the context, written after a turn, and at most once a
+  minute during it, by an adapter whose agent tells it. It is not a usage line: it changes neither tokens nor cost. Its categories are only those that the
   agent reports; `autocompact_buffer` and `free_space` are the reserve of the agent's own compaction and the free part, not
   content. Keys: `system_prompt`, `system_tools`, `mcp_tools`, `mcp_instructions`, `memory_files`, `skills`,
   `custom_agents`, `messages`, `autocompact_buffer`, `free_space`, and `opencode:<bucket id>`; a reader shows an unknown
@@ -141,7 +141,7 @@ How the claude adapter writes its events:
 - `usage`: one line per message of the main conversation (`input` counts the cached tokens too, `cost` is 0). Each
   `result` adds one more line with the rest (subagents, helper calls, reasoning) and the cost, as differences of the
   totals that the CLI reports; the last totals are in `adapter_state.totals`. `window` is the window of the model.
-- `context` is written after each turn from the context usage of the CLI.
+- `context` comes from the context usage of the CLI, which answers also while a turn runs.
 - A permission request is `ask` `permission` (`once`, `always` when the CLI suggests a rule, `reject`); `AskUserQuestion`
   is `ask` `question`. A finished plan (`ExitPlanMode`) is a `plan` line and a permission with the plan as its text.
   Several at once are asked one after another. With the mode `dontAsk` the CLI refuses by itself and nothing is asked.
