@@ -3,8 +3,7 @@ using System.Text.Json.Nodes;
 namespace Aiflow.Tools.Tests;
 
 /// <summary>
-/// <c>test_cache_hit.Helper</c>, the <c>aiflow_usage</c> checks of <c>test_daily.test_finished_tokens_by_role</c>, and
-/// the task, reviewer and coordinator usage.
+/// The cache hit rate, the tokens, cycles and steps of a task by role, and the task, reviewer and coordinator usage.
 /// </summary>
 [Collection(ProcessStateCollection.Name)]
 public sealed class UsageTests : IDisposable
@@ -32,7 +31,6 @@ public sealed class UsageTests : IDisposable
     [Fact]
     public void TaskTokensByRoleSumToTaskTokens()
     {
-        // the task "a" of test_finished_tokens_by_role
         var t = Obj("""
             {"usage": {
               "s1": {"role": "planner", "input": 100, "output": 10, "cache_read": 5, "cache_write": 5},
