@@ -19,9 +19,16 @@ public static class AgentCommands
     {
         var a = c.Args;
         var details = a.Str("details_file") is { Length: > 0 } file ? c.ReadText(file) : string.Empty;
-        var rep = Reports.WriteReport(c.Root, a.Str("id")!, a.Str("role")!, a.Str("status")!, a.Int("pr"), a.Str("summary") ?? string.Empty,
-            details, a.Str("complexity"), a.Str("model"), a.Str("effort"), c.Clock, a.Str("context"));
-        c.Print(L("Отчёт записан: ", "Report written: ") + $"{a.Str("id")} {JsonRead.Str(rep["role"])} {JsonRead.Str(rep["status"])}");
+        return Send(c, a.Str("id")!, a.Str("role")!, a.Str("status")!, a.Int("pr"), a.Str("summary") ?? string.Empty,
+            details, a.Str("complexity"), a.Str("model"), a.Str("effort"), a.Str("context"));
+    }
+
+    /// <summary>Writes a report, says so and pokes the service.</summary>
+    internal static int Send(CliContext c, string id, string role, string status, long? pr, string summary, string details = "",
+        string? complexity = null, string? model = null, string? effort = null, string? context = null)
+    {
+        var rep = Reports.WriteReport(c.Root, id, role, status, pr, summary, details, complexity, model, effort, c.Clock, context);
+        c.Print(L("Отчёт записан: ", "Report written: ") + $"{id} {JsonRead.Str(rep["role"])} {JsonRead.Str(rep["status"])}");
         // The planner removed a question from the plan and reported, but the service saw the report only in its turn
         // (up to 45 s): all that time the last notice said "the plan is ready, questions for you: 1".
         if (CliContext.MonitorRuns(c.Store(c.Root)))

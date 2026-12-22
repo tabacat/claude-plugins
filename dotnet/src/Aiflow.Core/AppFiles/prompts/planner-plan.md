@@ -11,18 +11,13 @@ The report summary stays in the language of the task text: the user reads it in 
 
 1. Create the branch and the draft PR. The session is already in the task worktree
    (`.claude/worktrees/<id>`). Work only there. Do not go to the main repository folder.
-   Release the branch at the end:
-   ```
-   git fetch origin
-   git switch -c ai/<id> origin/<base branch>
-   git commit --allow-empty -m "plan: <id>"
-   git push -u origin ai/<id>
-   gh pr create --draft --base <base branch> --head ai/<id> --title "<short title>" --body-file <file>
-   git switch --detach
-   ```
-   Write the description file in `$CLAUDE_JOB_DIR/tmp/`. The last command is mandatory:
-   the worker uses this branch in its own worktree. A UI draft (section "UI draft in Storybook")
-   is committed and pushed before it.
+   Write the description file in `$CLAUDE_JOB_DIR/tmp/`, then:
+   `aiflow start-pr <id> --role planner --plan --title "<short title>" --body-file <file>`
+   This one command fetches, creates the branch `ai/<id>` from the base branch, pushes it, opens the
+   draft PR and releases the branch (`git switch --detach`): the worker needs it. If it fails,
+   correct the cause and run it again: it continues from what is there.
+   With a UI draft (section "UI draft in Storybook"): then `git switch ai/<id>`, commit and push the
+   draft, and `git switch --detach` again.
 2. Write the notes for the worker (section "Notes for the worker") to a file in `$CLAUDE_JOB_DIR/tmp/`.
 3. Report, then end your turn:
    `aiflow report <id> --role planner --status plan_ready --pr <number> --complexity simple|complex --summary "<one line>" --details-file <notes file>`
@@ -207,8 +202,8 @@ worker later connects it. It is the only product code that you write for a plan.
    data comes from props and from examples in the stories. Nothing in the app uses the component yet:
    no route, no request, no logic. A protected path and a new package keep their usual rules: without
    a permission leave them out of the draft and name them in the plan.
-2. Run the type check and the linter on the new files. Commit them as `draft: <id>` in `ai/<id>` and
-   push, before `git switch --detach`. To change a draft later, switch to the branch, commit, push and
+2. Run the type check and the linter on the new files. After `aiflow start-pr`, commit them as `draft: <id>`
+   in `ai/<id>`, push and release the branch again. To change a draft later, switch to the branch, commit, push and
    release it again in the same way.
 3. Show it with `aiflow serve`, never with a background Bash command: the process must outlive your
    session. Take the Storybook command of the project and give it the port:
