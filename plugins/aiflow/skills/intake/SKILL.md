@@ -31,7 +31,7 @@ its own part.
      once in the task worktree and does what the text says; dev servers it starts through
      `aiflow serve`, and their URLs come in the panel. A model the user named goes into
      `worker_model`/`worker_effort`. Ask no questions and do not split it. Tell the user to open the
-     session with «Открыть сессию» in the panel (or `claude attach`) when it writes that it is ready.
+     session with «Открыть сессию» in the panel when it writes that it is ready.
      Example: `{"id": "ui-live", "title": "Live UI edits", "kind": "session", "worker_model": "sonnet", "text": "…"}`.
      An ordinary task where the user wants to check the result with the worker before the review
      ("show it to me before the PR goes to review") stays `kind: task` with `"interactive": true`.
@@ -121,4 +121,4 @@ its own part.
    that your reply names as a Markdown link labelled with the id: `[<task id>](<link>)`. One click opens
    the task's session in a terminal. The link is the `open_url` field in `aiflow status --json` too: use it
    when you name a task later. No link (the service is not running): write the plain id, and
-   `claude attach <session>` or the panel button open the session.
+   the panel button or `aiflow session-events <session> --chat` in a terminal open the session.

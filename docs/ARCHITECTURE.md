@@ -62,9 +62,10 @@
 - Публичный репозиторий: никаких личных путей, логинов и почт в файлах и коммитах.
 
 ## Внешние зависимости
-- `claude` (Claude Code CLI) — фоновые сессии задач. Без него и без `gh` проход очереди выполняет только
-  команды очереди и падает с причиной (нода aiflow-server без Claude Code).
-- `gh` — PR, метки, CI.
+- `claude` (Claude Code CLI версии `ClaudeHolderCli.MinVersion` или новее) — сессии задач, координаторы и чат в
+  держателе `aiflow-holder`, через Claude Agent SDK. Карта сессий строится из файлов, поэтому проход очереди идёт и без
+  `claude`: причину сообщает запуск сессии, которой он нужен.
+- `gh` — PR, метки, CI. Без него проход очереди выполняет только команды очереди и падает с причиной.
 - `opencode` — ревьюер по умолчанию (`reviewer_tool`, `reviewer_model`). Ревьюер opencode (раунды кода и проверка
   плана) — сессия держателя `aiflow-holder` с ролью `reviewer`/`plan_reviewer` и фиксированным запуском
   (`Queue/Review/Reviewer.Hosted.cs`, `OpencodeCli.ReviewerLaunch`): права только на чтение, вопрос или запрос прав
@@ -73,7 +74,7 @@
   другом агентском CLI. `qwen` и `cursor` — такая же сессия держателя (`QwenCli.ReviewerLaunch` с
   `--approval-mode plan`, `CursorCli.ReviewerLaunch` без `--force` и правил). `claude` — тоже сессия держателя, через
   Claude Agent SDK (`ClaudeHolderCli.ReviewerLaunch`: режим `dontAsk` и список инструментов только для чтения; нужен
-  Claude Code версии `MinVersion` или новее); сессии задач на Claude Code пока фоновые (`claude --bg`). `codex` и свой CLI — один
+  Claude Code версии `MinVersion` или новее). `codex` и свой CLI — один
   неинтерактивный запуск только для чтения на раунд (`Queue/Review/OneShotCommand.cs`, `Reviewer.OneShot.cs`; Codex — через
   `aiflow-holder once` с `codex app-server`, песочница `read-only`). Antigravity CLI ревьюером быть не
   может (флаг `Reviews` каталога). Тесты настоящие CLI не запускают.

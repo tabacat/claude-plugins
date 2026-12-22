@@ -33,7 +33,7 @@ the .NET solution in [`dotnet/`](../../dotnet/README.md) of this repository, ins
 
 ## Requirements
 
-Claude Code with agent view (`claude agents` opens the full-screen list), `git`, `gh`
+Claude Code 2.1.354 or newer (`aiflow doctor` checks it), `git`, `gh`
 (signed in), and a CLI with a connected model for reviews: `opencode` by default (for example with DeepSeek);
 any other CLI of `reviewer_tool` works too (see “Preparing a repository”). A separate GitHub
 bot account is needed only in the `review_identity: bot` mode (see below).
@@ -100,7 +100,7 @@ The plugin needs a minimum app version: when the app is older, every new session
    the `bot` mode. Do not turn on CODEOWNERS or "Require approval of the most recent push".
 3. **Initialization.** In a Claude Code session at the repository root: `! aiflow init`. The command
    creates `.aiflow/config.json` and the templates `.github/workflows/ci.yml` and
-   `docs/ARCHITECTURE.md`, adds permissions for background sessions to `.claude/settings.json`, and
+   `docs/ARCHITECTURE.md`, adds permissions for the sessions to `.claude/settings.json`, and
    creates the labels `plan-approved`, `needs-human`, `retry`.
 4. **Settings.** Pick the reviewer's tool and model in the project settings of the panel (section
    «Модели») or write `reviewer_tool` (default `opencode`; also `claude`, `codex`, `qwen`,
@@ -112,10 +112,10 @@ The plugin needs a minimum app version: when the app is older, every new session
    reviewer instructions in `.opencode/aiflow-reviewer.md` (the default is the plugin's
    `templates/reviewer.md`; aiflow runs it as the `aiflow-reviewer` agent through a separate opencode
    config, so it does not mix with the project's agents). Fill in `ci.yml` and add allow rules for the
-   project's build and tests to `.claude/settings.json` (otherwise background sessions wait for your
+   project's build and tests to `.claude/settings.json` (otherwise the sessions wait for your
    permission). Commit everything except `.aiflow/`.
 5. **Folder trust.** Open `claude` in the repository interactively at least once and accept the
-   trust prompt, otherwise background sessions do not start.
+   trust prompt, otherwise aiflow does not start sessions of Claude Code there.
 6. **Check.** `! aiflow doctor`.
 
 To call `aiflow` from a normal terminal, add the plugin's `bin` folder to PATH (the path is in
@@ -123,15 +123,12 @@ To call `aiflow` from a normal terminal, add the plugin's `bin` folder to PATH (
 
 ## Working
 
-1. Open the orchestrator session (the aiflow service runs the queue, so pinning the session is
-   optional; a pinned session does not sleep and relays events right away):
-   ```bash
-   claude --bg --agent aiflow:orchestrator --name aiflow "Ready for tasks"
-   claude agents     # select the aiflow row, Ctrl+T, then Enter
-   ```
+1. Open the orchestrator chat: the “Give a task” button in the panel or `aiflow chat` in the repository. The
+   aiflow service runs the queue, so the chat does not have to stay open. A chat that you start yourself in a
+   terminal (`claude --agent aiflow:orchestrator`) also gets the events of the queue as they come.
 2. In that session: `/aiflow:intake 1) CSV export of reports 2) fix the API pagination …`
 3. The monitor tells you when the plans are ready. Discuss a plan in the PR (a comment wakes the
-   planner), in the planner's session (`claude attach <id>`) or with `/aiflow:discuss <PR>`. Approval:
+   planner), in the planner's session (the button in the panel) or with `/aiflow:discuss <PR>`. Approval:
    the `plan-approved` label, the button in the panel, or `! aiflow approve <id>`.
 4. Implementation and review go without you. Up to `review_concurrency` PRs are in review at once,
    including PRs with shared files. Merges always go one at a time and only from a branch that is not
@@ -166,7 +163,7 @@ the agent. Ask the orchestrator for it ("interactively, sonnet: bring up vite, I
 edits, a PR at the end"). It queues a task with `kind: session`: there is no planner and no plan, a
 worker session (agent `aiflow:session`, model from `worker_model`) starts at once in the task worktree
 (`.claude/worktrees/<id>`, created by aiflow) and does what your text says. Open it with «Open session»
-in the panel or `claude attach <id>` and talk to it there. The session takes no `concurrency` slot.
+in the panel and talk to it there. The session takes no `concurrency` slot.
 
 Long-running processes — a dev server, storybook, a mock API — run through `aiflow serve`, not as a
 background command of the session (a silent background command counts as hung, and an idle session is
@@ -376,13 +373,13 @@ The **Tasks** tab:
 - **Waiting for you**: tasks of all projects that need your decision. A “needs you” item has the cause
   and a “What to do” line. Buttons: approve the plan, retry, open the session. By default (`session_open: panel`)
   the session opens as a tab of the panel's console in the right column; “In an external terminal” in
-  the task's “⋯” menu opens it with `claude attach` (in Windows Terminal, as a tab of the shared
+  the task's “⋯” menu opens the same chat in a terminal (in Windows Terminal, as a tab of the shared
   `aiflow` window with the task name in the title). When a task needs permission to change protected paths (it says so in “needs you”, or
   its plan asks for `aiflow allow-path <id> <glob>`), the item has an **“Allow paths…”** button. While
   the service is busy with a pass, the permission is queued as a command and applied right after the
   pass; until then the task shows as busy and its buttons are disabled.
 - **Projects.** Each has its own pause and a “Give a task” button. The button opens the chat with the
-  project's coordinator in a terminal tab named after the project; if there is no coordinator, it
+  project's coordinator in a console tab named after the project; if there is no coordinator, it
   starts one.
 - **The task board by stage**, in each project:
   - The “Merge” step: the reviewer approved the PR, and it waits for green CI and the merge into the
@@ -588,8 +585,14 @@ touch it: add the entries by hand, copying them from `aiflow init` in a clean re
 
 To stop the service together with the panel: `aiflow down` (continue: `aiflow up`). Pausing the queue
 (`aiflow pause` or the button in the panel) does not touch running sessions, it only keeps new ones
-from starting. Background sessions themselves are stopped in `claude agents` (`Ctrl+X`) or with
-`claude stop <id>`.
+from starting. A running turn is stopped with the stop button of the session's chat; `aiflow cancel <id>` stops
+all sessions of a task.
+
+Every session of Claude Code runs in the program `aiflow-holder`. The panel and
+`aiflow session-events <session id> --chat` in a terminal write to it. To continue a conversation in Claude Code
+itself, run `claude --resume <uuid>` in its folder, but only when the session is closed (the last line of its log is
+“closed”): two programs that write to one conversation spoil it. Sessions that an older aiflow started in the
+background go on in the holder at their next turn, with the same conversation.
 
 Status line in Claude Code (`~/.claude/settings.json`):
 
@@ -639,7 +642,7 @@ Status line in Claude Code (`~/.claude/settings.json`):
 Task states: `new → planning → plan_check → plan_review → approved → in_progress → ready → in_review →
 merged`, plus `needs_human` and `cancelled` (`plan_check`: the reviewer checks the plan; `approved`:
 the plan is approved and the task waits for a worker slot). Every transition is a verifiable signal: a
-session report (`aiflow report`), a PR label, the session state from `claude agents --json`, the PR
+session report (`aiflow report`), a PR label, the session state in the records of the holder, the PR
 status. `concurrency` limits planning and implementation sessions; review goes on top of the limit, up
 to `review_concurrency` PRs at once. PRs with shared files are reviewed at the same time too: the one
 that merges second merges the base branch in, like any PR whose base moved on during its review, and
@@ -1003,20 +1006,18 @@ change (you might have chosen them yourself); it reports each one once with an e
 
 ## What to check on the first run
 
-- The monitor starts in the orchestrator's background session on the first `/aiflow:intake`: the first
-  line of `aiflow status` has no “monitor not running” mark, and the panel opens (with
-  `notify: important` the session also gets the line `[aiflow] monitor started; panel: …`). Plugin
-  monitors work only in interactive sessions; a background session is interactive, but this is the
-  main thing to see with your own eyes.
+- The service runs: the first line of `aiflow status` has no “monitor is not running” mark (else
+  `aiflow up`). The plugin monitor, which relays events to the chat, starts only in a chat in a terminal
+  (`claude`), on the first `/aiflow:intake`: Claude Code runs no plugin monitors for the chats of the panel and of
+  `aiflow chat`. There the coordinator reads `aiflow status` on every message.
 - A test task gets to `ready` without hanging on permission prompts.
 - The AI review appears in the PR, and after approve the PR is merged into `master`.
 
 ## Limitations
 
-- Agent view is in research preview; when CLI flags change, the `Claude` class in
-  `dotnet/src/Aiflow.Tools/Claude.cs` needs edits.
-- Background sessions are local: shutting the machine down stops them; after `/aiflow:resume` the
-  monitor resumes them.
+- The holder uses the Claude Agent SDK, which is made for one version of Claude Code: an older one is refused.
+- Sessions are local: shutting the machine down stops them; the service resumes them when it runs again
+  (`aiflow up`).
 - Deny rules protect against accidents, not against malice. In the `self` mode the agents work with
   your `gh`, and only deny rules (`gh pr merge`, `gh api`) and instructions keep them from merging
   around the review; the hard boundary is the `bot` mode with a required approval in branch protection.

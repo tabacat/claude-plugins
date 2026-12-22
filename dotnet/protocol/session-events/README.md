@@ -71,7 +71,9 @@ The service writes `launch` into the record, the holder reads it: `serve_argv`, 
   always loaded: the installed plugins come from them. The CLI gets the environment of the holder with `launch.env` over
   it; an empty value removes the variable. `thread_id` is the session id of Claude Code: a UUID that the service writes or
   the holder makes before the first message. `adapter_state.started` says that the CLI knows this id: without it the
-  conversation starts under the id, with it the CLI resumes it. An `agent` that the CLI does not list, or a
+  conversation starts under the id, with it the CLI resumes it. `adapter_state.rate_limits`
+  holds the usage windows (`five_hour`, `seven_day`: `percent`, `resets_at` in Unix seconds) and
+  `adapter_state.rate_limits_at` the ISO time they came. An `agent` that the CLI does not list, or a
   conversation that it refuses to resume, fails the start with that reason.
 
 Records of an older aiflow can have the harness `antigravity` (agy in stream-json mode). Their logs are in this format
