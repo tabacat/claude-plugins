@@ -108,6 +108,7 @@ describe("states without a board", () => {
     const state = fixture("noprojects");
     await open({ "GET /api/state": () => state });
     expect(screen.getAllByRole("button", { name: "Add project" })).toHaveLength(2);
+    expect(screen.getByText(/No projects — no tasks either/)).toBeTruthy();
     cleanup();
     state.service = false;
     await open({ "GET /api/state": () => state });

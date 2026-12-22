@@ -1,7 +1,8 @@
 name: dotnet
 
 # The app in dotnet/. It embeds two texts of plugins/aiflow/ (agents/worker.md, skills/intake/SKILL.md) and its tests
-# check the plugin files, so the workflow has no path filter: a plugin change can break the app.
+# check the plugin files, so the workflow has no path filter: a plugin change can break the app. The page of the app is
+# the build of panel/: `dotnet build` makes it itself with Node.
 on:
   pull_request:
   push:
@@ -83,6 +84,13 @@ jobs:
         with:
           global-json-file: dotnet/global.json
 
+      # The build of the app builds panel/.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: panel/package-lock.json
+
       - name: Restore
         run: dotnet restore
 
@@ -162,8 +170,7 @@ jobs:
         shell: pwsh
         run: if (-not (Test-Path 'out/aiflow-desktop-win32-x64/aiflow-desktop.exe')) { throw 'no aiflow-desktop.exe' }
 
-  # The new panel in panel/ (Svelte): types, tests, the page and its Storybook. The application does not contain it yet:
-  # the publish job does not use it.
+  # The panel in panel/ (Svelte): types, tests, the page and its Storybook. The jobs that build the app build the page again.
   panel:
     strategy:
       fail-fast: false
@@ -233,6 +240,15 @@ jobs:
         with:
           global-json-file: dotnet/global.json
 
+      # The build of the app builds panel/; on Windows desktop/ is built below.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            panel/package-lock.json
+            desktop/package-lock.json
+
       - name: Publish
         run: dotnet publish src/Aiflow --configuration Release --runtime ${{ matrix.rid }} -p:Version=${{ env.VERSION }} --output publish/${{ matrix.rid }}
 
@@ -298,13 +314,6 @@ jobs:
 
       # The window shell (desktop/) goes into the package as current\desktop\aiflow-desktop.exe next to aiflow.exe:
       # ServiceState.OpenWindow and the tray open the window through it when it is there.
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        if: matrix.rid == 'win-x64'
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: desktop/package-lock.json
-
       - name: Window shell
         if: matrix.rid == 'win-x64'
         shell: bash
@@ -597,7 +606,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      # Build only: no push, no registry login. The context is the repository root (the texts of plugins/aiflow/).
+      # Build only: no push, no registry login. The context is the repository root (panel/ and the texts of plugins/aiflow/).
       - name: Docker build
         run: docker build -f dotnet/Dockerfile .
 

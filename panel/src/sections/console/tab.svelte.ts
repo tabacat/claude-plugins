@@ -76,7 +76,8 @@ export class Tab {
   role = $state<string | null>(null);
   state = $state<"none" | "running" | "exited" | "chat">("none");
   exitCode = $state<number | null>(null);
-  conn = $state<"" | "connecting" | "open" | "error">("");
+  /** "stale": the service no longer has the files of this page, the app was updated under it. Only a reload helps. */
+  conn = $state<"" | "connecting" | "open" | "error" | "stale">("");
   /** An action that opens this console is on its way. */
   busy = $state(false);
   /** The service restarted under a running console: open its session again when the state has come. */
@@ -159,7 +160,9 @@ export class Tab {
     try {
       await this.screen.connect(id);
     } catch {
-      if (this.terminal === id && !this.closed) this.conn = "error";
+      // xterm.js did not load: the service is down, or it answers and no longer has the file.
+      const conn = (await listTerminals(this.#owner.panel)) ? "stale" : "error";
+      if (this.terminal === id && !this.closed && !this.hasScreen) this.conn = conn;
     }
   }
 

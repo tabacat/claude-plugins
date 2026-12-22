@@ -9,7 +9,7 @@ using Microsoft.Extensions.Options;
 
 namespace Aiflow.Server.Panel;
 
-/// <summary>The panel page and the anonymous PWA files.</summary>
+/// <summary>The panel page, its built files and the anonymous PWA files.</summary>
 public static class PanelEndpoints
 {
     /// <summary>The hub page (signed-in users only, mode <c>server</c>) and the PWA files.</summary>
@@ -34,13 +34,8 @@ public static class PanelEndpoints
 
         app.MapGet("/", (HttpContext context, PanelAssets assets) => LocalPage(context, assets, token, string.Empty, signIn));
         // A console torn off into its own window: the same page in console-only mode. The page checks the id against
-        // /api/terminals itself. Its relative addresses (vendor/, fonts/, css/, js/) resolve under /terminal/, so they are
-        // served there too.
+        // /api/terminals itself.
         app.MapGet("/terminal/{id}", (string id, HttpContext context, PanelAssets assets) => LocalPage(context, assets, token, id, signIn));
-        app.MapGet("/terminal/fonts/{file}", (string file, PanelAssets assets, HttpContext context) => Font(file, assets, context));
-        app.MapGet("/terminal/vendor/{file}", (string file, PanelAssets assets, HttpContext context) => VendorFile(file, assets, context));
-        app.MapGet("/terminal/css/{file}", (string file, PanelAssets assets, HttpContext context) => PageFile(context, assets.Css, file, CssType));
-        app.MapGet("/terminal/js/{file}", (string file, PanelAssets assets, HttpContext context) => PageFile(context, assets.Js, file, JsType));
         app.MapGet("/sw.js", (HttpContext context) =>
         {
             context.Response.Headers.CacheControl = "no-cache";
@@ -81,58 +76,33 @@ public static class PanelEndpoints
         app.MapGet("/icon-512.png", (PanelAssets assets, HttpContext context) =>
             Static(context, assets.Icon512, "image/png")).AllowAnonymous();
 
-        // The fonts folder of the plugin: public OFL fonts, looked up by exact name among the embedded files.
-        app.MapGet("/fonts/{file}", (string file, PanelAssets assets, HttpContext context) => Font(file, assets, context))
-            .AllowAnonymous();
-
-        // The vendor folder: xterm.js, its fit and WebGL addons and their licences, by exact name.
-        app.MapGet("/vendor/{file}", (string file, PanelAssets assets, HttpContext context) => VendorFile(file, assets, context))
-            .AllowAnonymous();
-
-        // The styles and modules of the page, by exact name. They hold no secrets (the page gets its token and mode from
-        // the placeholders), and the browser loads modules without cookies in some modes, so they are anonymous like vendor/.
-        app.MapGet("/css/{file}", (string file, PanelAssets assets, HttpContext context) => PageFile(context, assets.Css, file, CssType))
-            .AllowAnonymous();
-        app.MapGet("/js/{file}", (string file, PanelAssets assets, HttpContext context) => PageFile(context, assets.Js, file, JsType))
-            .AllowAnonymous();
+        // The scripts, styles and fonts of the page, by exact name. They hold no secrets (the page gets its token and mode
+        // from the placeholders), and the browser asks for some of them without cookies. The name has a hash of the content,
+        // so an answer never changes.
+        app.MapGet("/assets/{file}", (string file, PanelAssets assets, HttpContext context) =>
+            File(context, assets.Assets, file, "public, max-age=31536000, immutable")).AllowAnonymous();
+        app.MapGet("/licenses/{file}", (string file, PanelAssets assets, HttpContext context) =>
+            File(context, assets.Licenses, file, StaticCache)).AllowAnonymous();
         return app;
     }
 
-    private const string CssType = "text/css; charset=utf-8";
-
-    private const string JsType = "text/javascript; charset=utf-8";
-
-    // no-cache with a strong ETag: the browser asks every time and gets 304 while the file is the same, so a new app
-    // version never runs a new module next to an old cached one
-    private static IResult PageFile(
-        HttpContext context, IReadOnlyDictionary<string, PanelAssets.PageFile> files, string file, string contentType)
+    private static IResult File(HttpContext context, IReadOnlyDictionary<string, byte[]> files, string file, string cache)
     {
-        if (!files.TryGetValue(file, out var page))
+        if (!files.TryGetValue(file, out var bytes))
         {
             return Results.NotFound();
         }
 
-        context.Response.Headers.CacheControl = "no-cache";
-        context.Response.Headers.ETag = page.ETag;
-        var match = context.Request.Headers.IfNoneMatch.SelectMany(v => (v ?? string.Empty).Split(','))
-            .Any(tag => tag.Trim() is var t && (t == "*" || t == page.ETag));
-        return match ? Results.StatusCode(StatusCodes.Status304NotModified) : Results.Bytes(page.Bytes, contentType);
-    }
-
-    private static IResult Font(string file, PanelAssets assets, HttpContext context)
-    {
-        if (!assets.Fonts.TryGetValue(file, out var bytes))
+        context.Response.Headers.CacheControl = cache;
+        return Results.Bytes(bytes, Path.GetExtension(file) switch
         {
-            return Results.NotFound();
-        }
-
-        context.Response.Headers.CacheControl = "public, max-age=2592000";
-        return Results.Bytes(bytes, FontContentType(file));
+            ".js" => "text/javascript; charset=utf-8",
+            ".css" => "text/css; charset=utf-8",
+            ".woff2" => "font/woff2",
+            ".txt" => "text/plain; charset=utf-8",
+            _ => "application/octet-stream",
+        });
     }
-
-    // A day of cache, as the page assets: a new app version may bring a new xterm under the same name.
-    private static IResult VendorFile(string file, PanelAssets assets, HttpContext context) =>
-        assets.Vendor.TryGetValue(file, out var bytes) ? Static(context, bytes, VendorContentType(file)) : Results.NotFound();
 
     /// <summary>The CSP of the page; <paramref name="nonce"/> is the only allowed script.</summary>
     public static string ContentSecurityPolicy(string nonce) =>
@@ -205,21 +175,6 @@ public static class PanelEndpoints
         context.Response.Headers.ContentSecurityPolicy = csp;
         return Results.Content(html, "text/html; charset=utf-8");
     }
-
-    private static string FontContentType(string file) => Path.GetExtension(file) switch
-    {
-        ".woff2" => "font/woff2",
-        ".txt" => "text/plain; charset=utf-8",
-        _ => "application/octet-stream",
-    };
-
-    private static string VendorContentType(string file) => Path.GetExtension(file) switch
-    {
-        ".js" => "text/javascript; charset=utf-8",
-        ".css" => "text/css; charset=utf-8",
-        ".txt" => "text/plain; charset=utf-8",
-        _ => "application/octet-stream",
-    };
 
     private static IResult Static(HttpContext context, byte[] bytes, string contentType)
     {

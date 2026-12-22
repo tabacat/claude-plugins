@@ -130,9 +130,11 @@
   .page { color: var(--ink); background: var(--surface); }
   .terminal { height: 100vh; overflow: hidden; }
   main {
-    display: grid; grid-template-columns: 312px minmax(0, 1fr) var(--steps-w, 384px); min-height: calc(100vh - var(--head-h)); background: var(--bg);
+    --right-w: var(--steps-w, 384px);
+    display: grid; grid-template-columns: 312px minmax(0, 1fr) var(--right-w); min-height: calc(100vh - var(--head-h)); background: var(--bg);
   }
-  .console { grid-template-columns: 312px minmax(0, 1fr) var(--con-w, 760px); }
+  /* Only the width: a rule for the whole grid would win over the ones for a narrow window below. */
+  .console { --right-w: var(--con-w, 760px); }
   .board { min-width: 0; padding: 16px 24px 40px; }
   .narrow { max-width: 1280px; }
   .offline .tab { opacity: .55; }

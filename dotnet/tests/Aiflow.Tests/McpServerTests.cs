@@ -310,27 +310,15 @@ public sealed class McpServerTests : CliCase
         }
     }
 
-    [Theory]
-    [InlineData("mcp_app.html", 0)]
-    [InlineData("ui.html", 1)]
-    public void NoLocalNameHidesTheTranslatorOfAPage(string name, int expected)
+    [Fact]
+    public void NoLocalNameHidesTheTranslatorOfThePage()
     {
-        // once the padding of the chart was called T: the call T(…) inside failed and the usage chart was not drawn at all.
-        // The script of the panel is its ES modules (Panel/web/js/): all of them together hold the one declaration of T.
-        var script = name == "ui.html"
-            ? string.Concat(Directory.GetFiles(Path.Combine(Path.GetDirectoryName(Page(name))!, "web", "js"), "*.js")
-                .Order(StringComparer.Ordinal).Select(f => File.ReadAllText(f, Encoding.UTF8) + "\n"))
-            : File.ReadAllText(Page(name), Encoding.UTF8);
-        // an import or export list (import { $, T } from "./core.js") binds the same T: it hides nothing
-        script = System.Text.RegularExpressions.Regex.Replace(script, @"^\s*(?:import|export)\s*\{[^}]*\}[^;\n]*;", "",
-            System.Text.RegularExpressions.RegexOptions.Multiline);
-        var hidden = System.Text.RegularExpressions.Regex.Matches(script, @"[^\w.]T\s*=(?!=)[^>]|[(,]\s*T\s*[,)](?!\s*=>)");
-        Assert.Equal(expected, hidden.Count);
+        // once the padding of the chart was called T: the call T(…) inside failed and the usage chart was not drawn at all
+        var hidden = System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(Page("mcp_app.html"), Encoding.UTF8), @"[^\w.]T\s*=(?!=)[^>]|[(,]\s*T\s*[,)](?!\s*=>)");
+        Assert.Empty(hidden);
     }
 
-    // the pages live next to the code that serves them: the widget in Aiflow.Service, the panel in Aiflow.Web
-    private static string Page(string name) => Path.Combine(RepoPaths.Root, "dotnet", "src",
-        name == "ui.html" ? Path.Combine("Aiflow.Web", "Panel") : Path.Combine("Aiflow.Service", "Mcp"), name);
+    private static string Page(string name) => Path.Combine(RepoPaths.Root, "dotnet", "src", "Aiflow.Service", "Mcp", name);
 
     [Fact]
     public void StdioLoopAnswersLineByLine()

@@ -19,66 +19,24 @@ public sealed partial class LocalModeTests() : LocalCase("ru")
     [GeneratedRegex("nonce-([^']+)'")]
     private static partial Regex CspNonce();
 
-    [GeneratedRegex("\\son\\w+\\s*=\\s*[\"']")]
-    private static partial Regex HandlerAttribute();
-
-    [GeneratedRegex("(?:src|href)\\s*=\\s*[\"']https?:|url\\(\\s*[\"']?https?:|@import")]
-    private static partial Regex ForeignAddress();
-
     [Fact]
-    public async Task Served_page_has_nothing_the_strict_csp_blocks()
+    public async Task Files_of_the_page_are_served_without_the_token()
     {
         await using var host = await LocalHost.StartAsync(new FakeSource(), new FakeTarget());
 
-        // the page and every style and module it loads, as the server serves them
-        var served = new Dictionary<string, string> { ["/"] = (await host.GetAsync("/")).Body };
-        foreach (var name in PanelFiles.Names())
-        {
-            var reply = await host.GetAsync("/" + name);
-            Assert.Equal(HttpStatusCode.OK, reply.Status);
-            served["/" + name] = reply.Body;
-        }
-
-        foreach (var (path, text) in served)
-        {
-            // a handler attribute (in the markup and in the strings for innerHTML); the property el.onclick = fn is allowed
-            Assert.True(HandlerAttribute().Matches(text).Count == 0, path);
-            foreach (var bad in new[] { "javascript:", "eval(", "new Function", "setTimeout(\"", "setTimeout('", "setInterval(\"" })
-            {
-                Assert.False(text.Contains(bad, StringComparison.Ordinal), $"{path}: {bad}");
-            }
-
-            // no scripts, fonts or pictures from other addresses
-            Assert.True(ForeignAddress().Matches(text).Count == 0, path);
-        }
-    }
-
-    [Fact]
-    public async Task Served_page_has_the_ci_chip_of_the_base_branch()
-    {
-        await using var host = await LocalHost.StartAsync(new FakeSource(), new FakeTarget());
-
-        var page = (await host.GetAsync("/")).Body;
-        var ci = (await host.GetAsync("/js/ci.js")).Body;
-
-        Assert.Contains("const BASE_SUFFIX = \"#base\"", ci, StringComparison.Ordinal);
-        Assert.Contains("ciChipHTML(b.state, p.key + BASE_SUFFIX,", ci, StringComparison.Ordinal);
-        Assert.Contains("function ciRing", ci, StringComparison.Ordinal);
-        Assert.Contains("function basePopHTML", ci, StringComparison.Ordinal);
-        Assert.Contains("data-en=\"CI/CD — the chip of a task and of the main branch", page, StringComparison.Ordinal);
+        await PanelFiles.AssertServedAsync(host.Client);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.BrowseAsync("/assets/missing.js")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.BrowseAsync("/licenses/missing.txt")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.GetAsync("/assets/..%2Findex.html")).Status);
     }
 
     [Theory]
-    [InlineData("/")]
-    [InlineData("/terminal/")]
-    public async Task Styles_and_modules_are_served_without_the_token_with_no_cache_and_an_etag(string prefix)
+    [MemberData(nameof(PanelFiles.OldPaths), MemberType = typeof(PanelFiles))]
+    public async Task Paths_of_the_old_page_are_gone(string path)
     {
         await using var host = await LocalHost.StartAsync(new FakeSource(), new FakeTarget());
 
-        await PanelFiles.AssertServedAsync(host.Client, prefix);
-        Assert.Equal(HttpStatusCode.NotFound, (await host.BrowseAsync(prefix + "js/nope.js")).Status);
-        Assert.Equal(HttpStatusCode.NotFound, (await host.BrowseAsync(prefix + "css/nope.css")).Status);
-        Assert.Equal(HttpStatusCode.NotFound, (await host.GetAsync(prefix + "js/..%2Fui.html")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.GetAsync(path)).Status);
     }
 
     [Fact]
@@ -328,10 +286,10 @@ public sealed partial class LocalModeTests() : LocalCase("ru")
         Assert.Contains("no-store", reply.Response.Headers.CacheControl!.ToString(), StringComparison.Ordinal);
         Assert.Equal("nosniff", reply.Response.Headers.GetValues("X-Content-Type-Options").Single());
         Assert.DoesNotContain("__AIFLOW_", reply.Body, StringComparison.Ordinal);
-        Assert.Contains("<meta name=\"aiflow-mode\" content=\"local\">", reply.Body, StringComparison.Ordinal);
+        Assert.Contains("<meta name=\"aiflow-mode\" content=\"local\" />", reply.Body, StringComparison.Ordinal);
         Assert.Contains($"name=\"aiflow-token\" content=\"{LocalHost.Token}\"", reply.Body, StringComparison.Ordinal);
         Assert.Contains("<html lang=\"ru\">", reply.Body, StringComparison.Ordinal);
-        Assert.Contains("<meta name=\"aiflow-terminal\" content=\"\">", reply.Body, StringComparison.Ordinal);
+        Assert.Contains("<meta name=\"aiflow-terminal\" content=\"\" />", reply.Body, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -346,7 +304,7 @@ public sealed partial class LocalModeTests() : LocalCase("ru")
         Assert.Contains("no-store", reply.Response.Headers.CacheControl!.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("__AIFLOW_", reply.Body, StringComparison.Ordinal);
         Assert.Contains($"name=\"aiflow-token\" content=\"{LocalHost.Token}\"", reply.Body, StringComparison.Ordinal);
-        Assert.Contains("<meta name=\"aiflow-terminal\" content=\"abc\">", reply.Body, StringComparison.Ordinal);
+        Assert.Contains("<meta name=\"aiflow-terminal\" content=\"abc\" />", reply.Body, StringComparison.Ordinal);
         Assert.StartsWith("default-src 'self'; script-src 'nonce-",
             reply.Response.Headers.GetValues("Content-Security-Policy").Single(), StringComparison.Ordinal);
     }
@@ -365,17 +323,22 @@ public sealed partial class LocalModeTests() : LocalCase("ru")
         Assert.Equal(id, WebUtility.HtmlDecode(content));
     }
 
-    [GeneratedRegex("<meta name=\"aiflow-terminal\" content=\"([^\"]*)\">")]
+    [GeneratedRegex("<meta name=\"aiflow-terminal\" content=\"([^\"]*)\" />")]
     private static partial Regex TerminalMeta();
 
     [Fact]
-    public async Task Terminal_window_resolves_the_relative_assets_and_checks_the_host()
+    public async Task Terminal_window_links_its_files_from_the_root_and_checks_the_host()
     {
         await using var host = await LocalHost.StartAsync(new FakeSource(), new FakeTarget());
 
-        // the page links vendor/ and fonts/ relative to /terminal/
-        Assert.Equal(HttpStatusCode.OK, (await host.BrowseAsync("/terminal/vendor/xterm.js")).Status);
-        Assert.Equal(HttpStatusCode.NotFound, (await host.BrowseAsync("/terminal/fonts/missing.woff2")).Status);
+        var page = (await host.GetAsync("/terminal/abc")).Body;
+        var links = Regex.Matches(page, "(?:src|href)=\"([^\"]*)\"").Select(match => match.Groups[1].Value).ToList();
+        Assert.NotEmpty(links);
+        foreach (var link in links)
+        {
+            Assert.StartsWith("/", link, StringComparison.Ordinal);
+            Assert.Equal(HttpStatusCode.OK, (await host.BrowseAsync(link)).Status);
+        }
 
         var foreign = await host.GetAsync("/terminal/abc", host: "evil.example");
         Assert.Equal(HttpStatusCode.Forbidden, foreign.Status);
@@ -415,7 +378,7 @@ public sealed partial class LocalModeTests() : LocalCase("ru")
     }
 
     [Fact]
-    public async Task Pwa_files_and_fonts_are_served_without_the_token()
+    public async Task Pwa_files_are_served_without_the_token()
     {
         await using var host = await LocalHost.StartAsync(new FakeSource(), new FakeTarget());
 
@@ -425,7 +388,6 @@ public sealed partial class LocalModeTests() : LocalCase("ru")
             await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "plugin", "web", "manifest.ru.webmanifest")),
             manifest.Body);
         Assert.Equal(HttpStatusCode.OK, (await host.BrowseAsync("/icon-192.png")).Status);
-        Assert.Equal(HttpStatusCode.NotFound, (await host.BrowseAsync("/fonts/missing.woff2")).Status);
     }
 
     [Fact]

@@ -41,6 +41,7 @@ function tabState(tab: Tab, task: Task | undefined, item: SessionStep | null): O
   if (tab.state === "none") return { word: T("сессии ещё нет", "no session yet"), tone: "" };
   if (tab.kind === "chat" && tab.chat) return chatState(tab.chat);
   if (tab.conn === "connecting") return { word: T("подключение…", "connecting…"), tone: "" };
+  if (tab.conn === "stale") return { word: T("панель обновилась", "panel updated"), tone: "fail" };
   if (tab.conn === "error") return { word: T("нет связи", "disconnected"), tone: "fail" };
   if (tab.state === "exited") return { word: T("завершена", "ended"), tone: tab.exitCode ? "fail" : "" };
   // Only the session itself says that it waits: the task can wait for the user for other reasons.
@@ -78,6 +79,8 @@ export interface Note {
   text: string;
   /** The task waits for other ones. */
   blocked?: boolean;
+  /** Only a reload of the page helps. */
+  reload?: boolean;
 }
 
 /** What a console says while it has nothing to show, or when the user has to do something. */
@@ -85,6 +88,9 @@ export function tabNote(tab: Tab): Note | null {
   if (tab.kind === "trust" && tab.state === "running")
     return { text: T("Claude Code ещё не доверяет папке aiflow: ответьте на запрос в консоли ниже — координатор откроется сам",
       "Claude Code does not trust the aiflow folder yet: answer the prompt in the console below — the coordinator opens by itself") };
+  if (tab.conn === "stale")
+    return { text: T("Панель обновилась, пока эта страница была открыта. Перезагрузите её, чтобы открыть консоль.",
+      "The panel was updated while this page was open. Reload it to open the console."), reload: true };
   if (tab.state === "none") {
     const names = blockers(tab.taskData);
     if (names.length) return { text: T("Не начнётся, пока не готова: ", "Does not start until this is ready: ") + names.join(", "), blocked: true };

@@ -166,3 +166,4 @@ in `~/.aiflow/config.json`.
 - [Workflow](docs/aiflow-workflow.md): stages, roles and queue rules.
 - [Changelog](plugins/aiflow/CHANGELOG.md): what changed and what to do on an update.
 - [The app](dotnet/README.md): how it is built, released and installed.
+- [The panel page](panel/README.md): how to develop it and how to open its Storybook.

@@ -45,6 +45,7 @@ describe("the queue of a project", () => {
     expect(red.chip.text).toContain("main is red");
     expect(red.chip.link?.url).toMatch(/^https:\/\/github\.com\/acme\/webshop\/actions/);
     expect(red.red).not.toBeNull();
+    expect(red.alerts.map((alert) => alert.text).join()).toContain("main is red: tasks are planned and written as usual, review and merge — after a green build.");
     expect(view({ review_hold: hold }).chip.link).toBeUndefined();
     expect(repoUrl(makeProject({ repo_url: "javascript:alert(1)" }))).toBe("");
   });

@@ -354,6 +354,20 @@ describe("the windows of a task", () => {
     expect(sent).toEqual([{ action: "forget", project: "shop" }]);
   });
 
+  test("the question about a project names the sessions that work now", async () => {
+    const session = { id: "s1", role: "worker", state: "working", waiting: false };
+    await open([webshop([makeTask("a", { sessions: [session] } as unknown as Partial<Task>)])]);
+    await click(button("Remove"));
+    expect(dialog().getByText(/1 session is working now — it finishes its turn and stops/)).toBeTruthy();
+  });
+
+  test("the session of the reviewer opens from the menu", async () => {
+    const { sent } = await open([webshop([makeTask("a", { reviewer_session: "r1" })])]);
+    await choose("a", "Reviewer");
+    await settle();
+    expect(sent).toEqual([{ action: "open_reviewer", project: "shop", id: "a" }]);
+  });
+
   test("the output of a script is read again until the script ends", async () => {
     const running = (status: string) => ({ step_scripts: [{ hook: "after_merge", scripts: [{ cmd: "deploy", status }] }] }) as unknown as Partial<Task>;
     const asked = vi.fn(() => ({ text: "line", truncated: false }));
@@ -457,6 +471,18 @@ describe("a new project", () => {
     await vi.advanceTimersByTimeAsync(400);
     expect(dialog().getByText(/no git repository/)).toBeTruthy();
     expect((dialog().getByRole("button", { name: "Add project" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test.each([
+    [{ registered: true }, /already in the service/, true],
+    [{ origin: false }, /no origin — PRs and CI will not be visible/, false],
+  ])("the check of the folder says: %o", async (fields, text, disabled) => {
+    await open([webshop([])], { reply: () => ({ ...found("C:/x", "x"), ...fields }) });
+    await click(button("Add project"));
+    await type("C:/x");
+    await vi.advanceTimersByTimeAsync(400);
+    expect(dialog().getByText(text)).toBeTruthy();
+    expect((dialog().getByRole("button", { name: "Add project" }) as HTMLButtonElement).disabled).toBe(disabled);
   });
 
   test("it is selected when the state has it", async () => {

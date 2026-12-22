@@ -18,14 +18,9 @@
     <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" />
   </ItemGroup>
   <ItemGroup>
-    <!-- The panel page and its static files (Panel/web/). -->
-    <EmbeddedResource Include="Panel\ui.html" LogicalName="panel/ui.html" />
+    <!-- The icons and the manifests of the installed panel app. -->
     <EmbeddedResource Include="Panel\web\*" WithCulture="false" LogicalName="panel/web/%(Filename)%(Extension)" />
-    <EmbeddedResource Include="Panel\web\fonts\*" WithCulture="false" LogicalName="panel/web/fonts/%(Filename)%(Extension)" />
-    <!-- The styles and the ES modules of the page (ui.html is only the markup shell that links them). -->
-    <EmbeddedResource Include="Panel\web\css\*" WithCulture="false" LogicalName="panel/web/css/%(Filename)%(Extension)" />
-    <EmbeddedResource Include="Panel\web\js\*" WithCulture="false" LogicalName="panel/web/js/%(Filename)%(Extension)" />
-    <!-- xterm.js and its fit and WebGL addons (MIT, licences next to them) for the terminals of the local panel: no CDN. -->
-    <EmbeddedResource Include="Panel\web\vendor\*" WithCulture="false" LogicalName="panel/web/vendor/%(Filename)%(Extension)" />
   </ItemGroup>
+  <!-- The page itself: the build of panel/ in the root of the repository. -->
+  <Import Project="Panel.targets" />
 </Project>
