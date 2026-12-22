@@ -1,4 +1,4 @@
-import { type Adapter, type Ask, num, type Server, type Sink, toolTitle } from "./adapter";
+import { type Adapter, type Ask, CompactionStopped, num, type Server, type Sink, toolTitle } from "./adapter";
 import type { Diff, Event, Question } from "./events";
 import { perQuestion } from "./opencode2";
 import type { Launch } from "./record";
@@ -29,6 +29,16 @@ interface Pending {
   params: Obj;
 }
 
+/** A compaction that the holder asked for: a turn of codex whose events are not a turn of the session. */
+interface Compacting {
+  turnId: string | null;
+  stopped: boolean;
+  /** The size of the context in the last usage update of the compaction. */
+  after: number;
+  /** Ends the wait, with the error if it failed. */
+  done: (error?: string) => void;
+}
+
 interface Tokens {
   input: number;
   cached: number;
@@ -46,6 +56,12 @@ function tokens(v: unknown): Tokens {
     output: num(t.outputTokens),
     reasoning: num(t.reasoningOutputTokens),
   };
+}
+
+/** The size of the context in the `last` usage; after a compaction codex reports only its estimate of the total. */
+function contextOf(last: unknown): number {
+  const t = tokens(last);
+  return t.input + t.cacheWrite || num(obj(last).totalTokens);
 }
 
 function minus(a: Tokens, b: Tokens): Tokens {
@@ -74,6 +90,7 @@ export class Codex implements Adapter {
   private lastTotal: Tokens | null = null;
   private usageTurn: string | null = null;
   private baseline: Tokens | null = null;
+  private compacting: Compacting | null = null;
 
   constructor(
     readonly launch: Launch,
@@ -151,8 +168,35 @@ export class Codex implements Adapter {
     return "sent";
   }
 
+  /** Compacts the thread; codex runs it as a turn of its own and answers the request before that turn starts. */
+  async compact(): Promise<{ after?: number }> {
+    let done: Compacting["done"] = () => {};
+    const ended = new Promise<string | undefined>((resolve) => {
+      done = resolve;
+    });
+    const state: Compacting = { turnId: null, stopped: false, after: 0, done };
+    this.compacting = state;
+    try {
+      await this.rpc.request("thread/compact/start", { threadId: this.thread });
+      const error = await ended;
+      if (error !== undefined) {
+        throw new Error(error);
+      }
+      return state.after ? { after: state.after } : {};
+    } finally {
+      this.compacting = null;
+    }
+  }
+
   async interrupt(): Promise<void> {
     this.cancelPending();
+    if (this.compacting) {
+      this.compacting.stopped = true;
+      if (this.compacting.turnId) {
+        await this.rpc.request("turn/interrupt", { threadId: this.thread, turnId: this.compacting.turnId });
+      }
+      return; // a compaction whose turn has not started yet is interrupted at its start
+    }
     if (this.turnId) {
       await this.rpc.request("turn/interrupt", { threadId: this.thread, turnId: this.turnId });
     }
@@ -231,6 +275,9 @@ export class Codex implements Adapter {
     if (!sink || !this.mine(params)) {
       return;
     }
+    if (this.compacting && this.compactionEvent(this.compacting, method, params)) {
+      return;
+    }
     switch (method) {
       case "turn/started":
         this.turnId = str(obj(params.turn).id) || this.turnId;
@@ -277,6 +324,45 @@ export class Codex implements Adapter {
     }
   }
 
+  /** The events of a compaction are not a turn of the session; true when the event was one of them. */
+  private compactionEvent(state: Compacting, method: string, params: Obj): boolean {
+    switch (method) {
+      case "turn/started":
+        state.turnId = str(obj(params.turn).id) || null;
+        if (state.stopped && state.turnId) {
+          this.rpc
+            .request("turn/interrupt", { threadId: this.thread, turnId: state.turnId })
+            .catch((e) => process.stderr.write(`interrupt: ${String(e)}\n`));
+        }
+        return true;
+      case "turn/completed": {
+        const turn = obj(params.turn);
+        const id = str(turn.id);
+        if (id && id !== state.turnId) {
+          return true; // the end of a turn before the compaction
+        }
+        const status = str(turn.status);
+        if (status === "failed") {
+          state.done(str(obj(turn.error).message) || "codex reported a failed compaction");
+        } else {
+          state.done(status === "interrupted" ? CompactionStopped : undefined);
+        }
+        return true;
+      }
+      case "thread/tokenUsage/updated": {
+        const usage = obj(params.tokenUsage);
+        this.lastTotal = tokens(usage.total); // the next turn does not count the tokens of the compaction
+        state.after = contextOf(usage.last);
+        return true;
+      }
+      case "item/started":
+      case "item/completed":
+        return str(obj(params.item).type) === "contextCompaction"; // the holder logs the result
+      default:
+        return false;
+    }
+  }
+
   /**
    * The usage of the turn so far: the thread total minus the total before the turn. codex's output holds the reasoning
    * and its input the cached tokens; the event keeps reasoning apart (the reader adds it to output) and input with
@@ -295,6 +381,7 @@ export class Codex implements Adapter {
     }
     this.lastTotal = total;
     const d = minus(total, this.baseline ?? total);
+    const window = num(usage.modelContextWindow);
     this.sink?.part({
       kind: "usage",
       id: `${id}:usage`,
@@ -304,7 +391,8 @@ export class Codex implements Adapter {
       cache_read: d.cached,
       cache_write: d.cacheWrite,
       cost: 0,
-      context: last.input + last.cacheWrite,
+      context: contextOf(usage.last),
+      ...(window > 0 ? { window } : {}),
     });
   }
 

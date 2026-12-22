@@ -576,14 +576,17 @@ public static class DemoFixture
     /// <summary>The session in the holder of the console scenario: the worker of <see cref="ChatTask"/>, shown as a chat.</summary>
     public const string ChatSid = "opencode-5e1a2b3c";
 
+    /// <summary>The compaction threshold of <see cref="ChatSid"/> until another one is chosen.</summary>
+    public const long ChatWindow = 200_000;
+
     /// <summary>The task whose worker runs in the holder.</summary>
     public const string ChatTask = "search-suggest";
 
     /// <summary>
     /// The status of <see cref="ChatSid"/> as <c>/api/session/{sid}/history</c> and the <c>session</c> event give it: the
-    /// session waits for the answer to its question.
+    /// session waits for the answer to its question. <paramref name="window"/>: its compaction threshold, chosen in the page.
     /// </summary>
-    public static JsonObject ChatStatus(DateTimeOffset now) => new()
+    public static JsonObject ChatStatus(DateTimeOffset now, long window = ChatWindow) => new()
     {
         ["status"] = "waiting",
         ["waiting_for"] = new JsonObject { ["id"] = "que_1", ["text"] = Lang.L("Как сортировать подсказки?", "How to sort the suggestions?") },
@@ -594,12 +597,17 @@ public static class DemoFixture
         ["turn_at"] = Ago(now, 3),
         ["ended_at"] = null,
         ["error"] = null,
+        ["window"] = window,
+        ["window_default"] = ChatWindow,
+        ["window_setting"] = string.Empty,
+        ["compact"] = true,
+        ["compacting"] = false,
         ["live"] = true,
     };
 
     /// <summary>
     /// The events of <see cref="ChatSid"/> in the unified format (<c>aiflow-events/1</c>): the task, reading, tests, an
-    /// edit with its diff, a system note and a question of two parts that waits for the answer.
+    /// edit with its diff, a system note, a question of two parts that waits for the answer and what fills the context.
     /// </summary>
     public static JsonArray ChatEvents(DateTimeOffset now)
     {
@@ -629,7 +637,9 @@ public static class DemoFixture
             ["cache_write"] = 0,
             ["cost"] = cost,
             ["context"] = input,
+            ["window"] = 1_000_000,
         });
+        static JsonObject Part(string key, long tokens) => new() { ["key"] = key, ["tokens"] = tokens };
 
         const string patch = "@@ -12,8 +12,22 @@ def suggest(prefix, limit=8):\n-    rows = index.scan(prefix)\n-    return rows[:limit]\n"
             + "+    prefix = prefix.strip().lower()\n+    if len(prefix) < 2:\n+        return []\n+    rows = index.prefix(prefix, limit * 4)\n"
@@ -663,7 +673,7 @@ public static class DemoFixture
                 ["name"] = "bash", ["title"] = Lang.L("Тесты поиска", "Search tests"), ["input"] = new JsonObject { ["command"] = "pytest tests/search -q" },
                 ["status"] = "done", ["output"] = "............\n12 passed in 1.84s",
             }),
-            Usage("step_1", 7, 18_400, 920, 0.012),
+            Usage("step_1", 7, 74_300, 920, 0.012),
             E("system", null, 6, new JsonObject
             {
                 ["code"] = "restarted", ["text"] = Lang.L("Держатель перезапущен — сессия продолжается", "The holder restarted — the session goes on"),
@@ -692,7 +702,31 @@ public static class DemoFixture
                         ["multiple"] = true, ["custom"] = false,
                     }),
             }),
-            Usage("step_2", 3, 24_100, 310, 0.006),
+            Usage("step_2", 3, 82_400, 310, 0.006),
+            E("context", "context", 3, new JsonObject
+            {
+                ["used"] = 82_400,
+                ["window"] = 1_000_000,
+                ["categories"] = new JsonArray(
+                    Part("messages", 41_800), Part("mcp_tools", 14_600), Part("system_tools", 13_200), Part("system_prompt", 6_400),
+                    Part("skills", 3_400), Part("memory_files", 2_500), Part("custom_agents", 500), Part("autocompact_buffer", 13_000)),
+                ["groups"] = new JsonObject
+                {
+                    ["mcp_tools"] = new JsonArray(
+                        new JsonObject { ["server"] = "aiflow", ["tools"] = 12, ["tokens"] = 6_100 },
+                        new JsonObject { ["server"] = "playwright", ["tools"] = 21, ["tokens"] = 8_500 }),
+                    ["memory_files"] = new JsonArray(
+                        new JsonObject { ["path"] = "AGENTS.md", ["tokens"] = 1_700 },
+                        new JsonObject { ["path"] = "search/AGENTS.md", ["tokens"] = 800 }),
+                    ["agents"] = new JsonArray(
+                        new JsonObject { ["name"] = "aiflow:explorer", ["tokens"] = 300 },
+                        new JsonObject { ["name"] = "aiflow:researcher", ["tokens"] = 200 }),
+                    ["skills"] = new JsonArray(
+                        new JsonObject { ["name"] = "code-review", ["tokens"] = 1_900 },
+                        new JsonObject { ["name"] = "simplify", ["tokens"] = 1_500 }),
+                    ["mcp_deferred"] = new JsonArray(new JsonObject { ["server"] = "browser", ["tools"] = 34 }),
+                },
+            }),
         ];
     }
 

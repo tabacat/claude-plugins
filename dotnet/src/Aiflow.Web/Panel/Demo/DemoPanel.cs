@@ -39,6 +39,9 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
     // the terminals of the console scenario that an open action answered, by id
     private readonly ConcurrentDictionary<string, JsonObject> opened = new(StringComparer.Ordinal);
 
+    // the compaction threshold chosen for the session in the holder: in memory, for every browser of this run
+    private long chatWindow = DemoFixture.ChatWindow;
+
     // the /api/state requests of the scenario offlinestale since it was chosen
     private int staleCalls;
 
@@ -212,6 +215,10 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
                     ["ui_port"] = body.TryGetProperty("value", out var port) && port.ValueKind == JsonValueKind.Number && port.TryGetInt32(out var p) ? p : 8765,
                     ["url"] = string.Empty,
                 });
+            case "session_window" when console && body.TryGetProperty("value", out var chosen) && Str(chosen, "sid") == DemoFixture.ChatSid
+                && chosen.TryGetProperty("tokens", out var size) && size.ValueKind == JsonValueKind.Number && size.TryGetInt64(out var tokens):
+                Interlocked.Exchange(ref chatWindow, tokens);
+                return Json(new JsonObject { ["ok"] = true, ["sid"] = DemoFixture.ChatSid, ["window"] = tokens });
             case "check_update":
                 return Json(DemoFixture.CheckUpdate());
             case "get_tools" or "check_tool" or "set_tool" or "add_tool" or "remove_tool" or "refresh_tool_models" or "finish_tools_setup":
@@ -336,9 +343,10 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
 
         var now = time.GetUtcNow();
         var events = DemoFixture.ChatEvents(now);
+        var status = DemoFixture.ChatStatus(now, Interlocked.Read(ref chatWindow));
         if (parts[1] == "history")
         {
-            await Json(new JsonObject { ["sid"] = DemoFixture.ChatSid, ["status"] = DemoFixture.ChatStatus(now), ["events"] = events }).ExecuteAsync(context);
+            await Json(new JsonObject { ["sid"] = DemoFixture.ChatSid, ["status"] = status, ["events"] = events }).ExecuteAsync(context);
             return;
         }
 
@@ -354,7 +362,7 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
                 text.Append($"id: {Py.Int(e["seq"])}\nevent: event\ndata: {e.ToJsonString()}\n\n");
             }
 
-            text.Append($"event: session\ndata: {DemoFixture.ChatStatus(now).ToJsonString()}\n\n");
+            text.Append($"event: session\ndata: {status.ToJsonString()}\n\n");
             await response.WriteAsync(text.ToString(), Encoding.UTF8, ct);
             await response.Body.FlushAsync(ct);
             while (!ct.IsCancellationRequested)

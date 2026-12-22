@@ -9,12 +9,15 @@ namespace Aiflow.Service.Actions;
 
 /// <summary>
 /// The actions on a session in a holder: <c>session_send</c>, <c>session_answer</c>, <c>session_interrupt</c>,
-/// <c>session_continue</c>. The body is <c>{action, project, value:{sid, ...}}</c>; the session is found by its sid among
-/// the hosted sessions, so a session of the home folder (<c>~home</c>) works as well.
+/// <c>session_continue</c>, <c>session_window</c> (the compaction threshold of this session). The body is
+/// <c>{action, project, value:{sid, ...}}</c>; the session is found by its sid among the hosted sessions, so a session of
+/// the home folder (<c>~home</c>) works as well.
 /// </summary>
 public sealed partial class PanelActions
 {
     private const int MaxMessage = 100_000;
+    private const long MinWindow = 100_000;
+    private const long MaxWindow = 1_000_000;
 
     private void AddSessionHandlers(Dictionary<string, ActionHandler> handlers)
     {
@@ -80,6 +83,17 @@ public sealed partial class PanelActions
         {
             var (done, error) = cli.Continue(sid);
             return done is null ? Error(409, error) : Ok(new JsonObject { ["sid"] = sid });
+        });
+        handlers["session_window"] = (s, b, _) => SessionAction(s, b, (cli, sid, v) =>
+        {
+            if (Py.Int(v["tokens"]) is not (>= MinWindow and <= MaxWindow and var tokens))
+            {
+                return Error(400, L("порог сжатия: от 100 000 до 1 000 000 токенов",
+                    "the compaction threshold: from 100,000 to 1,000,000 tokens"));
+            }
+
+            var (ok, error) = cli.Window(sid, tokens);
+            return ok ? Ok(new JsonObject { ["sid"] = sid, ["window"] = tokens }) : Error(409, error ?? string.Empty);
         });
     }
 

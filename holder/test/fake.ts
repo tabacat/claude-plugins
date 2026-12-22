@@ -11,6 +11,7 @@ export interface Seen {
   body: unknown;
 }
 
+/** An answer of a route; a `Response` goes out as it is (an error status), undefined is an empty 204. */
 type Handler = (body: unknown, url: URL) => unknown;
 
 /**
@@ -114,7 +115,10 @@ export class FakeServer {
     if (!handler) {
       return new Response(null, { status: 204 });
     }
-    const out = handler(body, url);
+    const out = await handler(body, url);
+    if (out instanceof Response) {
+      return out;
+    }
     return out === undefined ? new Response(null, { status: 204 }) : Response.json(out);
   }
 }

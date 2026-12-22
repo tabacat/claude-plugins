@@ -60,6 +60,7 @@ public sealed class OtherCliSessionsTests : IDisposable
         Assert.Equal(["/fake/bin/opencode", "serve", "--port", "0"], Serve(first)); // opencode 1
         var launch = (JsonObject)first["launch"]!;
         Assert.Equal(("opencode/glm-5", "plan", 1L, 30L), (Py.AsString(launch["model"]), Py.AsString(launch["agent"]), Py.Int(launch["major"]), Py.Int(launch["idle_minutes"])));
+        Assert.StartsWith("1.", Py.AsString(launch["version"])); // the holder remembers what this version cannot do
         Assert.Equal("do it", Py.AsString(first["prompt"]));
 
         // the config of the session: the rules, the MCP server, the folders
@@ -140,6 +141,23 @@ public sealed class OtherCliSessionsTests : IDisposable
         Assert.Equal((sid, string.Empty), holder.Continue(sid!));
         Assert.Null(oc.Turns[^1]["prompt"]);
         Assert.Equal(HostedSessions.Idle, Py.AsString(HostedSessions.Read(sid!)!["status"]));
+    }
+
+    [Fact]
+    public void An_opencode_session_compacts_at_its_own_threshold_in_every_role()
+    {
+        var oc = new FakeAgentCli(CliCatalog.Opencode, _root);
+        var spec = new LaunchSpec { Name = "x", Prompt = "go", Window = 400_000, WindowDefault = 400_000, WindowSetting = "planner_context" };
+        var (sid, _) = oc.Cli.Launch(spec);
+
+        var record = HostedSessions.Read(sid!)!;
+        Assert.Equal((200_000L, 200_000L, string.Empty), (Py.Int(record["window"]), Py.Int(record["window_default"]), Py.Str(record["window_setting"])));
+
+        // a threshold chosen while the holder is down survives the next message
+        HostedSessions.Update(sid!, r => r["compact"] = true);
+        Assert.Equal((true, (string?)null), ((HolderCli)oc.Cli).Window(sid!, 150_000));
+        oc.Cli.Resume(sid!, "next", spec);
+        Assert.Equal(150_000L, Py.Int(HostedSessions.Read(sid!)!["window"]));
     }
 
     [Fact]

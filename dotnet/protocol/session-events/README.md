@@ -4,7 +4,7 @@ The event log of a session that a holder runs (`runner: "holder"` in `<home>/ses
 line per event in `<sid>.jsonl`. The record names the format as `format: "aiflow-events/1"`.
 
 - `event.schema.json`: the JSON Schema of one line.
-- `examples/turn.jsonl`: one turn with a tool call, a permission question and its answer.
+- `examples/turn.jsonl`: one turn with a tool call, a permission question and its answer, then a breakdown of the context.
 
 Rules for a reader:
 
@@ -14,7 +14,35 @@ Rules for a reader:
 - A line with an `id` replaces an earlier line with the same `id`: a text that grows, a tool that ends. The history
   (`GET /api/session/<sid>/history`) keeps the last line of each id.
 - The tokens of a turn are the sum of its `usage` lines (the last line of each id); a turn counts after its `turn_end`.
+- `usage.context` is how full the context is after the step. `usage.window` is the context window of the model, only when
+  the agent reports it; a reader takes the window of the last `usage` that has one.
+- `context` (always with the id `context`) is a snapshot of what fills the context, written after a turn by an adapter
+  whose agent tells it. It is not a usage line: it changes neither tokens nor cost. Its categories are only those that the
+  agent reports; `autocompact_buffer` and `free_space` are the reserve of the agent's own compaction and the free part, not
+  content. Keys: `system_prompt`, `system_tools`, `mcp_tools`, `mcp_instructions`, `memory_files`, `skills`,
+  `custom_agents`, `messages`, `autocompact_buffer`, `free_space`, and `opencode:<bucket id>`; a reader shows an unknown
+  key by its name.
+- `system` with the code `compacted` or `compact_failed` is the result of a compaction between turns; no `turn_start` and
+  `turn_end` belong to it.
 - A field that the reader does not know is ignored. A change that a reader of version 1 cannot ignore is version 2.
+
+## The compaction threshold
+
+The record of the session holds the threshold in tokens:
+
+- `window`: the threshold of this session; 0 or absent: `window_default` applies.
+- `window_source`: `project` (the launcher wrote `window`) or `session` (the user chose it for this session). A launch or a
+  resume does not overwrite a `session` value.
+- `window_default`: the threshold of the role from the project settings; `window_setting`: the name of that setting
+  (`planner_context`, `worker_context` or empty).
+- `compact`: whether the holder can ask the agent to compact. The holder writes it at its start, and writes false when the
+  agent answers that it has no such route.
+- `compact_missing`: the agent and its version that gave that answer. `compact` stays false for the next holders until
+  `launch.version` (without it `launch.major`) is another one.
+- `compacting`: true while a compaction runs; the status is `running` then.
+
+After a `turn_end` with the reason `stop`, when the last `usage.context` of the turn reached the threshold, the holder asks
+the agent to compact once. A message that comes meanwhile waits and starts the next turn.
 
 ## The launch
 
@@ -69,3 +97,5 @@ A named pipe (Windows) or a Unix socket `aiflow-holder-<sid>`, for the current u
 4. `{"cmd": "interrupt"}`: stops the turn; the session waits for the next message.
 5. `{"cmd": "status"}`: the state of the holder.
 6. `{"cmd": "close"}`: stops the agent's server (agy: its process) and the holder.
+7. `{"cmd": "window", "tokens": 200000}`: sets the compaction threshold of this session; it applies from the next turn end.
+   An error when the adapter cannot compact, and from a holder that does not know the command yet.

@@ -1,4 +1,4 @@
-import type { Event, Question } from "./events";
+import type { ContextEvent, Event, Question } from "./events";
 import type { Launch } from "./record";
 import type { JsonRpc } from "./stdio";
 
@@ -58,6 +58,14 @@ export interface Adapter {
   interrupt(): Promise<void>;
   /** Answers an ask: once|always|reject for a permission, labels or a custom text for a question. */
   reply(ask: Ask, reply: string | string[], text?: string): Promise<void>;
+  /**
+   * Compacts the context of the idle session; resolves when the agent is done, with the context size after it when
+   * the agent reports one, and rejects when it failed or was interrupted. Meanwhile the adapter reports no turn.
+   * Absent: the agent cannot be asked to compact.
+   */
+  compact?(): Promise<{ after?: number }>;
+  /** What fills the context now; null when this server does not tell. */
+  contextUsage?(): Promise<ContextEvent | null>;
   /** Stops watching; an adapter that owns the agent's process ends it. */
   close(): Promise<void>;
   /** An adapter that starts the agent itself gives the holder this handle of it (no `startServer`). */
@@ -204,6 +212,11 @@ export function keepStreaming(
   void loop();
 }
 
+export const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** The error of a compaction that the user stopped. */
+export const CompactionStopped = "сжатие прервано";
+
 /** A short title of a tool call from its input: the command, the file, the pattern. */
 export function toolTitle(name: string, input: unknown): string {
   const i = (input ?? {}) as Record<string, unknown>;
@@ -224,9 +237,9 @@ export function num(value: unknown): number {
 /**
  * A usage event from token counts in the shape `{input, output, reasoning, cache: {read, write}}`. opencode's input
  * already holds the cached tokens, so the context is input + cache write; the reader of the log counts
- * input - cache read as the fresh input.
+ * input - cache read as the fresh input. `window` is the model's context window, when known.
  */
-export function usageOf(tokens: unknown, cost: unknown, id?: string): Event {
+export function usageOf(tokens: unknown, cost: unknown, id?: string, window?: number): Event {
   const t = (tokens ?? {}) as Record<string, unknown>;
   const cache = (t.cache ?? {}) as Record<string, unknown>;
   const input = num(t.input);
@@ -242,5 +255,6 @@ export function usageOf(tokens: unknown, cost: unknown, id?: string): Event {
     cache_write: cacheWrite,
     cost: num(cost),
     context: Math.max(input, cacheRead) + cacheWrite,
+    ...(window ? { window } : {}),
   };
 }
