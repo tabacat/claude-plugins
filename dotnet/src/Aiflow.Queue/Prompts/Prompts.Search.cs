@@ -13,19 +13,15 @@ public static partial class Prompts
     /// <summary>Who answers questions about the code.</summary>
     public static readonly IReadOnlyList<string> Explorers = ["aiflow", "project"];
 
-    /// <summary>The start of the code search rule: what to read in full and what not to search with Bash.</summary>
+    /// <summary>The start of the code search rule: what to read in full, and the LSP tool for one symbol.</summary>
     public const string SearchHead =
-        "How to search the code. There are two cases. "
-        + "1) A file that you change, or that your decision depends on: read it yourself, one time, in full, with Read. "
-        + "2) A question about the code base (where is X declared, who calls or creates X, every usage of a symbol, "
-        + "how many places; for example \"every place that creates TaxonRefDto\"): do not answer it with grep, git grep, "
-        + "sed or cat through Bash. Their full output stays in your context and you pay for it in each later request. ";
+        "How to search the code. A file that you change, or that your decision depends on: read it yourself, one time, in "
+        + "full, with Read. Where a symbol is declared, who calls or implements it, every usage: the LSP tool (deferred: "
+        + "load it with ToolSearch, `select:LSP`). ";
 
-    /// <summary>The part of the code search rule about one symbol: the LSP tool first.</summary>
-    public const string LspRule =
-        "For one symbol (where it is declared, its signature, who calls or implements it, every usage) use the "
-        + "LSP tool first: workspaceSymbol, goToDefinition, findReferences, documentSymbol give a few exact lines "
-        + "in one call. It is deferred: load it one time with ToolSearch, `select:LSP`. ";
+    /// <summary>The end of the code search rule: why not with Bash.</summary>
+    public const string SearchTail =
+        " Do not answer such questions with grep, sed or cat through Bash: you pay for their full output in each later request.";
 
     /// <summary>
     /// The longest task text in the first message, in code points; a longer task goes as the path of its file.
@@ -37,10 +33,8 @@ public static partial class Prompts
 
     /// <summary>What the field <c>user_message</c> of a task is and how it relates to the field <c>text</c>.</summary>
     public const string UserMessageRule =
-        "The field user_message is the user's own messages, as written, from which the coordinator made this task; "
-        + "the field text is the coordinator's wording and can omit things. The task is what the user asked in "
-        + "user_message (text adds the coordinator's clarifications): do not drop a request because text does not have it. "
-        + "Ignore only what is clearly not about this task (a question about the queue state, a greeting).";
+        "user_message is the user's own words, text is the coordinator's wording and can omit things: do everything that "
+        + "the user asked. Ignore only what is clearly not about this task.";
 
     /// <summary>The setting <c>explorer</c>: <c>aiflow</c> (also for an unknown value) or <c>project</c>.</summary>
     public static string ExplorerMode(JsonObject cfg)
@@ -69,8 +63,7 @@ public static partial class Prompts
     public static string GuardNote(JsonObject cfg) =>
         GuardMode(cfg) != "deny"
             ? string.Empty
-            : " aiflow refuses a search for a symbol over a directory or the whole tree in this session (git grep, "
-              + "grep -r, rg, the Grep tool): the refusal names what still works.";
+            : " aiflow refuses a search for a symbol over a directory or the whole tree: the refusal names what still works.";
 
     /// <summary>
     /// The code search rule of the first message of a session. With <c>explorer: project</c> the tools of aiflow are
@@ -80,13 +73,11 @@ public static partial class Prompts
     {
         if (ExplorerMode(cfg) == "project")
         {
-            return SearchHead + LspRule + "A bigger question (several symbols, how a flow goes through the "
-                + "code): the way the project CLAUDE.md says, to the subagent or the tool that "
-                + "it names (several questions in parallel)." + GuardNote(cfg);
+            return SearchHead + "A bigger question: the subagent or the tool that the project CLAUDE.md names, several "
+                + "questions in parallel." + SearchTail + GuardNote(cfg);
         }
 
-        return SearchHead + LspRule + "A bigger question (several symbols, how a flow goes through the code): the "
-            + "aiflow:explorer subagent, several in parallel." + GuardNote(cfg);
+        return SearchHead + "A bigger question: the aiflow:explorer subagent, several in parallel." + SearchTail + GuardNote(cfg);
     }
 
     /// <summary>
@@ -97,8 +88,8 @@ public static partial class Prompts
     {
         var text = StrOr(t["text"]);
         var parts = new List<string> { $"Task text:\n{text.Trim()}" };
-        var said = ServiceBlocks().Replace(StrOr(t["user_message"]), string.Empty).Trim();
-        if (said.Length > 0 && !text.Contains(said, StringComparison.Ordinal))
+        var said = OwnWords(t);
+        if (said.Length > 0)
         {
             parts.Add($"user_message (the user's own messages, as written):\n{said}");
         }
@@ -116,6 +107,18 @@ public static partial class Prompts
         }
 
         return $"{body}\n{TaskEnd}\n";
+    }
+
+    /// <summary>
+    /// The user's messages of the task; empty when <c>text</c> has the same words, also when it only splits them into a
+    /// list.
+    /// </summary>
+    private static string OwnWords(JsonObject t)
+    {
+        var said = ServiceBlocks().Replace(StrOr(t["user_message"]), string.Empty).Trim();
+        return Words(StrOr(t["text"])).Contains(Words(said), StringComparison.Ordinal) ? string.Empty : said;
+
+        static string Words(string s) => $" {string.Join(' ', Word().Matches(ListMarks().Replace(s, string.Empty)).Select(m => m.Value))} ";
     }
 
     /// <summary>
@@ -188,13 +191,11 @@ public static partial class Prompts
 
     /// <summary>Who "coordinator" is, and how a task session hands work to it.</summary>
     public const string CoordinatorRule =
-        "The user's words \"coordinator\" and \"orchestrator\" («координатор», «оркестратор») always mean the "
-        + "orchestrator of this project: the chat that puts tasks into its queue. To hand it work (\"write to the "
-        + "coordinator\", \"let it give out the tasks\"), queue the tasks yourself: read `aiflow status --intake-rules`, "
-        + "then `aiflow enqueue` (JSON on stdin); to add to a queued task: `aiflow amend <id> --file <file>`. This works "
-        + "also when its chat is closed. Then tell the user what you queued. Do not look for a chat or a session name in "
-        + "the code, the state files or the session list, and do not send messages to other sessions: SendMessage is "
-        + "only for your own subagents. The chat aiflow-home belongs to the user: never write to it.";
+        "The user's words \"coordinator\" and \"orchestrator\" («координатор», «оркестратор») mean the orchestrator of this "
+        + "project. To hand it work, queue the tasks yourself, also when its chat is closed: `aiflow status --intake-rules`, "
+        + "then `aiflow enqueue` (JSON on stdin), or `aiflow amend <id> --file <file>` for a queued task. Then tell the user "
+        + "what you queued. Do not look for its chat and do not write to other sessions, never to aiflow-home: SendMessage "
+        + "is only for your own subagents.";
 
     /// <summary>
     /// Puts the search rule, the test rule and <see cref="CoordinatorRule"/> right after the task, before the paths and
@@ -219,8 +220,8 @@ public static partial class Prompts
         return prompt[..(end + 1)] + rule + "\n" + prompt[(end + 1)..];
     }
 
-    /// <summary><see cref="UserMessageRule"/> for a task with <c>user_message</c>.</summary>
-    public static string UserMessageNote(JsonObject t) => JsonRead.Truthy(t["user_message"]) ? UserMessageRule + "\n" : string.Empty;
+    /// <summary><see cref="UserMessageRule"/> when the message has the field <c>user_message</c>.</summary>
+    public static string UserMessageNote(JsonObject t) => OwnWords(t).Length > 0 ? UserMessageRule + "\n" : string.Empty;
 
     // the value as text; a missing, empty, zero or false value is ""
     private static string StrOr(JsonNode? node) => JsonRead.Truthy(node) ? JsonRead.Str(node) : string.Empty;
@@ -240,6 +241,14 @@ public static partial class Prompts
 
     // the first n code points
     private static string HeadCodePoints(string s, int n) => string.Concat(s.EnumerateRunes().Take(n).Select(r => r.ToString()));
+
+    // the numbers and the dashes of a list
+    [GeneratedRegex(@"^\s*(\d+[.)]|[-*•])\s+", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex ListMarks();
+
+    // a word, or a run of signs that carries a meaning (a path, an operator)
+    [GeneratedRegex(@"[\p{L}\p{N}]+|[^\p{L}\p{N}\s.,;:!?]+", RegexOptions.CultureInvariant)]
+    private static partial Regex Word();
 
     // Claude Code service blocks are not the user's words (tasks before 0.2.165)
     [GeneratedRegex(@"<(task-notification|system-reminder)>.*?</\1>\s*", RegexOptions.Singleline | RegexOptions.CultureInvariant)]

@@ -26,7 +26,7 @@ public static partial class Prompts
             + "not yet, and report aiflow report {id} --role planner (round, done or blocked), as in the first "
             + "message of this session.",
         ["planning"] = "Complete the route that you selected and report aiflow report {id} --role planner (plan_ready, "
-            + "delegate, ready_for_review or done), as in the first message of this session.",
+            + "delegate, ready_for_review or done), as in your instructions.",
         ["interactive"] = "This task is interactive: if you were in the middle of a step, complete it, tell the user what "
             + "is ready and end your turn. Report only when the user decides how to finish, as in your "
             + "first message. Processes started with aiflow serve keep running: check them with "
@@ -52,29 +52,15 @@ public static partial class Prompts
                 ? "This task is interactive: the worker works on it together with the user in its session. Do not take the "
                   + "route \"do it yourself\": make a plan or delegate.\n"
                 : string.Empty)
-            + "First assess the task (section \"Task assessment\" of your instructions) and select one route:\n"
-            + $"- complex: read the plan rules ({AiflowPaths.PlannerPlanMd()}) and make a draft PR with a plan. Then run "
-            + $"aiflow report {tid} --role planner --status plan_ready "
-            + "--pr <number> --complexity simple|complex --summary \"<one line>\" "
-            + "--details-file <notes for the worker, in $CLAUDE_JOB_DIR/tmp/>"
+            + "First assess the task (section \"Task assessment\" of your instructions) and select one route. Your instructions "
+            + $"have its steps and the full command aiflow report {tid} --role planner:\n"
+            + $"- complex: a draft PR with a plan by the plan rules ({AiflowPaths.PlannerPlanMd()}), --status plan_ready"
             + (noCheck ? " (this project has no plan check: the plan goes to the user for approval at once)" : string.Empty)
             + ";\n"
-            + "- the user wants to do the work live together with an agent (interactively, with a running dev server, "
-            + $"\"I will dictate the edits\"): this is not your route. Run aiflow report {tid} --role planner --status session "
-            + "--summary \"<one line>\" (--details-file <what you already found: files, commands>, optional). If the user "
-            + "named a model, an effort or a context window for this work anywhere in the task or the chat (\"with opus\", "
-            + "\"с опусом\", \"1M context\"), add --model <alias, e.g. opus>, --effort <level> and --context <tokens, "
-            + "e.g. 200k or 1M>: without them the session gets the defaults. End your turn: aiflow starts an interactive "
-            + "session (agent aiflow:session) in this task worktree, and the user works there.\n"
-            + $"- simple, delegate to the worker: aiflow report {tid} --role planner --status delegate "
-            + "--complexity trivial|simple --summary \"<one line>\" "
-            + "--details-file <instructions for the worker, in $CLAUDE_JOB_DIR/tmp/>;\n"
-            + "- simple, do it yourself: obey the section \"Do it yourself\" and report "
-            + $"aiflow report {tid} --role planner --status ready_for_review --pr <number> --summary \"<1-2 lines>\" "
-            + $"(or --status done if the repository did not have to change). Worker instructions: {AiflowPaths.WorkerMd()}. "
-            + $"When you decide to do it yourself, before the first edit open a draft PR and run aiflow report {tid} "
-            + "--role planner --status self_execute --pr <number> --summary \"<what you do, one line>\" and continue: "
-            + "then the queue shows work and the PR, not planning.\n"
+            + "- the user wants to work live together with an agent: --status session;\n"
+            + "- simple, delegate to the worker: --status delegate;\n"
+            + "- simple, do it yourself: aiflow start-pr before the first edit, --status ready_for_review at the end. Worker "
+            + $"instructions: {AiflowPaths.WorkerMd()}.\n"
             + "End your turn after the report.",
             cfg);
     }

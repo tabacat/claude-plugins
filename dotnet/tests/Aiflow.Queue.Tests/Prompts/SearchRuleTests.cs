@@ -42,7 +42,7 @@ public sealed class SearchRuleTests : PromptTests
             Assert.DoesNotContain("aiflow:explorer", text, StringComparison.Ordinal);
             Assert.Contains("LSP tool", text, StringComparison.Ordinal);
             Assert.Contains("the project CLAUDE.md", text, StringComparison.Ordinal);
-            Assert.Contains("do not answer it with grep", text, StringComparison.Ordinal);
+            Assert.Contains("Do not answer such questions with grep", text, StringComparison.Ordinal);
         }
     }
 
@@ -63,6 +63,21 @@ public sealed class SearchRuleTests : PromptTests
         var t = Add("g");
         string[] texts = [.. AllPrompts(cfg), SessionPrompt(Store, t, conf), GoalPrompt(Store, t, conf)];
         Assert.All(texts, text => Assert.Equal(2, text.Split(CoordinatorRule).Length));
+    }
+
+    [Theory]
+    [InlineData("Fix the links. Also the `a/b` path.", "1. Fix the links.\n2. Also the `a/b` path.\nThe links are in the chat.", false)]
+    [InlineData("Fix the links. Also the field.", "1. Fix the links.", true)]
+    [InlineData("Keep x != y", "Keep x == y", true)]
+    public void TheUsersWordsComeTwiceOnlyWhenTheTaskTextLacksSomeOfThem(string said, string text, bool both)
+    {
+        var t = Add("u");
+        t["text"] = text;
+        t["user_message"] = said;
+        var prompt = PlannerPrompt(Store, t, Config(null));
+        Assert.Contains(text, prompt, StringComparison.Ordinal);
+        Assert.Equal(both, prompt.Contains("user_message", StringComparison.Ordinal));
+        Assert.Equal(both, prompt.Contains(said, StringComparison.Ordinal));
     }
 
     private string[] AllPrompts(JsonObject? cfg = null)

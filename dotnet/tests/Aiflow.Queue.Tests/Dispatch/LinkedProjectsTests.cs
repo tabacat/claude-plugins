@@ -247,6 +247,7 @@ public sealed class LinkedProjectsTests : ProjectCase
         Add("a");
         var prompt = PlannerPrompt(Store, Task("a"), Store.Config());
         Assert.Contains("lib (shared packages)", prompt, StringComparison.Ordinal);
-        Assert.Contains("aiflow enqueue --project <name> --then a", prompt, StringComparison.Ordinal);
+        Assert.Contains("section \"Work in another repository\"", prompt, StringComparison.Ordinal);
+        Assert.Contains("/a\"]", prompt, StringComparison.Ordinal); // how a task there waits for this one
     }
 }

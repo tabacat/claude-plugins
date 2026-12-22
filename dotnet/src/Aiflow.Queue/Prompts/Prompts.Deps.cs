@@ -137,16 +137,8 @@ public static partial class Prompts
         }
 
         return "\nOther repositories in this aiflow queue: " + string.Join("; ", items) + ". You cannot change them from this "
-            + "session. If the task needs a change there, queue a task for that repository: "
-            + $"aiflow enqueue --project <name> --then {tid} (JSON on stdin: id, title, text; write in the text what to "
-            + "change, why, and the contract that this task expects). A task there that is already queued: see it with "
-            + "aiflow status --project <name>, and add to it with aiflow amend <name>/<id> --file <file>. This task then waits for it: write the plan for the "
-            + "part in this repository (route complex, do not do it yourself); the worker starts when that task is merged "
-            + "and its publish workflows are complete. The other direction: a task there must start after THIS task is "
-            + "merged and published (it uses what this task adds). Then queue it without --then and with "
-            + $"\"depends_on\": [\"{Name(store.Root)}/{tid}\"] in its JSON (queued without it: "
-            + $"aiflow after <name>/<id> {tid}): it waits in its queue; that repository's planner starts when this "
-            + "task goes to review, and its work starts after this task is merged and published.\n";
+            + "session: a change there is a task for that repository (section \"Work in another repository\" of your "
+            + $"instructions). A task there that must wait for this one has \"depends_on\": [\"{Name(store.Root)}/{tid}\"].\n";
     }
 
     /// <summary>
