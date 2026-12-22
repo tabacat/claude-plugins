@@ -1,0 +1,69 @@
+<script lang="ts">
+  import type { Snippet } from "svelte";
+  import { getPanel } from "../../../lib/panel.svelte.ts";
+  import { projectName } from "../../../lib/tasks.ts";
+  import type { LiveTask } from "../model/live.ts";
+  import { boardOf } from "../state.svelte.ts";
+
+  /** The frame of a card in "Current steps": the task, its step and what follows. A click on the id shows the row. */
+  interface Props {
+    live: LiveTask;
+    showProject: boolean;
+    /** What a click on the id shows. */
+    tip: string;
+    name: string;
+    when: string;
+    /** Opens the session of the step. */
+    onopen?: () => void;
+    openTip?: string;
+    /** The right side of the first line. */
+    aside: Snippet;
+    children?: Snippet;
+    foot?: Snippet;
+  }
+  let { live, showProject, tip, name, when, onopen, openTip, aside, children, foot }: Props = $props();
+  const board = boardOf(getPanel());
+</script>
+
+<div class={["card", live.kind]} data-step={live.ref}>
+  <div class="line">
+    <i></i>
+    <button type="button" class="id" title={tip} onclick={() => board.goTo(live.project.key, live.task.id)}>{live.task.id}</button>
+    {#if showProject}<span class="project">· {projectName(live.project)}</span>{/if}
+    <span class="aside">{@render aside()}</span>
+  </div>
+  {#if name}
+    <div class="step">
+      {#if onopen}<button type="button" class="name" title={openTip} onclick={onopen}>{name}</button>{:else}<span class="name">{name}</span>{/if}
+      {#if when}<span class="when">{when}</span>{/if}
+    </div>
+  {/if}
+  {@render children?.()}
+  <div class="foot">{@render foot?.()}</div>
+</div>
+
+<style>
+  .card { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px 9px; border-radius: 8px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); font-size: 13px; line-height: normal; }
+  .wait { background: var(--wait-soft); box-shadow: none; --name: var(--w-wait); --dot: var(--wait-ring); }
+  .fail { background: var(--fail-soft); box-shadow: none; --name: var(--w-fail); --dot: var(--fail-ring); }
+  .goal { background: var(--goal-soft); box-shadow: none; --name: var(--goal-text); --dot: var(--goal-strong); }
+  .run { --name: var(--w-run); --dot: var(--run); }
+  .card:hover { box-shadow: inset 0 0 0 1px var(--track); }
+  .line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  i { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--dot, var(--w-idle)); }
+  .run i { box-shadow: 0 0 0 4px color-mix(in srgb, var(--run) 18%, transparent); }
+  .blocked i { background: var(--surface); box-shadow: inset 0 0 0 2px var(--w-idle); }
+  button { padding: 0; border: 0; border-radius: 4px; background: transparent; font: inherit; line-height: 1; cursor: pointer; text-align: left; }
+  button:hover { text-decoration: underline; text-underline-offset: 3px; }
+  button:focus-visible { outline: none; box-shadow: var(--ring); }
+  .id { font-size: 13px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+  .project { font-size: 12px; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .aside { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .aside > :global(.ci) { margin-top: 2px; }
+  .step { display: flex; align-items: baseline; gap: 8px; padding-left: 18px; }
+  .name { font-size: 12.5px; line-height: normal; font-weight: 600; color: var(--name, var(--ink-2)); }
+  .when { font-size: 11.5px; color: var(--faint); }
+  .foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-left: 18px; margin-top: 2px; }
+  .foot:not(:has(> :global(*))) { display: none; }
+  .foot :global(.chip.pr) { min-height: 28px; padding: 3px 10px; font-size: 12.5px; }
+</style>

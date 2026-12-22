@@ -1,0 +1,29 @@
+<script module lang="ts">
+  import { defineMeta } from "@storybook/svelte-vite";
+  import CurrentSteps from "../CurrentSteps.svelte";
+  import TaskRow from "../task/TaskRow.svelte";
+  import BoardStage from "./BoardStage.svelte";
+  import { brickProject } from "./examples.ts";
+  import { inRow, press } from "./press.ts";
+
+  const { Story } = defineMeta({ title: "Board/Task" });
+</script>
+
+{#snippet rows(projects: import("../../../lib/types.ts").Project[])}
+  {#each projects[0]!.tasks as task (task.id)}<TaskRow project={projects[0]!} {task} />{/each}
+{/snippet}
+
+<Story name="Rows" asChild><BoardStage data={brickProject} children={rows} /></Story>
+<Story name="All steps" asChild>
+  <BoardStage data={brickProject} children={rows} prepare={() => press(inRow("reviewing", "button.steps"))} />
+</Story>
+<Story name="Menu" asChild>
+  <BoardStage data={brickProject} children={rows} prepare={() => press(inRow("working", "button[aria-haspopup=menu]"))} />
+</Story>
+<Story name="Current steps" asChild>
+  <BoardStage data="board">{#snippet children()}<div class="column"><CurrentSteps /></div>{/snippet}</BoardStage>
+</Story>
+
+<style>
+  .column { width: 340px; }
+</style>

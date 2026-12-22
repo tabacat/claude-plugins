@@ -32,7 +32,7 @@
     <Button class="help" aria-haspopup="dialog" title={legend} aria-label={legend} onclick={() => openLegend(panel)}>?</Button>
   </div>
   <div class="scroll">
-    <div class="head">
+    <div class="head" data-drop-leave>
       <h2 id="projects-title">{T("Проекты", "Projects")}</h2>
       {#if store.state?.service && !server}
         <Button class="add" aria-label={add} onclick={() => openAddProject(panel)}

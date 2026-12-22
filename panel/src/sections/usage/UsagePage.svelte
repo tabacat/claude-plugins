@@ -1,6 +1,9 @@
 <script lang="ts">
-  import { T } from "../../lib/lang.svelte.ts";
-  import NotPorted from "../NotPorted.svelte";
+  import { getPanel } from "../../lib/panel.svelte.ts";
+  import LocalUsage from "./LocalUsage.svelte";
+  import ServerUsage from "./ServerUsage.svelte";
+
+  const { server } = getPanel();
 </script>
 
-<NotPorted name={T("Расход", "Usage")} />
+{#if server}<ServerUsage />{:else}<LocalUsage />{/if}

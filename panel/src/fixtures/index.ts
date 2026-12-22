@@ -2,19 +2,27 @@
 import type { Channel, Connection, Connections, Socket } from "../lib/connections.ts";
 import { lang } from "../lib/lang.svelte.ts";
 import { Panel, type PanelOptions } from "../lib/panel.svelte.ts";
-import type { Mode, PanelState } from "../lib/types.ts";
+import type { Mode, PanelState, ProjectNode } from "../lib/types.ts";
 import type { History } from "../sections/console/chat/types.ts";
+import * as answers from "./answers.ts";
 import board from "./board.ts";
 import chat from "./chat.ts";
 import consoleState from "./console.ts";
+import goal from "./goal.ts";
+import goaldeciding from "./goaldeciding.ts";
+import goalhuman from "./goalhuman.ts";
+import goalout from "./goalout.ts";
+import goalreached from "./goalreached.ts";
 import noprojects from "./noprojects.ts";
+import rows from "./rows.ts";
 
-const CAPTURED = { board, console: consoleState, noprojects };
+const CAPTURED = { board, console: consoleState, noprojects, rows, goal, goalhuman, goalout, goaldeciding, goalreached };
 export type FixtureName = keyof typeof CAPTURED;
 
-const NODES = [
-  { id: "n1", name: "office" },
-  { id: "n2", name: "laptop" },
+/** The second node has been off for three hours. */
+const NODES = (): ProjectNode[] => [
+  { id: "n1", name: "office", online: true, last_seen: new Date().toISOString(), plugin_version: "3.4.0" },
+  { id: "n2", name: "laptop", online: false, last_seen: new Date(Date.now() - 3 * 3_600_000).toISOString(), plugin_version: "3.3.2" },
 ];
 
 /** A copy whose dates are as far from the present as they were from the moment of the capture. */
@@ -34,12 +42,18 @@ export function fixture(name: FixtureName, mode: Mode = "local"): PanelState {
   delete state.node;
   delete state.limits;
   delete state.project_groups;
+  const nodes = NODES();
   state.projects.forEach((project, index) => {
-    project.node = NODES[index % NODES.length]!;
+    project.node = nodes[index % nodes.length]!;
     project.key = `${project.node.id}/${project.key}`;
     delete project.root;
   });
   return state;
+}
+
+/** A captured answer of a route or an action of one page, as if it came now. */
+export function answer<N extends Exclude<keyof typeof answers, "capturedAt">>(name: N): (typeof answers)[N] {
+  return moveDates(answers[name], Date.now() - Date.parse(answers.capturedAt));
 }
 
 /** The history of the chat of the state "console", as if it came now. */
@@ -63,6 +77,18 @@ export function fakeTransport(routes: Routes): typeof fetch {
     if (route === "GET /api/wait")
       return new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(new DOMException("stopped", "AbortError")), { once: true }));
     return json({ error: `no route ${route}` }, 404);
+  };
+}
+
+/** The route of all actions: `handlers` answer by the name of the action, and `sent` keeps the requests. */
+export function fakeActions(handlers: Record<string, (request: Record<string, unknown>) => Reply | Promise<Reply>>, sent: Record<string, unknown>[] = []): Routes {
+  return {
+    "POST /api/action": ({ body }) => {
+      const request = body as Record<string, unknown>;
+      sent.push(request);
+      const handler = handlers[String(request.action)];
+      return handler ? handler(request) : json({ error: `no action ${String(request.action)}` }, 400);
+    },
   };
 }
 

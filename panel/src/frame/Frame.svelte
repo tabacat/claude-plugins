@@ -3,6 +3,7 @@
   import { innerWidth } from "svelte/reactivity/window";
   import Toast from "../kit/Toast.svelte";
   import { paintTitleBar, setBadge } from "../lib/desktop.ts";
+  import { followExternalLinks } from "../lib/external-links.ts";
   import { Links } from "../lib/links.ts";
   import { setPanel, type Panel } from "../lib/panel.svelte.ts";
   import { waitingCount } from "../lib/tasks.ts";
@@ -53,7 +54,7 @@
   };
 
   onMount(() => {
-    const stops = [panel.start()];
+    const stops = [panel.start(), followExternalLinks(panel)];
     if (!panel.terminal) stops.push(new Links({ ...panel, openSession: (project, task) => openSession(panel, project, task) }).start());
     return () => stops.forEach((stop) => stop());
   });

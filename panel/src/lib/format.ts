@@ -1,7 +1,8 @@
 // Numbers, money and times as the panel shows them.
 import { locale, T } from "./lang.svelte.ts";
 
-const finite = (value: unknown): number => (Number.isFinite(value) ? (value as number) : 0);
+/** Zero for what is not a number: an older service can leave a field out. */
+export const finite = (value: unknown): number => (Number.isFinite(value) ? (value as number) : 0);
 const isDate = (date: Date): boolean => !Number.isNaN(date.getTime());
 
 /** Hours and minutes. */
@@ -51,9 +52,20 @@ export const rowMoney = (value: unknown): string =>
 
 export const shortModel = (model: string | null | undefined): string => (model || "?").replace(/^claude-/, "");
 
-/** The share of input tokens that came from the cache, in percent. */
-export function cacheHit(usage: { input?: number; cache_read?: number; cache_write?: number } | null | undefined): string {
+export interface InputTokens {
+  input?: number;
+  cache_read?: number;
+  cache_write?: number;
+}
+
+/** The share of input tokens that came from the cache, in percent; null without input tokens. */
+export function cacheShare(usage: InputTokens | null | undefined): number | null {
   const read = finite(usage?.cache_read);
   const total = finite(usage?.input) + read + finite(usage?.cache_write);
-  return total > 0 ? Math.round((read / total) * 100) + "%" : "—";
+  return total > 0 ? (read / total) * 100 : null;
+}
+
+export function cacheHit(usage: InputTokens | null | undefined): string {
+  const share = cacheShare(usage);
+  return share === null ? "—" : Math.round(share) + "%";
 }

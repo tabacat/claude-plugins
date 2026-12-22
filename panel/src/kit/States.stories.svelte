@@ -4,6 +4,7 @@
   import EmptyCard from "./EmptyCard.svelte";
   import Icon, { type IconName } from "./Icon.svelte";
   import Skeleton from "./Skeleton.svelte";
+  import Spinner from "./Spinner.svelte";
   import Waiting from "./Waiting.svelte";
 
   const { Story } = defineMeta({ title: "Kit/States" });
@@ -23,6 +24,10 @@
 <Story name="Skeletons" asChild>
   <Skeleton kind="board" rows={2} />
   <div class="narrow"><Skeleton kind="cards" rows={3} /><Skeleton kind="line" rows={3} /></div>
+</Story>
+
+<Story name="Work goes on" asChild>
+  <p class="icons"><Spinner /> {T("Проверяем…", "Checking…")}</p>
 </Story>
 
 <Story name="Empty card" asChild>
