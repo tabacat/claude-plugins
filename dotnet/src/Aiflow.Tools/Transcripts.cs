@@ -537,7 +537,7 @@ public static partial class Transcripts
     }
 
     /// <summary>The Claude folder: <c>CLAUDE_CONFIG_DIR</c>, else <c>~/.claude</c>.</summary>
-    internal static string ClaudeDir()
+    public static string ClaudeDir()
     {
         var configured = Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR");
         return string.IsNullOrEmpty(configured)

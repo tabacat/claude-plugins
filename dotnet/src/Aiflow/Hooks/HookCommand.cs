@@ -11,7 +11,7 @@ namespace Aiflow.Hooks;
 public static class HookCommand
 {
     /// <summary>The names of the hooks.</summary>
-    public static readonly string[] Names = ["search-guard", "prompt", "inbox", "statusline", "session-end"];
+    public static readonly string[] Names = ["search-guard", "message-guard", "prompt", "inbox", "statusline", "session-end"];
 
     // the CLIs of `--cli` whose payload this command reads
     private static readonly string[] Adapted = ["codex", "qwen", "antigravity"];
@@ -71,6 +71,7 @@ public static class HookCommand
                 answer = name switch
                 {
                     "search-guard" => SearchGuard.Answer(one, AiflowPaths.Home()),
+                    "message-guard" => MessageGuard.Answer(one, AiflowPaths.Home()),
                     "prompt" => PromptHook.Record(one, seams.Time),
                     "session-end" => SessionEndHook.Poke(one, seams),
                     _ => InboxHook.Deliver(one, AiflowPaths.Home(), seams.Time),
