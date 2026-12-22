@@ -6,9 +6,8 @@ namespace Aiflow.Queue.Prompts;
 public static partial class Prompts
 {
     /// <summary>
-    /// <c>goal_note</c>: a task of a goal runs unattended (the goal runs at night) and the queue approves its plan: a
-    /// question to a human would stop the whole goal until the morning. <paramref name="role"/> is <c>planner</c> or
-    /// <c>worker</c>.
+    /// A task of a goal runs unattended (the goal runs at night) and the queue approves its plan: a question to a human
+    /// would stop the whole goal until the morning. <paramref name="role"/> is <c>planner</c> or <c>worker</c>.
     /// </summary>
     public static string GoalNote(Store store, JsonObject t, JsonObject cfg, string role)
     {
@@ -36,7 +35,7 @@ public static partial class Prompts
             + "Report blocked only for what no decision can solve (a missing secret or account).\n";
     }
 
-    /// <summary><c>goal_prompt</c>: a task of kind <c>goal</c>: its session leads it in rounds of queued tasks.</summary>
+    /// <summary>A task of kind <c>goal</c>: its session leads it in rounds of queued tasks.</summary>
     public static string GoalPrompt(Store store, JsonObject t, JsonObject cfg)
     {
         var gid = JsonRead.Str(t["id"]);
@@ -76,7 +75,7 @@ public static partial class Prompts
             cfg);
     }
 
-    /// <summary><c>goal_round_prompt</c>: a round of the goal is finished: the result of its tasks and what to do next.</summary>
+    /// <summary>A round of the goal is finished: the result of its tasks and what to do next.</summary>
     public static string GoalRoundPrompt(Store store, JsonObject t, JsonObject cfg, IReadOnlyList<JsonObject> children)
     {
         var gid = JsonRead.Str(t["id"]);

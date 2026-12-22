@@ -6,7 +6,7 @@ using static Aiflow.Core.Lang;
 
 namespace Aiflow.Commands;
 
-/// <summary><c>aiflow amend</c>: an amendment of a running task, or amendments moved to another task (<c>cmd_amend</c>, <c>move_amendments</c>).</summary>
+/// <summary><c>aiflow amend</c>: an amendment of a running task, or amendments moved to another task.</summary>
 public static class AmendCommand
 {
     public static int Run(CliContext c)
@@ -83,9 +83,9 @@ public static class AmendCommand
     }
 
     /// <summary>
-    /// <c>move_amendments</c>: marks amendments of a task as moved to another task: they stop being a part of this one
-    /// (the reviewer does not require them, the session does not get them). Writes at once, under <c>tick.lock</c>:
-    /// the errors are synchronous, and on an error nothing changes.
+    /// Marks amendments of a task as moved to another task: they stop being a part of this one (the reviewer does not
+    /// require them, the session does not get them). Writes at once, under <c>tick.lock</c>: the errors are
+    /// synchronous, and on an error nothing changes.
     /// </summary>
     public static void MoveAmendments(Store store, string tid, IReadOnlyList<long> numbers, string target, TimeProvider? clock = null)
     {

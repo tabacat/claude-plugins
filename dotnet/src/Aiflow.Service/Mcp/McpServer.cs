@@ -6,34 +6,34 @@ using Aiflow.Core;
 namespace Aiflow.Service.Mcp;
 
 /// <summary>
-/// The MCP server of aiflow for the chat of the Claude app (<c>aiflow_mcp.py</c>): the tasks and the token usage of the
-/// projects, read-only. JSON-RPC over stdio, one message per line. A client that knows MCP Apps draws the board from
+/// The MCP server of aiflow for the chat of the Claude app: the tasks and the token usage of the projects, read-only.
+/// JSON-RPC over stdio, one message per line. A client that knows MCP Apps draws the board from
 /// <c>structuredContent</c> with the page <see cref="AppUri"/>; the others show the text.
 /// </summary>
 /// <param name="projects">The data source.</param>
 /// <param name="clock">The clock of the ages and of <c>generated</c>; null: the system one.</param>
 public sealed class McpServer(IMcpProjects projects, TimeProvider? clock = null)
 {
-    /// <summary><c>APP_URI</c>: the resource of the board.</summary>
+    /// <summary>The resource of the board.</summary>
     public const string AppUri = "ui://aiflow/board.html";
 
-    /// <summary><c>APP_MIME</c>.</summary>
+    /// <summary>The media type of the board.</summary>
     public const string AppMime = "text/html;profile=mcp-app";
 
-    /// <summary><c>MAX_TASKS</c>: tasks of one project in one answer.</summary>
+    /// <summary>The most tasks of one project in one answer.</summary>
     public const int MaxTasks = 60;
 
-    /// <summary><c>PROTOCOLS</c>: the newest first; the handshake of <c>initialize</c> is all the server needs.</summary>
+    /// <summary>The versions, the newest first; the handshake of <c>initialize</c> is all the server needs.</summary>
     public static readonly IReadOnlyList<string> Protocols = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
-    /// <summary><c>ACTIVE_DONE</c>: the finished states, hidden from the active board after a day.</summary>
+    /// <summary>The finished states, hidden from the active board after a day.</summary>
     public static readonly IReadOnlyList<string> ActiveDone = ["merged", "done", "cancelled", "answered"];
 
     private const string ResourceName = "mcp/mcp_app.html";
 
     private readonly McpTools _tools = new(projects, clock);
 
-    /// <summary><c>APP_PAGE.read_text</c>: the page of the board (<c>mcp_app.html</c>, embedded).</summary>
+    /// <summary>The page of the board (<c>mcp_app.html</c>, embedded).</summary>
     public static string AppPage()
     {
         using var stream = typeof(McpServer).Assembly.GetManifestResourceStream(ResourceName)
@@ -42,7 +42,7 @@ public sealed class McpServer(IMcpProjects projects, TimeProvider? clock = null)
         return reader.ReadToEnd();
     }
 
-    /// <summary><c>tools</c>: the tools with titles in the interface language.</summary>
+    /// <summary>The tools with titles in the interface language.</summary>
     public static JsonArray ToolList()
     {
         JsonObject Project() => new() { ["type"] = "string", ["description"] = "Project name or part of it. Omit for all projects." };
@@ -104,7 +104,7 @@ public sealed class McpServer(IMcpProjects projects, TimeProvider? clock = null)
         ];
     }
 
-    /// <summary><c>call_tool</c>: the answer of a tool; an error in the data is an <c>isError</c> result, not a crash.</summary>
+    /// <summary>The answer of a tool; an error in the data is an <c>isError</c> result, not a crash.</summary>
     public JsonObject CallTool(string name, JsonObject args)
     {
         if (name is not ("aiflow_tasks" or "aiflow_usage"))
@@ -127,7 +127,7 @@ public sealed class McpServer(IMcpProjects projects, TimeProvider? clock = null)
         }
     }
 
-    /// <summary><c>handle</c>: the answer to one JSON-RPC message; null: no answer (a notification).</summary>
+    /// <summary>The answer to one JSON-RPC message; null: no answer (a notification).</summary>
     public JsonObject? Handle(JsonObject msg)
     {
         var method = msg["method"];
@@ -197,9 +197,9 @@ public sealed class McpServer(IMcpProjects projects, TimeProvider? clock = null)
     }
 
     /// <summary>
-    /// <c>serve</c>: reads the lines of <paramref name="stdin"/> until it ends and writes one line of answer for each
-    /// message that needs one. A line that is not JSON (or not UTF-8) is a parse error; a value that is not an object
-    /// and an empty line get no answer. Returns 0.
+    /// Reads the lines of <paramref name="stdin"/> until it ends and writes one line of answer for each message that
+    /// needs one. A line that is not JSON (or not UTF-8) is a parse error; a value that is not an object and an empty
+    /// line get no answer. Returns 0.
     /// </summary>
     public int Serve(Stream stdin, TextWriter stdout)
     {

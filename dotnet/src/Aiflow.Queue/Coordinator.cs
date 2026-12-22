@@ -8,24 +8,23 @@ using Aiflow.Tools.Sessions;
 namespace Aiflow.Queue;
 
 /// <summary>
-/// The coordinator chat of the project ("Give a task"): <c>ORCHESTRATOR_NAME</c>, <c>ORCHESTRATOR_REV</c>,
-/// <c>orchestrator_prompt</c> and <c>open_orchestrator</c> of <c>aiflow.py</c>.
+/// The coordinator chat of the project ("Give a task"): its name, its rules and how it is opened.
 /// </summary>
 public static class Coordinator
 {
-    /// <summary><c>ORCHESTRATOR_NAME</c>: the name of the chat session.</summary>
+    /// <summary>The name of the chat session.</summary>
     public const string Name = "aiflow";
 
     /// <summary>
-    /// <c>ORCHESTRATOR_REV</c>: changes with the rules of the coordinator (the agent, the greeting). A chat started by
-    /// the old rules is replaced at the next "Give a task"; so is a chat of an older plugin version, because Claude
-    /// Code reads the plugin once when the process starts.
+    /// Changes with the rules of the coordinator (the agent, the greeting). A chat started by the old rules is replaced
+    /// at the next "Give a task"; so is a chat of an older plugin version, because Claude Code reads the plugin once
+    /// when the process starts.
     /// </summary>
     public const int Rev = 7;
 
     /// <summary>
-    /// <c>orchestrator_prompt</c>: the rules of the chat. They go into the system prompt, not into the first message:
-    /// a first message is a model turn, and the chat was ready only 6–10 seconds after the click.
+    /// The rules of the chat. They go into the system prompt, not into the first message: a first message is a model
+    /// turn, and the chat was ready only 6–10 seconds after the click.
     /// </summary>
     public static string Prompt(string projectName) =>
         $"You are the task chat of the project {projectName}. The user opens you to give tasks and does not type "
@@ -36,10 +35,9 @@ public static class Coordinator
         + "(orchestrator) of this project; do not write to other sessions or to the chat aiflow-home, it is the user's.";
 
     /// <summary>
-    /// <c>open_orchestrator</c>: the coordinator chat of the project, ready to take tasks: the one already started from
-    /// here or a new one, on the CLI of <c>coordinator_tool</c> (a chat of another CLI is replaced like a chat of another
-    /// model). The chat is known by the mark <c>orchestrator_chat.json</c>. Returns the short id and whether a new chat was
-    /// started.
+    /// The coordinator chat of the project, ready to take tasks: the one already started from here or a new one, on the
+    /// CLI of <c>coordinator_tool</c> (a chat of another CLI is replaced like a chat of another model). The chat is
+    /// known by the mark <c>orchestrator_chat.json</c>. Returns the short id and whether a new chat was started.
     /// </summary>
     public static (string Sid, bool Started) Open(Store store, SessionClis clis)
     {
@@ -145,7 +143,7 @@ public static class Coordinator
         return (newSid, true);
     }
 
-    // str(cfg.get(key) or "").strip() or None
+    // the setting without the white space at both ends; null when it is not set or blank
     private static string? Setting(JsonObject cfg, string key)
     {
         var value = JsonRead.Truthy(cfg[key]) ? JsonRead.Str(cfg[key]).Trim() : string.Empty;

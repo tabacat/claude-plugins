@@ -6,13 +6,13 @@ using Aiflow.Core;
 namespace Aiflow.Service;
 
 /// <summary>
-/// The aiflow icon in the Windows notification area and the Start menu shortcut (<c>aiflow_tray.py</c>). Windows
-/// PowerShell draws and holds the icon: the service starts its script next to itself, the script asks the panel every
-/// few seconds how many tasks wait for a human, and exits with the service.
+/// The aiflow icon in the Windows notification area and the Start menu shortcut. Windows PowerShell draws and holds the
+/// icon: the service starts its script next to itself, the script asks the panel every few seconds how many tasks wait
+/// for a human, and exits with the service.
 /// </summary>
 public static class Tray
 {
-    /// <summary><c>TRAY_PS</c>: the PowerShell script of the icon, word for word.</summary>
+    /// <summary>The PowerShell script of the icon.</summary>
     public const string TrayPs = """
 param([string]$Url, [int]$ServicePid, [string]$HomeDir, [string]$Browser, [string]$Exe)
 $ErrorActionPreference = 'SilentlyContinue'
@@ -205,10 +205,10 @@ $mutex.ReleaseMutex()
 
 """;
 
-    /// <summary><c>_powershell</c>: Windows PowerShell on the path, or null.</summary>
+    /// <summary>Windows PowerShell on the path, or null.</summary>
     public static string? PowerShell() => ProcessRunner.Which("powershell.exe") ?? ProcessRunner.Which("powershell");
 
-    /// <summary><c>tray_command</c>: the command line that runs the icon script.</summary>
+    /// <summary>The command line that runs the icon script.</summary>
     public static List<string> TrayCommand(string script, string url, int pid, string home, string browser, string exe) =>
     [
         PowerShell() ?? "powershell.exe", "-NoProfile", "-STA", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass",
@@ -217,7 +217,7 @@ $mutex.ReleaseMutex()
     ];
 
     /// <summary>
-    /// <c>start_tray</c>: starts the icon next to the service. Windows only; false: nothing to show it with. <paramref name="start"/>
+    /// Starts the icon next to the service. Windows only; false: nothing to show it with. <paramref name="start"/>
     /// starts the command in a folder (a test gives its own); the default starts it hidden and detached.
     /// </summary>
     public static bool StartTray(string url, int pid, string home, string browser, string exe,
@@ -326,9 +326,9 @@ $mutex.ReleaseMutex()
     }
 
     /// <summary>
-    /// <c>_start_tray</c> of the service: the icon of the panel at <c>port</c>. False: not Windows, no panel (port 0), or
-    /// <c>"tray": false</c> in the global config. The menu item "Stop aiflow" runs <paramref name="executable"/> (the
-    /// binary of this service) with <c>down</c>, hidden; <c>down</c> reads only <c>service.json</c>, no Python.
+    /// What starts the icon of the panel at a port for the service (<see cref="ServiceSeams.StartTray"/>). False: not
+    /// Windows, no panel (port 0), or <c>"tray": false</c> in the global config. The menu item "Stop aiflow" runs
+    /// <paramref name="executable"/> (the binary of this service) with <c>down</c>, hidden.
     /// </summary>
     public static Func<int, bool> Starter(string? executable, Func<List<string>, string, bool>? start = null) => port =>
     {
@@ -367,7 +367,7 @@ $mutex.ReleaseMutex()
         return true;
     }
 
-    /// <summary><c>_programs</c>: the Start menu programs folder of the user.</summary>
+    /// <summary>The Start menu programs folder of the user.</summary>
     public static string Programs()
     {
         var appData = Environment.GetEnvironmentVariable("APPDATA");
@@ -378,9 +378,9 @@ $mutex.ReleaseMutex()
     }
 
     /// <summary>
-    /// <c>drop_old_shortcut</c>: the shortcut that aiflow before 0.2.91 put into the Start menu itself (its sign is the
-    /// icon <c>aiflow.ico</c> next to the service). The browser makes the shortcut now, with the same name, when the app
-    /// is installed. The shortcut of the installer (<c>Programs\aiflow\aiflow.lnk</c>) stays.
+    /// Removes the shortcut that aiflow before 0.2.91 put into the Start menu itself (its sign is the icon
+    /// <c>aiflow.ico</c> in the aiflow home). The browser makes the shortcut now, with the same name, when the app is
+    /// installed. The shortcut of the installer (<c>Programs\aiflow\aiflow.lnk</c>) stays.
     /// </summary>
     public static bool DropOldShortcut(string home, string? programs = null)
     {
@@ -396,7 +396,7 @@ $mutex.ReleaseMutex()
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "aiflow");
 
     /// <summary>
-    /// <c>installed_app</c>: the shortcut of the installed aiflow app (a PWA) in the Start menu; null: not installed.
+    /// The shortcut of the installed aiflow app (a PWA) in the Start menu; null: not installed.
     /// The shortcut of the installer is not the app: the one in <c>Programs\aiflow\</c> and any that runs something
     /// under <paramref name="installRoot"/> (default <see cref="InstallRoot"/>). Windows only (<paramref name="windows"/>).
     /// </summary>

@@ -7,31 +7,33 @@ using Aiflow.Core;
 
 namespace Aiflow.Queue.Review;
 
-/// <summary>The background wait for CI was stopped: the round ended before it (<c>WatchStopped</c> of <c>review.py</c>).</summary>
+/// <summary>The background wait for CI was stopped: the round ended before it.</summary>
 public sealed class WatchStopped() : Exception("the wait for CI was stopped");
 
 /// <summary>
-/// The CI helpers of the review (<c>review.py</c>): the checks of a PR, the wait for them, the kick of a missing build,
-/// the infrastructure failures and the logs of the failed builds. Every gh call goes through <see cref="IReviewRunner"/>.
+/// The CI helpers of the review: the checks of a PR, the wait for them, the kick of a missing build, the
+/// infrastructure failures and the logs of the failed builds. Every gh call goes through <see cref="IReviewRunner"/>.
 /// </summary>
 public static partial class CiChecks
 {
-    /// <summary><c>CI_POLL_SECONDS</c>: how often the checks are read again while they run.</summary>
+    /// <summary>How often, in seconds, the checks are read again while they run.</summary>
     public const double CiPollSeconds = 15;
 
-    /// <summary><c>CI_READ_FAILURES</c>: how many reads of the checks in a row may fail before the review gives up.</summary>
+    /// <summary>How many reads of the checks in a row may fail before the review gives up.</summary>
     public const int CiReadFailures = 5;
 
     /// <summary>
-    /// <c>CI_INFRA_RERUNS</c>: reruns of one job for the whole project (<see cref="CiInfraRecord"/>); after that it is no
-    /// longer a one-off failure of a runner but a reason to call a human.
+    /// Reruns of one job for the whole project (<see cref="CiInfraRecord"/>); after that it is no longer a one-off
+    /// failure of a runner but a reason to call a human.
     /// </summary>
     public const int CiInfraReruns = CiInfraRecord.Limit;
 
-    /// <summary><c>KICK_MESSAGE</c>: the message of the empty commit that starts CI again.</summary>
+    /// <summary>The message of the empty commit that starts CI again.</summary>
     public const string KickMessage = "Start CI again: GitHub created no build for the PR";
 
-    /// <summary><c>ci_required</c>: are the CI checks of the PR required: <c>require_ci</c> true/false, auto: if the repository has a workflow.</summary>
+    /// <summary>
+    /// Are the CI checks of the PR required: <c>require_ci</c> true/false, auto: if the repository has a workflow.
+    /// </summary>
     public static bool CiRequired(JsonObject cfg, string cwd)
     {
         var node = cfg["require_ci"];
@@ -50,7 +52,7 @@ public static partial class CiChecks
         return Directory.Exists(wf) && Directory.EnumerateFileSystemEntries(wf).Any(p => WorkflowName().IsMatch(Path.GetFileName(p)));
     }
 
-    /// <summary><c>read_checks</c>: <c>gh pr checks</c>; no checks give an empty list.</summary>
+    /// <summary>The checks of the PR by <c>gh pr checks</c>; no checks give an empty list.</summary>
     public static List<JsonObject> ReadChecks(IReviewRunner r, long pr)
     {
         var proc = r.GhRun(["pr", "checks", pr.ToString(System.Globalization.CultureInfo.InvariantCulture), "--json", "name,state,bucket,link,workflow"], check: false);
@@ -70,18 +72,18 @@ public static partial class CiChecks
     }
 
     /// <summary>
-    /// <c>real_checks</c>: the checks that tell something about the code. A job skipped by an <c>if</c> of the workflow
-    /// checked nothing; only skips are the same as "no checks".
+    /// The checks that tell something about the code. A job skipped by an <c>if</c> of the workflow checked nothing;
+    /// only skips are the same as "no checks".
     /// </summary>
     public static List<JsonObject> RealChecks(IEnumerable<JsonObject> checks) =>
         [.. checks.Where(c => Bucket(c) != "skipping")];
 
-    /// <summary><c>pending_checks</c>.</summary>
+    /// <summary>Whether a check has not ended yet.</summary>
     public static bool PendingChecks(IEnumerable<JsonObject> checks) => checks.Any(c => Bucket(c) == "pending");
 
     /// <summary>
-    /// <c>checks_appear</c>: the checks of the PR commit. After a push there are none for a while; when they are required,
-    /// waits <paramref name="appearSeconds"/> for them. <paramref name="ctx"/> shows the phase to the panel.
+    /// The checks of the PR commit. After a push there are none for a while; when they are required, waits
+    /// <paramref name="appearSeconds"/> for them. <paramref name="ctx"/> shows the phase to the panel.
     /// <paramref name="onWait"/> runs on each turn of the wait, before the pause; it may end the round (a conflict with
     /// the base branch that GitHub reported late: no check comes for such a PR).
     /// </summary>
@@ -103,8 +105,8 @@ public static partial class CiChecks
     }
 
     /// <summary>
-    /// <c>checks_finish</c>: waits for the end of the checks that have appeared. → (pass | fail | pending | none, the failed
-    /// checks). "No checks" is its own outcome, none; pending: they did not end in <paramref name="timeoutMin"/>.
+    /// Waits for the end of the checks that have appeared. → (pass | fail | pending | none, the failed checks).
+    /// "No checks" is its own outcome, none; pending: they did not end in <paramref name="timeoutMin"/>.
     /// The checks are read again every <paramref name="pollSeconds"/>. <paramref name="phase"/> receives the phase for the
     /// panel (the background wait gives it a no-op); without it the phase goes to <paramref name="ctx"/>.
     /// </summary>
@@ -161,8 +163,8 @@ public static partial class CiChecks
     }
 
     /// <summary>
-    /// <c>kick_ci</c>: an empty commit over the head of the PR (through the GitHub API): the synchronize event, and GitHub
-    /// makes the build again. The local branch moves to this commit if it stands on the old head. → the new head or null.
+    /// An empty commit over the head of the PR (through the GitHub API): the synchronize event, and GitHub makes the
+    /// build again. The local branch moves to this commit if it stands on the old head. → the new head or null.
     /// </summary>
     public static string? KickCi(IReviewRunner r, long pr, string head)
     {
@@ -208,15 +210,15 @@ public static partial class CiChecks
         return neu;
     }
 
-    /// <summary><c>wait_checks</c>: waits for the checks to appear and to end.</summary>
+    /// <summary>Waits for the checks to appear and to end.</summary>
     public static (string State, List<JsonObject> Failed) WaitChecks(IReviewRunner r, long pr, double timeoutMin,
         bool required = false, double appearSeconds = 0, Action<TimeSpan>? sleep = null, ReviewContext? ctx = null,
         TimeProvider? clock = null) =>
         ChecksFinish(r, pr, timeoutMin, ChecksAppear(r, pr, ctx, required, appearSeconds, sleep, clock), sleep, null, ctx, clock);
 
     /// <summary>
-    /// <c>ci_infra</c>: failed builds where the code is not to blame: each failed job has no failed step (the runner
-    /// vanished or lost the connection). → {build id: description and job names}; empty if any build failed on a step.
+    /// Failed builds where the code is not to blame: each failed job has no failed step (the runner vanished or lost
+    /// the connection). → {build id: description and job names}; empty if any build failed on a step.
     /// </summary>
     public static Dictionary<string, InfraRun> CiInfra(IReviewRunner r, IEnumerable<JsonObject> failed)
     {
@@ -264,8 +266,8 @@ public static partial class CiChecks
     }
 
     /// <summary>
-    /// <c>forget_passed_jobs</c>: CI of the round is green: the passed jobs leave the record of reruns. The record is not
-    /// cleared whole from a PR: it also holds the jobs of the base branch and of other PRs.
+    /// CI of the round is green: the passed jobs leave the record of reruns. The record is not cleared whole from a PR:
+    /// it also holds the jobs of the base branch and of other PRs.
     /// </summary>
     public static void ForgetPassedJobs(IReviewRunner r, string root, long pr)
     {
@@ -287,7 +289,7 @@ public static partial class CiChecks
         CiInfraRecord.Forget(root, passed);
     }
 
-    /// <summary><c>failed_logs</c>: the tail of the log of each failed build, in <paramref name="budget"/> characters.</summary>
+    /// <summary>The tail of the log of each failed build, in <paramref name="budget"/> characters.</summary>
     public static string FailedLogs(IReviewRunner r, IEnumerable<JsonObject> failed, int budget = 3000)
     {
         var parts = new List<string>();
@@ -320,9 +322,9 @@ public static partial class CiChecks
 public sealed record InfraRun(string Text, IReadOnlyList<string> Jobs);
 
 /// <summary>
-/// <c>CiWatch</c>: the wait for the end of CI in a background thread while the reviewer works. The reviewer reads the diff
-/// for 8–10 minutes and the build takes 5–10: one after the other is twice as long. The answer of the reviewer is posted
-/// only when CI is green; otherwise the round ends as if the reviewer was not started.
+/// The wait for the end of CI in a background thread while the reviewer works. The reviewer reads the diff for 8–10
+/// minutes and the build takes 5–10: one after the other is twice as long. The answer of the reviewer is posted only
+/// when CI is green; otherwise the round ends as if the reviewer was not started.
 /// </summary>
 public sealed class CiWatch
 {
@@ -330,7 +332,6 @@ public sealed class CiWatch
     private readonly Func<string?, bool> _bad;
 
     /// <param name="bad">The CI outcome with which the answer of the reviewer is not needed.</param>
-    /// <param name="sleep">Replaces the pause between reads; it must throw <see cref="WatchStopped"/> when stopped.</param>
     /// <param name="pollSeconds">The pause between reads.</param>
     public CiWatch(IReviewRunner r, long pr, double timeoutMin, List<JsonObject> checks, Func<string?, bool> bad,
         TimeProvider? clock = null, double pollSeconds = CiChecks.CiPollSeconds)
@@ -348,10 +349,10 @@ public sealed class CiWatch
     /// <summary>Set when the wait is over: with an outcome, an error or a stop.</summary>
     public ManualResetEventSlim Done { get; } = new(false);
 
-    /// <summary><c>red</c>: CI has ended and not green: there is no use to wait for the reviewer.</summary>
+    /// <summary>CI has ended and not green: there is no use to wait for the reviewer.</summary>
     public bool Red() => Done.IsSet && (Error is not null || _bad(State));
 
-    /// <summary><c>result</c>: waits for the end and gives the outcome, or throws the error of the wait.</summary>
+    /// <summary>Waits for the end and gives the outcome, or throws the error of the wait.</summary>
     public (string State, List<JsonObject> Failed) Result()
     {
         Done.Wait();

@@ -3,7 +3,7 @@ using Aiflow.Core;
 namespace Aiflow.Core.Tests;
 
 /// <summary>
-/// Interface language: <c>Lang.Current</c>, <c>L</c>, <c>LDict</c> (<c>test_lang.py</c>, class <c>Language</c>).
+/// Interface language: <c>Lang.Current</c>, <c>L</c>, <c>LDict</c>.
 /// Every test of this class changes process environment variables and the cached language, which every other test
 /// reads through <c>L</c>: the class runs alone, after the parallel tests (<see cref="LanguageCollection"/>).
 /// </summary>
@@ -38,7 +38,7 @@ public sealed class LanguageTests : IDisposable
         Assert.Equal("en", Lang.Current);
         Assert.Equal("plan", Lang.L("план", "plan"));
 
-        // set_lang of the service writes the setting and forgets the cache; the service is not ported yet.
+        // SetLang of this class writes the setting and forgets the cache.
         SetLang("ru");
         Assert.Equal("план", Lang.L("план", "plan"));
         SetLang("en");

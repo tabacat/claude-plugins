@@ -8,20 +8,19 @@ using static Aiflow.Core.Lang;
 namespace Aiflow.Service.Desktop;
 
 /// <summary>
-/// The sessions of a task in terminal tabs (<c>_task_session</c>, <c>continued_by</c>, <c>session_dir</c>,
-/// <c>session_title</c>, <c>task_tab_title</c>, <c>open_terminal</c>, <c>_open_tab</c> of <c>aiflow_ui.py</c>). On Windows a tab of the shared Windows Terminal window <see cref="WtWindow"/>
-/// named after the task, else a <c>cmd</c> window; Terminal on macOS; the first terminal found on Linux. Programs,
-/// windows and the platform come from <paramref name="seams"/>.
+/// The sessions of a task in terminal tabs. On Windows a tab of the shared Windows Terminal window
+/// <see cref="WtWindow"/> named after the task, else a <c>cmd</c> window; Terminal on macOS; the first terminal found
+/// on Linux. Programs, windows and the platform come from <paramref name="seams"/>.
 /// </summary>
 public sealed partial class SessionTabs(ServiceSeams seams)
 {
-    /// <summary><c>WT_WINDOW</c>: the name of the Windows Terminal window the sessions open in as tabs.</summary>
+    /// <summary>The name of the Windows Terminal window the sessions open in as tabs.</summary>
     public const string WtWindow = "aiflow";
 
     private static readonly (string Name, string Arg)[] LinuxTerminals =
         [("x-terminal-emulator", "-e"), ("gnome-terminal", "--"), ("konsole", "-e"), ("xterm", "-e")];
 
-    /// <summary><c>_task_session</c>: the last session of the task: the worker once there was one, else the planner.</summary>
+    /// <summary>The last session of the task: the worker once there was one, else the planner.</summary>
     public static string? TaskSession(JsonObject t)
     {
         foreach (var role in (string[])["worker", "planner"])
@@ -37,9 +36,9 @@ public sealed partial class SessionTabs(ServiceSeams seams)
     }
 
     /// <summary>
-    /// <c>continued_by</c>: the record of the session in which the conversation of <paramref name="sid"/> went on, or
-    /// that record itself. The wake of a background session of an older aiflow starts a new session on its conversation, the
-    /// old one is stopped. Writing into the old one goes nowhere: it does not know what the new one did.
+    /// The record of the session in which the conversation of <paramref name="sid"/> went on, or that record itself.
+    /// The wake of a background session of an older aiflow starts a new session on its conversation, the old one is
+    /// stopped. Writing into the old one goes nowhere: it does not know what the new one did.
     /// Records without <c>continues</c> (older versions): the next session of the role with a wake reason.
     /// A self-executed task has the planner session in the planner and the worker list, and only one of them goes on:
     /// the continuation is looked for in every list that has the session.
@@ -95,8 +94,8 @@ public sealed partial class SessionTabs(ServiceSeams seams)
     }
 
     /// <summary>
-    /// <c>session_dir</c>: the folder in which the conversation of a task session goes on: its worktree while it is
-    /// there, else the project root.
+    /// The folder in which the conversation of a task session goes on: its worktree while it is there, else the project
+    /// root.
     /// </summary>
     public static string SessionDir(string root, JsonObject t, JsonObject entry)
     {
@@ -112,8 +111,8 @@ public sealed partial class SessionTabs(ServiceSeams seams)
     }
 
     /// <summary>
-    /// <c>session_title</c>: the title of a session tab: the task id and its title, without the characters a terminal or
-    /// a command line reads its own way (<c>;</c> separates the commands of <c>wt</c>); at most 60 characters.
+    /// The title of a session tab: the task id and its title, without the characters a terminal or a command line reads
+    /// its own way (<c>;</c> separates the commands of <c>wt</c>); at most 60 characters.
     /// </summary>
     public static string SessionTitle(JsonObject? t, string sid)
     {
@@ -127,9 +126,9 @@ public sealed partial class SessionTabs(ServiceSeams seams)
     }
 
     /// <summary>
-    /// <c>task_tab_title</c>: the session title and the start of the session id: a task has several sessions (the queue
-    /// wakes the worker with a new one), and by the task title alone the tab of an old, finished one was found. The tool in
-    /// front of the id (<c>claude-…</c>) says nothing here: most sessions of a task have the same one.
+    /// The session title and the start of the session id: a task has several sessions (the queue wakes the worker with
+    /// a new one), and by the task title alone the tab of an old, finished one was found. The tool in front of the id
+    /// (<c>claude-…</c>) says nothing here: most sessions of a task have the same one.
     /// </summary>
     public static string TaskTabTitle(JsonObject t, string sid)
     {
@@ -160,7 +159,7 @@ public sealed partial class SessionTabs(ServiceSeams seams)
     }
 
     /// <summary>
-    /// <c>open_terminal</c>: a session that aiflow does not host, in a terminal: <c>claude --resume</c> (<paramref name="tool"/>
+    /// Opens a session that aiflow does not host in a terminal: <c>claude --resume</c> (<paramref name="tool"/>
     /// <c>resume</c>: the conversation of a background session of an older aiflow, in <paramref name="cwd"/>) or
     /// <c>opencode -s</c> (<c>opencode</c>: an old reviewer). When the tab of the session is already open, its window comes
     /// forward. → where it was opened.
@@ -311,8 +310,8 @@ public sealed partial class SessionTabs(ServiceSeams seams)
     }
 
     /// <summary>
-    /// <c>_open_tab</c>: the program in a terminal tab. <paramref name="reuse"/> false: an open tab with this title is not
-    /// looked for.
+    /// Opens the program in a terminal tab. <paramref name="reuse"/> false: an open tab with this title is not looked
+    /// for.
     /// </summary>
     private string OpenTab(string root, IReadOnlyList<string> command, string title, string manual, bool exact = false,
         bool reuse = true)
@@ -368,7 +367,10 @@ public sealed partial class SessionTabs(ServiceSeams seams)
         throw new AiflowError(L("не нашёл терминал; выполните вручную: ", "no terminal found; run it yourself: ") + manual);
     }
 
-    /// <summary><c>shlex.quote</c>.</summary>
+    /// <summary>
+    /// A word for a POSIX shell: one of only latin letters, digits and <c>_@%+=:,./-</c> stays as it is; any other
+    /// word, also an empty one, goes into single quotes, and a single quote inside becomes <c>'"'"'</c>.
+    /// </summary>
     public static string ShQuote(string s) =>
         s.Length == 0 ? "''" : ShellSafeRegex().IsMatch(s) ? s : "'" + s.Replace("'", "'\"'\"'") + "'";
 

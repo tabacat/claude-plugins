@@ -2,7 +2,7 @@ using static Aiflow.Queue.Prompts.Prompts;
 
 namespace Aiflow.Queue.Tests.Prompts;
 
-/// <summary><c>PlannerInstructions</c> of <c>test_dispatcher.py</c>: the launch prompts point at the instruction files.</summary>
+/// <summary>The launch prompts point at the instruction files.</summary>
 public sealed class PlannerInstructionsTests : PromptTests
 {
     [Fact]

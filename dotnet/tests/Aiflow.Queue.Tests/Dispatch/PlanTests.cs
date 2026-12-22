@@ -4,7 +4,7 @@ using P = Aiflow.Queue.Prompts.Prompts;
 
 namespace Aiflow.Queue.Tests.Dispatch;
 
-/// <summary><c>PlanCheck</c> of <c>test_dispatcher.py</c>: another model reviews the plan before the user sees it.</summary>
+/// <summary>Another model reviews the plan before the user sees it.</summary>
 public sealed class PlanCheckTests : ProjectCase
 {
     public PlanCheckTests() => SetConfig(new JsonObject { ["plan_check"] = "advisory" });
@@ -237,10 +237,10 @@ public sealed class PlanCheckTests : ProjectCase
     }
 }
 
-/// <summary><c>PlanQuestions</c> of <c>test_dispatcher.py</c>: a plan with questions to the user is not approved.</summary>
+/// <summary>A plan with questions to the user is not approved.</summary>
 public sealed class PlanQuestionsTests : ProjectCase
 {
-    /// <summary><c>ASKS</c> of <c>test_dispatcher.py</c>.</summary>
+    /// <summary>A plan with two open questions and a closed one.</summary>
     private const string Asks = FakeGh.Plan + """
 
 
@@ -330,7 +330,7 @@ public sealed class PlanQuestionsTests : ProjectCase
     }
 }
 
-/// <summary><c>ApproveWhilePlannerWorks</c> of <c>test_dispatcher.py</c>.</summary>
+/// <summary>An approval that comes while the planner works.</summary>
 public sealed class ApproveWhilePlannerWorksTests : ProjectCase
 {
     [Fact]
@@ -387,9 +387,8 @@ public sealed class ApproveWhilePlannerWorksTests : ProjectCase
 }
 
 /// <summary>
-/// <c>AmendmentNotInThePlanYet</c> of <c>test_dispatcher.py</c>. This happened: the user amended the task, a second
-/// later the planner reported the plan, and "plan ready" with the approve button came before the amendment reached
-/// the planner.
+/// This happened: the user amended the task, a second later the planner reported the plan, and "plan ready" with the
+/// approve button came before the amendment reached the planner.
 /// </summary>
 public sealed class AmendmentNotInThePlanYetTests : ProjectCase
 {
@@ -509,8 +508,7 @@ public sealed class AmendmentNotInThePlanYetTests : ProjectCase
 
 /// <summary>
 /// The amendments of a running task: a PR comment, the hook inbox of a working session and the wake of a session that
-/// ended its turn (<c>handle_amendments</c>, <c>scan_comments</c>, <c>sync_inbox</c>, <c>post_amendment</c>).
-/// <c>EventReachesAWorkingSessionThroughTheHook</c> is the test of <c>test_events.py</c>.
+/// ended its turn.
 /// </summary>
 public sealed class AmendmentTests : ProjectCase
 {
@@ -709,7 +707,7 @@ public sealed class AmendmentTests : ProjectCase
         {
             if (args.Count > 4 && args[0] == "pr" && args[1] == "comment")
             {
-                body = File.ReadAllText(args[4]).Replace("\r\n", "\n"); // text mode: CRLF on Windows
+                body = File.ReadAllText(args[4]).Replace("\r\n", "\n"); // the file has CRLF on Windows
             }
         };
         dispatcher.PostAmendment(t, item);
@@ -739,7 +737,7 @@ public sealed class AmendmentTests : ProjectCase
     }
 }
 
-/// <summary><c>goal_approve</c>: the queue approves the plan of a goal task; its questions wake the planner.</summary>
+/// <summary>The queue approves the plan of a goal task; its questions wake the planner.</summary>
 public sealed class GoalApprovalTests : ProjectCase
 {
     [Fact]

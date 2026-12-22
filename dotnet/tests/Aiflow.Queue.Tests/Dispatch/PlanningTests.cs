@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace Aiflow.Queue.Tests.Dispatch;
 
-/// <summary><c>Planning</c> of <c>test_dispatcher.py</c>: the planner, its reports and the first worker.</summary>
+/// <summary>The planner, its reports and the first worker.</summary>
 public sealed class PlanningTests : ProjectCase
 {
     [Fact]
@@ -224,7 +224,7 @@ public sealed class PlanningTests : ProjectCase
     }
 }
 
-/// <summary><c>ContextWindow</c> of <c>test_dispatcher.py</c>: the launch passes the context window.</summary>
+/// <summary>The launch passes the context window.</summary>
 public sealed class ContextWindowTests : ProjectCase
 {
     [Fact]
@@ -263,7 +263,7 @@ public sealed class ContextWindowTests : ProjectCase
     }
 }
 
-/// <summary><c>EnglishEvents</c> of <c>test_lang_dispatcher.py</c>: the events of a pass in English.</summary>
+/// <summary>The events of a pass in English.</summary>
 public sealed class EnglishEventsTests : ProjectCase
 {
     [Fact]
@@ -322,7 +322,7 @@ public sealed class EnglishEventsTests : ProjectCase
     }
 }
 
-/// <summary><c>RussianStaysRussian</c> of <c>test_lang_dispatcher.py</c>: without AIFLOW_LANG=en the events stay Russian.</summary>
+/// <summary>Without AIFLOW_LANG=en the events stay Russian.</summary>
 public sealed class RussianStaysRussianTests : ProjectCase
 {
     [Fact]
@@ -335,7 +335,7 @@ public sealed class RussianStaysRussianTests : ProjectCase
     }
 }
 
-/// <summary><c>SearchRule</c> of <c>test_dispatcher.py</c>: the rule of the code search in the launch prompt.</summary>
+/// <summary>The rule of the code search in the launch prompt.</summary>
 public sealed class SearchRuleTests : ProjectCase
 {
     [Fact]
@@ -348,7 +348,7 @@ public sealed class SearchRuleTests : ProjectCase
     }
 }
 
-/// <summary><c>ReportChecks</c> of <c>test_dispatcher.py</c>: a report is checked against its PR before it moves the task.</summary>
+/// <summary>A report is checked against its PR before it moves the task.</summary>
 public sealed class ReportChecksTests : ProjectCase
 {
     private void Start()
@@ -448,7 +448,7 @@ public sealed class ReportChecksTests : ProjectCase
         Assert.Equal("cancelled", State("a"));
     }
 
-    // Python's `implementing`: a worker with the open PR #7; here the worker comes from delegation
+    // a worker with the open PR #7; the worker comes from delegation
     private void Implementing()
     {
         ToDelegated("a");
@@ -660,7 +660,7 @@ public sealed class ReportChecksTests : ProjectCase
     }
 }
 
-/// <summary><c>TurnWithoutReport</c> of <c>test_dispatcher.py</c>.</summary>
+/// <summary>A turn that ended without a report: one reminder, then a human.</summary>
 public sealed class TurnWithoutReportTests : ProjectCase
 {
     [Fact]
@@ -713,7 +713,7 @@ public sealed class TurnWithoutReportTests : ProjectCase
     }
 }
 
-/// <summary><c>EarlyPr</c> of <c>test_dispatcher.py</c>: a draft PR is shown before the result.</summary>
+/// <summary>A draft PR is shown before the result.</summary>
 public sealed class EarlyPrTests : ProjectCase
 {
     private static JsonObject Draft(string branch) => new()
@@ -759,7 +759,7 @@ public sealed class EarlyPrTests : ProjectCase
     }
 }
 
-/// <summary><c>SessionModel</c> of <c>test_dispatcher.py</c>: a woken session keeps its model.</summary>
+/// <summary>A woken session keeps its model.</summary>
 public sealed class SessionModelTests : ProjectCase
 {
     [Fact]

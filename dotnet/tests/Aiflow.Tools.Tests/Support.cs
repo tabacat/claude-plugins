@@ -18,7 +18,7 @@ public sealed class ProcessStateCollection
     public const string Name = "Process state";
 }
 
-/// <summary>Russian texts for the test, as <c>tests/helpers.py</c> sets <c>AIFLOW_LANG=ru</c>.</summary>
+/// <summary>Russian texts for the test (<c>AIFLOW_LANG=ru</c>).</summary>
 public abstract class RussianTests : IDisposable
 {
     private readonly string? _lang = Environment.GetEnvironmentVariable("AIFLOW_LANG");

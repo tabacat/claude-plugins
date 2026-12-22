@@ -7,8 +7,8 @@ using Aiflow.Service.Desktop;
 namespace Aiflow.Service.Actions;
 
 /// <summary>
-/// What the panel actions work with (the fields of <c>Actions</c> of <c>aiflow_actions.py</c>): the projects, the seams
-/// of the service, the way a project is hurried, the model lists, the tabs and the opener.
+/// What the panel actions work with: the projects, the seams of the service, the way a project is hurried, the model
+/// lists, the tabs and the opener.
 /// </summary>
 public sealed class PanelContext
 {
@@ -45,7 +45,7 @@ public sealed class PanelContext
     /// <summary>The service of the panel; null: the one-project panel of <c>aiflow ui</c>.</summary>
     public ServiceHost? Host { get; }
 
-    /// <summary>The panel of the service (<c>service</c> of <c>Actions</c>): it serves every registered project.</summary>
+    /// <summary>The panel of the service: it serves every registered project.</summary>
     public bool Service => Host is not null;
 
     public SessionTabs Tabs { get; }
@@ -54,15 +54,15 @@ public sealed class PanelContext
 
     public TimeProvider Clock => Seams.Clock;
 
-    /// <summary><c>set_lang</c> of the service: one language for the whole service.</summary>
+    /// <summary>Sets the language of the interface: one for the whole service.</summary>
     public Action<string> SetLang { get; init; } = ServiceState.SetLang;
 
-    /// <summary><c>forget</c> of the service: the project leaves the registry.</summary>
+    /// <summary>The project leaves the registry of the service.</summary>
     public Action<string> Forget { get; init; } = root => new ServiceClient().Forget(root);
 
     /// <summary>
-    /// <c>add_project</c> of the service: the project joins the registry (false: it was there). Null: the panel cannot add
-    /// projects (the one-project panel of <c>aiflow ui</c>); the service panel sets it.
+    /// The project joins the registry of the service (false: it was there). Null: the panel cannot add projects (the
+    /// one-project panel of <c>aiflow ui</c>); the service panel sets it.
     /// </summary>
     public Func<string, bool>? Register { get; init; }
 
@@ -71,7 +71,7 @@ public sealed class PanelContext
 
     private Action? WakeOne { get; }
 
-    /// <summary><c>wake.set()</c>: a pass of the loop now.</summary>
+    /// <summary>A pass of the loop now.</summary>
     public void Wake()
     {
         if (Host is not null)
@@ -85,8 +85,8 @@ public sealed class PanelContext
     }
 
     /// <summary>
-    /// <c>hurry</c>: the service panel passes this project at once, without waiting for the round over the others; the
-    /// one-project panel wakes its loop.
+    /// The service panel passes this project at once, without waiting for the round over the others; the one-project
+    /// panel wakes its loop.
     /// </summary>
     public void Hurry(Store store)
     {
@@ -100,7 +100,7 @@ public sealed class PanelContext
         }
     }
 
-    /// <summary><c>queue_or_apply</c>: the command into the queue, applied by a pass (see <see cref="ServiceSeams.QueueOrApply"/>).</summary>
+    /// <summary>The command into the queue, applied by a pass (see <see cref="ServiceSeams.QueueOrApply"/>).</summary>
     public void QueueOrApply(Store store, JsonObject cmd)
     {
         if (Seams.QueueOrApply is { } apply)
@@ -113,7 +113,7 @@ public sealed class PanelContext
         Hurry(store);
     }
 
-    /// <summary><c>model_list</c>: the cached <c>opencode models</c> of the project.</summary>
+    /// <summary>The cached <c>opencode models</c> of the project.</summary>
     public OpencodeModels Models(Store store) => Models(store.Root);
 
     /// <summary>The cached <c>opencode models</c> run in <paramref name="root"/> (the home folder for the defaults of all projects).</summary>

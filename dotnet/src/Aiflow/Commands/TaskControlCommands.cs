@@ -6,10 +6,10 @@ using static Aiflow.Core.Lang;
 
 namespace Aiflow.Commands;
 
-/// <summary><c>aiflow cancel</c>, <c>allow-path</c> and <c>attach</c> (<c>cmd_cancel</c>, <c>cmd_allow_path</c>, <c>cmd_attach</c>).</summary>
+/// <summary><c>aiflow cancel</c>, <c>allow-path</c> and <c>attach</c>.</summary>
 public static class TaskControlCommands
 {
-    /// <summary><c>cmd_cancel</c>: the ids are grouped by project ("project/id" is a task of a neighbour).</summary>
+    /// <summary>Cancels tasks: the ids are grouped by project ("project/id" is a task of a neighbour).</summary>
     public static int Cancel(CliContext c)
     {
         var here = c.Store(c.Root);
@@ -67,7 +67,6 @@ public static class TaskControlCommands
         return 0;
     }
 
-    /// <summary><c>cmd_allow_path</c>.</summary>
     public static int AllowPath(CliContext c)
     {
         var id = c.Args.Str("id")!;
@@ -82,7 +81,7 @@ public static class TaskControlCommands
         return 0;
     }
 
-    /// <summary><c>cmd_attach</c>: copies the files to the task folder and amends the task with their paths.</summary>
+    /// <summary>Copies the files to the task folder and amends the task with their paths.</summary>
     public static int Attach(CliContext c)
     {
         var id = c.Args.Str("id")!;

@@ -3,7 +3,10 @@ using static Aiflow.Queue.Prompts.Prompts;
 
 namespace Aiflow.Queue.Tests.Prompts;
 
-/// <summary>Dependencies of tasks: <c>dep_from</c>, <c>task_ref</c> and <c>set_after</c> (<c>split_dep</c>: <c>Aiflow.Core.Tests</c>).</summary>
+/// <summary>
+/// Dependencies of tasks: how another project writes one, the task it names, how one is added and removed. Its split
+/// into project and task is tested in <c>Aiflow.Core.Tests</c>.
+/// </summary>
 public sealed class DepsTests : PromptTests
 {
     [Fact]

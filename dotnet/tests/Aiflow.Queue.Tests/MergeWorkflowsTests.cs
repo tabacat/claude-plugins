@@ -3,8 +3,8 @@ using System.Text.Json.Nodes;
 namespace Aiflow.Queue.Tests;
 
 /// <summary>
-/// <c>test_dispatcher.py</c> <c>MergeWorkflows</c>: the workflows of a dependency's merge commit; one that failed and
-/// was fixed later by another commit does not hold the task.
+/// The workflows of a dependency's merge commit; one that failed and was fixed later by another commit does not hold
+/// the task.
 /// </summary>
 public sealed class MergeWorkflowsTests
 {

@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace Aiflow.Queue.Tests.Dispatch;
 
-/// <summary><c>Retry</c> of <c>test_dispatcher.py</c>: the human pressed "Retry" on a task that waits for them.</summary>
+/// <summary>The human pressed "Retry" on a task that waits for them.</summary>
 public sealed class RetryTests : ProjectCase
 {
     private string Retry() => Store.Command(new JsonObject { ["cmd"] = "retry", ["id"] = "a" });
@@ -81,9 +81,9 @@ public sealed class RetryTests : ProjectCase
 }
 
 /// <summary>
-/// <c>RetryAfterTheReviewLimit</c> of <c>test_dispatcher.py</c>: a retry after the review round limit gives more
-/// rounds. The task reaches needs_human through the review: <c>to_ready</c>, a pass, the review result in
-/// <c>review.json</c> and a <c>limit_reached</c> report.
+/// A retry after the review round limit gives more rounds. The task reaches needs_human through the review:
+/// <see cref="ProjectCase.ToReady"/>, a pass, the review result in <c>review.json</c> and a <c>limit_reached</c>
+/// report.
 /// </summary>
 public sealed class RetryAfterTheReviewLimitTests : ProjectCase
 {
@@ -177,10 +177,7 @@ public sealed class RetryAfterTheReviewLimitTests : ProjectCase
     }
 }
 
-/// <summary>
-/// <c>NeedsHuman</c> of <c>test_dispatcher.py</c>: the task that waits for a human, its reason and advice. The panel
-/// halves (build_state: <c>activity</c>, <c>action</c>) → dotnet-view-state.
-/// </summary>
+/// <summary>The task that waits for a human, its reason and advice.</summary>
 public sealed class NeedsHumanTests : ProjectCase
 {
     private void Retry() => Store.Command(new JsonObject { ["cmd"] = "retry", ["id"] = "a" });
@@ -261,7 +258,7 @@ public sealed class NeedsHumanTests : ProjectCase
         ToReady("b", 2, files: ["a.py"]);
         Tick();
         Assert.Equal("ready", State("b"));
-        Assert.Equal("a", JsonRead.Str(Task("b")["review_wait"])); // the panel text from it → dotnet-view-state
+        Assert.Equal("a", JsonRead.Str(Task("b")["review_wait"]));
     }
 
     [Fact]

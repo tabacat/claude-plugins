@@ -104,7 +104,7 @@ public sealed class PanelNodeTests : PanelCase
     }
 }
 
-/// <summary><c>record_pass</c>: the count of the queue passes of one start of the service.</summary>
+/// <summary>The count of the queue passes of one start of the service.</summary>
 public sealed class RecordPassTests : ServiceCase
 {
     private static JsonObject Passes() => (JsonObject)AiflowJson.Read(NodeFiles.FileOf("passes.json"))!;

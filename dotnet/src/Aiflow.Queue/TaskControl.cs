@@ -20,22 +20,21 @@ public sealed record CancelResult(List<string> Cancelled, List<string> Warnings,
 public sealed record DependentTask(string Project, string Id, string Title, string State, string Label);
 
 /// <summary>
-/// What a person does to the tasks of a queue (<c>cancel_tasks</c>, <c>allow_paths</c>, <c>task_files_dir</c>,
-/// <c>safe_file_name</c>, <c>save_task_files</c>, <c>files_amendment</c>, <c>attach_files</c> of <c>aiflow.py</c>).
-/// No command context: the CLI and the service give the store, the clock, the session CLIs and gh, and the way a command goes
-/// into the queue.
+/// What a person does to the tasks of a queue: cancels them, allows protected paths, attaches files. No command
+/// context: the CLI and the service give the store, the clock, the session CLIs and gh, and the way a command goes into
+/// the queue.
 /// </summary>
 public static partial class TaskControl
 {
-    /// <summary><c>FILE_MAX</c>: bytes of one attached file.</summary>
+    /// <summary>The largest size of one attached file, in bytes.</summary>
     public const long FileMax = 50L << 20;
 
-    /// <summary><c>FILES_MAX</c>: bytes of one call.</summary>
+    /// <summary>The largest size of all files of one call, in bytes.</summary>
     public const long FilesMax = 200L << 20;
 
     /// <summary>
-    /// <c>cancel_tasks</c>: cancels the tasks at any stage: stops their serve processes and sessions, closes the PR (the
-    /// branch stays) and frees the review queue. Every id is checked first: an error changes nothing.
+    /// Cancels the tasks at any stage: stops their serve processes and sessions, closes the PR (the branch stays) and
+    /// frees the review queue. Every id is checked first: an error changes nothing.
     /// <paramref name="clis"/>: the session CLIs of the project; asked only when a task has sessions.
     /// <para>
     /// Open tasks that depend on the cancelled ones (<see cref="Dependents(Store, string)"/>, also in the neighbour
@@ -449,9 +448,9 @@ public static partial class TaskControl
     }
 
     /// <summary>
-    /// <c>allow_paths</c>: allows the task to change protected paths (a person only). A task that waits for a person
-    /// is retried. <paramref name="queueOrApply"/> puts a command into the queue (<c>queue_or_apply</c>: writes it, then
-    /// runs a pass or asks the service for one). Returns the paths that were not allowed before.
+    /// Allows the task to change protected paths (a person only). A task that waits for a person is retried.
+    /// <paramref name="queueOrApply"/> puts a command into the queue (writes it, then runs a pass or asks the service
+    /// for one). Returns the paths that were not allowed before.
     /// </summary>
     public static List<string> AllowPaths(Store store, string tid, IEnumerable<string> paths, Action<JsonObject> queueOrApply,
         TimeProvider? clock = null)
@@ -533,10 +532,10 @@ public static partial class TaskControl
         return added;
     }
 
-    /// <summary><c>task_files_dir</c>: the folder of the files attached to a task.</summary>
+    /// <summary>The folder of the files attached to a task.</summary>
     public static string TaskFilesDir(Store store, string tid) => Path.Combine(store.Runs, tid, "files");
 
-    /// <summary><c>safe_file_name</c>: the name of an attached file without folders and characters Windows does not take.</summary>
+    /// <summary>The name of an attached file without folders and characters Windows does not take.</summary>
     public static string SafeFileName(string name)
     {
         var last = name.Replace('\\', '/');
@@ -554,9 +553,9 @@ public static partial class TaskControl
     }
 
     /// <summary>
-    /// <c>save_task_files</c>: puts the files into <c>.aiflow/&lt;id&gt;/files</c>: names without folders, a name that is
-    /// taken gets " (2)", " (3)"… The files are outside the working copy: the sessions of the task read them by the full
-    /// path, and they do not get into the PR. Returns the paths of the saved files.
+    /// Puts the files into <c>.aiflow/&lt;id&gt;/files</c>: names without folders, a name that is taken gets " (2)",
+    /// " (3)"… The files are outside the working copy: the sessions of the task read them by the full path, and they do
+    /// not get into the PR. Returns the paths of the saved files.
     /// </summary>
     public static List<string> SaveTaskFiles(Store store, string tid, IReadOnlyList<(string Name, byte[] Data)> files) =>
         SaveFiles(TaskFilesDir(store, tid), files);
@@ -603,7 +602,7 @@ public static partial class TaskControl
         return saved;
     }
 
-    /// <summary><c>files_amendment</c>: the amendment about attached files: what is attached, where it is and what to do with it.</summary>
+    /// <summary>The amendment about attached files: what is attached, where it is and what to do with it.</summary>
     public static string FilesAmendment(IReadOnlyList<string> paths, string note, double keepDays)
     {
         var lines = new List<string>
@@ -630,8 +629,8 @@ public static partial class TaskControl
     }
 
     /// <summary>
-    /// <c>attach_files</c>: attaches files to a running task: saves them and amends the task with their paths (its
-    /// session gets the amendment). The <c>amend</c> command is written here; the caller runs the pass or pokes the service.
+    /// Attaches files to a running task: saves them and amends the task with their paths (its session gets the
+    /// amendment). The <c>amend</c> command is written here; the caller runs the pass or pokes the service.
     /// </summary>
     public static List<string> AttachFiles(Store store, string tid, IReadOnlyList<(string Name, byte[] Data)> files, string note = "",
         string source = "cli", JsonObject? extra = null)

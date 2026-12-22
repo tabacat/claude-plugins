@@ -80,10 +80,9 @@ public sealed class FakePanel : HttpMessageHandler
 }
 
 /// <summary>
-/// A run of <c>aiflow</c> through <see cref="Cli.Run"/> in a temporary project, as <c>ProjectCase</c> of the Python
-/// tests: Russian texts, a temporary aiflow home, <see cref="FakeClaude"/> and <see cref="FakeGh"/> in place of claude
-/// and gh, the background processes and the panel recorded, a help width of 80 columns. The old environment comes back
-/// on dispose.
+/// A run of <c>aiflow</c> through <see cref="Cli.Run"/> in a temporary project: Russian texts, a temporary aiflow home,
+/// <see cref="FakeClaude"/> and <see cref="FakeGh"/> in place of claude and gh, the background processes and the panel
+/// recorded, a help width of 80 columns. The old environment comes back on dispose.
 /// </summary>
 [Collection(ProcessStateCollection.Name)]
 public abstract class CliCase : IDisposable
@@ -129,7 +128,7 @@ public abstract class CliCase : IDisposable
             OpencodeExe = () => Tools.GetValueOrDefault("opencode"),
             AiflowHome = () => Env.AiflowHome,
         };
-        // the base branch is on origin, as helpers.py seeds it for every case: no pass runs git ls-remote
+        // the base branch is on origin in every case: no pass runs git ls-remote
         Dispatcher.SeeBase(Project.Store.Root, "master", true, DateTimeOffset.UtcNow);
     }
 
@@ -166,7 +165,7 @@ public abstract class CliCase : IDisposable
     /// <summary>The panel links of the runs (<c>CliSeams.Links</c>): by default no service and no <c>aiflow://</c> address.</summary>
     protected IPanelLinks Links { get; set; } = NoPanel.Instance;
 
-    /// <summary><c>ENQUEUE_WAIT_SECONDS</c> of the runs.</summary>
+    /// <summary>How many seconds <c>aiflow enqueue</c> waits for the sessions (<c>CliSeams.EnqueueWait</c>).</summary>
     protected double EnqueueWait { get; set; } = EnqueueWaitDefault;
 
     /// <summary>How long the runs wait for a running queue pass (<c>CliSeams.TickWait</c>).</summary>
@@ -175,25 +174,25 @@ public abstract class CliCase : IDisposable
     /// <summary>The clock of the runs (<c>CliSeams.Time</c>).</summary>
     protected TimeProvider SeamsTime { get; set; } = TimeProvider.System;
 
-    /// <summary>The waits of the runs (<c>time.sleep</c>): recorded, not slept.</summary>
+    /// <summary>The waits of the runs (<c>CliSeams.Sleep</c>): recorded, not slept.</summary>
     protected List<TimeSpan> Sleeps { get; } = [];
 
     /// <summary>The host arguments of <c>up --hub</c> runs.</summary>
     protected List<string[]> HubRuns { get; } = [];
 
-    /// <summary><c>repo_root</c> of the runs: the project, unless a test says otherwise.</summary>
+    /// <summary>The repository of the runs: the project, unless a test says otherwise.</summary>
     protected Func<string> RepoRoot { get; set; }
 
     /// <summary>The <c>aiflow review</c> runs that the queue started: task ids.</summary>
     protected List<string> Spawned { get; } = [];
 
-    /// <summary>The programs on PATH of the runs (<c>shutil.which</c>): name → path. None by default.</summary>
+    /// <summary>The programs on PATH of the runs: name → path. None by default.</summary>
     protected Dictionary<string, string> Tools { get; } = [];
 
     /// <summary>The environment variables the runs read through <c>CliSeams.Environment</c>. None by default.</summary>
     protected Dictionary<string, string> Variables { get; } = [];
 
-    /// <summary>Stdin of the runs is a terminal (<c>sys.stdin.isatty()</c>).</summary>
+    /// <summary>Stdin of the runs is a terminal.</summary>
     protected bool StdinIsTerminal { get; set; }
 
     /// <summary>The interactive runs (<c>aiflow chat</c>): the argv, the folder, the environment.</summary>
@@ -282,7 +281,7 @@ public abstract class CliCase : IDisposable
     /// <summary>The update of <c>aiflow update</c>: by default nothing is installed in the tests.</summary>
     protected Func<string> ApplyUpdate { get; set; } = () => throw new InvalidOperationException("no update in the CLI tests");
 
-    /// <summary>The places of the start at sign-in of the runs: Linux folders in the temporary folder, no Python.</summary>
+    /// <summary>The places of the start at sign-in of the runs: Linux folders in the temporary folder.</summary>
     protected DesktopPlaces Desktop { get; set; }
 
     /// <summary>What <c>aiflow desktop</c> of the runs takes: by default no child is started.</summary>
@@ -291,7 +290,7 @@ public abstract class CliCase : IDisposable
         Spawn = child => throw new InvalidOperationException("no program runs in the CLI tests: " + child.Args[0]),
     };
 
-    /// <summary>The calls of <c>autostart(enable)</c> of the runs.</summary>
+    /// <summary>The changes of the autostart by the runs (<c>CliSeams.SetAutostart</c>): true turns it on.</summary>
     protected List<bool> Autostarts { get; } = [];
 
     /// <summary>The seams of the service commands; null: the real ones.</summary>
@@ -329,7 +328,7 @@ public abstract class CliCase : IDisposable
     }
 
     /// <summary>
-    /// <c>add</c>: <c>depends_on</c>, <c>kind</c> and <c>complexity</c> go through the normalization of the task, the
+    /// Adds a task: <c>depends_on</c>, <c>kind</c> and <c>complexity</c> go through the normalization of the task, the
     /// other fields are set as they are.
     /// </summary>
     protected JsonObject Add(string tid, JsonObject? fields = null, Store? store = null)
@@ -356,7 +355,7 @@ public abstract class CliCase : IDisposable
         return t;
     }
 
-    /// <summary><c>set_config</c>: changes the given settings and keeps the others.</summary>
+    /// <summary>Changes the given settings and keeps the others.</summary>
     protected void SetConfig(JsonObject values)
     {
         var path = Path.Combine(Root, ".aiflow", "config.json");
@@ -395,7 +394,7 @@ public abstract class CliCase : IDisposable
 
     protected static List<string> Kinds(IEnumerable<JsonObject> events) => [.. events.Select(e => JsonRead.Str(e["kind"]))];
 
-    /// <summary><c>ago</c>: the time <paramref name="minutes"/> minutes ago.</summary>
+    /// <summary>The time <paramref name="minutes"/> minutes ago.</summary>
     protected static string Ago(double minutes) => Time.Iso(DateTimeOffset.UtcNow - TimeSpan.FromMinutes(minutes));
 
     public virtual void Dispose()

@@ -4,8 +4,8 @@ using Aiflow.Queue.Review;
 namespace Aiflow.Queue.Tests.Review;
 
 /// <summary>
-/// <c>test_review.py</c> <c>Pieces</c>: the helpers of CI and merge (<c>wait_checks</c>, <c>CiWatch</c>, <c>ci_infra</c>,
-/// <c>diff_lines</c>, <c>patch_id</c>, <c>final_verdict</c>) on a fake runner of gh.
+/// The helpers of CI and merge (<see cref="CiChecks"/>, <see cref="CiWatch"/>, <see cref="MergeHelpers"/>) on a fake
+/// runner of gh.
 /// </summary>
 public sealed class CiChecksTests
 {

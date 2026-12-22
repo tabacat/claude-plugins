@@ -5,15 +5,15 @@ namespace Aiflow.Queue.Prompts;
 
 public static partial class Prompts
 {
-    /// <summary><c>amend_list</c>: the amendments, each with its number, author and time.</summary>
+    /// <summary>The amendments, each with its number, author and time.</summary>
     public static string AmendList(IEnumerable<JsonObject> items) =>
         string.Join("\n\n", items.Select(a =>
             $"Amendment {JsonRead.Str(a["n"])} ({JsonRead.Str(JsonRead.Or(a["author"], "user"))}, "
             + $"{HeadCodePoints(JsonRead.Str(a["at"]), 16).Replace('T', ' ')}):\n{JsonRead.Str(a["text"]).Trim()}"));
 
     /// <summary>
-    /// <c>amend_prompt</c>: the user's amendments to a task, for its session. <paramref name="live"/>: the session
-    /// works now (the hook delivers the text).
+    /// The user's amendments to a task, for its session. <paramref name="live"/>: the session works now (the hook
+    /// delivers the text).
     /// </summary>
     public static string AmendPrompt(JsonObject t, string role, string state, IReadOnlyList<JsonObject> items, bool live)
     {
@@ -95,7 +95,7 @@ public static partial class Prompts
             + "and end your turn. Do not start the review yourself: aiflow wakes you when it is your turn.";
     }
 
-    /// <summary><c>launch_amendments</c>: the amendments not delivered yet, for the launch prompt of a new session.</summary>
+    /// <summary>The amendments not delivered yet, for the launch prompt of a new session.</summary>
     public static string LaunchAmendments(JsonObject t)
     {
         var items = Amendments.Active(t).Where(a => !JsonRead.Truthy(a["delivered_at"])).ToList();
@@ -109,7 +109,7 @@ public static partial class Prompts
             + "<!-- ai-review-reply -->: what you did for the amendments.";
     }
 
-    /// <summary><c>mark_delivered</c>: the active amendments not delivered yet are delivered now, by <paramref name="via"/>.</summary>
+    /// <summary>The active amendments not delivered yet are delivered now, by <paramref name="via"/>.</summary>
     public static void MarkDelivered(JsonObject t, string via, TimeProvider? clock = null)
     {
         foreach (var a in Amendments.Active(t).Where(a => !JsonRead.Truthy(a["delivered_at"])))

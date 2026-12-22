@@ -8,7 +8,7 @@ namespace Aiflow.Queue.Dispatch;
 /// <summary>The user's amendments to a running task: the PR comments, the hook inbox and the wake with an amendment.</summary>
 public partial class Dispatcher
 {
-    /// <summary><c>add_amendment</c>: a new amendment of the task, with its event. Returns the amendment.</summary>
+    /// <summary>A new amendment of the task, with its event. Returns the amendment.</summary>
     public JsonObject AddAmendment(JsonObject t, string text, string source, string? at = null, string? author = null)
     {
         var am = SetDefaultArray(t, "amendments");
@@ -35,8 +35,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>post_amendment</c>: an amendment from the panel or the CLI also goes to the PR as a comment: for the history
-    /// and for the check in <c>aiflow review</c>.
+    /// An amendment from the panel or the CLI also goes to the PR as a comment: for the history and for the check in
+    /// <c>aiflow review</c>.
     /// </summary>
     public void PostAmendment(JsonObject t, JsonObject item)
     {
@@ -57,8 +57,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>scan_comments</c>: the human's comments in the PR after the implementation started are amendments. An approved
-    /// PR has an implementation in every state of the task, also when the task never had a plan.
+    /// The human's comments in the PR after the implementation started are amendments. An approved PR has an
+    /// implementation in every state of the task, also when the task never had a plan.
     /// </summary>
     public void ScanComments(JsonObject t)
     {
@@ -124,7 +124,7 @@ public partial class Dispatcher
             $"An outside account {login} commented in PR #{pr}: {url}"), key: $"foreign:{JsonRead.Str(f["id"])}");
     }
 
-    /// <summary><c>sync_inbox</c>: marks the amendments that the hook already gave to the working session.</summary>
+    /// <summary>Marks the amendments that the hook already gave to the working session.</summary>
     public void SyncInbox(JsonObject t)
     {
         var (_, done) = AiflowPaths.InboxDirs();
@@ -156,7 +156,7 @@ public partial class Dispatcher
         }
     }
 
-    /// <summary><c>drop_inbox</c>: removes the inbox files of every session of the task.</summary>
+    /// <summary>Removes the inbox files of every session of the task.</summary>
     public void DropInbox(JsonObject t)
     {
         var (inbox, _) = AiflowPaths.InboxDirs();
@@ -179,8 +179,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>handle_amendments</c>: delivers the amendments not delivered yet. A working session gets them through the
-    /// hook inbox; a session that ended its turn is woken with them. True: the session was woken in this pass.
+    /// Delivers the amendments not delivered yet. A working session gets them through the hook inbox; a session that
+    /// ended its turn is woken with them. True: the session was woken in this pass.
     /// </summary>
     public bool HandleAmendments(JsonObject t)
     {
@@ -190,7 +190,7 @@ public partial class Dispatcher
         {
             if (JsonRead.Truthy(t["amendments"]))
             {
-                DropInbox(t); // a non-empty inbox makes the hook start the engine in each session
+                DropInbox(t); // a non-empty inbox makes the hook start aiflow in each session
             }
 
             return false;
@@ -307,7 +307,7 @@ public partial class Dispatcher
         return true;
     }
 
-    // Path.unlink(missing_ok=True)
+    // removes the file; a missing one is no error
     private static void Unlink(string path)
     {
         if (File.Exists(path))

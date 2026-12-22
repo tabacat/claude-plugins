@@ -3,7 +3,7 @@ using static Aiflow.Queue.Prompts.Prompts;
 
 namespace Aiflow.Queue.Tests.Prompts;
 
-/// <summary><c>ProtectedNote</c> of <c>test_dispatcher.py</c>: the worker learns the protected paths from the project setting.</summary>
+/// <summary>The worker learns the protected paths from the project setting.</summary>
 public sealed class ProtectedNoteTests : PromptTests
 {
     [Fact]

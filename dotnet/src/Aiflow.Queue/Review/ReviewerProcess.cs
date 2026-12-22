@@ -8,10 +8,10 @@ using Aiflow.Core;
 
 namespace Aiflow.Queue.Review;
 
-/// <summary>The reviewer gave no event for too long and was stopped: a holder session or a one-shot run (<c>ReviewerStalled</c>).</summary>
+/// <summary>The reviewer gave no event for too long and was stopped: a holder session or a one-shot run.</summary>
 public sealed class ReviewerStalled(string message) : ReviewError(message);
 
-/// <summary>The reviewer was stopped: its answer is not needed any more (<c>ReviewCancelled</c>).</summary>
+/// <summary>The reviewer was stopped: its answer is not needed any more.</summary>
 public sealed class ReviewCancelled() : Exception("the review was cancelled");
 
 /// <summary>What a one-shot run of a reviewer CLI gave: the exit code, the JSON events, the other stdout lines and stderr.</summary>
@@ -22,20 +22,20 @@ public delegate StreamResult StreamEventsCall(IReadOnlyList<string> cmd, IReadOn
     string cwd, string input, double timeoutSeconds, double idleSeconds, Action<JsonObject>? onEvent, Func<bool>? cancel);
 
 /// <summary>
-/// The one-shot run of a reviewer CLI without a session holder: starts the program and reads its output as it comes
-/// (<c>stream_events</c>). A reviewer in a holder does not come here, see <see cref="Reviewer.CallReviewer"/>.
+/// The one-shot run of a reviewer CLI without a session holder: starts the program and reads its output as it comes. A
+/// reviewer in a holder does not come here, see <see cref="Reviewer.CallReviewer"/>.
 /// </summary>
 public static partial class ReviewerProcess
 {
-    /// <summary><c>ANSI_RE</c>: colour and cursor codes.</summary>
+    /// <summary>Colour and cursor codes.</summary>
     [GeneratedRegex(@"\x1b\[[0-9;?]*[A-Za-z]")]
     public static partial Regex Ansi();
 
     /// <summary>
-    /// <c>stream_events</c>: starts <paramref name="cmd"/>, writes <paramref name="input"/> to its stdin and reads its
-    /// stdout line by line. A JSON object with a <c>type</c> is an event (it goes to <paramref name="onEvent"/>); other
-    /// lines are kept apart. No line for longer than <paramref name="idleSeconds"/> (0: no limit): the tree is killed
-    /// and <see cref="ReviewerStalled"/> is thrown; past <paramref name="timeoutSeconds"/> in all,
+    /// Starts <paramref name="cmd"/>, writes <paramref name="input"/> to its stdin and reads its stdout line by line. A
+    /// JSON object with a <c>type</c> is an event (it goes to <paramref name="onEvent"/>); other lines are kept apart.
+    /// No line for longer than <paramref name="idleSeconds"/> (0: no limit): the tree is killed and
+    /// <see cref="ReviewerStalled"/> is thrown; past <paramref name="timeoutSeconds"/> in all,
     /// <see cref="RunTimeoutException"/>; <paramref name="cancel"/> answered true, <see cref="ReviewCancelled"/>.
     /// <paramref name="env"/>, when given, is the whole environment of the program.
     /// </summary>

@@ -12,8 +12,8 @@ public sealed partial class ServiceHost
     private readonly HashSet<string> _migrated = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// <c>tick_round</c>: one round over the projects, <paramref name="tick"/>(root, forced). A hurried project is passed
-    /// at once, between the projects; its usual turn in the same round does not come again. → the keys in pass order.
+    /// One round over the projects, <paramref name="tick"/>(root, forced). A hurried project is passed at once, between
+    /// the projects; its usual turn in the same round does not come again. → the keys in pass order.
     /// </summary>
     public List<string> TickRound(IReadOnlyList<string> roots, bool forced, Action<string, bool> tick)
     {
@@ -52,9 +52,9 @@ public sealed partial class ServiceHost
     }
 
     /// <summary>
-    /// <c>_tick_project</c>: a pass of one project under its <c>monitor.lock</c>, at most once per <c>tick_seconds</c> of
-    /// the service settings (<see cref="GlobalSettings"/>) unless <paramref name="forced"/>. A failure is written to <c>tick_error.json</c> and notified from the second in
-    /// a row. → true when the pass ran (also when it failed).
+    /// A pass of one project under its <c>monitor.lock</c>, at most once per <c>tick_seconds</c> of the service
+    /// settings (<see cref="GlobalSettings"/>) unless <paramref name="forced"/>. A failure is written to
+    /// <c>tick_error.json</c> and notified from the second in a row. → true when the pass ran (also when it failed).
     /// </summary>
     public bool TickProject(string root, bool forced, bool many)
     {
@@ -122,7 +122,10 @@ public sealed partial class ServiceHost
         return ran;
     }
 
-    /// <summary><c>_migrate_config</c>: the new settings keys into <c>.aiflow/config.json</c>, once per start of the service.</summary>
+    /// <summary>
+    /// Renames the state folder of an earlier version (<c>runs/</c>) to <c>.aiflow/</c> and adds the new settings keys
+    /// to <c>.aiflow/config.json</c>, once per start of the service.
+    /// </summary>
     public void MigrateConfig(string root)
     {
         var name = CliName(root);
@@ -203,7 +206,7 @@ public sealed partial class ServiceHost
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
-                    // `except OSError: pass`: the pass count of the node never stops the service
+                    // the pass count of the node never stops the service
                 }
 
                 _node?.Poke();
@@ -270,7 +273,7 @@ public sealed partial class ServiceHost
                     ToastPanelOf(store)));
             }
         }
-#pragma warning disable CA1031 // as in Python: the note of a failure must not fail the loop
+#pragma warning disable CA1031 // the note of a failure must not fail the loop
         catch (Exception)
 #pragma warning restore CA1031
         {

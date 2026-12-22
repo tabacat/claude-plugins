@@ -6,7 +6,7 @@ using Aiflow.Server.Modes;
 
 namespace Aiflow.Service;
 
-/// <summary>One desktop notification (an item of <c>toast_items</c>).</summary>
+/// <summary>One desktop notification.</summary>
 /// <param name="Title">The title: <c>aiflow</c> or <c>aiflow · &lt;project&gt;</c>.</param>
 /// <param name="Text">The text of the event.</param>
 /// <param name="Link">The address of a click on the notification, or null.</param>
@@ -21,23 +21,26 @@ public sealed record ToastItem(string Title, string Text, string? Link, IReadOnl
 }
 
 /// <summary>
-/// The panel of the service as a desktop notification needs it (<c>_toast_panel</c>): its address, the project key, the
-/// panel token, the repository address, the PRs and the open plan questions of the tasks, and whether <c>aiflow://</c>
-/// addresses are registered.
+/// The panel of the service as a desktop notification needs it (<see cref="ToastTexts.PanelOf"/>): its address, the
+/// project key, the panel token, the repository address, the PRs and the open plan questions of the tasks, and whether
+/// <c>aiflow://</c> addresses are registered.
 /// </summary>
 public sealed record ToastPanel(string Url, string Project = "", string Token = "", string RepoUrl = "",
     IReadOnlyDictionary<string, long>? Prs = null, IReadOnlyDictionary<string, int>? Questions = null, bool AppLinks = false);
 
-/// <summary>The texts of desktop notifications (<c>toast_*</c> of <c>aiflow.py</c>).</summary>
+/// <summary>The texts, buttons and addresses of desktop notifications.</summary>
 public static class ToastTexts
 {
-    /// <summary><c>TOASTS_AT_ONCE</c>: more notifications at once become one "N events".</summary>
+    /// <summary>More notifications at once than this become one "N events".</summary>
     public const int AtOnce = 3;
 
-    /// <summary><c>APP_SCHEME</c>: the system gives <c>aiflow://…</c> to the service and <c>http://…</c> to the browser.</summary>
+    /// <summary>
+    /// The scheme of the addresses of the app: the system gives <c>aiflow://…</c> to the service and <c>http://…</c> to
+    /// the browser.
+    /// </summary>
     public const string AppScheme = "aiflow";
 
-    /// <summary><c>toast_tag</c>: (tag, group) of a notification about a task; Windows takes at most 64 characters.</summary>
+    /// <summary>The (tag, group) of a notification about a task; Windows takes at most 64 characters.</summary>
     public static (string Tag, string Group)? Tag(string? project, string? task)
     {
         if (string.IsNullOrEmpty(task))
@@ -49,7 +52,7 @@ public static class ToastTexts
         return (task[..Math.Min(64, task.Length)], group[..Math.Min(64, group.Length)]);
     }
 
-    /// <summary><c>toast_link</c>: the address of a click on the notification: the panel.</summary>
+    /// <summary>The address of a click on the notification: the panel.</summary>
     public static string? Link(ToastPanel? panel)
     {
         if (panel is null || panel.Url.Length == 0)
@@ -61,8 +64,9 @@ public static class ToastTexts
     }
 
     /// <summary>
-    /// <c>toast_actions</c>: the buttons of a notification about a task, the same as in the panel: approve the plan or
-    /// retry, open the chat, open the PR. Approve and retry carry the panel token.
+    /// The buttons of a notification about a task, the same as in the panel: approve the plan or retry, open the chat,
+    /// open the PR; about a red base branch: add a fix task, continue the review. All but the chat and the PR carry the
+    /// panel token.
     /// </summary>
     public static List<(string Label, string Url)> Actions(ToastPanel? panel, JsonObject? ev)
     {
@@ -119,7 +123,7 @@ public static class ToastTexts
     }
 
     /// <summary>
-    /// <c>toast_items</c>: the notifications of the events that wait for the user (<c>desktop_notify</c> of the config).
+    /// The notifications of the events that wait for the user (<c>desktop_notify</c> of the config).
     /// <paramref name="project"/>: the project name in the title (the service runs several).
     /// </summary>
     public static List<ToastItem> Items(JsonObject cfg, IEnumerable<JsonObject> events, string? project = null, ToastPanel? panel = null)
@@ -150,7 +154,7 @@ public static class ToastTexts
     }
 
     /// <summary>
-    /// <c>toast_xml</c>: a Windows notification; a click and each button open their address (activation by protocol).
+    /// The XML of a Windows notification; a click and each button open their address (activation by protocol).
     /// Without <paramref name="loud"/> it is silent. At most five buttons.
     /// </summary>
     public static string Xml(string title, string text, string? link, IReadOnlyList<(string Label, string Url)>? actions, bool loud = false)
@@ -164,8 +168,8 @@ public static class ToastTexts
     }
 
     /// <summary>
-    /// <c>show_toasts</c> without the display: more than <see cref="AtOnce"/> items become one, with sound only when one
-    /// of them waits for an answer. → the notifications to show.
+    /// The notifications to show for <paramref name="items"/>: more than <see cref="AtOnce"/> items become one, with
+    /// sound only when one of them waits for an answer.
     /// </summary>
     public static List<ToastItem> Batch(IReadOnlyList<ToastItem> items)
     {
@@ -186,7 +190,7 @@ public static class ToastTexts
             items.Select(it => it.Link).FirstOrDefault(l => !string.IsNullOrEmpty(l)), [], asks > 0, null)];
     }
 
-    /// <summary><c>_toast_panel</c>: the panel of the service for the notifications of <paramref name="store"/>, or null.</summary>
+    /// <summary>The panel of the service for the notifications of <paramref name="store"/>, or null.</summary>
     public static ToastPanel? PanelOf(Store store, string url, bool appLinks)
     {
         if (url.Length == 0)
@@ -212,7 +216,7 @@ public static class ToastTexts
                 }
             }
         }
-#pragma warning disable CA1031 // a broken task file must not stop the notification, as in Python
+#pragma warning disable CA1031 // a broken task file must not stop the notification
         catch (Exception)
 #pragma warning restore CA1031
         {
@@ -292,7 +296,7 @@ public static class ToastTexts
     private static string Escape(string s) =>
         s.Replace("&", "&amp;", StringComparison.Ordinal).Replace(">", "&gt;", StringComparison.Ordinal).Replace("<", "&lt;", StringComparison.Ordinal);
 
-    // xml.sax.saxutils.quoteattr
+    // an XML attribute value with its quotes: double ones, or single ones when the text has only double quotes in it
     private static string QuoteAttr(string s)
     {
         var data = new StringBuilder(Escape(s)).Replace("\n", "&#10;").Replace("\r", "&#13;").Replace("\t", "&#9;").ToString();
@@ -306,23 +310,23 @@ public static class ToastTexts
 }
 
 /// <summary>
-/// <c>Toasts</c> with <c>handled</c>: the notifications of all projects of one loop round are shown together. After the
-/// computer slept, passes catch up while the network is still down: notifications wait <see cref="WakeQuiet"/> seconds
-/// and come as one, and failed passes do not notify then. A task the user took up in the panel loses its notifications:
-/// the waiting ones are not shown, the shown ones are cleared.
+/// The notifications of all projects of one loop round are shown together. After the computer slept, passes catch up
+/// while the network is still down: notifications wait <see cref="WakeQuiet"/> seconds and come as one, and failed
+/// passes do not notify then. A task the user took up in the panel loses its notifications: the waiting ones are not
+/// shown, the shown ones are cleared.
 /// </summary>
 public sealed class ToastQueue(ServiceSeams seams, ChangeFeed feed)
 {
-    /// <summary><c>WAKE_GAP</c>: a round took longer (usually ~5 s): the computer slept.</summary>
+    /// <summary>A round took longer than so many seconds (usually ~5 s): the computer slept.</summary>
     public const double WakeGap = 120;
 
-    /// <summary><c>WAKE_QUIET</c>: so long after the wake notifications are collected.</summary>
+    /// <summary>So many seconds after the wake notifications are only collected.</summary>
     public const double WakeQuiet = 90;
 
-    /// <summary><c>HANDLED_KEEP</c>: how long a handled task is remembered.</summary>
+    /// <summary>How many seconds a handled task is remembered.</summary>
     public const double HandledKeep = 3600;
 
-    /// <summary><c>HANDLED_BEFORE</c>: an action so many seconds before the event also drops its notification.</summary>
+    /// <summary>An action so many seconds before the event also drops its notification.</summary>
     public const double HandledBefore = 90;
 
     private readonly object _gate = new();
@@ -334,10 +338,10 @@ public sealed class ToastQueue(ServiceSeams seams, ChangeFeed feed)
     /// <summary>The items that wait for the end of the round.</summary>
     public List<ToastItem> Items { get; } = [];
 
-    /// <summary>Seconds of <paramref name="clock"/> (<c>time.time()</c>).</summary>
+    /// <summary>The Unix time of <paramref name="clock"/> in seconds, with milliseconds.</summary>
     public static double Seconds(TimeProvider clock) => clock.GetUtcNow().ToUnixTimeMilliseconds() / 1000.0;
 
-    /// <summary><c>loop</c>: the start of a round; a long break since the last one is a sleep of the computer.</summary>
+    /// <summary>The start of a round; a long break since the last one is a sleep of the computer.</summary>
     public void Loop()
     {
         var now = Seconds(seams.Clock);
@@ -349,17 +353,17 @@ public sealed class ToastQueue(ServiceSeams seams, ChangeFeed feed)
         _last = now;
     }
 
-    /// <summary><c>quiet</c>: the quiet time after a wake.</summary>
+    /// <summary>It is the quiet time after a wake.</summary>
     public bool Quiet() => Seconds(seams.Clock) < _quietUntil;
 
-    /// <summary><c>add</c>: collects items, stamped with the time.</summary>
+    /// <summary>Collects items, stamped with the time.</summary>
     public void Add(IEnumerable<ToastItem> items)
     {
         var now = Seconds(seams.Clock);
         Items.AddRange(items.Select(it => it with { At = now }));
     }
 
-    /// <summary><c>flush</c>: shows the collected items (not in the quiet time), but not those of tasks taken up meanwhile.</summary>
+    /// <summary>Shows the collected items (not in the quiet time), but not those of tasks taken up meanwhile.</summary>
     public void Flush()
     {
         if (Items.Count == 0 || Quiet())
@@ -385,7 +389,7 @@ public sealed class ToastQueue(ServiceSeams seams, ChangeFeed feed)
         }
     }
 
-    /// <summary><c>handled</c>: the user took up the task in the panel: clear its notifications, skip the waiting ones.</summary>
+    /// <summary>The user took up the task in the panel: clears its notifications, skips the waiting ones.</summary>
     public void Handled(string project, string task)
     {
         if (ToastTexts.Tag(project, task) is not { } tag)
@@ -412,7 +416,7 @@ public sealed class ToastQueue(ServiceSeams seams, ChangeFeed feed)
         }
     }
 
-    /// <summary><c>handled_since</c>: the task of <paramref name="tag"/> was taken up after <paramref name="at"/> - 90 s.</summary>
+    /// <summary>The task of <paramref name="tag"/> was taken up after <paramref name="at"/> - 90 s.</summary>
     public bool HandledSince((string, string)? tag, double at)
     {
         if (tag is null)

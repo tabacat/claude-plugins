@@ -7,13 +7,13 @@ using Aiflow.Tools;
 namespace Aiflow.Service;
 
 /// <summary>
-/// The service process on this machine (<c>aiflow_service.py</c>): the interface language, the installed versions,
-/// <c>service.lock</c> and <c>service.json</c>, its start, stop and replacement by a newer version, and the panel window.
-/// The registry and the tokens are <see cref="ServiceClient"/>.
+/// The service process on this machine: the interface language, the installed versions, <c>service.lock</c> and
+/// <c>service.json</c>, its start, stop and replacement by a newer version, and the panel window. The registry and the
+/// tokens are <see cref="ServiceClient"/>.
 /// </summary>
 public sealed class ServiceState(ServiceSeams? seams = null)
 {
-    /// <summary><c>DOWN</c>: the marker of a service stopped by the user.</summary>
+    /// <summary>The marker file of a service stopped by the user.</summary>
     public const string DownMarker = "service.down";
 
     // the last Ensure: what it returned and the answer of ping (null: a service of 2.0.x)
@@ -27,8 +27,8 @@ public sealed class ServiceState(ServiceSeams? seams = null)
     private static string Home => ServiceClient.Home();
 
     /// <summary>
-    /// <c>settle_lang</c>: the language of an install made before the interface had a choice was Russian, so it stays
-    /// Russian; a new install (no projects yet) gets English. Written once to <c>config.json</c> of the home.
+    /// The language of an install made before the interface had a choice was Russian, so it stays Russian; a new
+    /// install (no projects yet) gets English. Written once to <c>config.json</c> of the home.
     /// </summary>
     public string SettleLang()
     {
@@ -61,7 +61,7 @@ public sealed class ServiceState(ServiceSeams? seams = null)
         return lang;
     }
 
-    /// <summary><c>set_lang</c>: the interface language (a panel setting).</summary>
+    /// <summary>Sets the interface language (a panel setting).</summary>
     public static void SetLang(string value)
     {
         if (!Lang.All.Contains(value))
@@ -77,7 +77,7 @@ public sealed class ServiceState(ServiceSeams? seams = null)
         Lang.Forget();
     }
 
-    /// <summary><c>_version_tuple</c>: compares two versions as numbers between dots; one that is not is <c>(0,)</c>.</summary>
+    /// <summary><see cref="ServiceClient.CompareVersions"/>, where null is an empty version.</summary>
     public static int CompareVersions(string? a, string? b) => ServiceClient.CompareVersions(a ?? string.Empty, b ?? string.Empty);
 
     /// <summary>
@@ -106,7 +106,7 @@ public sealed class ServiceState(ServiceSeams? seams = null)
             : Older(JsonRead.AsString(data["version"]), BuildInfo.Numeric(own));
     }
 
-    /// <summary><c>build_of</c>: the version of a running service for a person.</summary>
+    /// <summary>The version of a running service for a person.</summary>
     public static string BuildOf(JsonObject? data)
     {
         if (data is null)
@@ -117,17 +117,17 @@ public sealed class ServiceState(ServiceSeams? seams = null)
         return JsonRead.Truthy(data["build"]) ? JsonRead.Str(data["build"]) : JsonRead.Truthy(data["version"]) ? JsonRead.Str(data["version"]) : "?";
     }
 
-    /// <summary><c>_lock</c>: <c>service.lock</c> of the home.</summary>
+    /// <summary>The lock <c>service.lock</c> of the home.</summary>
     public FileLock Lock() => new(Path.Combine(Home, "service.lock"), staleMinutes: 0, Seams.Clock);
 
-    /// <summary><c>info</c>: the running service (<c>service.lock</c> with <c>service.json</c> of the same pid), or null.</summary>
+    /// <summary>The running service (<c>service.lock</c> with <c>service.json</c> of the same pid), or null.</summary>
     public static JsonObject? Info() => PanelLinks.ServiceInfo();
 
-    /// <summary><c>panel_url</c>: the address of the service panel, or <c>""</c>.</summary>
+    /// <summary>The address of the service panel, or <c>""</c>.</summary>
     public static string PanelUrl(JsonObject? data) => PanelLinks.PanelUrl(data);
 
     /// <summary>
-    /// <c>spawn</c>: starts the service as a separate process. <paramref name="viaHelper"/>: this executable with
+    /// Starts the service as a separate process. <paramref name="viaHelper"/>: this executable with
     /// <c>service --spawn</c>, which starts the service and exits at once, so the service has no living parent;
     /// otherwise this executable's <c>service</c>, detached. On Windows the helper start goes through WMI first
     /// (<see cref="ServiceSeams.SpawnWmi"/>): the process is not in the job object of the caller.
@@ -146,11 +146,11 @@ public sealed class ServiceState(ServiceSeams? seams = null)
         Seams.Start(command, Home, Path.Combine(Home, "service.log"), env);
     }
 
-    /// <summary><c>stopped_by_user</c>: <c>aiflow down</c> stopped the service.</summary>
+    /// <summary>The user stopped the service (<c>aiflow down</c>).</summary>
     public static bool StoppedByUser() => File.Exists(Path.Combine(Home, DownMarker));
 
     /// <summary>
-    /// <c>stop</c>: stops the service. <paramref name="markDown"/>: the user stopped it, so monitors do not start it
+    /// Stops the service. <paramref name="markDown"/>: the user stopped it, so monitors do not start it
     /// again, and its children (reviewers) stop too; a newer service replacing it kills only the process.
     /// </summary>
     public bool Stop(bool markDown = true)
@@ -184,13 +184,13 @@ public sealed class ServiceState(ServiceSeams? seams = null)
         return ok;
     }
 
-    /// <summary><c>outdated</c>: the running service is older than this app (<see cref="Older"/>).</summary>
+    /// <summary>The running service is older than this app (<see cref="Older"/>).</summary>
     public bool Outdated(JsonObject? data) =>
         data is not null && JsonRead.Truthy(data["version"]) && OlderService(data, Seams.OwnVersion);
 
     /// <summary>
-    /// <c>ensure</c>: the service runs and is not older than this app, else it is (re)started. An
-    /// explicit request of the user: removes the "stopped by the user" marker. Running: the guard of the home is held
+    /// The service runs and is not older than this app, else it is (re)started. An explicit request of the user:
+    /// removes the "stopped by the user" marker. Running: the guard of the home is held
     /// (<see cref="ServiceInstance"/>), or a service of 2.0.x holds a live <c>service.lock</c>. An older one of 2.0.x is
     /// stopped by its pid; an older one with the guard is replaced by the new service itself. The start gate keeps two
     /// clients from starting two services; the wait ends when <c>ping</c> answers.
@@ -337,7 +337,7 @@ public sealed class ServiceState(ServiceSeams? seams = null)
         return new AiflowError(Lang.L($"служба aiflow не запустилась, см. {log}", $"the aiflow service did not start, see {log}"));
     }
 
-    /// <summary><c>_foreign_monitor</c>: the pid of a session monitor of an older version that holds the project, or 0.</summary>
+    /// <summary>The pid of a session monitor of an older version that holds the project, or 0.</summary>
     public static long ForeignMonitor(Store store)
     {
         var pid = new FileLock(Path.Combine(store.Runs, "monitor.lock")).Owner();
@@ -346,12 +346,15 @@ public sealed class ServiceState(ServiceSeams? seams = null)
     }
 
     /// <summary>
-    /// <c>autostart_enabled</c> (read only): the service starts at sign-in. Windows: the <c>Run</c> value or the startup
-    /// shortcut; macOS: the launch agent; elsewhere: the autostart desktop file.
+    /// The service starts at sign-in (only a check). Windows: the <c>Run</c> value or the startup shortcut; macOS: the
+    /// launch agent; elsewhere: the autostart desktop file.
     /// </summary>
     public static bool AutostartEnabled() => Desktop.Autostart.Enabled(new Desktop.DesktopPlaces());
 
-    /// <summary><c>_kill</c>: <paramref name="tree"/> false kills only the process: its children finish without it.</summary>
+    /// <summary>
+    /// Kills a process; → true when it ended (false also when it did not run). <paramref name="tree"/> false kills only
+    /// the process: its children finish without it.
+    /// </summary>
     public static bool KillProcess(long pid, bool tree)
     {
         if (!ProcessInfo.PidAlive(pid))
@@ -383,7 +386,7 @@ public sealed class ServiceState(ServiceSeams? seams = null)
         return !ProcessInfo.PidAlive(pid);
     }
 
-    /// <summary><c>_browser</c>: Edge or Chrome for an app window (the command before its arguments), or null.</summary>
+    /// <summary>Edge or Chrome for an app window (the command before its arguments), or null.</summary>
     public static List<string>? Browser()
     {
         if (OperatingSystem.IsWindows())
@@ -436,7 +439,7 @@ public sealed class ServiceState(ServiceSeams? seams = null)
     }
 
     /// <summary>
-    /// <c>open_window</c>: the desktop shell of aiflow, else the installed app (PWA) through its Start menu shortcut, else
+    /// Opens the panel: the desktop shell of aiflow, else the installed app (PWA) through its Start menu shortcut, else
     /// the panel in an app window of Edge or Chrome, else in the default browser; → how it opened. An address with
     /// <c>#…</c> (<c>#open=…</c>) goes to the shell but not to the app: its shortcut does not pass the address.
     /// <paramref name="installedApp"/> gives the shortcut, <paramref name="shellOpen"/> opens a file or an address,
@@ -481,7 +484,7 @@ public sealed class ServiceState(ServiceSeams? seams = null)
             return Lang.L("окно приложения", "an app window");
         }
 
-        // not webbrowser: in a session of Claude Code BROWSER is `true`
+        // not the program of the BROWSER variable: in a session of Claude Code it is `true`
         shellOpen(url);
         return Lang.L("браузер", "the browser");
     }

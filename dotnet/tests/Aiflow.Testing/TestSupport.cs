@@ -3,7 +3,7 @@ using Aiflow.Core;
 
 namespace Aiflow.Testing;
 
-/// <summary>A temporary project as <c>ProjectCase</c> of the Python tests: <c>repo/.aiflow/config.json</c>.</summary>
+/// <summary>A temporary project: <c>repo/.aiflow/config.json</c>.</summary>
 public sealed class TempProject : IDisposable
 {
     public TempProject()

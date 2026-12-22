@@ -38,7 +38,7 @@ public static partial class ViewState
         return st == "goal_waiting" ? "waiting" : "deciding";
     }
 
-    /// <summary><c>goal_view</c>: the goal in the panel: its round, the rounds in all, the tasks of the round and their state.</summary>
+    /// <summary>The goal in the panel: its round, the rounds in all, the tasks of the round and their state.</summary>
     public static JsonObject GoalView(JsonObject t, IReadOnlyList<JsonObject> tasks, JsonObject cfg, string? needs = null)
     {
         var n = Count(t["goal_round"]);

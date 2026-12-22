@@ -12,11 +12,11 @@ public delegate (bool Ok, string Error, JsonObject Data) PanelActionCall(string 
     JsonObject? extra);
 
 /// <summary>
-/// An <c>aiflow://…</c> address from a system notification (<c>open_url</c> of <c>aiflow_service.py</c>, started by
-/// <c>aiflow url</c>): <c>panel</c> opens the panel, the action addresses (approve, retry, open, undo, fixbase,
-/// acceptred) are done by the service on behalf of the user and the result is said by a notification, so no window is
-/// needed. Anything that changes a task needs the panel token (<c>k</c>): a page of a browser can open such an
-/// address too, and only a notification of this service knows the token. <c>show</c> opens a window
+/// An <c>aiflow://…</c> address from a system notification (the command <c>aiflow url</c>): <c>panel</c> opens the
+/// panel, the action addresses (approve, retry, open, undo, fixbase, acceptred) are done by the service on behalf of
+/// the user and the result is said by a notification, so no window is needed. Anything that changes a task needs the
+/// panel token (<c>k</c>): a page of a browser can open such an address too, and only a notification of this service
+/// knows the token. <c>show</c> opens a window
 /// (<see cref="ServiceState.Show"/> of the running service by <see cref="Create"/>; <see cref="ServiceSeams.OpenWindow"/>
 /// when not given). The system started this process by a click, so it may take the foreground and the service may not:
 /// before the action it passes that right on to the service (<paramref name="servicePid"/>, <see cref="ServiceSeams.Windows"/>).
@@ -26,7 +26,9 @@ public sealed class AppAddress(ServiceSeams seams, Func<string> panelBase, Panel
 {
     private readonly Func<string, string> _show = show ?? seams.OpenWindow;
 
-    /// <summary><c>URL_ACTIONS</c>: the action of the panel and the result for the notification (empty: no notification).</summary>
+    /// <summary>
+    /// The actions on a task: the action of the panel and the result for the notification (empty: no notification).
+    /// </summary>
     public static readonly IReadOnlyDictionary<string, (string Name, (string Ru, string En)? Done)> TaskActions =
         new Dictionary<string, (string, (string, string)?)>(StringComparer.Ordinal)
         {
@@ -36,7 +38,7 @@ public sealed class AppAddress(ServiceSeams seams, Func<string> panelBase, Panel
             ["undo"] = ("undo", null),
         };
 
-    /// <summary><c>PROJECT_URL_ACTIONS</c>: actions on the project, not on a task: the answer to the question about a red base branch.</summary>
+    /// <summary>The actions on the project, not a task: the answers to the question about a red base branch.</summary>
     public static readonly IReadOnlyDictionary<string, (string Name, (string Ru, string En) Done)> ProjectActions =
         new Dictionary<string, (string, (string, string))>(StringComparer.Ordinal)
         {
@@ -46,7 +48,7 @@ public sealed class AppAddress(ServiceSeams seams, Func<string> panelBase, Panel
                 "review and merge continue though the base branch is red")),
         };
 
-    /// <summary><c>UNDONE</c>: the result of a taken-back command.</summary>
+    /// <summary>The result of a taken-back command.</summary>
     public static readonly IReadOnlyDictionary<string, (string Ru, string En)> Undone =
         new Dictionary<string, (string, string)>(StringComparer.Ordinal)
         {
@@ -69,8 +71,8 @@ public sealed class AppAddress(ServiceSeams seams, Func<string> panelBase, Panel
         ServiceState.Info() is { } data && JsonRead.Int(data["pid"]) is long pid and > 0 and <= int.MaxValue ? (int)pid : null;
 
     /// <summary>
-    /// <c>open_url</c>: handles the address. → the exit code: 0 done, 1 failed (also: the service has no panel, or the
-    /// token is out of date), 2 not an address of this program or without what the action needs.
+    /// Handles the address. → the exit code: 0 done, 1 failed (also: the service has no panel, or the token is out of
+    /// date), 2 not an address of this program or without what the action needs.
     /// </summary>
     public int Open(string url)
     {
@@ -132,7 +134,7 @@ public sealed class AppAddress(ServiceSeams seams, Func<string> panelBase, Panel
         var (done, why, data) = panelAction(panel, forTask.Name, tid, project, extra);
         if (!done && action == "open")
         {
-            // the task has no session yet (it is only queued): the panel waits for it and opens it (openFromLink of ui.html)
+            // the task is only queued, without a session: the panel waits for it and opens it (openFromLink, boot.js)
             _show(PanelLinks.TaskOpenUrl(project, tid, panel, app: false));
             return 0;
         }
@@ -199,19 +201,22 @@ public sealed class AppAddress(ServiceSeams seams, Func<string> panelBase, Panel
         return 1;
     }
 
-    // hmac.compare_digest of the token of the address and the token of the panel
+    // the token of the address is the token of the panel, compared in constant time
     private bool TokenIs(Dictionary<string, string> q) =>
         CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(q.GetValueOrDefault("k") ?? string.Empty),
             Encoding.UTF8.GetBytes(token()));
 
-    // _toast("aiflow", text, link, actions): a quiet notification without a tag
+    // a quiet notification without a tag
     private void Say(string text, string link, IReadOnlyList<(string Label, string Url)>? actions = null) =>
         seams.ShowToasts([new ToastItem("aiflow", text, link, actions ?? [], Loud: false, Tag: null)]);
 
-    // quote(value, safe="")
+    // percent-encoded, the slash too
     private static string Quote(string value) => Uri.EscapeDataString(value);
 
-    /// <summary><c>urlsplit</c>: the scheme in lower case, the host (<c>netloc</c>), the path and the query; the fragment is dropped.</summary>
+    /// <summary>
+    /// The scheme in lower case, the host (with user info and port, when given), the path and the query; the fragment
+    /// is dropped. An address without a scheme is all path.
+    /// </summary>
     public static (string Scheme, string Host, string Path, string Query) Split(string url)
     {
         var colon = url.IndexOf(':', StringComparison.Ordinal);
@@ -237,7 +242,7 @@ public sealed class AppAddress(ServiceSeams seams, Func<string> panelBase, Panel
         return mark >= 0 ? (scheme, host, rest[..mark], rest[(mark + 1)..]) : (scheme, host, rest, string.Empty);
     }
 
-    /// <summary><c>{k: v[0] for k, v in parse_qs(query).items() if v}</c>: the first value of each name, blank values dropped.</summary>
+    /// <summary>The query as name → value: the first value of each name, empty values dropped.</summary>
     public static Dictionary<string, string> ParseQuery(string query)
     {
         var output = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -259,6 +264,6 @@ public sealed class AppAddress(ServiceSeams seams, Func<string> panelBase, Panel
         return output;
     }
 
-    // unquote_plus
+    // + is a space, then the percent escapes are decoded
     private static string Unquote(string s) => Uri.UnescapeDataString(s.Replace('+', ' '));
 }

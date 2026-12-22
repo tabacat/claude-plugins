@@ -3,9 +3,8 @@ using Aiflow.Core;
 namespace Aiflow.Service.Desktop;
 
 /// <summary>
-/// The <c>aiflow://</c> addresses of this user (<c>register_protocol</c> of <c>aiflow_service.py</c>): the buttons of
-/// the notifications lead to them, and the system gives them to <c>aiflow desktop url</c>, not to the browser.
-/// Windows only.
+/// The <c>aiflow://</c> addresses of this user: the buttons of the notifications lead to them, and the system gives
+/// them to <c>aiflow desktop url</c>, not to the browser. Windows only.
 /// </summary>
 public static class AppProtocol
 {
@@ -16,14 +15,14 @@ public static class AppProtocol
     public static string? Command(DesktopPlaces p) =>
         p.Binary() is { } exe ? DesktopCommands.ProtocolCommand(p.Conhost(), exe) : null;
 
-    /// <summary><c>protocol_registered</c>: the scheme runs the command of this install.</summary>
+    /// <summary>The scheme runs the command of this install.</summary>
     public static bool Registered(DesktopPlaces p) =>
         p.Windows && Command(p) is { } command && PanelLinks.RegisteredCommand(p.ProtocolKey) == command;
 
     /// <summary>
-    /// <c>register_protocol</c>: writes the scheme (or removes it) in <c>HKCU</c>; true: something changed. Any other
-    /// command (an older one of this install, another install's) is replaced when writing and left alone when removing.
-    /// On macOS writing throws the "no .NET build for macOS" error; removing does nothing there.
+    /// Writes the scheme (or removes it) in <c>HKCU</c>; true: something changed. Any other command (an older one of
+    /// this install, another install's) is replaced when writing and left alone when removing. On macOS
+    /// writing throws the "no .NET build for macOS" error; removing does nothing there.
     /// </summary>
     public static bool Register(DesktopPlaces p, bool enable)
     {

@@ -4,14 +4,14 @@ using System.Text.Json.Nodes;
 
 namespace Aiflow.Core;
 
-/// <summary>The scripts that run after a merge (<c>after_merge_rerun</c> of <c>aiflow_core.py</c>).</summary>
+/// <summary>The scripts that run after a merge.</summary>
 public static class AfterMerge
 {
     /// <summary>
-    /// <c>after_merge_rerun</c>: runs <c>after_merge</c> again from script <paramref name="index"/>. Gives the reason of
-    /// a refusal (or "") and the new value of <c>t["after_merge"]</c>. Reasons: <c>state</c> (the task is not merged or
-    /// there are no commands), <c>busy</c> (a run waits or goes), <c>index</c> (no such script). The scripts before the
-    /// index and the successful ones after it keep their result; the others "wait".
+    /// Runs <c>after_merge</c> again from script <paramref name="index"/>. Gives the reason of a refusal (or "") and
+    /// the new value of <c>t["after_merge"]</c>. Reasons: <c>state</c> (the task is not merged or there are no
+    /// commands), <c>busy</c> (a run waits or goes), <c>index</c> (no such script). The scripts before the index and
+    /// the successful ones after it keep their result; the others "wait".
     /// </summary>
     public static (string Reason, JsonObject Value) AfterMergeRerun(JsonObject t, IReadOnlyList<string> cmds, JsonNode? index,
         TimeProvider? clock = null)
@@ -53,7 +53,7 @@ public static class AfterMerge
         return (string.Empty, new JsonObject { ["wanted"] = Time.Iso(clock), ["from"] = from, ["scripts"] = scripts });
     }
 
-    // isinstance(index, int) and not bool: a JSON number written without a fraction or an exponent
+    // only a JSON number written without a fraction or an exponent
     private static long? Integer(JsonNode? node)
     {
         if (node is not JsonValue v || v.GetValueKind() != JsonValueKind.Number)

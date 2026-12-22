@@ -10,9 +10,9 @@ using Aiflow.Core;
 namespace Aiflow.Service;
 
 /// <summary>
-/// <c>aiflow_agentation.py</c>: the agentation source of <see cref="Events"/>. agentation is a toolbar of annotations in
-/// the browser and an MCP server (<c>agentation-mcp server</c>) with an HTTP API and an SSE stream. Events come two
-/// ways, both give the same aiflow events (a repeat is cut by the annotation's key):
+/// The agentation source of <see cref="Events"/>. agentation is a toolbar of annotations in the browser and an MCP
+/// server (<c>agentation-mcp server</c>) with an HTTP API and an SSE stream. Events come two ways, both give the same
+/// aiflow events (a repeat is cut by the annotation's key):
 /// <list type="bullet">
 /// <item><see cref="Run"/>: the service follows the SSE stream of the agentation server: new annotations and the
 /// human replies in their threads. The address is <c>url</c> of the source's settings, else the MCP configuration of
@@ -25,22 +25,25 @@ namespace Aiflow.Service;
 /// </summary>
 public static partial class Agentation
 {
-    /// <summary><c>SOURCE</c>.</summary>
+    /// <summary>The name of this source in the events, the settings and <c>?source=</c>.</summary>
     public const string Source = "agentation";
 
-    /// <summary><c>DEFAULT_URL</c>.</summary>
+    /// <summary>The address of the server when neither the settings nor the MCP configuration names one.</summary>
     public const string DefaultUrl = "http://localhost:4747";
 
-    /// <summary><c>RETRY_SECONDS</c>: the pause before the next connection to the stream.</summary>
+    /// <summary>The pause before the next connection to the stream.</summary>
     public const int RetrySeconds = 20;
 
-    /// <summary><c>READ_TIMEOUT</c>: the server pings every 30 s; a longer silence is a dead connection.</summary>
+    /// <summary>The longest wait for a line: the server pings every 30 s, a longer silence is a dead link.</summary>
     public const int ReadTimeoutSeconds = 90;
 
-    /// <summary><c>WEBHOOK_WAIT</c>: the toolbar sends the webhook and saves the annotation on the server at once.</summary>
+    /// <summary>
+    /// How many seconds a webhook waits for the server's copy of the annotation: the toolbar sends the webhook and
+    /// saves the annotation on the server at once.
+    /// </summary>
     public const double WebhookWait = 4.0;
 
-    /// <summary><c>REPLY_RULES</c>, with the annotation id in place of <c>{0}</c>.</summary>
+    /// <summary>How the session answers in the thread; the annotation id goes in place of <c>{0}</c>.</summary>
     public const string ReplyRules =
         "Answer in the thread of this annotation with the agentation MCP tools, not only in this chat: "
         + "agentation_reply(annotationId=\"{0}\") with what you changed and where to look, or with your question. "
@@ -53,7 +56,7 @@ public static partial class Agentation
         Timeout = Timeout.InfiniteTimeSpan,
     };
 
-    /// <summary><c>page_port</c>: the port of the page's address (80 and 443 by the scheme); null when there is none.</summary>
+    /// <summary>The port of the page's address (80 and 443 by the scheme); null when there is none.</summary>
     public static long? PagePort(string? url)
     {
         if (!Uri.TryCreate(url ?? string.Empty, UriKind.Absolute, out var u) || u.IsFile)
@@ -75,10 +78,10 @@ public static partial class Agentation
     }
 
     /// <summary>
-    /// <c>discover_url</c>: the address of the agentation server from the MCP configuration: <c>.claude.json</c> of the
-    /// Claude folder and of the home (common and project servers) and <c>.mcp.json</c> of the projects. A server
-    /// started with <c>--port N</c> or <c>--http-url</c> does not listen on :4747. Only an address of this machine is
-    /// used (<see cref="OfThisMachine"/>), a server with another one is skipped: a remote server is <c>url</c> of the
+    /// The address of the agentation server from the MCP configuration: <c>.claude.json</c> of the Claude folder and of
+    /// the home (common and project servers) and <c>.mcp.json</c> of the projects. A server started with
+    /// <c>--port N</c> or <c>--http-url</c> does not listen on :4747. Only an address of this machine is used
+    /// (<see cref="OfThisMachine"/>), a server with another one is skipped: a remote server is <c>url</c> of the
     /// source's settings. <paramref name="configFiles"/> replaces the two <c>.claude.json</c> files (tests).
     /// </summary>
     public static string DiscoverUrl(IEnumerable<string> roots, IEnumerable<string>? configFiles = null)
@@ -114,7 +117,7 @@ public static partial class Agentation
         return found.FirstOrDefault(u => u != DefaultUrl) ?? DefaultUrl;
     }
 
-    /// <summary><c>annotation_text</c>: what the session gets for a new annotation.</summary>
+    /// <summary>What the session gets for a new annotation.</summary>
     public static string AnnotationText(JsonObject a, string pageUrl)
     {
         var aid = Or(a["id"], "?");
@@ -138,7 +141,7 @@ public static partial class Agentation
         return sb.Append('\n').Append(Rules(aid)).ToString();
     }
 
-    /// <summary><c>reply_text</c>: what the session gets for a human reply in the thread of an annotation.</summary>
+    /// <summary>What the session gets for a human reply in the thread of an annotation.</summary>
     public static string ReplyText(JsonObject a, JsonObject message)
     {
         var aid = Or(a["id"], "?");
@@ -149,13 +152,13 @@ public static partial class Agentation
     }
 
     /// <summary>
-    /// <c>annotation_key</c>: one annotation comes twice, by the toolbar's webhook with its id and from the server's SSE
-    /// with another id. What they share is the toolbar's <c>timestamp</c>: the server keeps it.
+    /// The key of an annotation. One annotation comes twice, by the toolbar's webhook with its id and from the server's
+    /// SSE with another id. What they share is the toolbar's <c>timestamp</c>: the server keeps it.
     /// </summary>
     public static string AnnotationKey(JsonObject a) =>
         JsonRead.Truthy(a["timestamp"]) ? $"a:t{JsonRead.Str(a["timestamp"])}" : $"a:{JsonRead.Str(a["id"])}";
 
-    /// <summary><c>annotation_event</c>: the event of a pending annotation; null for one without an id or not pending.</summary>
+    /// <summary>The event of a pending annotation; null for one without an id or not pending.</summary>
     public static JsonObject? AnnotationEvent(JsonObject a, string pageUrl)
     {
         var status = a["status"];
@@ -177,7 +180,7 @@ public static partial class Agentation
         };
     }
 
-    /// <summary><c>reply_event</c>: the event of a human reply in a thread; null for an agent's reply or one without an id.</summary>
+    /// <summary>The event of a human reply in a thread; null for an agent's reply or one without an id.</summary>
     public static JsonObject? ReplyEvent(JsonObject a, JsonObject message, string pageUrl)
     {
         if (!JsonRead.Truthy(message["id"]) || JsonRead.AsString(message["role"]) != "human")
@@ -197,7 +200,7 @@ public static partial class Agentation
     }
 
     /// <summary>
-    /// <c>webhook</c>: a webhook of the toolbar (<c>{event, url, annotation | annotations}</c>) or of the server
+    /// The events of a webhook of the toolbar (<c>{event, url, annotation | annotations}</c>) or of the server
     /// (<c>{sessionId, annotations, output}</c>: the "send to the agent" button). A change or removal of an annotation
     /// is not for the session. With the agentation server running the event takes the server's copy of the annotation
     /// (its id is what the agentation MCP needs); while the copy is not there yet, nothing: SSE brings it. Without the
@@ -251,7 +254,7 @@ public static partial class Agentation
     }
 
     /// <summary>
-    /// <c>run</c>: follows the SSE stream of the agentation server until <paramref name="stop"/>. The address is
+    /// Follows the SSE stream of the agentation server until <paramref name="stop"/>. The address is
     /// <c>url</c> of <paramref name="cfg"/>, else <see cref="DiscoverUrl"/> of the projects, asked again at each connection.
     /// </summary>
     public static void Run(JsonObject cfg, Func<IReadOnlyList<string>> roots, Func<JsonObject, JsonObject> submit,
@@ -263,9 +266,9 @@ public static partial class Agentation
     }
 
     /// <summary>
-    /// <c>_server_copy</c>: the server's copy of a toolbar annotation (the same <c>timestamp</c> and comment); it has
-    /// the id that <c>agentation_reply</c> and <c>agentation_resolve</c> work with. (false, null): the server did not
-    /// answer; (true, null): there is no copy.
+    /// The server's copy of a toolbar annotation (the same <c>timestamp</c> and comment); it has the id that
+    /// <c>agentation_reply</c> and <c>agentation_resolve</c> work with. (false, null): the server did not answer;
+    /// (true, null): there is no copy.
     /// </summary>
     internal static (bool Reached, JsonObject? Copy) ServerCopy(string url, JsonObject a, double wait, Func<string, JsonNode?> getJson)
     {
@@ -299,12 +302,12 @@ public static partial class Agentation
         }
     }
 
-    /// <summary>A failure of the network or of the answer: <c>OSError</c>, <c>ValueError</c>, <c>URLError</c> of Python.</summary>
+    /// <summary>A failure of the network or the answer (an error status, not JSON, a bad address, a timeout).</summary>
     internal static bool IsNetError(Exception e) =>
         e is IOException or HttpRequestException or JsonException or TaskCanceledException or InvalidOperationException
             or UriFormatException or ArgumentException or OperationCanceledException;
 
-    /// <summary><c>_get</c>: the JSON of a URL, 5 s at most.</summary>
+    /// <summary>The JSON of a URL, 5 s at most.</summary>
     internal static JsonNode? GetUrl(string url) => GetJson(url, TimeSpan.FromSeconds(5));
 
     internal static JsonNode? GetJson(string url, TimeSpan timeout)
@@ -341,7 +344,7 @@ public static partial class Agentation
         }
     }
 
-    // _url_from_args: the address of a server entry of the MCP configuration, or null when it is not agentation
+    // the address of a server entry of the MCP configuration, or null when it is not agentation
     private static string? UrlFromArgs(List<JsonNode?> raw)
     {
         var args = raw.Select(JsonRead.Str).ToList();
@@ -380,18 +383,18 @@ public static partial class Agentation
         return files;
     }
 
-    // (d.get(key) or {}).values()
+    // the values of an object; none for anything else
     private static IEnumerable<JsonNode?> Values(JsonNode? node) =>
         JsonRead.Or(node, null) is JsonObject o ? o.Select(p => p.Value) : [];
 
-    // _line: "label: value\n" (400 characters at most), nothing for an empty value
+    // "label: value\n" (400 characters at most), nothing for an empty value
     private static string Line(string label, JsonNode? value)
     {
         var v = Or(value, string.Empty).Trim();
         return v.Length > 0 ? $"{label}: {Head(v, 400)}\n" : string.Empty;
     }
 
-    // _source_path: the absolute path of sourceFile without :line[:column]; null for a relative one
+    // the absolute path of sourceFile without :line[:column]; null for a relative one
     private static string? SourcePath(JsonObject a)
     {
         var f = LineColumn().Replace(Or(a["sourceFile"], string.Empty).Trim(), string.Empty);
@@ -400,12 +403,12 @@ public static partial class Agentation
 
     private static string Rules(string aid) => string.Format(CultureInfo.InvariantCulture, ReplyRules, aid);
 
-    // str(x or fallback)
+    // the value as text; the fallback when it is absent, empty, 0 or false
     private static string Or(JsonNode? node, string fallback) => JsonRead.Truthy(node) ? JsonRead.Str(node) : fallback;
 
     private static bool IsNone(JsonNode? node) => node is null || (node is JsonValue v && v.GetValueKind() == JsonValueKind.Null);
 
-    // ==: numbers by value (1796218831653 == 1796218831653.0), the rest as JSON
+    // equal: numbers by value (1796218831653 and 1796218831653.0), the rest as JSON; absent and null are the same
     private static bool SameValue(JsonNode? x, JsonNode? y)
     {
         if (IsNone(x) || IsNone(y))
@@ -421,7 +424,7 @@ public static partial class Agentation
         return JsonNode.DeepEquals(x, y);
     }
 
-    // s[:n]: n code points, as Python counts them (a character outside the BMP is one, not two UTF-16 units)
+    // the first n code points (a character outside the BMP is one, not two UTF-16 units)
     private static string Head(string s, int n)
     {
         if (s.Length <= n)
@@ -449,8 +452,8 @@ public static partial class Agentation
 }
 
 /// <summary>
-/// <c>Watcher</c>: the subscription to the SSE stream of the agentation server. <see cref="Handle"/> turns one SSE
-/// event into aiflow events (to <c>submit</c>).
+/// The subscription to the SSE stream of the agentation server. <see cref="Handle"/> turns one SSE event into aiflow
+/// events (to <c>submit</c>).
 /// </summary>
 public sealed class Watcher
 {
@@ -477,7 +480,7 @@ public sealed class Watcher
     /// <summary>The address of the server, without the final <c>/</c>.</summary>
     public string Url { get; private set; }
 
-    /// <summary><c>handle</c>: one SSE event; true when it delivered a new event to a task.</summary>
+    /// <summary>Handles one SSE event; true when it delivered a new event to a task.</summary>
     public bool Handle(JsonObject ev)
     {
         var kind = JsonRead.AsString(ev["type"]);
@@ -505,7 +508,7 @@ public sealed class Watcher
         return false;
     }
 
-    /// <summary><c>stream</c>: one connection to the stream, until it ends or fails.</summary>
+    /// <summary>One connection to the stream, until it ends or fails.</summary>
     public void Stream(CancellationToken stop)
     {
         Url = _urlOf().TrimEnd('/');
@@ -535,7 +538,9 @@ public sealed class Watcher
         }
     }
 
-    /// <summary><c>run</c>: connects again <see cref="Agentation.RetrySeconds"/> after each end, until <paramref name="stop"/>.</summary>
+    /// <summary>
+    /// Connects again <see cref="Agentation.RetrySeconds"/> after each end, until <paramref name="stop"/>.
+    /// </summary>
     public void Run(CancellationToken stop)
     {
         var down = string.Empty;

@@ -21,9 +21,8 @@ public sealed class ProcessStateCollection
 }
 
 /// <summary>
-/// A test of the session texts, as <c>ProjectCase</c> of the Python tests: a temporary project and aiflow home (where
-/// the instruction files that the prompts name are written) and Russian texts (<c>AIFLOW_LANG=ru</c>). The old values
-/// come back on dispose.
+/// A test of the session texts: a temporary project and aiflow home (where the instruction files that the prompts name
+/// are written) and Russian texts (<c>AIFLOW_LANG=ru</c>). The old values come back on dispose.
 /// </summary>
 [Collection(ProcessStateCollection.Name)]
 public abstract class PromptTests : IDisposable
@@ -50,7 +49,7 @@ public abstract class PromptTests : IDisposable
 
     protected Store Store => Project.Store;
 
-    /// <summary><c>add</c> of the Python tests: a normalized task "сделать &lt;id&gt;" saved in the project.</summary>
+    /// <summary>A normalized task "сделать &lt;id&gt;" saved in the project.</summary>
     protected JsonObject Add(string tid, JsonObject? extra = null)
     {
         var raw = new JsonObject { ["id"] = tid, ["text"] = $"сделать {tid}" };
@@ -64,7 +63,7 @@ public abstract class PromptTests : IDisposable
         return t;
     }
 
-    /// <summary>Writes the project config, as <c>write_json(root/.aiflow/config.json)</c> of the Python tests.</summary>
+    /// <summary>Writes the project config <c>.aiflow/config.json</c> and returns the settings of the project.</summary>
     protected JsonObject Config(JsonObject? cfg = null)
     {
         AiflowJson.Write(Path.Combine(Project.Root, ".aiflow", "config.json"), cfg ?? []);
@@ -85,7 +84,7 @@ public abstract class PromptTests : IDisposable
     }
 }
 
-/// <summary>Russian texts for the test, as <c>tests/helpers.py</c> sets <c>AIFLOW_LANG=ru</c>.</summary>
+/// <summary>Russian texts for the test (<c>AIFLOW_LANG=ru</c>).</summary>
 public abstract class RussianTests : IDisposable
 {
     private readonly string? _lang = Environment.GetEnvironmentVariable("AIFLOW_LANG");

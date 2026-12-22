@@ -6,22 +6,22 @@ using Aiflow.View;
 namespace Aiflow.Service;
 
 /// <summary>
-/// The loop of the aiflow service (<c>serve</c> of <c>aiflow_service.py</c>): passes over every project of the registry
-/// and the shared panel. One instance holds what Python keeps in module globals: the change feed, the projects to pass
-/// at once, the notifications and the tasks taken up in the panel.
+/// The loop of the aiflow service (<see cref="Serve"/>): passes over every project of the registry and the shared
+/// panel. One instance holds the change feed, the projects to pass at once, the notifications and the tasks taken up
+/// in the panel.
 /// </summary>
 public sealed partial class ServiceHost : IEventSink
 {
-    /// <summary><c>TICK_ERROR</c>: the failure of the last pass of a project; the panel shows it.</summary>
+    /// <summary>The file with the failure of the last pass of a project; the panel shows it.</summary>
     public const string TickError = "tick_error.json";
 
-    /// <summary><c>TICK_ERROR_NOTIFY_AFTER</c>: notify from the second failure in a row.</summary>
+    /// <summary>A failed pass is notified from the second failure in a row.</summary>
     public const int TickErrorNotifyAfter = 2;
 
     /// <summary>Seconds between the checks for a newer app release (6 h). The update itself is never silent.</summary>
     public const double UpdateCheck = 6 * 3600;
 
-    /// <summary><c>PANEL_RETRY_SECONDS</c>: a busy port is tried again after so long.</summary>
+    /// <summary>A panel that did not start (a busy port) is tried again after so many seconds.</summary>
     public const double PanelRetrySeconds = 30;
 
     private readonly object _urgentGate = new();
@@ -50,7 +50,7 @@ public sealed partial class ServiceHost : IEventSink
 
     public ServiceState State { get; }
 
-    /// <summary><c>changed</c> / <c>wait_changed</c>.</summary>
+    /// <summary>The queue changes that <c>/api/wait</c> of the panel waits for.</summary>
     public ChangeFeed Feed { get; } = new();
 
     /// <summary>The wake of the loop: a pass now (set by the panel and by events).</summary>
@@ -63,7 +63,7 @@ public sealed partial class ServiceHost : IEventSink
     /// <summary>The panel state cache, one for the panel and the hub node of this service.</summary>
     public Aiflow.View.StateCache StateCache { get; } = new();
 
-    /// <summary>The failures of the last passes by project key (<c>errors</c> of <c>serve</c>).</summary>
+    /// <summary>The failures of the last passes by project key.</summary>
     public Dictionary<string, JsonObject> Errors { get; } = new(StringComparer.Ordinal);
 
     /// <summary>The panel in this process, or null before <see cref="Serve"/>.</summary>
@@ -80,7 +80,7 @@ public sealed partial class ServiceHost : IEventSink
         Wake.Set();
     }
 
-    /// <summary><c>hurry</c>: pass this project at once, between the projects of the current round.</summary>
+    /// <summary>Passes this project at once, between the projects of the current round.</summary>
     public void Hurry(string root)
     {
         lock (_urgentGate)
@@ -91,7 +91,7 @@ public sealed partial class ServiceHost : IEventSink
         Wake.Set();
     }
 
-    /// <summary><c>take_urgent</c>: the keys of the hurried projects, sorted; the set is emptied.</summary>
+    /// <summary>The keys of the hurried projects, sorted; the set is emptied.</summary>
     public List<string> TakeUrgent()
     {
         lock (_urgentGate)
@@ -102,7 +102,9 @@ public sealed partial class ServiceHost : IEventSink
         }
     }
 
-    /// <summary><c>_migrate_seen</c>: the delivered annotations of <c>agentation.json</c> move into <c>events-seen.json</c>.</summary>
+    /// <summary>
+    /// The delivered annotations of <c>agentation.json</c> (an earlier version) move into <c>events-seen.json</c>.
+    /// </summary>
     public static void MigrateSeen()
     {
         var home = ServiceClient.Home();
@@ -131,8 +133,8 @@ public sealed partial class ServiceHost : IEventSink
     }
 
     /// <summary>
-    /// <c>sources_config</c>: the external event sources (<c>sources</c> of <c>config.json</c> of the home), by default
-    /// agentation; <c>agentation_url</c> is the setting of an earlier version (empty: off).
+    /// The external event sources (<c>sources</c> of <c>config.json</c> of the home), by default agentation;
+    /// <c>agentation_url</c> is the setting of an earlier version (empty: off).
     /// </summary>
     public static List<JsonObject> SourcesConfig()
     {
@@ -158,10 +160,10 @@ public sealed partial class ServiceHost : IEventSink
     /// <inheritdoc cref="ReleaseCheck.CheckRelease"/>
     public void CheckRelease() => _release.CheckRelease();
 
-    /// <summary><c>notify_token</c>.</summary>
+    /// <inheritdoc cref="ServiceClient.NotifyToken"/>
     public string NotifyToken() => ServiceClient.NotifyToken();
 
-    /// <summary><c>submit_event</c>: an external event becomes an amendment of a task; the loop wakes.</summary>
+    /// <summary>An external event becomes an amendment of a task; the loop wakes.</summary>
     public JsonObject Submit(JsonObject ev) =>
         Events.Submit(Client.Projects(), ev, ServiceClient.Home(), Wake.Set, Seams.Clock);
 
@@ -169,7 +171,7 @@ public sealed partial class ServiceHost : IEventSink
     public List<JsonObject>? Webhook(string source, JsonObject body, IReadOnlyDictionary<string, string> query) =>
         EventAdapters.Of(source)?.Webhook(body, query, () => Client.Projects());
 
-    /// <summary><c>_warm_daily</c>: reads the session logs of the charts while nobody waits for them.</summary>
+    /// <summary>Reads the session logs of the charts while nobody waits for them.</summary>
     public void WarmDaily(int days = 90)
     {
         foreach (var root in Client.Projects())
@@ -193,7 +195,7 @@ public sealed partial class ServiceHost : IEventSink
     /// <inheritdoc cref="EventRelay.RelayEvents"/>
     public int RelayEvents(Store store, TextWriter stdout) => new EventRelay(Seams, State).RelayEvents(store, stdout);
 
-    // _start_sources: each known source on its own thread
+    // each known source on its own thread
     private void StartSources()
     {
         MigrateSeen();

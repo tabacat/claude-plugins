@@ -1,9 +1,9 @@
 namespace Aiflow.Core;
 
-/// <summary>Folders and files of aiflow on this machine (<c>aiflow_core.py</c>).</summary>
+/// <summary>Folders and files of aiflow on this machine.</summary>
 public static class AiflowPaths
 {
-    /// <summary>The aiflow home: <c>AIFLOW_HOME</c>, else <c>~/.aiflow</c> (<c>aiflow_home()</c>).</summary>
+    /// <summary>The aiflow home: <c>AIFLOW_HOME</c>, else <c>~/.aiflow</c>.</summary>
     public static string Home()
     {
         var configured = Environment.GetEnvironmentVariable("AIFLOW_HOME");
@@ -13,8 +13,8 @@ public static class AiflowPaths
     }
 
     /// <summary>
-    /// <c>inbox_dirs()</c>: inboxes of running sessions. The plugin hook takes the file <c>&lt;session_id&gt;.json</c>
-    /// and moves it to <c>inbox-delivered</c>, where the monitor sees the delivery.
+    /// Inboxes of running sessions. The plugin hook takes the file <c>&lt;session_id&gt;.json</c> and moves it to
+    /// <c>inbox-delivered</c>, where the monitor sees the delivery.
     /// </summary>
     public static (string Inbox, string Delivered) InboxDirs()
     {

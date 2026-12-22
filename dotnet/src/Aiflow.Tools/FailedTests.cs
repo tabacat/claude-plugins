@@ -3,43 +3,40 @@ using Aiflow.Core;
 
 namespace Aiflow.Tools;
 
-/// <summary>
-/// What failed in a CI build (<c>failed_tests</c>, <c>failed_excerpt</c>, <c>unittest_name</c> and their regexes of
-/// <c>aiflow_tools.py</c>).
-/// </summary>
+/// <summary>What failed in a CI build.</summary>
 public static partial class FailedTests
 {
-    /// <summary><c>UNITTEST_BLOCK_ROWS</c>: rows of one failed unittest block in the excerpt (header and traceback).</summary>
+    /// <summary>Rows of one failed unittest block in the excerpt (header and traceback).</summary>
     public const int UnittestBlockRows = 40;
 
-    /// <summary>
-    /// <c>FAILED_LOG_RE</c>: rows of a build log that show a failure. Case-sensitive: "Passed! - Failed: 0" is not one.
-    /// </summary>
+    /// <summary>Rows of a build log that show a failure. Case-sensitive: "Passed! - Failed: 0" is not one.</summary>
     [GeneratedRegex(@"\[FAIL\]|\bFAIL\b|\bFAILED\b|Failed!|^\s*Failed \S|Error Message|[Ee]xception|[Aa]ssert|##\[error\]|✗|✕|\b[Ee]rror\b",
         RegexOptions.CultureInvariant)]
     public static partial Regex FailedLogRegex();
 
-    /// <summary><c>UNITTEST_FAILED_RE</c>: "ERROR: test_x (pkg.mod.Class.test_x)", before Python 3.11 "FAIL: test_x (pkg.mod.Class)".</summary>
+    /// <summary>
+    /// The header of a failed unittest block: "ERROR: test_x (pkg.mod.Class.test_x)", before Python 3.11
+    /// "FAIL: test_x (pkg.mod.Class)".
+    /// </summary>
     [GeneratedRegex(@"^(?:ERROR|FAIL): (\w+) \(([\w.]+)\)", RegexOptions.CultureInvariant)]
     public static partial Regex UnittestFailedRegex();
 
-    /// <summary><c>UNITTEST_END_RE</c>: the end of a unittest block.</summary>
+    /// <summary>The end of a unittest block.</summary>
     [GeneratedRegex(@"^(?:={20,}|Ran \d+ tests? in |FAILED \(|OK\b)", RegexOptions.CultureInvariant)]
     public static partial Regex UnittestEndRegex();
 
-    /// <summary><c>EXCEPTION_RE</c>.</summary>
     [GeneratedRegex(@"\b([A-Z]\w*(?:Exception|Error))\b\s*:", RegexOptions.CultureInvariant)]
     public static partial Regex ExceptionRegex();
 
     /// <summary>
-    /// <c>FAILED_TEST_RES</c>: the name of a failed test of dotnet test ("  Failed Ns.Class.Method [38 s]"), pytest
+    /// The name of a failed test of dotnet test ("  Failed Ns.Class.Method [38 s]"), pytest
     /// ("FAILED tests/x.py::test - …"), vitest and jest ("FAIL  src/a.test.ts > group > test"). The unittest summary
     /// "FAILED (errors=1)" is not a name.
     /// </summary>
     public static IReadOnlyList<Regex> FailedTestRegexes { get; } = [DotnetFailed(), PytestFailed(), JestFailed()];
 
     /// <summary>
-    /// <c>failed_tests</c>: in short, what failed: "тест CycleTests.Two_calls… (TimeoutException)", "3 теста: A, B и ещё 1".
+    /// In short, what failed: "тест CycleTests.Two_calls… (TimeoutException)", "3 теста: A, B и ещё 1".
     /// Empty when the log names no test. Of a full dotnet name the class and the method stay.
     /// </summary>
     public static string Of(string? log)
@@ -103,7 +100,7 @@ public static partial class FailedTests
     }
 
     /// <summary>
-    /// <c>failed_excerpt</c>: an excerpt of the log of the failed jobs, at most <paramref name="budget"/> characters.
+    /// An excerpt of the log of the failed jobs, at most <paramref name="budget"/> characters.
     /// First the blocks of failed unittest tests (the header and the traceback to its end; the same test of another
     /// OS once), then the rows with failures and three rows after each; with neither, the end of the log.
     /// </summary>
@@ -173,7 +170,7 @@ public static partial class FailedTests
         return all.Length <= budget ? all : all[^budget..];
     }
 
-    /// <summary><c>unittest_name</c>: "Class.test_x" of a unittest block header.</summary>
+    /// <summary>"Class.test_x" of a unittest block header.</summary>
     private static string UnittestName(Match m)
     {
         var method = m.Groups[1].Value;

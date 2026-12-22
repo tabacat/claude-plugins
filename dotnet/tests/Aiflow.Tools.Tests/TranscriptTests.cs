@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace Aiflow.Tools.Tests;
 
-/// <summary><c>test_transcript.Transcript</c>: the conversation of a session for reading, and the session's usage.</summary>
+/// <summary>The conversation of a session for reading, and the session's usage.</summary>
 [Collection(ProcessStateCollection.Name)]
 public sealed class TranscriptTests : IDisposable
 {

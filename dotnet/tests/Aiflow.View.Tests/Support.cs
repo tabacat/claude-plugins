@@ -33,8 +33,8 @@ public sealed class ProcessStateCollection
 }
 
 /// <summary>
-/// A project, a home folder, a clock at 2026-12-14 12:00 in a zone of +03:00 and a language (Russian as
-/// <c>tests/helpers.py</c> sets <c>AIFLOW_LANG=ru</c>, or English).
+/// A project, a home folder, a clock at 2026-12-14 12:00 in a zone of +03:00 and a language in <c>AIFLOW_LANG</c>
+/// (Russian by default, or English).
 /// </summary>
 public abstract class ViewCase : IDisposable
 {
@@ -65,10 +65,10 @@ public abstract class ViewCase : IDisposable
     /// <summary>An integer node as a number.</summary>
     public static long N(JsonNode? node) => long.Parse(AiflowJson.NumberText((JsonValue)node!), CultureInfo.InvariantCulture);
 
-    /// <summary>The Python JSON text without the white space: <c>2.0</c> stays a float, <c>2</c> an integer.</summary>
+    /// <summary>The JSON text without the white space: <c>2.0</c> stays a float, <c>2</c> an integer.</summary>
     public static string Compact(JsonNode? node) => Regex.Replace(AiflowJson.Text(node), @"\s+", string.Empty);
 
-    /// <summary><c>ago</c>: the time some minutes before the clock, as the engine writes it.</summary>
+    /// <summary>The time some minutes before the clock, as aiflow writes it.</summary>
     public string Ago(double minutes) => Iso(Clock.Now - TimeSpan.FromMinutes(minutes));
 
     /// <summary>The local noon (or another hour) <paramref name="daysAgo"/> days back, in UTC, as Claude Code writes it.</summary>
@@ -107,7 +107,7 @@ public abstract class ViewCase : IDisposable
     }
 
     /// <summary>
-    /// <c>ProjectCase.add</c>: a task made by <c>normalize_task</c> (state <c>new</c>) from the id, a text and the intake
+    /// Adds a task made by <see cref="TaskIntake.NormalizeTask"/> (state <c>new</c>) from the id, a text and the intake
     /// fields among <paramref name="fields"/> (<c>depends_on</c>, <c>kind</c>, <c>complexity</c>); the other fields are
     /// set over it.
     /// </summary>
@@ -129,14 +129,14 @@ public abstract class ViewCase : IDisposable
         return t;
     }
 
-    /// <summary><c>os.environ["AIFLOW_LANG"] = lang</c> in the middle of a test; the case restores the old value.</summary>
+    /// <summary>Sets <c>AIFLOW_LANG</c>, also in the middle of a test; the case restores the old value.</summary>
     protected static void UseLanguage(string lang)
     {
         Environment.SetEnvironmentVariable("AIFLOW_LANG", lang);
         Lang.Forget();
     }
 
-    /// <summary><c>build_state</c> at the clock of the case, without a running service.</summary>
+    /// <summary>The state of the panel at the clock of the case, without a running service.</summary>
     public JsonObject State(JsonObject? sessions = null) =>
         ViewState.BuildState(Store, sessions, clock: Clock, links: NoPanel.Instance, version: "test");
 

@@ -3,8 +3,8 @@ using System.Text.Json.Nodes;
 namespace Aiflow.Core.Tests;
 
 /// <summary>
-/// <c>TaskSchema</c>: a new task has only described keys, and <see cref="TaskKeys.All"/> is every key of
-/// <c>task.json</c>, each once, in the order of the description.
+/// A new task has only described keys, and <see cref="TaskKeys.All"/> is every key of <c>task.json</c>, each once, in
+/// the order of the description.
 /// </summary>
 public sealed class TaskSchemaTests
 {

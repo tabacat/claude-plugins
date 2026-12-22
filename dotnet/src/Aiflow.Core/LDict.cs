@@ -4,9 +4,8 @@ using System.Diagnostics.CodeAnalysis;
 namespace Aiflow.Core;
 
 /// <summary>
-/// A table of texts whose values are (ru, en) pairs: reading a value gives the text in the interface language
-/// (<c>LDict</c> of <c>aiflow_core.py</c>). A value added as one text is given as it is. Keys keep the order they
-/// were added in.
+/// A table of texts whose values are (ru, en) pairs: reading a value gives the text in the interface language. A value
+/// added as one text is given as it is. Keys keep the order they were added in.
 /// </summary>
 public sealed class LDict<TKey> : IReadOnlyDictionary<TKey, string>
     where TKey : notnull

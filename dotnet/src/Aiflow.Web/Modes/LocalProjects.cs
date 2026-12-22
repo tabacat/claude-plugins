@@ -74,8 +74,8 @@ public sealed class LocalProjects(Func<IEnumerable<string>> roots, TimeProvider 
         Task.FromResult<IReadOnlyList<JsonObject>>([.. Stores().Select(p => ProjectState(p.Key, p.Value))]);
 
     /// <summary>
-    /// <c>build_project_state</c>: the state of one project with its <c>key</c>, <c>name</c> and <c>root</c>; a project
-    /// that is not initialized or cannot be read is an entry with <c>error</c> and no tasks.
+    /// The state of one project with its <c>key</c>, <c>name</c> and <c>root</c>; a project that is not initialized or
+    /// cannot be read is an entry with <c>error</c> and no tasks.
     /// </summary>
     public JsonObject ProjectState(string key, Store store)
     {
@@ -110,7 +110,7 @@ public sealed class LocalProjects(Func<IEnumerable<string>> roots, TimeProvider 
 
             return state;
         }
-#pragma warning disable CA1031 // one broken project must not take the whole panel down, as in Python
+#pragma warning disable CA1031 // one broken project must not take the whole panel down
         catch (Exception e)
 #pragma warning restore CA1031
         {

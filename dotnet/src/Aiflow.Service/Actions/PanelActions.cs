@@ -9,10 +9,9 @@ using static Aiflow.Service.Actions.ActionReplies;
 namespace Aiflow.Service.Actions;
 
 /// <summary>
-/// The handlers of the panel actions (the methods of <c>Actions</c> of <c>aiflow_actions.py</c>): every action of
-/// <see cref="ActionRegistry"/>; <c>node_join</c> and <c>node_leave</c> call the node client (<see cref="NodeCli"/>).
-/// <see cref="LocalActions"/> finds and checks the project first; a handler gets the store (null for an action that
-/// needs none), the request and its origin.
+/// The handlers of the panel actions: every action of <see cref="ActionRegistry"/>; <c>node_join</c> and
+/// <c>node_leave</c> call the node client (<see cref="NodeCli"/>). <see cref="LocalActions"/> finds and checks the
+/// project first; a handler gets the store (null for an action that needs none), the request and its origin.
 /// </summary>
 public sealed partial class PanelActions
 {
@@ -97,7 +96,7 @@ public sealed partial class PanelActions
         return handlers;
     }
 
-    /// <summary><c>_done</c>: the project is hurried, the answer is <c>{ok}</c>.</summary>
+    /// <summary>The project is hurried, the answer is <c>{ok}</c>.</summary>
     private (int, JsonObject) Done(Store store)
     {
         _c.Hurry(store);

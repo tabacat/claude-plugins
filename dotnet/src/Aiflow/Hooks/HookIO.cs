@@ -6,18 +6,18 @@ using Aiflow.Core;
 
 namespace Aiflow.Hooks;
 
-/// <summary>What the hooks share: Python's string and path helpers they rely on, one-shot JSON reads, the time.</summary>
+/// <summary>What the hooks share: string and path helpers, one-shot JSON reads, the time.</summary>
 internal static class HookIO
 {
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     /// <summary>
-    /// <c>json.loads(path.read_text(encoding="utf-8"))</c> once, without the retries of <see cref="AiflowJson.Read"/>: a hook
-    /// answers at once. Throws on a missing or unreadable file, bytes that are not UTF-8, a BOM, bad JSON.
+    /// Reads a JSON file once, without the retries of <see cref="AiflowJson.Read"/>: a hook answers at once. Throws on
+    /// a missing or unreadable file, bytes that are not UTF-8, a BOM, bad JSON.
     /// </summary>
     public static JsonNode? ReadJson(string path) => ParseText(StrictUtf8.GetString(AiflowJson.ReadShared(path)));
 
-    /// <summary><c>json.loads</c> of text: a leading BOM is an error, as in Python.</summary>
+    /// <summary>The JSON of a text; a leading BOM is an error.</summary>
     public static JsonNode? ParseText(string text)
     {
         if (text.StartsWith('﻿'))
@@ -31,20 +31,22 @@ internal static class HookIO
     /// <summary>Strict UTF-8 text of bytes (<see cref="DecoderFallbackException"/> on bad bytes).</summary>
     public static string Utf8Text(byte[] bytes) => StrictUtf8.GetString(bytes);
 
-    /// <summary><c>dict.get(key)</c> of an object; null for anything else.</summary>
+    /// <summary>The value of a key; null without the key or without an object.</summary>
     public static JsonNode? Get(JsonObject? obj, string key) => obj is not null && obj.TryGetPropertyValue(key, out var v) ? v : null;
 
-    /// <summary><c>str(d.get(key) or "")</c>.</summary>
+    /// <summary>
+    /// The value of a key as text; <paramref name="fallback"/> when it is not <see cref="JsonRead.Truthy"/>.
+    /// </summary>
     public static string StrOr(JsonObject? obj, string key, string fallback = "")
     {
         var v = Get(obj, key);
         return JsonRead.Truthy(v) ? JsonRead.Str(v) : fallback;
     }
 
-    /// <summary><c>str.isspace</c> of one character.</summary>
+    /// <summary>White space; the separators U+001C to U+001F count too.</summary>
     public static bool IsSpace(char c) => char.IsWhiteSpace(c) || c is >= '\u001c' and <= '\u001f';
 
-    /// <summary><c>str.strip()</c>.</summary>
+    /// <summary>The text without the white space (<see cref="IsSpace"/>) at both ends.</summary>
     public static string Strip(string s)
     {
         var start = 0;
@@ -62,7 +64,7 @@ internal static class HookIO
         return s[start..end];
     }
 
-    /// <summary><c>str.split()</c> without arguments.</summary>
+    /// <summary>The words between runs of white space (<see cref="IsSpace"/>); no empty words.</summary>
     public static List<string> SplitWords(string s)
     {
         var words = new List<string>();
@@ -91,13 +93,13 @@ internal static class HookIO
         return words;
     }
 
-    /// <summary><c>time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime())</c>.</summary>
+    /// <summary>The time now in UTC, to the second: <c>2026-01-31T12:00:00+00:00</c>.</summary>
     public static string UtcStamp(TimeProvider time) =>
         time.GetUtcNow().ToString("yyyy'-'MM'-'dd'T'HH':'mm':'ss'+00:00'", CultureInfo.InvariantCulture);
 
     /// <summary>
-    /// <c>os.path.join(a, b)</c> / <c>Path(a) / b</c>: a fully qualified <paramref name="b"/> wins; on Windows a
-    /// <paramref name="b"/> that starts at the root keeps the drive of <paramref name="a"/>.
+    /// Joins two paths: a fully qualified <paramref name="b"/> wins; on Windows a <paramref name="b"/> that starts at
+    /// the root keeps the drive of <paramref name="a"/>.
     /// </summary>
     public static string Join(string a, string b)
     {
@@ -116,7 +118,10 @@ internal static class HookIO
         return Path.Combine(a, b);
     }
 
-    /// <summary><c>os.path.normpath</c>: on Windows <c>/</c> is <c>\</c>; <c>.</c> and <c>..</c> are collapsed.</summary>
+    /// <summary>
+    /// The path without <c>.</c>, <c>..</c> and repeated separators; on Windows <c>/</c> becomes <c>\</c>. An empty
+    /// path is <c>.</c>.
+    /// </summary>
     public static string NormPath(string p)
     {
         if (p.Length == 0)

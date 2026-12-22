@@ -6,8 +6,8 @@ using static Aiflow.Core.Lang;
 namespace Aiflow.Commands;
 
 /// <summary>
-/// <c>aiflow init</c> (<c>cmd_init</c> of <c>aiflow.py</c>): sets up the repository for the queue through
-/// <see cref="ProjectSetup.Init"/> (the same steps as "Add project" of the panel) and adds the project to the service registry.
+/// <c>aiflow init</c>: sets up the repository for the queue through <see cref="ProjectSetup.Init"/> (the same steps as
+/// "Add project" of the panel) and adds the project to the service registry.
 /// </summary>
 public static class InitCommand
 {

@@ -8,7 +8,7 @@ namespace Aiflow.View;
 /// <summary>What holds the queue, the review or a task in the panel state, and what lets it go.</summary>
 internal static class QueueHolds
 {
-    /// <summary><c>base_fix_note</c>: what aiflow does with a red base branch, or what a person does when it does not fix it.</summary>
+    /// <summary>What aiflow does with a red base branch, or what a person does when it does not fix it.</summary>
     public static string BaseFixNote(JsonObject q, JsonObject? cfg, IReadOnlyDictionary<string, JsonObject>? byId, TimeProvider? clock = null)
     {
         var byHand = Lang.L("почините ветку или перезапустите упавшую сборку", "fix the branch or rerun the failed build");
@@ -98,8 +98,8 @@ internal static class QueueHolds
     }
 
     /// <summary>
-    /// <c>paused_state</c>: the queue pause for the panel. <c>kept</c>: the reasons the "Resume queue" button does not
-    /// lift (no base branch), each with what lifts it.
+    /// The queue pause for the panel. <c>kept</c>: the reasons the "Resume queue" button does not lift (no base
+    /// branch), each with what lifts it.
     /// </summary>
     public static JsonObject? PausedState(JsonObject q)
     {
@@ -123,8 +123,8 @@ internal static class QueueHolds
     }
 
     /// <summary>
-    /// <c>review_hold_state</c>: review and merge wait while the queue works (a red base branch): what lets them go,
-    /// what aiflow already does and the address of the failed build when it is known.
+    /// Review and merge wait while the queue works (a red base branch): what lets them go, what aiflow already does and
+    /// the address of the failed build when it is known.
     /// </summary>
     public static JsonObject? ReviewHoldState(JsonObject q, JsonObject? cfg = null, IReadOnlyDictionary<string, JsonObject>? byId = null,
         TimeProvider? clock = null)
@@ -168,7 +168,7 @@ internal static class QueueHolds
         };
     }
 
-    /// <summary><c>hold_text</c>: the line of a paused task: why, and what to do so that it goes on.</summary>
+    /// <summary>The line of a paused task: why, and what to do so that it goes on.</summary>
     public static string HoldText(JsonObject t)
     {
         var h = Obj(t["hold"]) ?? [];

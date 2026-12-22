@@ -51,12 +51,12 @@ public static class PanelEndpoints
             context.Response.Headers.CacheControl = "no-cache";
             return Results.Content(PwaFiles.OfflinePage(Lang.Current), "text/html; charset=utf-8");
         });
-        // no-store as in Python: a cached manifest would keep the old language after the service changes it
+        // no-store: a cached manifest would keep the old language after the service changes it
         return app.MapStatic(assets => assets.ManifestOf(Lang.Current), "no-store");
     }
 
     /// <summary>
-    /// <c>panel_csp(nonce)</c> of the local panel: the CSP of the hub without <c>form-action</c>, with
+    /// The CSP of the local page: the CSP of the hub (<see cref="ContentSecurityPolicy"/>) without <c>form-action</c>, with
     /// <c>worker-src 'self'</c> for the service worker of the local panel. Images of any local port: after a port change
     /// the Settings page loads the icon of the new address to see that the panel answers there.
     /// </summary>

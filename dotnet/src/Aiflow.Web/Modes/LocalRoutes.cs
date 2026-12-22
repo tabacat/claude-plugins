@@ -7,9 +7,9 @@ using Aiflow.View;
 namespace Aiflow.Server.Modes;
 
 /// <summary>
-/// The GET routes of the local panel only (the rest of <c>do_GET</c> of <c>aiflow_ui.py</c>): the tray summary, the daily
-/// charts of every project, the log of an <c>after_merge</c> command (with the panel token: it holds command output),
-/// the version, and the preview of the chat interface.
+/// The GET routes of the local panel only: the tray summary, the daily charts of every project, the usage report, the log
+/// of an <c>after_merge</c> command (with the panel token: it holds command output), the version, and the preview of the
+/// chat interface.
 /// </summary>
 public static class LocalRoutes
 {
@@ -17,8 +17,8 @@ public static class LocalRoutes
     public const int ScriptLogCap = 200 * 1024;
 
     /// <summary>
-    /// <c>APP_PREVIEW</c>: the page that stands in for the Claude chat around the MCP interface (it gives the interface
-    /// the tool result and answers its requests).
+    /// The page that stands in for the Claude chat around the MCP interface (it gives the interface the tool result and
+    /// answers its requests).
     /// </summary>
     internal const string AppPreview = """
         <!doctype html><html lang="__LANG__"><head><meta charset="utf-8"><title>__TITLE__</title>
@@ -130,7 +130,7 @@ public static class LocalRoutes
             {
                 daily = Daily.Build(store, n);
             }
-#pragma warning disable CA1031 // one broken project does not take the charts down, as in Python
+#pragma warning disable CA1031 // one broken project does not take the charts down
             catch (Exception)
 #pragma warning restore CA1031
             {
@@ -244,7 +244,7 @@ public static class LocalRoutes
         });
     }
 
-    /// <summary>The preview page: <c>APP_PREVIEW</c> with the language, the texts, the interface and its arguments.</summary>
+    /// <summary>The preview page: <see cref="AppPreview"/> with the language, the texts, the interface and its arguments.</summary>
     public static string PreviewPage(string appPage, string view, JsonObject args) => AppPreview
         .Replace("__LANG__", Lang.Current, StringComparison.Ordinal)
         .Replace("__TITLE__", Lang.L("aiflow · просмотр интерфейса для чата", "aiflow · chat interface preview"), StringComparison.Ordinal)
@@ -340,7 +340,7 @@ public static class LocalRoutes
         }
     }
 
-    // a + b, round(…, 4) for the money and token sums; whole numbers stay whole
+    // a + b, rounded to 4 digits for the money and token sums; whole numbers stay whole
     private static JsonNode Sum(JsonNode? a, JsonNode? b, bool round)
     {
         if (Whole(a, out var x) && Whole(b, out var y))

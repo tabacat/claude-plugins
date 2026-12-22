@@ -4,8 +4,7 @@ using Aiflow.Core;
 namespace Aiflow.Tests.Hooks;
 
 /// <summary>
-/// <c>aiflow hook prompt</c>: the user's messages of the coordinator chat reach the task that it queues
-/// (<c>UserMessageGoesWhole</c> of <c>test_dispatcher.py</c>, the service blocks of <c>test_session.py</c>).
+/// <c>aiflow hook prompt</c>: the user's messages of the coordinator chat reach the task that it queues.
 /// </summary>
 public sealed class PromptHookTests : HookCase
 {

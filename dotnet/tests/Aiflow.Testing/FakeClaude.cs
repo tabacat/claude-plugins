@@ -159,7 +159,7 @@ public sealed class FakeClaude(TimeProvider? clock = null) : IAgentCli
 
     public IReadOnlyList<string> AttachCommand(string sid, bool running) => ["aiflow", "session-events", sid, "--chat"];
 
-    /// <summary><c>finish_turn</c>: the session ends its turn <paramref name="minutesAgo"/> minutes ago.</summary>
+    /// <summary>The session ends its turn <paramref name="minutesAgo"/> minutes ago.</summary>
     public void FinishTurn(string sid, string state = "done", double minutesAgo = 0)
     {
         Sessions[sid]["state"] = state;

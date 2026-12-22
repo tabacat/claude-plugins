@@ -3,8 +3,7 @@ using System.Text.Json.Nodes;
 namespace Aiflow.Queue.Tests.Dispatch;
 
 /// <summary>
-/// <c>AfterMerge</c> of <c>test_dispatcher.py</c>: the <c>after_merge</c> commands run after the merge of a task, in
-/// the background, one task at a time in the project.
+/// The <c>after_merge</c> commands run after the merge of a task, in the background, one task at a time in the project.
 /// </summary>
 public sealed class AfterMergeTests : ProjectCase
 {
@@ -166,10 +165,7 @@ public sealed class AfterMergeTests : ProjectCase
     }
 }
 
-/// <summary>
-/// <c>TaskFiles</c> of <c>test_dispatcher.py</c>: the files attached to a task are removed <c>files_keep_days</c> after
-/// its end.
-/// </summary>
+/// <summary>The files attached to a task are removed <c>files_keep_days</c> after its end.</summary>
 public sealed class TaskFilesTests : ProjectCase
 {
     private const double Day = 24 * 60;

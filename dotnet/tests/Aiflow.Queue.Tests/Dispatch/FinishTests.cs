@@ -2,9 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace Aiflow.Queue.Tests.Dispatch;
 
-/// <summary>
-/// <c>Misc</c> of <c>test_dispatcher.py</c>: the sessions of a finished task stay for <c>session_keep_days</c>.
-/// </summary>
+/// <summary>The sessions of a finished task stay for <c>session_keep_days</c>.</summary>
 public sealed class FinishTests : ProjectCase
 {
     private const double Day = 24 * 60;
@@ -144,8 +142,8 @@ public sealed class FinishTests : ProjectCase
     }
 
     /// <summary>
-    /// <c>ReviewQueue.test_cancelled_task_names_its_undelivered_amendments</c>: one <c>amend_lost</c> event with the
-    /// texts of the amendments that did not reach the task; a delivered or a moved amendment is not in it.
+    /// One <c>amend_lost</c> event with the texts of the amendments that did not reach the task; a delivered or a moved
+    /// amendment is not in it.
     /// </summary>
     [Fact]
     public void CancelledTaskNamesItsUndeliveredAmendments()
@@ -190,7 +188,6 @@ public sealed class FinishTests : ProjectCase
         return a;
     }
 
-    /// <summary><c>SettleWaitingSessions.test_planner_question_is_closed_when_the_plan_is_approved</c>.</summary>
     [Fact]
     public void PlannerQuestionIsClosedWhenThePlanIsApproved()
     {
@@ -203,7 +200,6 @@ public sealed class FinishTests : ProjectCase
         Assert.Empty(Claude.Removed); // the conversation stays
     }
 
-    /// <summary><c>SettleWaitingSessions.test_waiting_sessions_of_a_finished_task_are_closed</c>.</summary>
     [Fact]
     public void WaitingSessionsOfAFinishedTaskAreClosed()
     {

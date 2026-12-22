@@ -10,13 +10,13 @@ namespace Aiflow.Service.Desktop;
 public sealed record ToastCommand(IReadOnlyList<string> Args, IReadOnlyDictionary<string, string> Env);
 
 /// <summary>
-/// System notifications (<c>_toast</c>, <c>show_toasts</c>, <c>clear_toasts</c> of <c>aiflow.py</c>): Windows through
-/// Windows PowerShell and WinRT under the own AppUserModelId of aiflow (<see cref="ToastAppId"/>), macOS through <c>osascript</c>, Linux through <c>notify-send</c>. Nothing happens, and
+/// System notifications: Windows through Windows PowerShell and WinRT under the own AppUserModelId of aiflow
+/// (<see cref="ToastAppId"/>), macOS through <c>osascript</c>, Linux through <c>notify-send</c>. Nothing happens, and
 /// nothing is said, when there is no program to show them with. The start of the program is a seam, so that tests read
 /// the command line and the environment without showing anything.
 /// </summary>
 /// <param name="platform"><c>windows</c>, <c>macos</c> or <c>linux</c> (<see cref="Launcher.CurrentPlatform"/>).</param>
-/// <param name="which"><c>shutil.which</c>.</param>
+/// <param name="which">Finds a program on <c>PATH</c>; null: it is not there.</param>
 /// <param name="start">Starts the program and does not wait for it.</param>
 /// <param name="app">
 /// The AppUserModelId the notifications are shown and cleared under (Windows), asked for each notification; null: the
@@ -25,8 +25,8 @@ public sealed record ToastCommand(IReadOnlyList<string> Args, IReadOnlyDictionar
 public sealed class Notifier(string platform, Func<string, string?> which, Action<ToastCommand> start, Func<string>? app = null)
 {
     /// <summary>
-    /// <c>TOAST_APP</c>: the application id of Windows PowerShell; notifications fall back to it when the own id of
-    /// aiflow (<see cref="ToastAppId"/>) is not registered.
+    /// The application id of Windows PowerShell; notifications fall back to it when the own id of aiflow
+    /// (<see cref="ToastAppId"/>) is not registered.
     /// </summary>
     public const string PowerShellApp = "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe";
 
@@ -86,7 +86,7 @@ public sealed class Notifier(string platform, Func<string, string?> which, Actio
     private static string Quote(string s) => "'" + s.Replace("'", "''", StringComparison.Ordinal) + "'";
 
     /// <summary>
-    /// <c>_toast</c>: one notification. <paramref name="link"/> and <paramref name="actions"/> (the click and the buttons)
+    /// Shows one notification. <paramref name="link"/> and <paramref name="actions"/> (the click and the buttons)
     /// work only on Windows; <paramref name="loud"/> gives a sound there, on macOS a notification has none; with
     /// <paramref name="tag"/> <see cref="Clear"/> removes it later (Windows).
     /// </summary>
@@ -124,8 +124,7 @@ public sealed class Notifier(string platform, Func<string, string?> which, Actio
     }
 
     /// <summary>
-    /// <c>show_toasts</c>: shows the notifications; more than <see cref="ToastTexts.AtOnce"/> become one
-    /// (<see cref="ToastTexts.Batch"/>).
+    /// Shows the notifications; more than <see cref="ToastTexts.AtOnce"/> become one (<see cref="ToastTexts.Batch"/>).
     /// </summary>
     public void Show(IReadOnlyList<ToastItem> items)
     {
@@ -135,7 +134,7 @@ public sealed class Notifier(string platform, Func<string, string?> which, Actio
         }
     }
 
-    /// <summary><c>clear_toasts</c>: removes the notifications of the tag from the Windows action center. Elsewhere nothing.</summary>
+    /// <summary>Removes the notifications of the tag from the Windows action center. Elsewhere nothing.</summary>
     public void Clear((string Tag, string Group) tag)
     {
         if (platform != "windows" || PowerShell() is not { } exe)
@@ -153,7 +152,7 @@ public sealed class Notifier(string platform, Func<string, string?> which, Actio
     private static string[] HiddenArgs(string script) =>
         ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script];
 
-    // a program that cannot be started is a notification that is not shown, as in Python
+    // a program that cannot be started is a notification that is not shown
     private void Run(ToastCommand command)
     {
         try
@@ -165,7 +164,7 @@ public sealed class Notifier(string platform, Func<string, string?> which, Actio
         }
     }
 
-    /// <summary><c>subprocess.Popen</c> with the input and the output sent to nowhere and no window; the program is not waited for.</summary>
+    /// <summary>Starts the program without a window, input and output, and does not wait for it.</summary>
     public static void StartHidden(ToastCommand command)
     {
         if (ProcessRunner.Refuse is { } refuse && command.Args.FirstOrDefault(refuse) is { } refused)

@@ -8,8 +8,7 @@ namespace Aiflow.Queue.Dispatch;
 public partial class Dispatcher
 {
     /// <summary>
-    /// <c>adv_needs_human</c>: the session went on after the human's reply, the PR was merged, or the human put the
-    /// retry label on the PR.
+    /// The session went on after the human's reply, the PR was merged, or the human put the retry label on the PR.
     /// </summary>
     public void AdvNeedsHuman(JsonObject t)
     {
@@ -43,8 +42,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>continued_by_human</c>: the human replied to the session directly (gave access, "all fine"), and it went on
-    /// with the work: the task goes back to its stage without a retry.
+    /// The human replied to the session directly (gave access, "all fine"), and it went on with the work: the task goes
+    /// back to its stage without a retry.
     /// </summary>
     public bool ContinuedByHuman(JsonObject t)
     {
@@ -88,7 +87,7 @@ public partial class Dispatcher
             if (!locks.Any(x => JsonRead.AsString(x) == id))
             {
                 // aiflow review of this task already runs (the session started it after the reply): the task takes
-                // its place over the limit, as in adv_ready; otherwise nobody reads the result of the round
+                // its place over the limit, as in AdvReady; otherwise nobody reads the result of the round
                 if (!ReviewRunning(t) && !ReviewFree(t, locks))
                 {
                     if (woke)
@@ -122,8 +121,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>lift_review_limit</c>: a retry after the review round limit gives <c>retry_rounds</c> more rounds over the
-    /// rounds already done; after red CI in a row (<c>max_ci_fixes</c>) the count starts again.
+    /// A retry after the review round limit gives <c>retry_rounds</c> more rounds over the rounds already done; after
+    /// red CI in a row (<c>max_ci_fixes</c>) the count starts again.
     /// </summary>
     public void LiftReviewLimit(JsonObject t)
     {
@@ -157,8 +156,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>do_retry</c>: the human pressed "Retry". First the same session with its context, in the same stage;
-    /// otherwise a new one, at the stage the task can go on from.
+    /// The human pressed "Retry". First the same session with its context, in the same stage; otherwise a new one, at
+    /// the stage the task can go on from.
     /// </summary>
     public void DoRetry(JsonObject t)
     {
@@ -300,6 +299,6 @@ public partial class Dispatcher
             ? JsonRead.AsString(h["from"])
             : null;
 
-    // cfg["labels"][name]
+    // the text of the label from the setting "labels"
     private string Label(string name) => JsonRead.Str(Cfg["labels"]?[name]);
 }

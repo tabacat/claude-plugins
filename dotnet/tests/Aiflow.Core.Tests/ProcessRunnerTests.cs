@@ -2,7 +2,7 @@ using System.Diagnostics;
 
 namespace Aiflow.Core.Tests;
 
-/// <summary><c>run_tree</c> and <c>run</c>: output, a missing program, the time limit.</summary>
+/// <summary><see cref="ProcessRunner"/>: output, a missing program, the time limit.</summary>
 public sealed class ProcessRunnerTests
 {
     [Fact]
@@ -165,8 +165,8 @@ public sealed class ProcessRunnerTests
     [Fact]
     public void AnExitedChildIsNotAlive()
     {
-        // test_an_exited_child_is_not_alive of test_session.py: on POSIX an exited child stays a zombie until its
-        // parent waits for it, and kill(pid, 0) still reaches it; on Windows the open handle keeps the exited process
+        // on POSIX an exited child stays a zombie until its parent waits for it, and kill(pid, 0) still reaches it; on
+        // Windows the open handle keeps the exited process
         using var proc = Process.Start(new ProcessStartInfo("dotnet", "--version") { RedirectStandardOutput = true })!;
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
         while (ProcessInfo.PidAlive(proc.Id) && DateTime.UtcNow < deadline)

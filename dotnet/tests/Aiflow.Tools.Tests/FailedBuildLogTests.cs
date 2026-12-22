@@ -1,6 +1,6 @@
 namespace Aiflow.Tools.Tests;
 
-/// <summary><c>test_dispatcher.FailedBuildLog</c>: the end of the log of a failed build for the fixing task.</summary>
+/// <summary>The end of the log of a failed build for the fixing task.</summary>
 [Collection(ProcessStateCollection.Name)]
 public sealed class FailedBuildLogTests : RussianTests
 {

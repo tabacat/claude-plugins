@@ -6,16 +6,13 @@ using P = Aiflow.Queue.Prompts.Prompts;
 
 namespace Aiflow.Queue.Dispatch;
 
-/// <summary>
-/// The dependencies of a task, the token usage, the search-guard list and the end of a batch
-/// (<c>aiflow_dispatcher.py</c>).
-/// </summary>
+/// <summary>The dependencies of a task, the token usage, the search-guard list and the end of a batch.</summary>
 public partial class Dispatcher
 {
     /// <summary>
-    /// <c>dep_status</c>: is the dependency ready: (<c>ok</c> | <c>wait</c> | <c>gone</c> | <c>failed</c>, a note). A
-    /// task of a neighbour project is ready when it is merged and the workflows on its merge commit (where the package
-    /// is published) finished.
+    /// Is the dependency ready: (<c>ok</c> | <c>wait</c> | <c>gone</c> | <c>failed</c>, a note). A task of a neighbour
+    /// project is ready when it is merged and the workflows on its merge commit (where the package is published)
+    /// finished.
     /// </summary>
     internal (string Status, string Note) DepStatus(JsonObject t, string d, Dictionary<string, JsonObject>? byId = null)
     {
@@ -69,8 +66,7 @@ public partial class Dispatcher
         [.. (JsonRead.Or(t["depends_on"], null) as JsonArray ?? []).Select(x => JsonRead.Str(x))];
 
     /// <summary>
-    /// <c>deps_broken</c>: a dependency that will not be done by itself (cancelled), or whose publication failed:
-    /// to a human.
+    /// A dependency that will not be done by itself (cancelled), or whose publication failed: to a human.
     /// </summary>
     internal bool DepsBroken(JsonObject t)
     {
@@ -92,7 +88,7 @@ public partial class Dispatcher
         return gone.Count > 0 || failed.Count > 0;
     }
 
-    /// <summary><c>deps_ok</c>: every dependency is ready (the work gate: merged, and published for a neighbour).</summary>
+    /// <summary>Every dependency is ready (the work gate: merged, and published for a neighbour).</summary>
     internal bool DepsOk(JsonObject t, Dictionary<string, JsonObject> byId) =>
         DependsOn(t).All(d => DepStatus(t, d, byId).Status == "ok");
 
@@ -104,9 +100,8 @@ public partial class Dispatcher
         Deps.PlansEarly(t) ? Deps.ReachedReview(Store, t, byId) : DepsOk(t, byId);
 
     /// <summary>
-    /// <c>wait_for_deps</c>: a task without a PR that has an unfinished dependency goes back to the queue and waits for
-    /// it; the planner starts again when the dependency is merged (<c>deps_wait_merge</c>: not at its review). True:
-    /// it went back.
+    /// A task without a PR that has an unfinished dependency goes back to the queue and waits for it; the planner
+    /// starts again when the dependency is merged (<c>deps_wait_merge</c>: not at its review). True: it went back.
     /// </summary>
     internal bool WaitForDeps(JsonObject t, string why)
     {
@@ -204,9 +199,9 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// <c>sync_search_guard</c>: the sessions of the tasks for the search hook: <c>~/.aiflow/guard/&lt;session id&gt;.json</c>.
-    /// The hook runs in every Claude Code session of the machine and learns from this list the main session of an
-    /// aiflow task, the mode and the root of its worktree. The files of finished tasks are removed.
+    /// The sessions of the tasks for the search hook: <c>~/.aiflow/guard/&lt;session id&gt;.json</c>. The hook runs in
+    /// every Claude Code session of the machine and learns from this list the main session of an aiflow task, the mode
+    /// and the root of its worktree. The files of finished tasks are removed.
     /// </summary>
     internal void SyncSearchGuard(List<JsonObject> tasks)
     {
@@ -316,7 +311,7 @@ public partial class Dispatcher
     [GeneratedRegex("^[0-9A-Za-z-]{8,64}$")]
     private static partial Regex SidPattern();
 
-    /// <summary><c>collect_usage</c>: the tokens of the sessions of each task, by the board step of each cycle.</summary>
+    /// <summary>The tokens of the sessions of each task, by the board step of each cycle.</summary>
     internal void CollectUsage(List<JsonObject> tasks)
     {
         foreach (var t in tasks)
@@ -360,7 +355,7 @@ public partial class Dispatcher
         }
     }
 
-    /// <summary><c>add_reviewer_usage</c>: the tokens of the AI review of the task.</summary>
+    /// <summary>The tokens of the AI review of the task.</summary>
     internal void AddReviewerUsage(JsonObject t)
     {
         if (Usage.ReviewerUsage(Store, JsonRead.Str(t["id"]), TaskStates.StepFinder(t, _clock)) is { Count: > 0 } u)
@@ -369,10 +364,10 @@ public partial class Dispatcher
         }
     }
 
-    /// <summary><c>collect_coordinator_usage</c>: the tokens of the coordinator sessions of the project.</summary>
+    /// <summary>The tokens of the coordinator sessions of the project.</summary>
     internal void CollectCoordinatorUsage() => Usage.CollectCoordinatorUsage(Store, _clock);
 
-    /// <summary><c>check_batch_done</c>: nothing is left to do, and some tasks finished: the batch is announced once.</summary>
+    /// <summary>Nothing is left to do, and some tasks finished: the batch is announced once.</summary>
     internal void CheckBatchDone(List<JsonObject> tasks)
     {
         string State(JsonObject t) => JsonRead.AsString(t["state"]) ?? string.Empty;

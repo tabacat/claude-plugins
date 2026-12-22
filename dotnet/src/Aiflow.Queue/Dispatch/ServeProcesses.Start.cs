@@ -10,18 +10,18 @@ using Aiflow.Core;
 namespace Aiflow.Queue.Dispatch;
 
 /// <summary>
-/// The starting part of <c>aiflow_serve.py</c> for the command <c>aiflow serve</c>: <see cref="Start"/>,
-/// <see cref="WaitReady"/>, the free port of the range and the checks of the name and the command line.
+/// The start of a process for the command <c>aiflow serve</c>: <see cref="Start"/>, <see cref="WaitReady"/>, the free
+/// port of the range, the check of the name and the command line.
 /// </summary>
 public static partial class ServeProcesses
 {
-    /// <summary><c>PORT_FIRST</c>: the free port is looked for from the default port of vite.</summary>
+    /// <summary>The free port is looked for from the default port of vite.</summary>
     public const int PortFirst = 5173;
 
-    /// <summary><c>PORT_LAST</c>.</summary>
+    /// <summary>The last port where the free one is looked for.</summary>
     public const int PortLast = 5299;
 
-    /// <summary><c>port_free</c>: nobody listens on the port and it can be bound on <c>127.0.0.1</c>.</summary>
+    /// <summary>Nobody listens on the port and it can be bound on <c>127.0.0.1</c>.</summary>
     public static bool PortFree(int port)
     {
         if (PortOpen(port))
@@ -42,8 +42,8 @@ public static partial class ServeProcesses
     }
 
     /// <summary>
-    /// <c>taken_ports</c>: the ports written for the live processes of every task of the project; a process may not have
-    /// opened its port yet.
+    /// The ports written for the live processes of every task of the project; a process may not have opened its port
+    /// yet.
     /// </summary>
     public static HashSet<int> TakenPorts(Store store)
     {
@@ -73,7 +73,7 @@ public static partial class ServeProcesses
         return taken;
     }
 
-    /// <summary><c>free_port</c>: the first port of <see cref="PortFirst"/>..<see cref="PortLast"/> that is free and not taken.</summary>
+    /// <summary>The first port of <see cref="PortFirst"/>..<see cref="PortLast"/> that is free and not taken.</summary>
     public static int FreePort(Store store)
     {
         var taken = TakenPorts(store);
@@ -88,7 +88,7 @@ public static partial class ServeProcesses
         throw new AiflowError(Lang.L($"нет свободного порта в {PortFirst}–{PortLast}", $"no free port in {PortFirst}-{PortLast}"));
     }
 
-    /// <summary><c>check_name</c>: the name of the process (<c>dev</c> by default), 1..32 of <c>a-z 0-9 - _</c>.</summary>
+    /// <summary>The name of the process (<c>dev</c> by default), 1..32 of <c>a-z 0-9 - _</c>.</summary>
     public static string CheckName(string? name)
     {
         var n = (string.IsNullOrEmpty(name) ? "dev" : name).Trim().ToLowerInvariant();
@@ -102,13 +102,13 @@ public static partial class ServeProcesses
     }
 
     /// <summary>
-    /// <c>join_command</c>: the words of the command after <c>--</c> back into one line for the shell, quoted where
-    /// needed (<c>subprocess.list2cmdline</c> on Windows, <c>shlex.join</c> elsewhere).
+    /// The words of the command after <c>--</c> back into one line for the shell, quoted where needed
+    /// (<see cref="ListToCommandLine"/> on Windows, <see cref="ShellQuote"/> elsewhere).
     /// </summary>
     public static string JoinCommand(IReadOnlyList<string> parts) =>
         OperatingSystem.IsWindows() ? ListToCommandLine(parts) : string.Join(' ', parts.Select(ShellQuote));
 
-    /// <summary><c>subprocess.list2cmdline</c>: the quoting rules of the MS C runtime.</summary>
+    /// <summary>The arguments as one command line, by the quoting rules of the MS C runtime.</summary>
     public static string ListToCommandLine(IReadOnlyList<string> parts)
     {
         var result = new StringBuilder();
@@ -154,7 +154,7 @@ public static partial class ServeProcesses
         return result.ToString();
     }
 
-    /// <summary><c>shlex.quote</c>.</summary>
+    /// <summary>One word for a POSIX shell: in single quotes when it is empty or has an unsafe character.</summary>
     public static string ShellQuote(string s)
     {
         if (s.Length == 0)
@@ -166,9 +166,9 @@ public static partial class ServeProcesses
     }
 
     /// <summary>
-    /// <c>start</c>: starts (or restarts) the process <paramref name="name"/> of the task. <c>{port}</c> in the command is
-    /// the port, which is also in <c>PORT</c>. Without <paramref name="port"/> a restart keeps the old port (the address
-    /// of the user stays the same), else a free one is taken. → the entry of <c>serve.json</c>.
+    /// Starts (or restarts) the process <paramref name="name"/> of the task. <c>{port}</c> in the command is the port,
+    /// which is also in <c>PORT</c>. Without <paramref name="port"/> a restart keeps the old port (the address of the
+    /// user stays the same), else a free one is taken. → the entry of <c>serve.json</c>.
     /// </summary>
     public static JsonObject Start(Store store, string tid, string? name, string command, string cwd, int? port = null)
     {
@@ -235,7 +235,7 @@ public static partial class ServeProcesses
         }
     }
 
-    /// <summary><c>wait_ready</c>: waits until the process opens its port. → <c>ready</c>, <c>exited</c> or <c>timeout</c>.</summary>
+    /// <summary>Waits until the process opens its port. → <c>ready</c>, <c>exited</c> or <c>timeout</c>.</summary>
     public static string WaitReady(JsonObject entry, double seconds)
     {
         var watch = Stopwatch.StartNew();
@@ -261,7 +261,7 @@ public static partial class ServeProcesses
         }
     }
 
-    // repr() of a str: single quotes unless the text holds one and no double quote
+    // the text in single quotes, or in double ones when it has a single quote and no double quote
     private static string Quoted(string s)
     {
         var q = s.Contains('\'', StringComparison.Ordinal) && !s.Contains('"', StringComparison.Ordinal) ? '"' : '\'';
@@ -277,7 +277,7 @@ public static partial class ServeProcesses
     [GeneratedRegex(@"^[a-z0-9_-]+\z")]
     private static partial Regex NameOk();
 
-    // shlex: anything but these is unsafe in a shell word
+    // anything but these is unsafe in a shell word
     [GeneratedRegex(@"[^\w@%+=:,./-]", RegexOptions.ECMAScript)]
     private static partial Regex ShellUnsafe();
 }

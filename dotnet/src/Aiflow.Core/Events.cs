@@ -4,25 +4,24 @@ using System.Text.Json.Nodes;
 namespace Aiflow.Core;
 
 /// <summary>
-/// External events → the session of a task (<c>aiflow_events.py</c>). An event is an object: <c>text</c> (what the
-/// session gets) and what names the task, by rank: <c>task</c> (+ <c>project</c>), <c>path</c> (a file or folder in
-/// the task's worktree), <c>branch</c> (<c>ai/&lt;id&gt;</c>), <c>port</c> (a port of the task's <c>aiflow serve</c>).
-/// Nothing matches — the single running interactive task (<c>fallback: false</c> turns this off). <c>source</c> and
-/// <c>key</c> name the event in its source: a repeat is not delivered; <c>aliases</c> are other ids of the same event.
-/// <c>created</c> (ms, s or ISO): an event older than the task is not given to it. The event becomes an amendment of
-/// the task (the <c>amend</c> command).
+/// External events → the session of a task. An event is an object: <c>text</c> (what the session gets) and what names
+/// the task, by rank: <c>task</c> (+ <c>project</c>) or <c>branch</c> (<c>ai/&lt;id&gt;</c>), <c>path</c> (a file or
+/// folder in the task's worktree), <c>port</c> (a port of the task's <c>aiflow serve</c>). Nothing matches — the single
+/// running interactive task (<c>fallback: false</c> turns this off). <c>source</c> and <c>key</c> name the event in its
+/// source: a repeat is not delivered; <c>aliases</c> are other ids of the same event. <c>created</c> (ms, s or ISO): an
+/// event older than the task is not given to it. The event becomes an amendment of the task (the <c>amend</c> command).
 /// </summary>
 public static class Events
 {
-    /// <summary><c>SEEN_KEEP</c>: how many delivered keys <c>events-seen.json</c> keeps.</summary>
+    /// <summary>How many delivered keys <c>events-seen.json</c> keeps.</summary>
     public const int SeenKeep = 5000;
 
-    // _seen_mx: threads of one process wait here; the file lock holds the other processes
+    // threads of one process wait here; the file lock holds the other processes
     private static readonly Lock SeenGate = new();
 
     /// <summary>
-    /// <c>created_ts</c>: the time of the event in Unix seconds. A number (not a bool) above 0 is milliseconds when it
-    /// is above 1e11, else seconds; a string is ISO; anything else is null.
+    /// The time of the event in Unix seconds. A number (not a bool) above 0 is milliseconds when it is above 1e11, else
+    /// seconds; a string is ISO; anything else is null.
     /// </summary>
     public static double? CreatedTs(JsonNode? v)
     {
@@ -43,7 +42,7 @@ public static class Events
         }
     }
 
-    /// <summary><c>task_dirs</c>: the task's worktree and the working folders of its sessions.</summary>
+    /// <summary>The task's worktree and the working folders of its sessions.</summary>
     public static List<string> TaskDirs(Store store, JsonObject t)
     {
         var dirs = new List<string> { Path.Combine(store.Root, ".claude", "worktrees", JsonRead.Str(t["id"])) };
@@ -65,9 +64,9 @@ public static class Events
     }
 
     /// <summary>
-    /// <c>route</c>: the task the event is for, or null. Matches by task id (or branch), then by path, then by port;
-    /// among several matches of one kind the interactive task first. Finished tasks and tasks born after the event
-    /// are skipped. With a task named or <c>fallback: false</c> there is no fallback to the single interactive task.
+    /// The task the event is for, or null. Matches by task id (or branch), then by path, then by port; among several
+    /// matches of one kind the interactive task first. Finished tasks and tasks born after the event are skipped. With
+    /// a task named or <c>fallback: false</c> there is no fallback to the single interactive task.
     /// </summary>
     public static (Store Store, JsonObject Task)? Route(IEnumerable<string> roots, JsonObject ev, TimeProvider? clock = null)
     {
@@ -161,7 +160,7 @@ public static class Events
         {
             if (found.Count > 0)
             {
-                // sorted(key=not interactive)[0]: the first interactive one, else the first
+                // the first interactive one, else the first
                 return found.FirstOrDefault(x => TaskStates.IsInteractive(x.Item2)) is { Item1: not null } first
                     ? first
                     : found[0];
@@ -176,20 +175,23 @@ public static class Events
         return live.Count == 1 ? live[0] : null;
     }
 
-    /// <summary><c>seen_key</c>: <c>&lt;source or notify&gt;:&lt;key&gt;</c>, or null when the event has no key.</summary>
+    /// <summary>
+    /// The key in the list of delivered events: <c>&lt;source or notify&gt;:&lt;key&gt;</c>, or null when the event has
+    /// no key.
+    /// </summary>
     public static string? SeenKey(JsonObject ev)
     {
         var key = ev["key"];
         return key is null || JsonRead.AsString(key) == string.Empty ? null : $"{Source(ev)}:{JsonRead.Str(key)}";
     }
 
-    /// <summary><c>was_seen</c>: the key is in <c>&lt;home&gt;/events-seen.json</c>.</summary>
+    /// <summary>The key is in <c>&lt;home&gt;/events-seen.json</c>.</summary>
     public static bool WasSeen(string home, string key) =>
         (JsonRead.Or((JsonRead.Or(AiflowJson.Read(SeenFile(home)), null) as JsonObject)?["seen"], null) as JsonObject)?.ContainsKey(key)
         ?? false;
 
     /// <summary>
-    /// <c>submit</c>: delivers the event. Gives <c>{ok, project, task}</c>, <c>{ok: true, duplicate: true}</c> or
+    /// Delivers the event. Gives <c>{ok, project, task}</c>, <c>{ok: true, duplicate: true}</c> or
     /// <c>{ok: false, error}</c>; <paramref name="wake"/> is called after a delivery.
     /// </summary>
     public static JsonObject Submit(IEnumerable<string> roots, JsonObject ev, string home, Action? wake = null,
@@ -257,7 +259,7 @@ public static class Events
 
     private static string SeenFile(string home) => Path.Combine(home, "events-seen.json");
 
-    // _mark: remembers the key; past SEEN_KEEP the oldest keys by time go
+    // remembers the key; past SeenKeep the oldest keys by time go
     private static void Mark(string home, string key, TimeProvider? clock)
     {
         var file = SeenFile(home);
@@ -281,10 +283,10 @@ public static class Events
 
     private static JsonObject Error(string error) => new() { ["ok"] = false, ["error"] = error };
 
-    // str(ev.get("source") or "notify")
+    // the source of the event; "notify" when it has none
     private static string Source(JsonObject ev) => JsonRead.Truthy(ev["source"]) ? JsonRead.Str(ev["source"]) : "notify";
 
-    // str(x or "")
+    // the value as text; empty when JsonRead.Truthy is false
     private static string Text(JsonNode? node) => JsonRead.Truthy(node) ? JsonRead.Str(node) : string.Empty;
 
     private static double Seconds(DateTimeOffset t) => (t - DateTimeOffset.UnixEpoch).TotalSeconds;
@@ -304,7 +306,7 @@ public static class Events
         }
     }
 
-    // `port in {e.get("port") …}`: a number or a bool equal to the port; a string never is
+    // a number or a bool equal to the port; a string never is
     private static bool PortEquals(JsonNode? node, long port) => node is JsonValue v && v.GetValueKind() switch
     {
         JsonValueKind.Number => JsonRead.Number(v) == port,

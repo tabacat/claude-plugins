@@ -4,12 +4,10 @@ using Aiflow.Tools;
 
 namespace Aiflow.Queue.Review;
 
-/// <summary>An error of the review that ends it with its message (<c>RuntimeError</c> of <c>review.py</c>).</summary>
+/// <summary>An error of the review that ends it with its message.</summary>
 public class ReviewError(string message) : Exception(message);
 
-/// <summary>
-/// How the review runs gh, opencode and git (<c>Runner</c> of <c>review.py</c>). The tests give a fake.
-/// </summary>
+/// <summary>How the review runs gh, opencode and git. The tests give a fake.</summary>
 public interface IReviewRunner
 {
     /// <summary>The gh program.</summary>
@@ -34,16 +32,16 @@ public interface IReviewRunner
     string Repo { get; }
 
     /// <summary>
-    /// <c>run</c>: runs <paramref name="cmd"/> in <see cref="Cwd"/>; past the time limit the whole process tree is
-    /// killed (<see cref="RunTimeoutException"/>). With <paramref name="check"/> a failure is a <see cref="ReviewError"/>.
+    /// Runs <paramref name="cmd"/> in <see cref="Cwd"/>; past the time limit the whole process tree is killed
+    /// (<see cref="RunTimeoutException"/>). With <paramref name="check"/> a failure is a <see cref="ReviewError"/>.
     /// </summary>
     ProcessResult Run(IReadOnlyList<string> cmd, IReadOnlyDictionary<string, string>? env, bool check = true,
         double timeout = 180, string? input = null);
 
-    /// <summary><c>gh_run</c>: gh with <see cref="GhEnv"/> and the retry of reads on a network error.</summary>
+    /// <summary>Runs gh with <see cref="GhEnv"/> and the retry of reads on a network error.</summary>
     ProcessResult GhRun(IReadOnlyList<string> args, bool check = true, double timeout = 180);
 
-    /// <summary><c>gh_json</c>: the JSON answer of gh; null for an empty answer.</summary>
+    /// <summary>The JSON answer of gh; null for an empty answer.</summary>
     JsonNode? GhJson(params string[] args);
 }
 
@@ -108,8 +106,8 @@ public sealed class ReviewRunner : IReviewRunner
     public ProcessResult Run(IReadOnlyList<string> cmd, IReadOnlyDictionary<string, string>? env, bool check = true,
         double timeout = 180, string? input = null)
     {
-        // run_tree: on a timeout the whole tree is killed. On Windows opencode starts through opencode.CMD, and without
-        // that a hung reviewer outlived its time limit while the review waited for it forever.
+        // on a timeout the whole tree is killed: on Windows opencode starts through opencode.CMD, and without that a
+        // hung reviewer outlived its time limit while the review waited for it forever
         var p = _runTree(cmd, Cwd, timeout, env, input);
         if (check && p.ExitCode != 0)
         {

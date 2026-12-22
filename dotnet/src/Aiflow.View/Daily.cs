@@ -7,22 +7,18 @@ using Aiflow.Tools;
 namespace Aiflow.View;
 
 /// <summary>
-/// The statistics by day for the panel charts (<c>DAILY_ROLES</c>, <c>DAILY_CACHE</c>, <c>local_day</c>,
-/// <c>build_daily</c> of <c>aiflow_view.py</c>). The day is the person's day in the local zone of the clock.
+/// The statistics by day for the panel charts. The day is the person's day in the local zone of the clock.
 /// </summary>
 public static class Daily
 {
-    /// <summary><c>DAILY_ROLES</c>.</summary>
     public static IReadOnlyList<string> Roles { get; } = ["planner", "worker", "reviewer", "coordinator"];
 
-    /// <summary>
-    /// <c>DAILY_CACHE</c>: the token sums for the cache hit share: all, the Claude sessions, the reviewer.
-    /// </summary>
+    /// <summary>The token sums for the cache hit share: all, the Claude sessions, the reviewer.</summary>
     public static IReadOnlyList<string> Cache { get; } = ["cache", "cache_claude", "cache_reviewer"];
 
     private static readonly string[] CacheKinds = ["input", "cache_read", "cache_write"];
 
-    /// <summary><c>local_day</c>: the date in the local time of the clock (<c>2026-12-14</c>); null for no time.</summary>
+    /// <summary>The date in the local time of the clock (<c>2026-12-14</c>); null for no time.</summary>
     public static string? LocalDay(string? at, TimeProvider? clock = null)
     {
         if (Time.ParseIso(at) is not { } t)
@@ -35,9 +31,9 @@ public static class Daily
     }
 
     /// <summary>
-    /// <c>build_daily</c>: the statistics by day for the last <paramref name="days"/> days: tasks (created, finished,
-    /// cancelled), the price and the tokens by role (planner, worker, reviewer, coordinator). The price is by the API
-    /// prices as in the token usage; the tokens are input + output + cache write, as on the board.
+    /// The statistics by day for the last <paramref name="days"/> days: tasks (created, finished, cancelled), the price
+    /// and the tokens by role (planner, worker, reviewer, coordinator). The price is by the API prices as in the token
+    /// usage; the tokens are input + output + cache write, as on the board.
     /// </summary>
     public static JsonObject Build(Store store, int days = 30, IReadOnlyList<JsonObject>? tasks = null,
         TimeProvider? clock = null)
@@ -181,7 +177,7 @@ public static class Daily
 
     private static Row? At(Dictionary<string, Row> rows, string? day) => day is not null && rows.TryGetValue(day, out var r) ? r : null;
 
-    // a == b of two JSON values: 7 equals 7.0, None equals None
+    // two JSON values are the same: 7 equals 7.0, null equals null
     private static bool SameValue(JsonNode? a, JsonNode? b) =>
         a is null || b is null
             ? a is null && b is null
@@ -189,7 +185,7 @@ public static class Daily
                 ? JsonRead.Float(x) == JsonRead.Float(y)
                 : JsonNode.DeepEquals(a, b);
 
-    // isinstance(x, int): a JSON integer (not a float, not a bool)
+    // the value of a JSON integer (not a float, not a bool), else null
     private static long? IsInt(JsonNode? node) =>
         node is JsonValue v && v.GetValueKind() == JsonValueKind.Number
         && long.TryParse(AiflowJson.NumberText(v), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var n)

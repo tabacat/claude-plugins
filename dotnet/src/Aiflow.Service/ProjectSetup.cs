@@ -15,9 +15,9 @@ namespace Aiflow.Service;
 public sealed record SetupTools(RunProcess Run, IReadOnlyList<string>? Command, Func<string, string?> Which, Func<string, IGh> Gh);
 
 /// <summary>
-/// The steps of <c>aiflow init</c> (<c>cmd_init</c>, <c>setup_desktop_preview</c> of <c>aiflow.py</c>) for the CLI and the
-/// panel: the settings, <c>.gitignore</c>, the CI and architecture templates, the permissions of the background sessions,
-/// the panel in Claude Desktop and the GitHub labels; and the probe of a folder for the "Add project" dialog.
+/// The steps of <c>aiflow init</c> for the CLI and the panel: the settings, <c>.gitignore</c>, the CI and architecture
+/// templates, the permissions of the background sessions, the panel in Claude Desktop and the GitHub labels; and the
+/// probe of a folder for the "Add project" dialog.
 /// </summary>
 public static class ProjectSetup
 {
@@ -109,13 +109,13 @@ public static class ProjectSetup
     }
 
     /// <summary>
-    /// <c>setup_desktop_preview</c>: adds the aiflow panel to <c>.claude/launch.json</c> (the Browser pane of the Code
-    /// tab of Claude Desktop): one entry that connects to the running panel, one that starts the service with
-    /// <paramref name="command"/> (left out when the command line of aiflow is not known). Other configurations stay.
+    /// Adds the aiflow panel to <c>.claude/launch.json</c> (the Browser pane of the Code tab of Claude Desktop): one
+    /// entry that connects to the running panel, one that starts the service with <paramref name="command"/> (left out
+    /// when the command line of aiflow is not known). Other configurations stay.
     /// </summary>
     public static string SetupDesktopPreview(string root, IReadOnlyList<string>? command) => DesktopPreview(root, command).Line;
 
-    // the line of setup_desktop_preview and whether launch.json was written (false: left as it was, the line says why)
+    // the line of SetupDesktopPreview and whether launch.json was written (false: left as it was, the line says why)
     private static (string Line, bool Changed) DesktopPreview(string root, IReadOnlyList<string>? command)
     {
         var port = GlobalSettings.Read().UiPort is var p and not 0 ? p : GlobalSettings.DefaultUiPort;
@@ -166,7 +166,7 @@ public static class ProjectSetup
             ".claude/launch.json (the aiflow panel in the Browser pane of Claude Desktop)"), true);
     }
 
-    /// <summary>The names of the queue labels in the project's settings (<c>LABEL_SPECS</c> order).</summary>
+    /// <summary>The queue label names of the project's settings, in the order of <see cref="Labels.Specs"/>.</summary>
     public static List<string> LabelNames(Store store)
     {
         var labels = store.Config()["labels"] as JsonObject;
@@ -329,7 +329,7 @@ public static class ProjectSetup
                 ". Check the gh account (gh_account in .aiflow/config.json) and run aiflow init again"), false);
     }
 
-    // str.splitlines
+    // the lines of a text (CRLF, LF or CR), without the empty one after the last line end
     private static List<string> SplitLines(string text)
     {
         var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n').ToList();

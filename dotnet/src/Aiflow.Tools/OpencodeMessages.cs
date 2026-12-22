@@ -6,13 +6,14 @@ using Microsoft.Data.Sqlite;
 namespace Aiflow.Tools;
 
 /// <summary>
-/// The conversation of an opencode reviewer session, read from opencode's database (<c>opencode_db</c>,
-/// <c>opencode_messages</c> of <c>aiflow_usage.py</c>). <c>opencode export</c> does not see every session: it does not
-/// find sessions of the new format (<c>session_v2</c>).
+/// The conversation of an opencode reviewer session, read from opencode's database. <c>opencode export</c> does not see
+/// every session: it does not find sessions of the new format (<c>session_v2</c>).
 /// </summary>
 public static class OpencodeMessages
 {
-    /// <summary><c>opencode_db</c>: <c>$XDG_DATA_HOME/opencode/opencode.db</c>, by default under <c>~/.local/share</c>.</summary>
+    /// <summary>
+    /// The database: <c>$XDG_DATA_HOME/opencode/opencode.db</c>, by default under <c>~/.local/share</c>.
+    /// </summary>
     public static string Db()
     {
         var data = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
@@ -25,8 +26,8 @@ public static class OpencodeMessages
     }
 
     /// <summary>
-    /// <c>opencode_messages</c>: the session's conversation in the shape of <see cref="Transcripts.Messages"/>, from the
-    /// database opened read-only; both schemas (<c>session_message</c>; <c>message</c> with <c>part</c>). → (the last
+    /// The session's conversation in the shape of <see cref="Transcripts.Messages"/>, from the database opened
+    /// read-only; both schemas (<c>session_message</c>; <c>message</c> with <c>part</c>). → (the last
     /// <paramref name="limit"/> messages, the total, whether the session was found).
     /// </summary>
     public static (List<JsonObject> Messages, int Total, bool Found) Messages(string? sessionId, int limit = 400)
@@ -141,11 +142,11 @@ public static class OpencodeMessages
         return rows;
     }
 
-    // json.loads of a column; text that is not JSON (or not text) is skipped
+    // the JSON of a column; null when it is not JSON (or not text)
     private static JsonNode? Parse(object? value) =>
         value is string text && AiflowJson.TryParse(text, out var node) ? node : null;
 
-    // _oc_at: milliseconds → ISO time in UTC, whole seconds; null when it is not a number or out of range
+    // milliseconds → ISO time in UTC, whole seconds; null when it is not a number or out of range
     private static string? At(object? ms)
     {
         long? value = ms switch
@@ -166,7 +167,6 @@ public static class OpencodeMessages
         }
     }
 
-    // _oc_part
     private static void Part(List<JsonObject> output, string who, string? at, JsonObject p)
     {
         var kind = JsonRead.AsString(p["type"]);
