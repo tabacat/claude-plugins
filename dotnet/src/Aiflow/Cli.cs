@@ -26,6 +26,7 @@ public static class Cli
         ["chat"] = ChatCommand.Run,
         ["enqueue"] = EnqueueCommand.Run,
         ["report"] = AgentCommands.Report,
+        ["start-pr"] = StartPrCommand.Run,
         ["status"] = AgentCommands.Status,
         ["stats"] = AgentCommands.Stats,
         ["tick"] = TickCommand.Run,

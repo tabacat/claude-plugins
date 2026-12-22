@@ -170,15 +170,11 @@ You become the worker for this task. In the worker instructions, read the sectio
 
 0. Immediately, before the first edit, open a draft PR and tell the queue about your decision.
    Then continue. Do not end the turn:
-   ```
-   git fetch origin
-   git switch -c ai/<id> origin/<base branch>
-   git commit --allow-empty -m "start: <id>"
-   git push -u origin ai/<id>
-   gh pr create --draft --base <base branch> --head ai/<id> --title "<short title>" --body "<what you will do, one or two lines>"
-   ```
-   `aiflow report <id> --role planner --status self_execute --pr <number> --summary "<what you do, one line>"`
-   Without this report, the user sees the task in "planning" and sees no PR while you do the work.
+   `aiflow start-pr <id> --role planner --title "<short title>" --body "<what you will do, one or two lines>" --summary "<what you do, one line>"`
+   This one command fetches, creates the branch `ai/<id>` from the base branch, pushes it, opens the
+   draft PR and reports `self_execute`. Do not make these steps yourself. If it fails, correct the
+   cause and run it again: it continues from what is there. Send your first edits in the next message.
+   Without it, the user sees the task in "planning" and sees no PR while you do the work.
    Skip the branch and the PR only for an operational task that does not change the repository.
 1. Edit files with the Edit and Write tools. Run the necessary checks. Run a check that takes
    longer than a minute one time, keep its full output in a file and read the file: do not run it

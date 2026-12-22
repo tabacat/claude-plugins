@@ -37,7 +37,7 @@ public sealed class CliHelpTests() : CliCase("en")
         var expected = new Dictionary<string, string[]>
         {
             ["Queue"] = ["enqueue", "status", "stats", "tick", "fix-base"],
-            ["Tasks"] = ["after", "report", "hold", "unhold", "cancel", "approve", "allow-path", "amend", "notify", "model", "attach", "reply", "review", "serve"],
+            ["Tasks"] = ["after", "report", "start-pr", "hold", "unhold", "cancel", "approve", "allow-path", "amend", "notify", "model", "attach", "reply", "review", "serve"],
             ["Service"] = ["up", "ui", "app", "down", "stop", "run", "projects", "forget", "chat", "statusline"],
             ["Setup"] = ["init", "doctor", "update", "plugin", "mcp", "node"],
         };

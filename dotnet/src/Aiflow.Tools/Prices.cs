@@ -26,11 +26,13 @@ public static class Prices
     public static IReadOnlyList<KeyValuePair<string, Price>> BuiltIn { get; } =
     [
         new("claude-fable-5-2", new(8.0, 40.0, 0.20)), new("claude-mythos-5-2", new(8.0, 40.0, 0.20)),
-        new("claude-fable-5-1", new(10.0, 50.0, 1.0)), new("claude-mythos-5-1", new(10.0, 50.0, 1.0)),
+        new("claude-fable-5-1", new(10.0, 50.0, 0.25)), new("claude-mythos-5-1", new(10.0, 50.0, 0.25)),
         new("claude-fable-5", new(10.0, 50.0, 1.0)), new("claude-mythos-5", new(10.0, 50.0, 1.0)),
-        new("claude-opus-5-5", new(4.0, 20.0, 0.20)), new("claude-opus-5", new(5.0, 25.0, 0.50)),
+        new("claude-opus-5-6", new(4.0, 20.0, 0.20)), new("claude-opus-5-5", new(4.0, 20.0, 0.20)),
+        new("claude-opus-5", new(5.0, 25.0, 0.50)),
         new("claude-opus-4", new(5.0, 25.0, 0.50)),
-        new("claude-sonnet-5-5", new(2.0, 10.0, 0.10)), new("claude-sonnet-5", new(2.0, 10.0, 0.20)),
+        new("claude-sonnet-5-6", new(2.0, 10.0, 0.10)), new("claude-sonnet-5-5", new(2.0, 10.0, 0.10)),
+        new("claude-sonnet-5", new(2.0, 10.0, 0.20)),
         new("claude-sonnet-4", new(3.0, 15.0, 0.30)),
         new("claude-haiku-5-5", new(0.10, 0.50, 0.01)), new("claude-haiku-4-5", new(1.0, 5.0, 0.10)),
         // DeepSeek flash, the off-peak list rate of the official API (opencode reports a cost of 0 for it)
