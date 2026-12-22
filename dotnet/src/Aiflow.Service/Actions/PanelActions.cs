@@ -309,9 +309,14 @@ public sealed partial class PanelActions
 
         var root = Py.Str(probe["path"]);
         var baseBranch = OneLine(Py.Str(Py.Or(form["base"], string.Empty)), 200);
-        if (baseBranch.Length == 0 || baseBranch.Contains(' ', StringComparison.Ordinal))
+        if (baseBranch.Length == 0)
         {
             return Error(400, L("укажите базовую ветку", "choose the base branch"));
+        }
+
+        if (!BranchName.IsValid(baseBranch))
+        {
+            return Error(400, L("недопустимое имя базовой ветки", "the base branch is not a valid git branch name"));
         }
 
         if (!int.TryParse(Py.Str(Py.Or(form["concurrency"], "1")), System.Globalization.NumberStyles.Integer,

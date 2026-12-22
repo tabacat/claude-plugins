@@ -187,11 +187,7 @@ public sealed class NodeAdminTests : IDisposable
     [Fact]
     public async Task User_without_group_gets_403()
     {
-        using var client = _host.App.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions
-        {
-            BaseAddress = new Uri("https://localhost"),
-            AllowAutoRedirect = false,
-        });
+        using var client = _host.HttpsClient();
         (await client.GetAsync("/test/signin?user=eve&groups=other")).EnsureSuccessStatusCode();
 
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/nodes")).StatusCode);

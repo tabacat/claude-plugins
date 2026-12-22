@@ -133,13 +133,13 @@ export function limCard(p) {
     // как в макете: под названием — всегда строка сброса, ниже — прогноз, только при темпе выше цели и почти у края
     const fc = live ? winForecast(w) : "";
     return `<div class="lwin" title="${esc(winTip(w))}"><div class="wt"><span class="wl">${esc(winLabel(w.id))}</span>`
-      + `<span class="wres">${esc(winReset(w))}</span>${fc ? `<span class="wfc ws-${w.state}">${esc(fc)}</span>` : ""}</div>`
-      + `<div class="wbar"><div class="lbar">${used > 0 ? `<i class="f ${w.state}" style="width:${used}%;min-width:4px"></i>` : ""}`
+      + `<span class="wres">${esc(winReset(w))}</span>${fc ? `<span class="wfc ws-${esc(w.state)}">${esc(fc)}</span>` : ""}</div>`
+      + `<div class="wbar"><div class="lbar">${used > 0 ? `<i class="f ${esc(w.state)}" style="width:${used}%;min-width:4px"></i>` : ""}`
       + `${target == null ? "" : `<i class="tk" style="left:${target}%"></i>`}</div><div class="lcap">${cap}</div></div>`
       + `<div class="wp${w.state === "high" || w.state === "out" ? " lv-out" : ""}">${live ? pct(w.used_percent) : "—"}</div></div>`;
   });
   return `<section class="lcard"><div class="lch"><h3>${esc(p.name || p.id)}</h3>${plan ? `<span class="lplan">${esc(plan)}</span>` : ""}`
-    + `<span class="lst ${st}"${p.note ? ` title="${esc(p.note)}"` : ""}>${esc(word)}</span></div>`
-    + `<p class="lverd ${st}">${esc(limVerdict(p))}</p>${rows.join("")}`
+    + `<span class="lst ${esc(st)}"${p.note ? ` title="${esc(p.note)}"` : ""}>${esc(word)}</span></div>`
+    + `<p class="lverd ${esc(st)}">${esc(limVerdict(p))}</p>${rows.join("")}`
     + (!data && p.note ? `<p class="lnote">${esc(p.note)}</p>` : "") + `</section>`;
 }

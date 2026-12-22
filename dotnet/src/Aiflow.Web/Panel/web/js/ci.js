@@ -175,7 +175,7 @@ export function amChip(me, t) {
   const h = amHook(t);
   if (!h) return "";
   const label = T(`Скрипты шага: ${amText(h)}`, `Step scripts: ${amText(h)}`);
-  return `<button type="button" class="ci-chip ci-${h.status}" data-ci="${esc(me + AM_SUFFIX)}" aria-haspopup="dialog" aria-label="${esc(label)}">after_merge <b aria-hidden="true">${AM_MARK[h.status] || "?"}</b></button>`;
+  return `<button type="button" class="ci-chip ci-${esc(h.status)}" data-ci="${esc(me + AM_SUFFIX)}" aria-haspopup="dialog" aria-label="${esc(label)}">after_merge <b aria-hidden="true">${AM_MARK[h.status] || "?"}</b></button>`;
 }
 const AM_BUCKET = { ok: "ok", fail: "fail", run: "run", wait: "queue", skip: "skip" };
 const AM_WORDS = { ok: ["выполнен", "done"], fail: ["не прошёл", "failed"], run: ["выполняется…", "running…"], wait: ["ждёт", "waiting"], skip: ["пропущен", "skipped"] };

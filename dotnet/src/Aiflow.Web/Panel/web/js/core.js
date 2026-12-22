@@ -117,6 +117,8 @@ export const CLOSE = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 
 export function pname(p) { return SERVER && p.node ? `${p.node.name || p.node.id} / ${p.name}` : p.name; }
 
 export const esc =(s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+// число из состояния, статистики или сессии: у значения другого типа — 0. Всё, что не число, идёт в разметку через esc
+export const finite = (v) => Number.isFinite(v) ? v : 0;
 export const showEnded = new Set();  // проекты, у которых список завершённых развёрнут
 
 // undo — {label, run}: кнопка в сообщении (оно тогда держится дольше, чтобы успеть нажать); err — красное сообщение

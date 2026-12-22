@@ -1,7 +1,7 @@
 // The «Usage» page: period, tiles, the project → task table; the stats rows and waiting actions.
 // Moved from the inline script of ui.html; main.js calls initUsage() in the old statement order.
 import { S } from "./state.js";
-import { $, LOC, SERVER, T, api, esc, pl, pname } from "./core.js";
+import { $, LOC, SERVER, T, api, esc, finite, pl, pname } from "./core.js";
 import { dis, hitText, num, shortModel } from "./actions.js";
 import { limCard, limProviders } from "./limits.js";
 import { setHTML } from "./render.js";
@@ -42,12 +42,12 @@ export async function loadUsage(force) {
 }
 // токены: «1,2 млн», «340 тыс», меньше тысячи — как есть
 function utok(t) {
-  t = t || 0;
+  t = finite(t);
   if (t >= 1e6) return (t / 1e6).toLocaleString(LOC(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + T(" млн", " M");
   if (t >= 1e3) return Math.round(t / 1e3).toLocaleString(LOC()) + T(" тыс", " k");
   return num(t);
 }
-const umoney = (v) => "$" + (v || 0).toLocaleString(LOC(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const umoney = (v) => "$" + finite(v).toLocaleString(LOC(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 function ruTasks(n) { const d = n % 10, h = n % 100; return d === 1 && h !== 11 ? "задача" : d >= 2 && d <= 4 && (h < 12 || h > 14) ? "задачи" : "задач"; }
 function uCells(u) {
   return `<td>${u.cycles ? num(u.cycles) : "—"}</td><td>${utok(u.input)}</td><td>${utok(u.output)}</td><td>${utok(u.cache_read)}</td>`
@@ -55,7 +55,7 @@ function uCells(u) {
 }
 function uSum(list) {
   const s = { cycles: 0, input: 0, output: 0, cache_read: 0, cache_write: 0, cost: 0 };
-  for (const t of list) for (const k in s) s[k] += t[k] || 0;
+  for (const t of list) for (const k in s) s[k] += finite(t[k]);
   return s;
 }
 // модель как в макете: «claude-opus-5-5» → «opus 5.5», «deepseek-v4 · opencode» → «deepseek v4 · opencode»
@@ -87,14 +87,14 @@ function uTable(d) {
   return head + `<tbody>${body.join("")}</tbody>`;
 }
 function uTiles(d) {
-  const t = (d && d.totals) || {}, n = t.opencode_tasks || 0;
+  const t = (d && d.totals) || {}, n = finite(t.opencode_tasks);
   const tile = (label, value, sub, tip) => `<div class="utile" title="${esc(tip)}"><div class="tl">${label}</div><div class="tv">${value}</div><div class="ts">${sub}</div></div>`;
   return `<div class="utiles">`
     + tile(T("Токены Claude", "Claude tokens"), utok(t.claude_tokens), T("вход + выход + запись в кэш", "input + output + cache write"),
       T("Без чтения из кэша: оно почти не тратит лимит", "Without cache reads: they barely use the limit"))
     + tile(T("Токены opencode", "opencode tokens"), utok(t.opencode_tokens), T(`ревью: ${n} ${ruTasks(n)}`, `review: ${n} ${pl(n, "task", "tasks")}`),
       T("Ревьюер opencode по всем задачам периода", "The opencode reviewer over all tasks of the period"))
-    + tile(T("Кэш, %", "Cache hit %"), (t.cache_percent ?? 0) + "%", T("доля входа из кэша", "share of input from the cache"),
+    + tile(T("Кэш, %", "Cache hit %"), finite(t.cache_percent) + "%", T("доля входа из кэша", "share of input from the cache"),
       T("чтение / (вход + чтение + запись)", "read / (input + read + write)"))
     + tile(T("Цена по тарифам API", "Cost at API prices"), umoney(t.cost), T("оценка; на подписке не платится", "an estimate; not paid on a subscription"),
       T("Для сравнения задач между собой", "To compare tasks with each other"))

@@ -14,6 +14,9 @@ public static class PanelFiles
     /// <summary>A file of the page by its served name: <c>ui.html</c>, <c>css/x.css</c> or <c>js/x.js</c>.</summary>
     public static string Read(string name) => File.ReadAllText(Path.Combine(Root, name == "ui.html" ? name : Path.Combine("web", name)));
 
+    /// <summary>The folder of the modules, for a script that imports them.</summary>
+    public static Uri ModuleRoot => new(Path.Combine(Root, "web", "js") + Path.DirectorySeparatorChar);
+
     /// <summary>The served names of every style and module (<c>css/x.css</c>, <c>js/x.js</c>), in ordinal order.</summary>
     public static IReadOnlyList<string> Names() => new[] { "css", "js" }
         .SelectMany(folder => Directory.GetFiles(Path.Combine(Root, "web", folder)).Select(f => $"{folder}/{Path.GetFileName(f)}"))

@@ -202,6 +202,26 @@ public sealed class BaseBranchCiTests : BaseCase
     }
 
     [Fact]
+    public void ABranchWithTheSameLastPartIsNotTheBaseBranch()
+    {
+        var branch = Py.Str(Store.Config()["base_branch"]);
+        void Git(params string[] args) =>
+            Assert.Equal(0, ProcessRunner.Run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", .. args], Store.Root, timeoutSeconds: 30).ExitCode);
+        Git("init", "-q", "-b", "feature/" + branch);
+        Git("commit", "-q", "--allow-empty", "-m", "start");
+        Git("remote", "add", "origin", Store.Root);
+
+        Dispatcher.SeeBase(Store.Root, branch, true, DateTimeOffset.UnixEpoch); // checked long ago: the pass asks origin
+        Tick();
+        Assert.Contains("base_missing", Pauses());
+
+        Git("branch", branch);
+        Dispatcher.SeeBase(Store.Root, branch, false, DateTimeOffset.UnixEpoch);
+        Tick();
+        Assert.DoesNotContain("base_missing", Pauses());
+    }
+
+    [Fact]
     public void StateCarriesIt()
     {
         Assert.False(PanelState().ContainsKey("base_ci"));

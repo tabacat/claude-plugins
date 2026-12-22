@@ -54,7 +54,7 @@ public partial class Dispatcher
             bool? found;
             try
             {
-                var p = ProcessRunner.Run(["git", "ls-remote", "--heads", "origin", @base], Root, timeoutSeconds: 30);
+                var p = ProcessRunner.Run(["git", "ls-remote", "--heads", "origin", BranchName.FullRef(@base)], Root, timeoutSeconds: 30);
                 found = p.ExitCode == 0 ? p.Stdout.Trim().Length > 0 : null;
             }
             catch (AiflowError)

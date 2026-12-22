@@ -164,7 +164,7 @@ public sealed class CiChecksTests
         Assert.Equal(["a.py", "старый файл.py"], files);
         string[][] expected =
         [
-            ["fetch", "-q", "origin", "main", "refs/pull/7/head"],
+            ["fetch", "-q", "origin", "refs/heads/main", "refs/pull/7/head"],
             ["diff", "origin/main...sha1"],
             ["diff", "--name-only", "--no-renames", "-z", "origin/main...sha1"],
         ];

@@ -5,9 +5,9 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace Aiflow.Server.Nodes;
 
 /// <summary>
-/// Rate limits of challenge, enroll and token: per client IP through the ASP.NET Core rate limiter, per
-/// node id in the handlers (the node id is in the body). Fixed windows of one minute, so a node id taken
-/// from an unverified body can block another node for one minute at most.
+/// Rate limits of challenge, enroll and token in fixed windows of one minute: per client IP through the ASP.NET Core
+/// rate limiter, per node id and client IP in the handlers (the node id is in the body). Each address
+/// has its own count of a node.
 /// </summary>
 public sealed class NodeRateLimits(TimeProvider time)
 {
@@ -27,7 +27,7 @@ public sealed class NodeRateLimits(TimeProvider time)
         [TokenPolicy] = 20,
     };
 
-    /// <summary>Requests per node id per window.</summary>
+    /// <summary>Requests per node id and client IP per window.</summary>
     public static readonly IReadOnlyDictionary<string, int> PerNode = new Dictionary<string, int>
     {
         [ChallengePolicy] = 6,
@@ -41,11 +41,16 @@ public sealed class NodeRateLimits(TimeProvider time)
     private readonly Dictionary<string, (DateTimeOffset Start, int Count)> _windows = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTimeOffset> _audited = new(StringComparer.Ordinal);
 
-    /// <summary>Counts a request of the node; <c>false</c> with the time to wait when over the limit.</summary>
-    public bool TryAcquire(string policy, string nodeId, out TimeSpan retryAfter)
+    /// <summary>The key of the limit of a node at one address, also of its audit entry.</summary>
+    public static string NodeKeyOf(string policy, string nodeId, string ip) => $"node|{policy}|{nodeId}|{ip}";
+
+    /// <summary>
+    /// Counts a request of the node from <paramref name="ip"/>; <c>false</c> with the time to wait when over the limit.
+    /// </summary>
+    public bool TryAcquire(string policy, string nodeId, string ip, out TimeSpan retryAfter)
     {
         var now = time.GetUtcNow();
-        var key = policy + "|" + nodeId;
+        var key = NodeKeyOf(policy, nodeId, ip);
         lock (_lock)
         {
             if (_windows.Count >= MaxTrackedKeys)

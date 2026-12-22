@@ -422,18 +422,27 @@ public sealed class Store
     /// <summary><c>save_queue</c>.</summary>
     public void SaveQueue(JsonObject q) => PyJson.Write(Path.Combine(Runs, "queue.json"), SyncQueue(q));
 
-    /// <summary>The fingerprint of the diff the reviewer approved.</summary>
-    public string ApprovedPath(string tid) => Path.Combine(Runs, tid, "approved.json");
+    /// <summary>The folder of a task; an id that is not one name (<see cref="TaskStates.IsTaskFolder"/>) has none.</summary>
+    private string TaskFolder(string tid) => TaskStates.IsTaskFolder(tid)
+        ? Path.Combine(Runs, tid)
+        : throw new AiflowError(Lang.L($"недопустимый id задачи: {PyJson.Line(tid)}", $"not a task id: {PyJson.Line(tid)}"));
 
-    public string TaskPath(string tid) => Path.Combine(Runs, tid, "task.json");
+    // a file of the task folder; an id that is not one name has no task
+    private JsonNode? ReadOf(string tid, string file) =>
+        TaskStates.IsTaskFolder(tid) ? PyJson.Read(Path.Combine(TaskFolder(tid), file)) : null;
+
+    /// <summary>The fingerprint of the diff the reviewer approved.</summary>
+    public string ApprovedPath(string tid) => Path.Combine(TaskFolder(tid), "approved.json");
+
+    public string TaskPath(string tid) => Path.Combine(TaskFolder(tid), "task.json");
 
     /// <summary>The result of the plan review (<c>aiflow review-plan</c>).</summary>
-    public string PlanReviewPath(string tid) => Path.Combine(Runs, tid, "plan-review.json");
+    public string PlanReviewPath(string tid) => Path.Combine(TaskFolder(tid), "plan-review.json");
 
     /// <summary>The planner's notes about the code for the worker.</summary>
-    public string NotesPath(string tid) => Path.Combine(Runs, tid, "notes.md");
+    public string NotesPath(string tid) => Path.Combine(TaskFolder(tid), "notes.md");
 
-    public JsonObject? Task(string tid) => PyJson.Read(TaskPath(tid)) as JsonObject;
+    public JsonObject? Task(string tid) => ReadOf(tid, "task.json") as JsonObject;
 
     /// <summary><c>tasks</c>: every task with an id, by <c>(created_at, id)</c>.</summary>
     public List<JsonObject> Tasks()
@@ -460,14 +469,14 @@ public sealed class Store
 
     public void SaveTask(JsonObject t) => PyJson.Write(TaskPath(Py.Str(t["id"])), t);
 
-    public JsonNode? Report(string tid) => PyJson.Read(Path.Combine(Runs, tid, "report.json"));
+    public JsonNode? Report(string tid) => ReadOf(tid, "report.json");
 
-    public JsonNode? Review(string tid) => PyJson.Read(Path.Combine(Runs, tid, "review.json"));
+    public JsonNode? Review(string tid) => ReadOf(tid, "review.json");
 
     /// <summary><c>log</c>: a line <c>{"at", …entry}</c> in <c>&lt;id&gt;/log.jsonl</c>.</summary>
     public void Log(string tid, JsonObject entry)
     {
-        var dir = Path.Combine(Runs, tid);
+        var dir = TaskFolder(tid);
         Directory.CreateDirectory(dir);
         var line = new JsonObject { ["at"] = Time.Iso(_clock) };
         foreach (var (key, value) in entry)

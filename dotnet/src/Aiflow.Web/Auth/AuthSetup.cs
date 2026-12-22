@@ -25,6 +25,9 @@ public static class AuthSetup
     public const string UserNameClaim = "preferred_username";
     public const string SubjectClaim = "sub";
 
+    /// <summary>How long a session lasts from the sign-in.</summary>
+    public static readonly TimeSpan SessionTime = TimeSpan.FromDays(30);
+
     /// <summary>
     /// Registers the cookie session, the policy and antiforgery. <paramref name="clientSecret"/> <c>null</c> means
     /// test sign-in (<see cref="TestAuth"/>): no OIDC scheme, and a page without a session answers <c>401</c>.
@@ -40,8 +43,14 @@ public static class AuthSetup
                 o.Cookie.SecurePolicy = CookieSecurePolicy.Always;
                 o.Cookie.SameSite = SameSiteMode.Lax;
                 o.Cookie.Path = "/";
-                o.ExpireTimeSpan = TimeSpan.FromHours(12);
-                o.SlidingExpiration = true;
+                // a fixed end, not moved by activity: the groups are read again at the next sign-in
+                o.ExpireTimeSpan = SessionTime;
+                o.SlidingExpiration = false;
+                o.Events.OnSigningIn = context =>
+                {
+                    context.Properties.IsPersistent = true;
+                    return Task.CompletedTask;
+                };
                 o.Events.OnRedirectToLogin = context => OnChallenge(context, testAuth);
                 o.Events.OnRedirectToAccessDenied = OnForbidden;
                 o.Events.OnSignedIn = OnSignedIn;
@@ -120,7 +129,7 @@ public static class AuthSetup
         return context.Response.WriteAsync("403 Forbidden: the user is not in an allowed group.");
     }
 
-    /// <summary>Runs on each new session (not on sliding renewal): audit <c>login</c>, also for users without a group.</summary>
+    /// <summary>Runs on each sign-in: audit <c>login</c>, also for users without a group.</summary>
     private static Task OnSignedIn(CookieSignedInContext context)
     {
         var options = context.HttpContext.RequestServices.GetRequiredService<IOptionsMonitor<OidcOptions>>().CurrentValue;

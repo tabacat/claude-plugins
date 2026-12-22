@@ -61,6 +61,39 @@ public sealed record Reply(HttpStatusCode Status, string Body, HttpResponseMessa
     public string? Error => Json.TryGetProperty("error", out var e) ? e.GetString() : null;
 }
 
+/// <summary>
+/// The cookies of a client by name. A <see cref="CookieContainer"/> drops a cookie whose end date is in the past of the
+/// real clock, and the hub writes the end date by the clock of the test.
+/// </summary>
+public sealed class CookiesByName : DelegatingHandler
+{
+    private readonly Dictionary<string, string> _cookies = new(StringComparer.Ordinal);
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        if (_cookies.Count > 0)
+        {
+            request.Headers.Add("Cookie", string.Join("; ", _cookies.Select(c => $"{c.Key}={c.Value}")));
+        }
+
+        var response = await base.SendAsync(request, cancellationToken);
+        foreach (var line in response.Headers.TryGetValues("Set-Cookie", out var set) ? set : [])
+        {
+            var pair = line.Split(';')[0].Split('=', 2);
+            if (pair[1].Length > 0)
+            {
+                _cookies[pair[0]] = pair[1];
+            }
+            else
+            {
+                _cookies.Remove(pair[0]);
+            }
+        }
+
+        return response;
+    }
+}
+
 /// <summary>The app with <c>PublicOrigin</c> set and a manual clock; helpers for the node protocol.</summary>
 public sealed class NodeTestHost : IDisposable
 {
@@ -228,14 +261,13 @@ public sealed class NodeTestHost : IDisposable
         return token;
     }
 
+    /// <summary>A client on <c>https://localhost</c> (the cookies are Secure) that does not follow redirects.</summary>
+    public HttpClient HttpsClient() => App.CreateDefaultClient(new Uri("https://localhost"), new CookiesByName());
+
     /// <summary>A signed-in user of the allowed group, with the antiforgery header set on every request.</summary>
     public async Task<HttpClient> UserAsync(string user = "alice", bool antiforgery = true)
     {
-        var client = App.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            BaseAddress = new Uri("https://localhost"),
-            AllowAutoRedirect = false,
-        });
+        var client = HttpsClient();
         (await client.GetAsync($"/test/signin?user={Uri.EscapeDataString(user)}&groups=aiflow")).EnsureSuccessStatusCode();
         var session = await client.GetFromJsonAsync<JsonElement>("/api/session");
         if (antiforgery)
