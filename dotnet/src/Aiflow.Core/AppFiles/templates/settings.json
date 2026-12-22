@@ -2,6 +2,7 @@
   "permissions": {
     "allow": [
       "Bash(aiflow report:*)",
+      "Bash(aiflow start-pr:*)",
       "Bash(aiflow review:*)",
       "Bash(aiflow reply:*)",
       "Bash(aiflow status:*)",

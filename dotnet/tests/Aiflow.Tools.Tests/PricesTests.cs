@@ -31,6 +31,8 @@ public sealed class PricesTests : IDisposable
     {
         var table = Prices.Table();
         Assert.Equal(4.0, Prices.ModelPrice("claude-opus-5-5", table)!.Value.Input);
+        Assert.Equal(new Price(4, 20, 0.20), Prices.ModelPrice("claude-opus-5-6", table));  // not the one of opus 5
+        Assert.Equal(new Price(2, 10, 0.10), Prices.ModelPrice("claude-sonnet-5-6", table));
         Assert.Equal(5.0, Prices.ModelPrice("claude-opus-5", table)!.Value.Input);
         Assert.Equal(2.0, Prices.ModelPrice("claude-sonnet-5-5[1m]", table)!.Value.Input);
         Assert.Equal(5.0, Prices.ModelPrice("claude-opus-4-8", table)!.Value.Input);

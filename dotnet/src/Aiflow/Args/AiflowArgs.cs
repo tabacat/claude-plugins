@@ -67,6 +67,15 @@ public static class AiflowArgs
         r.Add("--model", "the model of the interactive session (with --status session), if the user named it");
         r.Add("--effort", "the effort of the interactive session (with --status session)");
         r.Add("--context", "the context window of the interactive session, for example 200k or 1M (with --status session)");
+        var sp = ap.AddParser(sub, "start-pr", "in the task worktree: the task branch, a draft PR and the report about it", Tasks);
+        sp.Add("id", "task id");
+        sp.Add("--role", "the role of the session: planner reports self_execute, worker reports started", required: true,
+            choices: ["planner", "worker"]);
+        sp.Add("--title", "the title of the PR", required: true);
+        sp.Add("--body", "the description of the PR; default: the title");
+        sp.Add("--body-file", "a file with the description (Markdown)");
+        sp.Add("--summary", "one line for the user; default: the title");
+        sp.Add("--plan", "a plan PR (planner): release the branch for the worker and send no report", ArgKind.StoreTrue);
         var hd = ap.AddParser(sub, "hold", "pause one task", Tasks);
         hd.Add("id", "task id");
         hd.Add("--reason", "why the task is paused");
