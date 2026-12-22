@@ -42,7 +42,7 @@ public abstract class AddressCase : ServiceCase
     protected ToastItem OnlyToast() => Assert.Single(Assert.Single(Shown));
 }
 
-/// <summary><c>AppAddress</c> and <c>RedBaseAddress</c> in Russian.</summary>
+/// <summary><see cref="AppAddress"/> in Russian, also the buttons of a red base branch.</summary>
 public sealed class AppAddressTests() : AddressCase("ru")
 {
 
@@ -329,7 +329,7 @@ public sealed class AppAddressTests() : AddressCase("ru")
     }
 }
 
-/// <summary>The same notifications in English (<c>ServiceNotifications</c>).</summary>
+/// <summary>The same notifications in English.</summary>
 public sealed class AppAddressEnglishTests() : AddressCase("en")
 {
     [Fact]

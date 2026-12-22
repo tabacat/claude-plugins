@@ -107,7 +107,7 @@ public abstract class PanelCase : ServiceCase
         return (actions ?? Actions()).Run(request, origin);
     }
 
-    /// <summary><c>add</c> of the Python tests: a task of the queue; <paramref name="extra"/> over the normal fields.</summary>
+    /// <summary>Adds a task to the queue; <paramref name="extra"/> over the normal fields.</summary>
     protected JsonObject Add(string tid, JsonObject? extra = null)
     {
         var t = TaskIntake.NormalizeTask(new JsonObject { ["id"] = tid, ["title"] = tid, ["text"] = "сделать" }, Clock);
