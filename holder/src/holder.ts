@@ -2,11 +2,13 @@ import { randomBytes } from "node:crypto";
 import type { Adapter, Ask, Server, Sink, Source } from "./adapter";
 import { Antigravity } from "./antigravity";
 import { Channel, ChannelProtocol, type Command, type Reply, channelPath } from "./channel";
+import { Codex } from "./codex";
 import { type Event, EventLog } from "./events";
 import { Opencode1 } from "./opencode1";
 import { Opencode2 } from "./opencode2";
 import { harnessOf, type Launch, type RecordStore, type SessionRecord } from "./record";
 import { startServer } from "./server";
+import { startStdio } from "./stdio";
 
 /** What the holder needs from the world; tests put fakes in. */
 export interface HolderDeps {
@@ -20,17 +22,27 @@ export interface HolderDeps {
   exit(code: number): void;
 }
 
-/** The adapter for `launch.harness` and `launch.major`; an unknown one is a clear launch error. */
+function unknownHarness(launch: Launch): Error {
+  return new Error(`the harness "${launch.harness}" is not supported by this aiflow-holder (supported: opencode, codex, antigravity)`);
+}
+
+/** The adapter for `launch.harness` and `launch.major`; an unknown harness or major is a clear launch error. */
 export function adapterFor(launch: Launch, server: Server | null, state: Record<string, unknown> = {}): Adapter {
   const harness = harnessOf(launch);
-  if (harness === "antigravity") {
-    return new Antigravity(launch, state);
-  }
-  if (harness !== "opencode") {
-    throw new Error(`the harness ${String(harness)} is not supported by this aiflow-holder (supported: opencode, antigravity)`);
+  switch (harness) {
+    case "antigravity":
+      return new Antigravity(launch, state);
+    case "codex":
+    case "opencode":
+      break;
+    default:
+      throw unknownHarness(launch);
   }
   if (!server) {
-    throw new Error("opencode needs its server");
+    throw new Error(`${harness} needs its server`);
+  }
+  if (harness === "codex") {
+    return new Codex(launch, server);
   }
   switch (launch.major) {
     case 2:
@@ -42,16 +54,32 @@ export function adapterFor(launch: Launch, server: Server | null, state: Record<
   }
 }
 
-/** What the harness runs, for messages: the opencode server or the agy process. */
+/** Starts the agent's server: codex app-server speaks on stdio, opencode serves HTTP; the antigravity adapter starts agy itself. */
+export async function serverFor(launch: Launch): Promise<Server | null> {
+  switch (harnessOf(launch)) {
+    case "codex":
+      return startStdio(launch.serve_argv, launch.cwd, launch.env);
+    case "opencode":
+      return startServer(launch.serve_argv, launch.cwd, launch.env, (launch.major ?? 0) >= 2);
+    case "antigravity":
+      return null;
+    default:
+      throw unknownHarness(launch);
+  }
+}
+
+/** What the harness runs, for messages, with the full version of the CLI when the launch has it. */
 function agentName(launch: Launch | null): string {
-  return launch && harnessOf(launch) === "antigravity" ? "agy" : "the opencode server";
+  if (!launch) {
+    return "the agent server";
+  }
+  const harness = harnessOf(launch);
+  const version = launch.version?.trim();
+  return `${harness === "antigravity" ? "agy" : `the ${harness} server`}${version ? ` (${version})` : ""}`;
 }
 
 export const defaultDeps: HolderDeps = {
-  startServer: async (launch) =>
-    harnessOf(launch) === "opencode"
-      ? startServer(launch.serve_argv, launch.cwd, launch.env, (launch.major ?? 0) >= 2)
-      : null,
+  startServer: serverFor,
   adapter: adapterFor,
   channelPath,
   exit: (code) => process.exit(code),
@@ -66,6 +94,101 @@ interface Compaction {
 export function short(tokens: number): string {
   const fixed = (n: number) => n.toFixed(1).replace(/\.0$/, "");
   return tokens >= 1_000_000 ? `${fixed(tokens / 1_000_000)}M` : tokens >= 1000 ? `${fixed(tokens / 1000)}K` : String(tokens);
+}
+
+/** The words of an exit of the agent during its work, for the log and the record. */
+function exitText(launch: Launch | null, code: number | null, tail: string, during = "the turn"): string {
+  return `${agentName(launch)} exited (code ${code}) during ${during}${tail ? `: ${tail.slice(-400)}` : ""}`;
+}
+
+export interface OnceResult {
+  /** The last text of the turn: the agent's answer. */
+  text: string;
+  /** Why the turn did not end well; null when it did. */
+  error: string | null;
+}
+
+/**
+ * One turn without a session record or a channel (a one-shot reviewer): starts the server, opens a new thread, sends
+ * the prompt, writes the events to `logPath` and ends with the server. Asks are declined at once and logged.
+ */
+export async function runOnce(
+  launch: Launch,
+  logPath: string,
+  prompt: string,
+  deps: Pick<HolderDeps, "startServer" | "adapter"> = defaultDeps,
+): Promise<OnceResult> {
+  const log = new EventLog(logPath);
+  const write = (event: Event) => {
+    try {
+      log.write(event);
+    } catch (e) {
+      process.stderr.write(`event log: ${String(e)}\n`);
+    }
+  };
+  let server: Server | null = null;
+  let adapter: Adapter;
+  let running: Server;
+  try {
+    server = await deps.startServer(launch);
+    adapter = deps.adapter(launch, server, {});
+    server = server ?? adapter.server ?? null;
+    if (!server) {
+      throw new Error("the adapter started no agent");
+    }
+    running = server;
+    await adapter.open(null);
+  } catch (e) {
+    const error = e instanceof Error ? e.message : String(e);
+    write({ kind: "system", code: "holder_error", text: error });
+    server?.kill();
+    return { text: "", error };
+  }
+  log.turn += 1;
+  write({ kind: "turn_start", model: launch.model ?? null, effort: launch.effort ?? launch.variant ?? null, agent: launch.agent ?? null });
+  write({ kind: "user", text: prompt, source: "queue" });
+  let last = "";
+  const ended = new Promise<{ reason: "stop" | "interrupted" | "error"; error?: string }>((resolve) => {
+    adapter.watch({
+      turnStarted: () => {},
+      turnEnded: (reason, error) => resolve({ reason, error }),
+      part: (event) => {
+        write(event);
+        if (event.kind === "text" && event.text.trim()) {
+          last = event.text;
+        }
+      },
+      asked: (ask) => {
+        write({ kind: "ask", id: ask.id, ask_kind: ask.kind, text: ask.text, options: ask.options, ...(ask.questions ? { questions: ask.questions } : {}) });
+        const reply = ask.kind === "permission" ? "reject" : [];
+        write({ kind: "answer", ask_id: ask.id, reply: ask.kind === "permission" ? "reject" : "" });
+        adapter.reply(ask, reply).catch((e) => process.stderr.write(`answer: ${String(e)}\n`));
+      },
+      answered: () => {},
+      reconnecting: (error) => process.stderr.write(`event stream: ${error}; reconnecting\n`),
+      turn: log.turn,
+      // one turn, no record: nothing to keep
+      thread: () => {},
+      state: () => {},
+      delivered: () => {},
+      process: () => {},
+    });
+    void running.exited.then(({ code, tail }) => resolve({ reason: "error", error: exitText(launch, code, tail) }));
+  });
+  let end: { reason: "stop" | "interrupted" | "error"; error?: string };
+  try {
+    await adapter.send(prompt, false, "queue");
+    end = await ended;
+  } catch (e) {
+    end = { reason: "error", error: `could not send the prompt: ${e instanceof Error ? e.message : String(e)}` };
+  }
+  write({ kind: "turn_end", reason: end.reason, ...(end.error ? { error: end.error } : {}) });
+  await adapter.close().catch((e) => process.stderr.write(`close: ${String(e)}\n`));
+  if (!adapter.server) {
+    running.kill(); // an adapter that owns the agent's process has ended it in close
+  }
+  const error = end.reason === "error" ? (end.error ?? "the turn failed") : end.reason === "interrupted" ? "the turn was interrupted" : null;
+  return { text: last, error };
 }
 
 type Status = "idle" | "running" | "waiting";
@@ -526,11 +649,10 @@ export class Holder implements Sink {
       return;
     }
     if (this.compaction) {
-      const text = `Не удалось сжать контекст: ${agentName(this.launch)} exited (code ${code})${tail ? `: ${tail.slice(-400)}` : ""}`;
+      const text = `Не удалось сжать контекст: ${exitText(this.launch, code, tail, "the compaction")}`;
       this.write({ kind: "system", code: "compact_failed", text });
     } else if (this.inTurn) {
-      const error = `${agentName(this.launch)} exited (code ${code}) during the turn${tail ? `: ${tail.slice(-400)}` : ""}`;
-      this.turnEnded("error", error);
+      this.turnEnded("error", exitText(this.launch, code, tail));
     }
     // an exit while idle loses nothing: the record stays idle and the next message starts a new holder
     await this.end(`${agentName(this.launch)} exited (code ${code})`, true);

@@ -12,17 +12,24 @@ export interface Launch {
   variant?: string | null;
   effort?: string | null;
   idle_minutes?: number | null;
-  /** The agent: `opencode` (an HTTP server, the default for records without it) or `antigravity` (stdio). */
+  /**
+   * The agent: `opencode` (an HTTP server, the default for records without it), `codex` (`codex app-server`, JSON-RPC on
+   * stdio) or `antigravity` (stream-json on stdio).
+   */
   harness?: Harness;
   /** The major version of opencode; not used by other harnesses. */
   major?: number;
+  /** The agent's own version line (`codex --version`), for error messages. */
+  version?: string | null;
+  /** codex: the params of `thread/start` / `thread/resume` and the extras of `turn/start`, ready from the service. */
+  codex?: { thread?: Record<string, unknown>; turn?: Record<string, unknown> } | null;
 }
 
-export type Harness = "opencode" | "antigravity";
+export type Harness = "opencode" | "codex" | "antigravity";
 
 /** The harness of a launch; a record of an older aiflow has none and is opencode. */
 export function harnessOf(launch: Launch): Harness {
-  return launch.harness ?? "opencode";
+  return launch.harness || "opencode";
 }
 
 export interface WaitingFor {

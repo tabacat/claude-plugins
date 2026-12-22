@@ -33,6 +33,12 @@ public sealed class ReviewContext(TimeProvider? clock = null)
     /// <summary>The CLI of the reviewer (<c>reviewer_tool</c>); null: OpenCode, as aiflow always ran it.</summary>
     public ReviewerTool? Tool { get; set; }
 
+    /// <summary>
+    /// The copy of <c>aiflow-holder</c> for an aiflow home, or the error, for a reviewer that runs in the holder (Codex);
+    /// null: <see cref="Aiflow.Tools.Holder.HolderInstall.Ensure"/>.
+    /// </summary>
+    public Func<string, (string? Path, string? Error)>? Holder { get; set; }
+
     /// <summary>The clock of <c>at</c> and <c>since</c>.</summary>
     public TimeProvider Clock { get; } = clock ?? TimeProvider.System;
 

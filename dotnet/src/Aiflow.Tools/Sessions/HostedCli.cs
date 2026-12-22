@@ -130,20 +130,21 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
     /// script of the package (its <c>bin</c> in <c>package.json</c>, else <paramref name="script"/>) runs with node
     /// instead, so long arguments fit.
     /// </summary>
-    protected IReadOnlyList<string>? NpmProgram(string exeName, string package, string script)
-    {
-        var exe = Seams.Which(exeName);
-        if (exe is null)
-        {
-            return null;
-        }
+    protected IReadOnlyList<string>? NpmProgram(string exeName, string package, string script) =>
+        Seams.Which(exeName) is { } exe ? NpmScript(exe, exeName, package, script, Seams.Which) : null;
 
+    /// <summary>
+    /// The program of the npm package's CLI found at <paramref name="exe"/>: node and the script of the package for a
+    /// Windows shim (<c>.cmd</c>, <c>.bat</c>, <c>.ps1</c>), else <paramref name="exe"/> itself.
+    /// </summary>
+    public static IReadOnlyList<string> NpmScript(string exe, string exeName, string package, string script, Func<string, string?> which)
+    {
         if (OperatingSystem.IsWindows() && Path.GetExtension(exe).ToLowerInvariant() is ".cmd" or ".bat" or ".ps1")
         {
             var dir = Path.GetDirectoryName(exe)!;
             var packageDir = Path.Combine([dir, "node_modules", .. package.Split('/')]);
             var path = Path.Combine(packageDir, BinOf(packageDir, exeName) ?? script);
-            var node = File.Exists(Path.Combine(dir, "node.exe")) ? Path.Combine(dir, "node.exe") : Seams.Which("node");
+            var node = File.Exists(Path.Combine(dir, "node.exe")) ? Path.Combine(dir, "node.exe") : which("node");
             if (File.Exists(path) && node is not null)
             {
                 return [node, Path.GetFullPath(path)];

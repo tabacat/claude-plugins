@@ -7,7 +7,7 @@ namespace Aiflow.Tools.Sessions;
 
 /// <summary>
 /// An agent CLI whose sessions run in <c>aiflow-holder</c>: one detached holder per session owns the CLI's own server
-/// (opencode) or its stdio process (agy; <c>launch.harness</c> names which),
+/// (opencode, codex) or its stdio process (agy; <c>launch.harness</c> names which),
 /// writes the unified event log (<see cref="HolderEvents"/>) and the status into the record, and takes commands over its
 /// channel (<see cref="HolderChannel"/>). The service writes <c>launch</c> (what the holder starts) and
 /// <c>pending_prompt</c> (the first message, which the holder sends and clears); the holder writes <c>holder</c>,
@@ -29,12 +29,14 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
 
     /// <summary>
     /// What the holder starts for the session of <paramref name="record"/>: <c>serve_argv</c>, <c>cwd</c>, <c>env</c>,
-    /// <c>model</c>, <c>agent</c>, <c>variant</c>, <c>major</c>; an <see cref="AiflowError"/> says why it cannot.
+    /// <c>model</c>, <c>agent</c>, <c>variant</c>, <c>major</c>, <c>harness</c> (none: <c>opencode</c>) and what the
+    /// harness needs (<c>codex</c>); an <see cref="AiflowError"/> says why it cannot. <see cref="Start"/> adds
+    /// <c>idle_minutes</c>.
     /// </summary>
     protected abstract JsonObject LaunchOf(JsonObject record);
 
     /// <summary>
-    /// The agent takes a message in the middle of its turn (opencode). False: a message to a running turn would wait for
+    /// The agent takes a message in the middle of its turn (opencode, codex). False: a message to a running turn would wait for
     /// its end, so the dispatcher leaves an amendment to the inbox hook and the wake after the turn.
     /// </summary>
     public virtual bool SteersMidTurn => true;
@@ -260,6 +262,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
             return (null, e.Message);
         }
 
+        launch["harness"] ??= "opencode";
         launch["idle_minutes"] = IdleMinutes();
         // a holder that closed before its first message can leave a thread id, but the thread has no message yet
         var threadless = Py.AsString(current["thread_id"]) is not { Length: > 0 } || Py.Truthy(current[FirstMessageDue]);

@@ -16,5 +16,8 @@ this map:
 - `aiflow` commands (`aiflow report`, `aiflow review`, `aiflow reply`, …) work the same. Run them in the shell.
 - Hooks of aiflow (the search guard, the amendments inbox) may be missing on this CLI. Follow the rules even when
   nothing stops you.
+- You work in a sandbox: the working copy, `$CLAUDE_JOB_DIR` and the attached folders are writable. When a command
+  needs more (another folder, a blocked network call), Codex asks for approval and a human answers; the session waits
+  until then. Ask only when the task needs it.
 - A turn ends when you stop answering. Before that, send the report that the rules require: without it the queue does
   not know the result.

@@ -1,5 +1,6 @@
 import type { ContextEvent, Event, Question } from "./events";
 import type { Launch } from "./record";
+import type { JsonRpc } from "./stdio";
 
 /** A question or a permission that the agent waits on. */
 export interface Ask {
@@ -71,7 +72,7 @@ export interface Adapter {
   readonly server?: Server;
 }
 
-/** A running agent server: where it listens and how to stop it. */
+/** A running agent server: where it listens (HTTP) or its JSON-RPC connection (stdio), and how to stop it. */
 export interface Server {
   url: string;
   password: string | null;
@@ -79,6 +80,8 @@ export interface Server {
   /** Resolves with the exit code and the end of its output when the server process ends. */
   exited: Promise<{ code: number | null; tail: string }>;
   kill(): void;
+  /** The JSON-RPC connection of a server that speaks on its stdin and stdout (codex app-server). */
+  rpc?: JsonRpc;
 }
 
 /**

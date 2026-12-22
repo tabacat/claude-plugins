@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { short } from "../src/holder";
 import { contextOf } from "../src/opencode2";
 import { kinds, type Rig, rig, started, until } from "./fake";
+import { type CodexRig, codexRig } from "./fakeCodex";
 
 const S = "ses_new";
 const one = (type: string, properties: Record<string, unknown> = {}) => ({ id: `e_${type}`, type, properties: { sessionID: S, ...properties } });
@@ -274,5 +275,72 @@ describe("opencode 2", () => {
     for (const answer of [null, {}, "x", { estimatedTotal: 5 }, { estimatedTotal: 5, window: { limit: 10 }, buckets: {} }]) {
       expect(contextOf(answer)).toBeNull();
     }
+  });
+});
+
+describe("codex", () => {
+  const tokens = (input: number, total = input) => ({ inputTokens: input, cachedInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 0, reasoningOutputTokens: 0, totalTokens: total });
+  const usage = (r: CodexRig, turnId: string, last: object, total: object) =>
+    r.fake.notify("thread/tokenUsage/updated", { threadId: "thr_1", turnId, tokenUsage: { last, total, modelContextWindow: 272_000 } });
+  const start = (r: CodexRig, id: string) => r.fake.notify("turn/started", { threadId: "thr_1", turn: { id, status: "inProgress", items: [] } });
+  const end = (r: CodexRig, id: string, status = "completed", error?: string) =>
+    r.fake.notify("turn/completed", { threadId: "thr_1", turn: { id, status, items: [], ...(error ? { error: { message: error } } : {}) } });
+
+  /** One turn that ends over the threshold; the request of the compaction has come. */
+  async function over(): Promise<CodexRig> {
+    const r = codexRig({}, { pending_prompt: "go", window: 100_000 });
+    await r.holder.start();
+    await until(() => r.fake.calls("turn/start").length === 1);
+    start(r, "turn_1");
+    usage(r, "turn_1", tokens(120_000), tokens(120_000));
+    end(r, "turn_1");
+    await until(() => r.fake.calls("thread/compact/start").length === 1);
+    return r;
+  }
+
+  test("the turn of a compaction is not a turn of the session; its tokens are not in the next turn", async () => {
+    const r = await over();
+    expect(r.record().compact).toBe(true);
+    expect(r.fake.calls("thread/compact/start")).toEqual([{ threadId: "thr_1" }]);
+    start(r, "turn_c");
+    const item = { type: "contextCompaction", id: "cc" };
+    r.fake.notify("item/started", { threadId: "thr_1", turnId: "turn_c", item });
+    usage(r, "turn_c", tokens(121_000), tokens(241_000));
+    usage(r, "turn_c", tokens(0, 9_000), tokens(241_000));
+    r.fake.notify("item/completed", { threadId: "thr_1", turnId: "turn_c", item });
+    end(r, "turn_c");
+    await until(() => r.record().status === "idle");
+    expect(kinds(r.lines())).toEqual(["turn_start", "user", "usage", "turn_end", "system"]);
+    expect(r.lines()[2]).toMatchObject({ context: 120_000, window: 272_000 });
+    expect(r.lines().at(-1)).toMatchObject({ code: "compacted", text: "Контекст сжат: 120K → 9K" });
+
+    await r.holder.send("next", "panel");
+    await until(() => r.fake.calls("turn/start").length === 2);
+    usage(r, "turn_2", tokens(10_000), tokens(251_000));
+    await until(() => r.lines().filter((l) => l.kind === "usage").length === 2);
+    expect(r.lines().at(-1)).toMatchObject({ input: 10_000, context: 10_000 });
+    await r.holder.end("test");
+  });
+
+  test("an interrupt before the turn of the compaction starts stops it at its start", async () => {
+    const r = await over();
+    await r.holder.interrupt();
+    expect(r.fake.calls("turn/interrupt")).toHaveLength(0);
+    start(r, "turn_c");
+    await until(() => r.fake.calls("turn/interrupt").length === 1);
+    expect(r.fake.calls("turn/interrupt")[0]).toEqual({ threadId: "thr_1", turnId: "turn_c" });
+    end(r, "turn_c", "interrupted");
+    await until(() => r.record().status === "idle");
+    expect(r.lines().at(-1)).toMatchObject({ code: "compact_failed", text: "Не удалось сжать контекст: сжатие прервано" });
+    await r.holder.end("test");
+  });
+
+  test("a failed compaction is logged with codex's error", async () => {
+    const r = await over();
+    start(r, "turn_c");
+    end(r, "turn_c", "failed", "usage limit reached");
+    await until(() => r.record().status === "idle");
+    expect(r.lines().at(-1)).toMatchObject({ code: "compact_failed", text: "Не удалось сжать контекст: usage limit reached" });
+    await r.holder.end("test");
   });
 });

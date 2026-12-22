@@ -67,24 +67,28 @@
 - `gh` — PR, метки, CI.
 - `opencode` — ревьюер по умолчанию (`reviewer_tool`, `reviewer_model`). Ревьюер и проверка плана могут идти и на
   другом агентском CLI (`claude`, `codex`, `qwen`, `cursor`, свой): один неинтерактивный запуск только
-  для чтения на раунд (`Queue/Review/OneShotCommand.cs`, `Reviewer.OneShot.cs`). Antigravity CLI ревьюером быть не
+  для чтения на раунд (`Queue/Review/OneShotCommand.cs`, `Reviewer.OneShot.cs`; Codex — через
+  `aiflow-holder once` с `codex app-server`, песочница `read-only`). Antigravity CLI ревьюером быть не
   может (флаг `Reviews` каталога). Тесты настоящие CLI не запускают.
 - `codex`, `qwen`, `agy` (Antigravity CLI), `opencode`, `cursor-agent` (Cursor CLI) и свои CLI с командой
   продолжения — роли с сессией (планировщик, исполнитель, сессия, обсуждение, вопрос, координатор, цель) при
   `*_tool: codex|qwen|antigravity|opencode|cursor|custom-…`. Сессию ведёт сам aiflow (`Aiflow.Tools/Sessions/`:
   `SessionClis`, `HostedSessions`, `HostedCli` и `CodexCli`/`QwenCli`/`AntigravityCli`/`OpencodeCli`/`CursorCli`/
   `CustomSessionCli`, чтение логов — `HostedEvents`, `HostedEventReaders`, `HostedTurn`; ход —
-  `aiflow agent-host <sid>`), запись сессии помнит свой CLI. opencode и Antigravity CLI идут иначе: сессию держит
-  отдельная программа `aiflow-holder` (`holder/`, TypeScript на Bun, по одной на сессию, `HolderCli`; адаптер
-  выбирает `launch.harness`). Она поднимает свой `opencode serve` или процесс `agy --input-format stream-json
-  --output-format stream-json` (`holder/src/antigravity.ts`), пишет единый лог событий `aiflow-events/1` (схема — `dotnet/protocol/session-events/`) и статус
-  записи, принимает команды по каналу `aiflow-holder-<sid>` (сообщение, ответ на вопрос, прерывание, порог сжатия) и переживает
-  перезапуск сервиса. Держатель сам сжимает контекст сессии: после хода, чей `usage.context` дошёл до порога, он один
-  раз просит CLI сжать историю. Порог — поле записи `window` (без него `window_default` роли: `planner_context`,
-  `worker_context`, у opencode всегда 200K, у остальных 500K); выбранный в панели (`session_window`,
-  `window_source: "session"`) пробуждение не перезаписывает. Состав контекста — событие `context`, только то, что
-  сообщил CLI; окно «Контекст» чата (`js/chat-context.js`) считает долю от порога, а не от окна модели. Antigravity CLI сжать
-  контекст по команде не умеет: порог для него не задаётся (`compact: false`). Простаивающую сессию она закрывает (`session_idle_minutes`). Панель читает лог через
+  `aiflow agent-host <sid>`), запись сессии помнит свой CLI. opencode, Codex и Antigravity CLI идут иначе: сессию
+  держит отдельная программа `aiflow-holder` (`holder/`, TypeScript на Bun, по одной на сессию, `HolderCli`; адаптер
+  выбирает `launch.harness`). Она поднимает свой `opencode serve` (HTTP), `codex app-server` (JSON-RPC на stdio) или
+  процесс `agy --input-format stream-json --output-format stream-json` (`holder/src/antigravity.ts`), пишет
+  единый лог событий `aiflow-events/1` (схема — `dotnet/protocol/session-events/`) и статус
+  записи, принимает команды по каналу `aiflow-holder-<sid>` (сообщение, ответ на вопрос, прерывание, порог сжатия) и
+  переживает перезапуск сервиса. Держатель сам сжимает контекст сессии: после хода, чей `usage.context` дошёл до
+  порога, он один раз просит CLI сжать историю. Порог — поле записи `window` (без него `window_default` роли:
+  `planner_context`, `worker_context`, у opencode всегда 200K, у остальных 500K); выбранный в панели
+  (`session_window`, `window_source: "session"`) пробуждение не перезаписывает. Codex, кроме того, сам сжимает историю
+  посреди хода на `model_auto_compact_token_limit` (порог записи на момент запуска держателя). Состав контекста —
+  событие `context`, только то, что сообщил CLI; окно «Контекст» чата (`js/chat-context.js`) считает долю от порога, а
+  не от окна модели. Antigravity CLI сжать контекст по команде не умеет: порог для него не задаётся
+  (`compact: false`). Простаивающую сессию держатель закрывает (`session_idle_minutes`). Панель читает лог через
   `GET /api/session/<sid>/history` и `…/events` (SSE), команды шлёт действиями `session_*`: вкладка консоли такой
   сессии — чат (`Panel/web/js/chat.js`, `css/chat.css`) вместо xterm; `open_session` отвечает `kind: "chat"`, строки
   шагов держателя несут `chat: true`. Консоль CLI —
