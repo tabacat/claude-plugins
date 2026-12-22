@@ -8,6 +8,7 @@ using Aiflow.Server.Panel.Demo;
 using Aiflow.Service;
 using Aiflow.Service.Desktop;
 using Aiflow.Service.Node;
+using Aiflow.Tools.Sessions;
 using Microsoft.AspNetCore.Builder;
 
 namespace Aiflow.Commands;
@@ -61,7 +62,7 @@ public static class ServiceCommands
             StartNode = NodeClient.ForHost,
             NodeView = NodeCli.SettingsView,
         };
-        seams = seams with { Sessions = c.Seams.ClisOf };
+        seams = seams with { Sessions = c.Seams.ClisOf, Hosted = c.Seams.Hosted };
         return c.Seams.Gh is { } gh ? seams with { Gh = gh } : seams;
     }
 
@@ -75,6 +76,22 @@ public static class ServiceCommands
             kv => (EventSource)((cfg, roots, submit, log) => kv.Value.Run(cfg, () => roots(), submit, log, CancellationToken.None)),
             StringComparer.Ordinal);
 
+    /// <summary>
+    /// The service of this process. It hears of the session processes that it starts: their output goes to the service
+    /// log, and the queue of a project whose session died is passed at once.
+    /// </summary>
+    public static ServiceHost HostOf(CliContext c)
+    {
+        ServiceHost? host = null;
+        var hosted = (c.Seams.Hosted ?? new HostedSeams()) with
+        {
+            Log = line => host?.LogLine(line),
+            Crashed = root => host?.Hurry(root),
+        };
+        host = new ServiceHost(SeamsOf(new CliContext(c.Args, c.RepositoryRoot, c.Stdin, c.Stdout, c.Stderr, c.Seams with { Hosted = hosted })));
+        return host;
+    }
+
     /// <summary>The session monitor (<c>--events</c>); without it the service in the foreground.</summary>
     public static int Run(CliContext c)
     {
@@ -85,7 +102,7 @@ public static class ServiceCommands
             return 1;
         }
 
-        var host = new ServiceHost(SeamsOf(c));
+        var host = HostOf(c);
         if (c.Args.Flag("events"))
         {
             return host.RelayEvents(store, c.Stdout);
@@ -99,7 +116,7 @@ public static class ServiceCommands
     public static int Service(RootlessContext r)
     {
         var c = In(r);
-        var host = new ServiceHost(SeamsOf(c));
+        var host = HostOf(c);
         if (c.Args.Flag("spawn"))
         {
             host.State.Spawn(viaHelper: false);
@@ -137,7 +154,7 @@ public static class ServiceCommands
                 : Lang.L("Автозапуск выключен: ", "Start at sign-in is off: ")) + where);
         }
 
-        var host = new ServiceHost(SeamsOf(c));
+        var host = HostOf(c);
         if (c.Args.Flag("foreground"))
         {
             return host.Serve();

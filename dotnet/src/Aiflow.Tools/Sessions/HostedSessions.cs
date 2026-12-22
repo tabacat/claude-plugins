@@ -162,20 +162,6 @@ public static partial class HostedSessions
         }
     }
 
-    /// <summary>A line for the user in <c>host.log</c>, for what happens where nobody sees an error.</summary>
-    public static void HostLog(string text, string? home = null)
-    {
-        try
-        {
-            Directory.CreateDirectory(Dir(home));
-            File.AppendAllText(Path.Combine(Dir(home), "host.log"), $"{Time.Iso()} {text}\n");
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            // a log that cannot be written does not stop the work
-        }
-    }
-
     /// <summary>Every record.</summary>
     public static List<JsonObject> All(string? home = null)
     {

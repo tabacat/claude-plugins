@@ -40,6 +40,8 @@ public sealed class FakeAgentCli
             OpencodeExe = () => Installed ? "/fake/bin/opencode" : null,
             Customs = () => tool.StartsWith(CliCatalog.CustomPrefix, StringComparison.Ordinal) && custom is not null ? [custom] : [],
             Spawn = Spawn,
+            Log = Log.Add,
+            Crashed = Crashed.Add,
             Alive = pid => Live.Contains(pid),
             Kill = pid =>
             {
@@ -49,9 +51,9 @@ public sealed class FakeAgentCli
             Run = (argv, cwd, timeout, input) =>
             {
                 Commands.Add([.. argv]);
-                if (argv.Count > 2 && argv[^3] == "add")
+                if (argv.Contains("--detach"))
                 {
-                    Directory.CreateDirectory(argv[^1]);
+                    Directory.CreateDirectory(argv.SkipWhile(a => a != "--detach").ElementAt(1));
                 }
 
                 if (argv.Contains("ls-files"))
@@ -167,6 +169,26 @@ public sealed class FakeAgentCli
 
     public HashSet<long> Live { get; } = [];
 
+    /// <summary>The lines for the log of the process that started the sessions.</summary>
+    public List<string> Log { get; } = [];
+
+    /// <summary>The project roots of the sessions whose process died.</summary>
+    public List<string> Crashed { get; } = [];
+
+    private readonly Dictionary<long, ProcessWatch> _watches = [];
+
+    /// <summary>The process <paramref name="pid"/> writes <paramref name="lines"/> and ends with <paramref name="code"/>.</summary>
+    public void Die(long pid, int code, params string[] lines)
+    {
+        Live.Remove(pid);
+        foreach (var line in lines)
+        {
+            _watches[pid].Line(line);
+        }
+
+        _watches[pid].Ended(pid, code);
+    }
+
     public List<long> Killed { get; } = [];
 
     /// <summary>The program of the session holder this fake "installs".</summary>
@@ -238,7 +260,7 @@ public sealed class FakeAgentCli
         messages.Count == 0 ? (null, "queue") : (string.Join("\n\n", messages.Select(m => m.Text)), messages[0].Source);
 
     // the holder of a session: it is up, writes its own fields, runs the first message and closes
-    private long? SpawnHolder(IReadOnlyList<string> cmd, string cwd)
+    private long? SpawnHolder(IReadOnlyList<string> cmd, string cwd, ProcessWatch watch)
     {
         var sid = cmd[^1];
         Spawning?.Invoke(sid);
@@ -261,6 +283,7 @@ public sealed class FakeAgentCli
         });
         var pid = _nextPid++;
         Live.Add(pid);
+        _watches[pid] = watch;
         if (Opening)
         {
             return pid;
@@ -457,11 +480,11 @@ public sealed class FakeAgentCli
         ["context"] = 0,
     };
 
-    private long? Spawn(IReadOnlyList<string> cmd, string cwd, string logDir)
+    private long? Spawn(IReadOnlyList<string> cmd, string cwd, ProcessWatch watch)
     {
         if (Cli is HolderCli)
         {
-            return SpawnHolder(cmd, cwd);
+            return SpawnHolder(cmd, cwd, watch);
         }
 
         var sid = cmd[^1];
@@ -476,6 +499,7 @@ public sealed class FakeAgentCli
         });
         var pid = _nextPid++;
         Live.Add(pid);
+        _watches[pid] = watch;
         if (RunTurns)
         {
             HostedTurn.Run(sid, Seams.Home, Exec);

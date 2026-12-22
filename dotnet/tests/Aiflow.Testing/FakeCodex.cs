@@ -36,9 +36,9 @@ public sealed class FakeCodex
             Run = (argv, cwd, timeout, input) =>
             {
                 Commands.Add([.. argv]);
-                if (argv.Count > 2 && argv[^3] == "add")
+                if (argv.Contains("--detach"))
                 {
-                    Directory.CreateDirectory(argv[^1]);
+                    Directory.CreateDirectory(argv.SkipWhile(a => a != "--detach").ElementAt(1));
                 }
 
                 if (argv.Count == 2 && argv[1] == "--version")
@@ -114,7 +114,7 @@ public sealed class FakeCodex
     private readonly Dictionary<string, (string? Text, string Source)> _accepted = new(StringComparer.Ordinal);
 
     // the holder: it is up, writes its own fields, runs the first message and closes
-    private long? Spawn(IReadOnlyList<string> cmd, string cwd, string logDir)
+    private long? Spawn(IReadOnlyList<string> cmd, string cwd, ProcessWatch watch)
     {
         var sid = cmd[^1];
         var record = HostedSessions.Read(sid, Seams.Home)!;

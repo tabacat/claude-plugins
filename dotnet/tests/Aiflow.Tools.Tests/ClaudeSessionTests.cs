@@ -274,11 +274,45 @@ public sealed class ClaudeSessionTests : IDisposable
     }
 
     [Fact]
+    public void A_new_working_copy_starts_from_the_base_branch_of_origin_not_from_the_local_one()
+    {
+        var origin = Path.Combine(_env.Dir, "origin.git");
+        Git("init", "-q", "-b", "master");
+        Git("init", "-q", "--bare", "-b", "master", origin);
+        Git("remote", "add", "origin", origin);
+        Commit("old");
+        Git("push", "-q", "origin", "master");
+        Commit("new");
+        Git("push", "-q", "origin", "master");
+        Git("reset", "-q", "--hard", "HEAD~1");
+        Git("update-ref", "-d", "refs/remotes/origin/master"); // only a fetch can bring it
+        var log = new List<string>();
+        var cli = new ClaudeHolderCli(_root, _fake.Seams with { Run = ProcessRunner.Default, Log = log.Add });
+
+        Assert.Equal("new", File.ReadAllText(Path.Combine(cli.EnsureWorktree("a").Path!, "app.txt")));
+        Assert.Empty(log);
+
+        // origin is out of reach: the last known base, and the log says so
+        Git("remote", "set-url", "origin", Path.Combine(_env.Dir, "gone.git"));
+        Assert.Equal("new", File.ReadAllText(Path.Combine(cli.EnsureWorktree("b").Path!, "app.txt")));
+        Assert.Contains("origin/master", Assert.Single(log), StringComparison.Ordinal);
+
+        void Commit(string text)
+        {
+            Put("app.txt", text);
+            Git("add", "-A");
+            Git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", text);
+        }
+    }
+
+    [Fact]
     public void A_file_that_cannot_be_copied_does_not_stop_the_launch()
     {
         Put(".worktreeinclude", ".env\n");
+        var log = new List<string>();
         var seams = _fake.Seams with
         {
+            Log = log.Add,
             Run = (argv, cwd, timeout, env) => argv.Contains("--ignored")
                 ? new ProcessResult([.. argv], 128, string.Empty, "fatal: broken index")
                 : _fake.Seams.Run(argv, cwd, timeout, env),
@@ -287,7 +321,7 @@ public sealed class ClaudeSessionTests : IDisposable
         var (path, error) = new ClaudeHolderCli(_root, seams).EnsureWorktree("a");
 
         Assert.Equal((Path.Combine(_root, ".claude", "worktrees", "a"), null), (path, error));
-        Assert.Contains("broken index", File.ReadAllText(Path.Combine(HostedSessions.Dir(), "host.log")), StringComparison.Ordinal);
+        Assert.Contains(log, l => l.Contains("broken index", StringComparison.Ordinal));
     }
 
     private void Put(string file, string text)

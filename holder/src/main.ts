@@ -40,6 +40,10 @@ async function once(): Promise<number> {
   return 0;
 }
 
+/** The service reads stderr; when it restarts, the pipe has no reader, and the session goes on without it. */
+process.stdout.on("error", () => {});
+process.stderr.on("error", () => {});
+
 async function main(): Promise<number> {
   if (process.argv.includes("--version")) {
     console.log(`aiflow-holder ${Version}`);

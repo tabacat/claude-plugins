@@ -87,7 +87,7 @@ public sealed class CodexSessionTests : ProjectCase
 
         var sid = JsonRead.Str(Entry("live", "worker")["id"]);
         var path = Path.Combine(Store.Root, ".claude", "worktrees", "live");
-        Assert.Contains(Codex.Commands, c => c.Contains("worktree") && c[^1] == path);
+        Assert.Contains(Codex.Commands, c => c.Contains("worktree") && c.Contains(path));
         var record = HostedSessions.Read(sid)!;
         Assert.Equal((path, "gpt-5.2", "aiflow:session"),
             (JsonRead.AsString(record["cwd"]), JsonRead.AsString(record["model"]), JsonRead.AsString(record["agent"])));

@@ -40,6 +40,9 @@ public sealed record ServiceSeams
     /// <summary>The session CLIs of a project root (<see cref="SessionClis.ForRoot"/>): the sessions of the panel.</summary>
     public Func<string, SessionClis> Sessions { get; init; } = root => SessionClis.ForRoot(root);
 
+    /// <summary>What the session CLIs of the panel reach outside; null: the real ones.</summary>
+    public HostedSeams? Hosted { get; init; }
+
     /// <summary>The GitHub client of a project root.</summary>
     public Func<string, IGh> Gh { get; init; } = GH.Create;
 

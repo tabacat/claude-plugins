@@ -13,8 +13,23 @@ public sealed record HostedSeams
     /// <summary>The running aiflow (program and first arguments); null when there is none.</summary>
     public Func<IReadOnlyList<string>?> Aiflow { get; init; } = AiflowExe.Command;
 
-    /// <summary>Starts <c>aiflow agent-host &lt;sid&gt;</c> detached in a folder; its pid, null when it did not start.</summary>
-    public Func<IReadOnlyList<string>, string, string, long?> Spawn { get; init; } = AiflowExe.SpawnDetached;
+    /// <summary>
+    /// Starts the process of a session (the holder, <c>aiflow agent-host &lt;sid&gt;</c>) in a folder, apart from this one;
+    /// its pid, null when it did not start.
+    /// </summary>
+    public Func<IReadOnlyList<string>, string, ProcessWatch, long?> Spawn { get; init; } = DetachedProcess.Start;
+
+    /// <summary>This process hears of the end of a process it started: nobody else tells it from the pid.</summary>
+    public Func<long, bool> Watched { get; init; } = DetachedProcess.Watches;
+
+    /// <summary>
+    /// One line for the log of this process, which it alone writes: the service gives its own log, a command writes to its
+    /// stderr.
+    /// </summary>
+    public Action<string> Log { get; init; } = line => Console.Error.WriteLine($"{Time.Iso()} {line}");
+
+    /// <summary>Runs with the project root when a process of its sessions died: the service passes the queue at once.</summary>
+    public Action<string>? Crashed { get; init; }
 
     public Func<long, bool> Alive { get; init; } = ProcessInfo.PidAlive;
 
@@ -211,7 +226,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
         // a start that ended before it had a process leaves only its claim
         long? Dead(JsonObject r) =>
             JsonRead.AsString(r["status"]) is HostedSessions.Running or HostedSessions.Waiting
-            && (JsonRead.Int(r["pid"]) ?? HolderStart.Pid(r)) is { } pid && pid != Environment.ProcessId && !Seams.Alive(pid) ? pid : null;
+            && (JsonRead.Int(r["pid"]) ?? HolderStart.Pid(r)) is { } pid && pid != Environment.ProcessId && !Seams.Alive(pid) && !Seams.Watched(pid) ? pid : null;
 
         if (Dead(record) is not { } dead)
         {
@@ -225,18 +240,108 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
         {
             if (Dead(r) == dead)
             {
-                r["holder"] = null;
-                r["starting"] = null;
-                r["waiting_for"] = null;
-                r["status"] = HostedSessions.Failed;
-                r["error"] = Lang.L("процесс хода завершился без результата", "the turn process ended without a result")
-                    + (tail.Length > 0 ? ": " + tail : string.Empty);
-                if (ResumesCrashed)
-                {
-                    r[HostedSessions.CrashedMark] = true;
-                }
+                Fail(r, Lang.L("процесс хода завершился без результата", "the turn process ended without a result")
+                    + (tail.Length > 0 ? ": " + tail : string.Empty));
             }
         }, Home, waitSeconds: 0);
+    }
+
+    // the process of the session died
+    private void Fail(JsonObject r, string error)
+    {
+        r["holder"] = null;
+        r["starting"] = null;
+        r["waiting_for"] = null;
+        r["status"] = HostedSessions.Failed;
+        r["error"] = error;
+        r["ended_at"] = Time.Iso();
+        if (ResumesCrashed)
+        {
+            r[HostedSessions.CrashedMark] = true;
+        }
+    }
+
+    /// <summary>What the end of a process means for the record it was started for.</summary>
+    protected enum Left
+    {
+        /// <summary>Nothing: the process wrote its end, or the session is not its any more.</summary>
+        Done,
+
+        /// <summary>It was up and had no work: the next message starts another one.</summary>
+        Idle,
+
+        /// <summary>It died before it was up, or in a turn: the session is failed.</summary>
+        Broken,
+    }
+
+    /// <summary>
+    /// Starts <paramref name="cmd"/> as the process of the session of <paramref name="record"/>. Its output goes to the log
+    /// of this process. When it ends while this process runs, <paramref name="left"/> (the record now, the pid) says what it
+    /// left, and a broken session is failed at once with the exit code and the last lines.
+    /// </summary>
+    protected long? Spawn(IReadOnlyList<string> cmd, JsonObject record, Func<JsonObject, long, Left> left)
+    {
+        var sid = JsonRead.Str(record["sid"]);
+        var last = new Queue<string>();
+        void Line(string text)
+        {
+            lock (last)
+            {
+                last.Enqueue(text);
+                while (last.Count > 5)
+                {
+                    last.Dequeue();
+                }
+            }
+
+            Seams.Log($"{sid}: {text}");
+        }
+
+        void Ended(long pid, int code)
+        {
+            string tail;
+            lock (last)
+            {
+                tail = string.Join("\n", last);
+            }
+
+            var error = Lang.L($"процесс сессии завершился с кодом {code}", $"the session process ended with code {code}")
+                + (tail.Length > 0 ? ": " + tail[Math.Max(0, tail.Length - 600)..] : string.Empty);
+            var broken = false;
+            try
+            {
+                HostedSessions.UpdateIf(sid, r =>
+                {
+                    var found = JsonRead.AsString(r["status"]) == HostedSessions.Stopped ? Left.Done : left(r, pid);
+                    broken = found == Left.Broken;
+                    if (broken)
+                    {
+                        Fail(r, error);
+                    }
+                    else if (found == Left.Idle)
+                    {
+                        r["holder"] = null;
+                        r["ended_at"] = Time.Iso();
+                    }
+
+                    return found != Left.Done;
+                }, Home);
+            }
+            catch (AiflowError e)
+            {
+                Seams.Log($"{sid}: {error}; {e.Message}"); // the session map finds the dead process
+                return;
+            }
+
+            if (broken)
+            {
+                Seams.Log($"{sid}: {error}");
+                Seams.Crashed?.Invoke(Root);
+            }
+        }
+
+        var cwd = JsonRead.Str(record["cwd"]);
+        return Seams.Spawn(cmd, Directory.Exists(cwd) ? cwd : HostedSessions.Dir(Home), new ProcessWatch(Line, Ended));
     }
 
     public (string? Sid, string Output) Launch(LaunchSpec spec)
@@ -378,7 +483,11 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
             return (null, Lang.L("нет такой сессии", "there is no such session"));
         }
 
-        var pid = Seams.Spawn([.. aiflow, "agent-host", sid], JsonRead.Str(record["cwd"]), HostedSessions.Dir(Home));
+        var at = JsonRead.AsString(record["turn_at"]);
+        // the host removes the turn from the record when it writes the end
+        var pid = Spawn([.. aiflow, "agent-host", sid], record, (r, _) =>
+            JsonRead.AsString(r["status"]) == HostedSessions.Running && r["turn"] is JsonObject && JsonRead.AsString(r["turn_at"]) == at
+                ? Left.Broken : Left.Done);
         // a busy record does not change the result: the host runs and writes its own pid
         HostedSessions.TryUpdate(sid, r =>
         {
@@ -466,12 +575,14 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
             return false;
         }
 
+        // first the record: the end of the process is then not a crash
+        var stopped = HostedSessions.TryUpdate(sid, r => r["status"] = HostedSessions.Stopped, Home) is not null;
         if (JsonRead.AsString(record["status"]) == HostedSessions.Running && JsonRead.Int(record["pid"]) is { } pid && Seams.Alive(pid))
         {
             Seams.Kill(pid);
         }
 
-        return HostedSessions.TryUpdate(sid, r => r["status"] = HostedSessions.Stopped, Home) is not null;
+        return stopped;
     }
 
     public Attachment Attached(string sid)
@@ -637,7 +748,8 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
     /// <summary>
     /// The working copy of the task <paramref name="id"/>, <c>.claude/worktrees/&lt;id&gt;</c>, the folder that Claude Code
     /// itself uses; created with <c>git worktree add --detach</c> when it is missing (the session switches to the task
-    /// branch itself), with the ignored files that the project wants there (<see cref="CopyIgnored"/>).
+    /// branch itself), on the base branch as origin has it now (<see cref="FreshBase"/>), with the ignored files that the
+    /// project wants there (<see cref="CopyIgnored"/>).
     /// </summary>
     public (string? Path, string? Error) EnsureWorktree(string id)
     {
@@ -647,7 +759,13 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
             return (path, null);
         }
 
-        var r = Seams.Run(["git", "-C", Root, "worktree", "add", "--detach", path], Root, 120, null);
+        List<string> add = ["git", "-C", Root, "worktree", "add", "--detach", path];
+        if (FreshBase() is { } start)
+        {
+            add.Add(start);
+        }
+
+        var r = Seams.Run(add, Root, 120, null);
         if (r.ExitCode != 0 || !Directory.Exists(path))
         {
             return (null, Lang.L("не удалось создать рабочую копию: ", "could not create the worktree: ") + (r.Stderr + r.Stdout).Trim());
@@ -655,6 +773,54 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
 
         CopyIgnored(path);
         return (path, null);
+    }
+
+    // the base branch of origin, fetched now: the branch of the main checkout can be far behind it. Without a network the
+    // last known one; null when the repository has none (the working copy is then made of the current commit)
+    private string? FreshBase()
+    {
+        string? name;
+        try
+        {
+            name = JsonRead.AsString(new Store(Root, home: Seams.Home).Config()["base_branch"]);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or AiflowError)
+        {
+            return null;
+        }
+
+        if (!BranchName.IsValid(name))
+        {
+            return null;
+        }
+
+        var remote = "refs/remotes/origin/" + name;
+        var why = Git(60, "fetch", "-q", "origin", $"+{BranchName.FullRef(name!)}:{remote}");
+        if (Git(30, "rev-parse", "--verify", "--quiet", remote) is not null)
+        {
+            return null;
+        }
+
+        if (why is not null)
+        {
+            Seams.Log($"{Root}: origin/{name} is not updated, a new worktree gets the last known one: {why}");
+        }
+
+        return remote;
+    }
+
+    // a git command in the main checkout: null when it succeeded, else why not
+    private string? Git(int timeout, params string[] args)
+    {
+        try
+        {
+            var r = Seams.Run(["git", "-C", Root, .. args], Root, timeout, null);
+            return r.ExitCode == 0 ? null : r.Stderr.Trim() is { Length: > 0 } text ? text : $"git {args[0]}: {r.ExitCode}";
+        }
+        catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception or RunTimeoutException)
+        {
+            return e.Message;
+        }
     }
 
     /// <summary>The list of the ignored files that a new working copy gets, in the syntax of <c>.gitignore</c>.</summary>
@@ -723,11 +889,11 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
 
     private void NotCopied(string path, string why)
     {
-        HostedSessions.HostLog($"worktree {path}: not copied: {why}", Home);
+        Seams.Log($"worktree {path}: not copied: {why}");
     }
 }
 
-/// <summary>The running aiflow, detached processes and process trees.</summary>
+/// <summary>The running aiflow and process trees.</summary>
 public static class AiflowExe
 {
     /// <summary>
@@ -757,52 +923,6 @@ public static class AiflowExe
         var dll = Path.Combine(dir, "aiflow.dll");
         return File.Exists(dll) && string.Equals(Path.GetFileNameWithoutExtension(host), "dotnet",
             StringComparison.OrdinalIgnoreCase) ? [host, dll] : null;
-    }
-
-    /// <summary>
-    /// <paramref name="cmd"/> in <paramref name="cwd"/> as a process that outlives this one: no window, stdin empty,
-    /// output appended to <c>host.log</c> in <paramref name="logDir"/>. Its pid, null when it did not start.
-    /// </summary>
-    public static long? SpawnDetached(IReadOnlyList<string> cmd, string cwd, string logDir)
-    {
-        try
-        {
-            Directory.CreateDirectory(logDir);
-            var log = Path.Combine(logDir, "host.log");
-            var info = new ProcessStartInfo
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardInput = true,
-                WorkingDirectory = Directory.Exists(cwd) ? cwd : logDir,
-            };
-            if (OperatingSystem.IsWindows())
-            {
-                info.FileName = Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe";
-                info.Arguments = "/d /s /c \"" + string.Join(' ', cmd.Select(a => $"\"{a}\"")) + $" >> \"{log}\" 2>&1\"";
-            }
-            else
-            {
-                info.FileName = "/bin/sh";
-                foreach (var arg in (string[])["-c", "log=$1; shift; exec \"$@\" >>\"$log\" 2>&1 </dev/null", "sh", log, .. cmd])
-                {
-                    info.ArgumentList.Add(arg);
-                }
-            }
-
-            using var process = Process.Start(info);
-            if (process is null)
-            {
-                return null;
-            }
-
-            process.StandardInput.Close();
-            return process.Id;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
-        {
-            return null;
-        }
     }
 
     /// <summary>Kills the process <paramref name="pid"/> with its children; a process that is gone is no error.</summary>

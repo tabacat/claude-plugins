@@ -24,6 +24,13 @@ public partial class Dispatcher
     /// <summary>The session was woken less than two minutes ago.</summary>
     public bool Fresh(JsonObject? e) => e is not null && JsonRead.Truthy(e["resumed_at"]) && AgeMinutes(e["resumed_at"]) < 2;
 
+    // the resumed session is failed again: a resume clears that state, so in a map read now it is not the old one
+    private bool DiedAgain(JsonObject e)
+    {
+        var id = JsonRead.Str(e["id"]);
+        return JsonRead.AsString(Clis.Of(id).Sessions().GetValueOrDefault(id)?["state"]) == "failed";
+    }
+
     /// <summary>The session ended its turn without a report: remind it once, only then call a human.</summary>
     public void Nudge(JsonObject t, string role, string state, string reason)
     {
@@ -137,9 +144,9 @@ public partial class Dispatcher
     public void Lost(JsonObject t, string role, string state, string why, string reason)
     {
         var e = Cur(t, role);
-        if (Fresh(e))
+        if (Fresh(e) && !DiedAgain(e!))
         {
-            return; // just resumed: the session map can still show the old state
+            return; // just resumed: the session map of this pass can still show the old state
         }
 
         if (StoppedByLimit(t, role, e) || (role == "worker" && !Withdraw(t, keepRecord: true)))

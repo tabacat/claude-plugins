@@ -28,6 +28,8 @@ public static class Program
         // A pipe gets UTF-8 whatever the console code page is.
         var stdout = Console.IsOutputRedirected ? Utf8(Console.OpenStandardOutput()) : Console.Out;
         var stderr = Console.IsErrorRedirected ? Utf8(Console.OpenStandardError()) : Console.Error;
+        Console.SetOut(stdout); // also for the code that writes to Console itself: the service log
+        Console.SetError(stderr);
         try
         {
             using var stdin = Console.OpenStandardInput();

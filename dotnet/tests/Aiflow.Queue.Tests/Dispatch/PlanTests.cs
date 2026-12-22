@@ -179,6 +179,25 @@ public sealed class PlanCheckTests : ProjectCase
     }
 
     [Fact]
+    public void A_planner_that_dies_again_right_after_its_resume_goes_to_a_human_without_a_wait()
+    {
+        Add("a");
+        Tick();
+        var sid = Sid("a", "planner");
+        Claude.Sessions[sid]["state"] = "failed";
+        Assert.Contains("resumed", Tick().Select(e => JsonRead.Str(e["kind"])));
+        Assert.Equal("planning", State("a"));
+
+        Tick(); // the resumed session works
+        Assert.Equal("planning", State("a"));
+
+        Claude.Sessions[sid]["state"] = "failed";
+        Tick();
+        Assert.Equal("needs_human", State("a"));
+        Assert.Single(Claude.Resumed);
+    }
+
+    [Fact]
     public void ClosedPrCancelsTheTask()
     {
         Plan();

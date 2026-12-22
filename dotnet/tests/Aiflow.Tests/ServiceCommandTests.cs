@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Aiflow.Commands;
 using Aiflow.Core;
 using Aiflow.Service;
 using Aiflow.Service.Tests;
@@ -54,6 +55,28 @@ public sealed class ServiceCommandTests : CliCase
                 return true;
             },
         };
+    }
+
+    [Fact]
+    public void The_service_logs_the_output_of_its_sessions_and_passes_the_queue_when_one_dies()
+    {
+        CliContext? context = null;
+        var log = new StringWriter();
+        var make = ServiceSeams!;
+        ServiceSeams = c =>
+        {
+            context = c;
+            return make(c) with { Log = log };
+        };
+        Run("up");
+        var host = ServiceCommands.HostOf(context!);
+        var hosted = context!.Seams.Hosted!;
+
+        hosted.Log("claude-1a2b3c4d: the file is locked");
+        hosted.Crashed!(Root);
+
+        Assert.EndsWith(" claude-1a2b3c4d: the file is locked\n", log.ToString(), StringComparison.Ordinal);
+        Assert.Equal([PanelLinks.ProjectKey(Root)], host.TakeUrgent());
     }
 
     private readonly List<string> _desktop = [];

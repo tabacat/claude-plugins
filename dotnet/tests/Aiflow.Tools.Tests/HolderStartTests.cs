@@ -390,16 +390,102 @@ public sealed class HolderStartTests : IDisposable
     }
 
     [Fact]
-    public void An_end_of_a_turn_that_could_not_be_written_is_in_the_host_log()
+    public void An_end_of_a_turn_that_could_not_be_written_is_told()
     {
         var custom = new FakeAgentCli(FakeAgentCli.MyCli.Id, _root, runTurns: false, custom: FakeAgentCli.MyCli);
         var sid = custom.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" }).Sid!;
         var gate = new FileLock(HostedSessions.RecordPath(sid) + ".lock");
         Assert.True(gate.Acquire());
 
-        Assert.Null(HostedTurn.Run(sid, exec: (_, _, _, _, _, _) => 0, waitSeconds: 0, endWaitSeconds: 0));
+        var log = new List<string>();
+        Assert.Null(HostedTurn.Run(sid, exec: (_, _, _, _, _, _) => 0, waitSeconds: 0, endWaitSeconds: 0, log: log.Add));
 
         gate.Release();
-        Assert.Contains(sid, File.ReadAllText(Path.Combine(HostedSessions.Dir(), "host.log")));
+        Assert.Contains(sid, Assert.Single(log));
+    }
+
+    private long Pid(string sid) => JsonRead.Int(Record(sid)["pid"])!.Value;
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_holder_that_dies_before_it_is_up_fails_the_session_at_once_with_the_reason(bool withMessage)
+    {
+        var sid = withMessage ? Opening() : Closed();
+        if (!withMessage)
+        {
+            _agent.Opening = true;
+            _cli.Continue(sid);
+        }
+
+        _agent.Die(Pid(sid), 7, "first", "the file is locked");
+
+        var record = Record(sid);
+        Assert.Equal(HostedSessions.Failed, JsonRead.AsString(record["status"]));
+        Assert.Contains("7", JsonRead.AsString(record["error"]));
+        Assert.Contains("the file is locked", JsonRead.AsString(record["error"]));
+        Assert.Null(record["starting"]);
+        Assert.Equal(withMessage ? [("one", "queue")] : [], Pending(sid)); // for the next start
+        Assert.Equal([_root], _agent.Crashed);
+        Assert.Contains($"{sid}: the file is locked", _agent.Log);
+    }
+
+    [Fact]
+    public void A_holder_that_dies_in_a_turn_fails_the_session_and_one_that_dies_idle_does_not()
+    {
+        _agent.KeepHolder = true;
+        var idle = _cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" }).Sid!;
+        _agent.Die(Pid(idle), 1);
+        Assert.Equal(HostedSessions.Idle, JsonRead.AsString(Record(idle)["status"]));
+        Assert.Null(Record(idle)["holder"]);
+        Assert.Empty(_agent.Crashed);
+
+        _agent.RunTurns = false;
+        var busy = _cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" }).Sid!;
+        _agent.Die(Pid(busy), 1, "panic");
+        Assert.Equal(HostedSessions.Failed, JsonRead.AsString(Record(busy)["status"]));
+        Assert.EndsWith("panic", JsonRead.AsString(Record(busy)["error"]));
+        Assert.Equal([_root], _agent.Crashed);
+    }
+
+    [Fact]
+    public void The_end_of_a_stopped_or_replaced_holder_changes_nothing()
+    {
+        var sid = Opening();
+        var first = Pid(sid);
+        _cli.Stop(sid);
+        _agent.Die(first, -1);
+        Assert.Equal(HostedSessions.Stopped, JsonRead.AsString(Record(sid)["status"]));
+
+        _cli.Send(sid, "again", "panel");
+        var before = File.ReadAllText(HostedSessions.RecordPath(sid));
+        _agent.Die(first, 1, "late");
+        Assert.Equal(before, File.ReadAllText(HostedSessions.RecordPath(sid)));
+        Assert.Empty(_agent.Crashed);
+    }
+
+    [Fact]
+    public void A_dead_process_is_left_to_its_starter_which_knows_the_reason()
+    {
+        var watched = true;
+        var seams = _agent.Seams with { Watched = _ => watched };
+        var sid = Opening();
+        _agent.Live.Clear();
+
+        Assert.Equal("working", JsonRead.AsString(new OpencodeCli(_root, seams).Sessions()[sid]["state"]));
+        watched = false;
+        Assert.Equal("blocked", JsonRead.AsString(new OpencodeCli(_root, seams).Sessions()[sid]["state"]));
+    }
+
+    [Fact]
+    public void An_agent_host_that_dies_in_its_turn_fails_the_session()
+    {
+        var custom = new FakeAgentCli(FakeAgentCli.MyCli.Id, _root, runTurns: false, custom: FakeAgentCli.MyCli);
+        var sid = custom.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" }).Sid!;
+
+        custom.Die(Pid(sid), 3, "no memory");
+
+        Assert.Equal(HostedSessions.Failed, JsonRead.AsString(Record(sid)["status"]));
+        Assert.EndsWith("no memory", JsonRead.AsString(Record(sid)["error"]));
     }
 }

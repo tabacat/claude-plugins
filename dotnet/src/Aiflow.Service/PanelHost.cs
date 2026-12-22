@@ -80,11 +80,12 @@ public sealed class PanelHost(ServiceHost host) : IDisposable
         ITerminalHost? terminals = null)
     {
         var context = host is null
-            ? new PanelContext(seams, projects, wake: wake, terminals: terminals)
+            ? new PanelContext(seams, projects, wake: wake, terminals: terminals) { HostedSeams = seams.Hosted }
             : new PanelContext(seams, projects, host, terminals: terminals)
             {
                 Forget = root => host.State.Client.Forget(root),
                 Register = root => host.State.Client.Register(root),
+                HostedSeams = seams.Hosted,
             };
         return new LocalActions(PanelActions.Handlers(context), projects, host is null ? null : host.Toasts.Handled);
     }

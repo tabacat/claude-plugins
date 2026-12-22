@@ -20,10 +20,11 @@ public static class HostedTurn
     /// <summary>
     /// The turn of <paramref name="sid"/>; the record at the end, null when there is no turn to run. A busy record does not
     /// stop the turn: each change of it waits <paramref name="waitSeconds"/>, the end of the turn
-    /// <paramref name="endWaitSeconds"/>; an end that could not be written is in <c>host.log</c>, and the result is null.
+    /// <paramref name="endWaitSeconds"/>; an end that could not be written goes to <paramref name="log"/>
+    /// (null: stderr, which the service reads), and the result is null.
     /// </summary>
     public static JsonObject? Run(string sid, string? home = null, Exec? exec = null, Action<JsonObject>? ended = null,
-        double waitSeconds = HostedSessions.LockWaitSeconds, double endWaitSeconds = 120)
+        double waitSeconds = HostedSessions.LockWaitSeconds, double endWaitSeconds = 120, Action<string>? log = null)
     {
         var record = HostedSessions.Read(sid, home);
         if (record?["turn"] is not JsonObject turn || turn["argv"] is not JsonArray argvNode || argvNode.Count == 0)
@@ -172,7 +173,7 @@ public static class HostedTurn
         }
         catch (AiflowError e)
         {
-            HostedSessions.HostLog($"session {sid}: the end of the turn (code {code}) is not in the record: {e.Message}", home);
+            (log ?? Console.Error.WriteLine)($"the end of the turn (code {code}) is not in the record: {e.Message}");
             return null;
         }
 

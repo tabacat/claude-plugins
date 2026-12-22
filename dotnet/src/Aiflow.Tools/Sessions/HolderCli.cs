@@ -219,6 +219,16 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
         }
 
         var pids = new[] { JsonRead.Int((record["holder"] as JsonObject)?["pid"]), JsonRead.Int(record["pid"]), JsonRead.Int(record["server_pid"]) };
+        // first the record: the end of the holder is then not a crash, and one that is being started finds no claim and
+        // ends without a turn
+        var stopped = HostedSessions.TryUpdate(sid, r =>
+        {
+            HolderStart.Clear(r);
+            r["status"] = HostedSessions.Stopped;
+            r["holder"] = null;
+            r["server_pid"] = null;
+            r["waiting_for"] = null;
+        }, Home) is not null;
         foreach (var pid in pids.OfType<long>().Distinct())
         {
             if (Seams.Alive(pid))
@@ -227,15 +237,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
             }
         }
 
-        // a holder that is being started finds no claim and ends without a turn
-        return HostedSessions.TryUpdate(sid, r =>
-        {
-            HolderStart.Clear(r);
-            r["status"] = HostedSessions.Stopped;
-            r["holder"] = null;
-            r["server_pid"] = null;
-            r["waiting_for"] = null;
-        }, Home) is not null;
+        return stopped;
     }
 
     private enum Found
@@ -434,7 +436,11 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
                 }), Home);
             }
 
-            pid = Seams.Spawn([ready.Exe, "--home", Home, "--start", claim, "--sid", sid], JsonRead.Str(record["cwd"]), HostedSessions.Dir(Home));
+            pid = Spawn([ready.Exe, "--home", Home, "--start", claim, "--sid", sid], record, (r, p) =>
+                HolderStart.Is(r, claim) ? Left.Broken
+                : JsonRead.Int((r["holder"] as JsonObject)?["pid"]) != p ? Left.Done
+                : JsonRead.AsString(r["status"]) is HostedSessions.Running or HostedSessions.Waiting ? Left.Broken
+                : Left.Idle);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
