@@ -98,6 +98,32 @@ public sealed class WriteFenceTests : HookCase
     }
 
     [Fact]
+    public void TheWholeFirstLineOfAHeredocIsChecked()
+    {
+        var output = _outside.Replace('\\', '/');
+        foreach (var cmd in new[]
+        {
+            $"cat <<'EOF' > {output}\ntext\nEOF", $"cat <<EOF >> {output}\ntext\nEOF", $"cat <<'EOF' | tee {output}\ntext\nEOF",
+            $"cat <<A <<B > {output}\none\nA\ntwo\nB", $"cat <<-END-X > {output}\n\ttext\n\tEND-X",
+            $"cat <<\\EOF\ntext\nEOF\nrm {output}", $"grep x <<< word; rm {output}", $"cat <<EOF\nrm {output}",
+            $"echo '<<EOF'\nrm {output}\nEOF", $"ls # <<EOF\nrm {output}\nEOF", $"echo $((1<<n))\nrm {output}\nn",
+        })
+        {
+            Assert.True(Bash(cmd) is not null, cmd);
+        }
+
+        foreach (var cmd in new[]
+        {
+            "cat <<'EOF' > notes.md\ntext\nEOF", $"cat <<A <<B\nrm {output}\nA\nrm {output}\nB",
+            $"cat <<\"E F\"\nrm {output}\nE F\nls", $"cat <<EOF\r\nrm {output}\r\nEOF\r\nls",
+            $"git commit -m \"$(cat <<'EOF'\nit's a \"note\" > {output}\nEOF\n)\"",
+        })
+        {
+            Assert.True(Bash(cmd) is null, cmd);
+        }
+    }
+
+    [Fact]
     public void ReasonNamesThePathAndTheWorktree()
     {
         var why = WriteFence.Reason(_outside, _root);

@@ -61,7 +61,7 @@ public static partial class SearchGuard
     };
 
     /// <summary>The bodies of the heredocs of a shell line removed: they are data, not commands.</summary>
-    public static string StripHeredocs(string line) => Heredoc().Replace(line, string.Empty);
+    public static string StripHeredocs(string line) => Heredocs.Strip(line);
 
     /// <summary>
     /// <c>symbol_like</c>: the search pattern is a name from the code (a class, a method, a function, a property), not a
@@ -648,9 +648,6 @@ public static partial class SearchGuard
     private static bool IsDigits(string s) => s.Length > 0 && s.All(char.IsDigit);
 
     private static bool IsUpperWord(string s) => s.Any(char.IsLetter) && !s.Any(char.IsLower);
-
-    [GeneratedRegex(@"<<-?\s*(['""]?)(\w+)\1.*?^\s*\2\s*$", RegexOptions.Singleline | RegexOptions.Multiline)]
-    private static partial Regex Heredoc();
 
     [GeneratedRegex(@"^\w+=")]
     private static partial Regex Assignment();
