@@ -52,6 +52,7 @@ public sealed class OpencodeCli(string root, HostedSeams? seams = null) : Holder
             ["variant"] = effort,
             ["effort"] = effort,
             ["major"] = major,
+            ["version"] = Opencode.Version(exe, Seams.Run),
         };
     }
 

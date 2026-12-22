@@ -60,6 +60,7 @@ public sealed class OtherCliSessionsTests : IDisposable
         Assert.Equal(["/fake/bin/opencode", "serve", "--port", "0"], Serve(first)); // opencode 1
         var launch = (JsonObject)first["launch"]!;
         Assert.Equal(("opencode/glm-5", "plan", 1L, 30L), (Py.AsString(launch["model"]), Py.AsString(launch["agent"]), Py.Int(launch["major"]), Py.Int(launch["idle_minutes"])));
+        Assert.StartsWith("1.", Py.AsString(launch["version"])); // the holder remembers what this version cannot do
         Assert.Equal("do it", Py.AsString(first["prompt"]));
 
         // the config of the session: the rules, the MCP server, the folders

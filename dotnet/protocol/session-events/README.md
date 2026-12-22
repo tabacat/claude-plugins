@@ -35,7 +35,10 @@ The record of the session holds the threshold in tokens:
   resume does not overwrite a `session` value.
 - `window_default`: the threshold of the role from the project settings; `window_setting`: the name of that setting
   (`planner_context`, `worker_context` or empty).
-- `compact`: written by the holder at its start, whether its adapter can ask the agent to compact.
+- `compact`: whether the holder can ask the agent to compact. The holder writes it at its start, and writes false when the
+  agent answers that it has no such route.
+- `compact_missing`: the agent and its version that gave that answer. `compact` stays false for the next holders until
+  `launch.version` (without it `launch.major`) is another one.
 - `compacting`: true while a compaction runs; the status is `running` then.
 
 After a `turn_end` with the reason `stop`, when the last `usage.context` of the turn reached the threshold, the holder asks

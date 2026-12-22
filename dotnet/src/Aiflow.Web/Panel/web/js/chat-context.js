@@ -46,11 +46,11 @@ export const contextState = () => ({ open: false, groups: new Set(), want: null 
 // Сколько занято, от чего считать и что CLI рассказал о составе. null — ни одного usage ещё не было. События берутся по
 // seq: строка с прежним id стоит в ленте на старом месте. После сжатия прежние числа неверны, пока не придут новые
 export function contextInfo(ch) {
-  let usage = null, snap = null, compacted = 0, window = 0;
+  let usage = null, sized = null, snap = null, compacted = 0;
   for (const e of ch.events.values()) {
     if (e.kind === "usage") {
       if (e.context != null && (!usage || e.seq > usage.seq)) usage = e;
-      if (e.window) window = e.window;
+      if (e.window && (!sized || e.seq > sized.seq)) sized = e;
     } else if (e.kind === "context") snap = e;
     else if (e.kind === "system" && e.code === "compacted") compacted = Math.max(compacted, e.seq);
   }
@@ -58,7 +58,7 @@ export function contextInfo(ch) {
   if (snap && snap.seq < compacted) snap = null;
   const s = ch.status || {};
   const used = usage.seq > compacted ? usage.context : snap ? snap.used : null;
-  window = window || (snap && snap.window) || 0;
+  const window = (sized && sized.window) || (snap && snap.window) || 0;
   const own = (snap && snap.threshold) || 0;  // порог самого CLI
   const threshold = (s.compact ? ch.ctx.want || s.window || 0 : own) || window;
   // без окна модели доля не показывается: только токены

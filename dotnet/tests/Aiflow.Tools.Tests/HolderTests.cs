@@ -176,6 +176,7 @@ public sealed class HolderTests : IDisposable
             File.SetLastWriteTimeUtc(exe, File.GetLastWriteTimeUtc(exe).AddMinutes(5)); // updated in place
 
             Assert.Equal(2, Opencode.Major(exe, Run));
+            Assert.Equal("2.2.0", Opencode.Version(exe, Run));
             Assert.Equal(2, asked);
         }
         finally

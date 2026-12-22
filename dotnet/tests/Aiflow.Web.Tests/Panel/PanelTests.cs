@@ -869,35 +869,62 @@ public sealed partial class PanelTests : IDisposable
         Assert.True(start >= 0 && fn > start, "conAltWrite and its constants are in console.js");
         var end = console.IndexOf("\n}\n", fn, StringComparison.Ordinal) + 3;
 
-        var dir = Directory.CreateTempSubdirectory("aiflow-alt-");
+        var output = Node(console[start..end] + """
+
+            const enc = new TextEncoder(), dec = new TextDecoder();
+            const [kind, chunks] = input;
+            let out = "";
+            const c = { kind, held: null }, term = { write: (u) => { out += dec.decode(u); } };
+            for (const ch of chunks.split("||")) conAltWrite(c, term, enc.encode(ch));
+            process.stdout.write(JSON.stringify(out));
+            """, new JsonArray(kind, chunks));
+        Assert.Equal(expected, output.GetValue<string>());
+    }
+
+    // runs a piece of the panel's code in node: the script reads `input` and writes JSON to stdout
+    private static JsonNode Node(string code, JsonNode input)
+    {
+        var dir = Directory.CreateTempSubdirectory("aiflow-js-");
         try
         {
-            var script = Path.Combine(dir.FullName, "alt.cjs");
-            File.WriteAllText(script, console[start..end] + """
-
-                const enc = new TextEncoder(), dec = new TextDecoder();
-                const [kind, chunks] = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));
-                let out = "";
-                const c = { kind, held: null }, term = { write: (u) => { out += dec.decode(u); } };
-                for (const ch of chunks.split("||")) conAltWrite(c, term, enc.encode(ch));
-                process.stdout.write(JSON.stringify(out));
-                """);
-            var input = Path.Combine(dir.FullName, "in.json");
-            File.WriteAllText(input, new JsonArray(kind, chunks).ToJsonString());
+            var script = Path.Combine(dir.FullName, "script.cjs");
+            File.WriteAllText(script, "const input = JSON.parse(require(\"fs\").readFileSync(process.argv[2], \"utf8\"));\n" + code);
+            var data = Path.Combine(dir.FullName, "in.json");
+            File.WriteAllText(data, input.ToJsonString());
             var psi = new System.Diagnostics.ProcessStartInfo("node") { RedirectStandardOutput = true, RedirectStandardError = true };
             psi.ArgumentList.Add(script);
-            psi.ArgumentList.Add(input);
+            psi.ArgumentList.Add(data);
             using var node = System.Diagnostics.Process.Start(psi)!;
             var stdout = node.StandardOutput.ReadToEnd();
             var stderr = node.StandardError.ReadToEnd();
             node.WaitForExit();
             Assert.True(node.ExitCode == 0, stderr);
-            Assert.Equal(expected, JsonNode.Parse(stdout)!.GetValue<string>());
+            return JsonNode.Parse(stdout)!;
         }
         finally
         {
             dir.Delete(true);
         }
+    }
+
+    [Theory]
+    // a rewritten usage keeps its old place in the feed: the newest one by seq gives the context and the window
+    [InlineData("""[["a",{"seq":9,"context":50000,"window":400000}],["b",{"seq":5,"context":30000,"window":200000}]]""", 50000, 400000)]
+    // the newest usage without a window: the window of the newest one that has it
+    [InlineData("""[["a",{"seq":7,"context":40000,"window":400000}],["b",{"seq":5,"context":30000,"window":200000}],["c",{"seq":9,"context":60000}]]""", 60000, 400000)]
+    public void The_context_window_takes_the_newest_usage(string events, int used, int window)
+    {
+        var context = PanelFiles.Read("js/chat-context.js").ReplaceLineEndings("\n");
+        var start = context.IndexOf("export function contextInfo", StringComparison.Ordinal);
+        Assert.True(start >= 0, "contextInfo is in chat-context.js");
+        var end = context.IndexOf("\n}\n", start, StringComparison.Ordinal) + 3;
+
+        var info = Node(context[start..end].Replace("export ", string.Empty, StringComparison.Ordinal) + """
+            const events = new Map(input.map(([id, e]) => [id, { kind: "usage", ...e }]));
+            process.stdout.write(JSON.stringify(contextInfo({ events, status: { compact: true, window: 200000 }, ctx: {} })));
+            """, JsonNode.Parse(events)!);
+
+        Assert.Equal((used, window), (info["used"]!.GetValue<int>(), info["window"]!.GetValue<int>()));
     }
 
     [Fact]

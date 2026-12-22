@@ -17,9 +17,9 @@ export interface Launch {
    * stdio) or `antigravity` (stream-json on stdio).
    */
   harness?: Harness;
-  /** The major version of opencode; not used by other harnesses. */
+  /** The major version of opencode: picks its adapter; not used by other harnesses. */
   major?: number;
-  /** The agent's own version line (`codex --version`), for error messages. */
+  /** The agent's own version (codex: the line of `codex --version`), for error messages and `agentVersion`. */
   version?: string | null;
   /** codex: the params of `thread/start` / `thread/resume` and the extras of `turn/start`, ready from the service. */
   codex?: { thread?: Record<string, unknown>; turn?: Record<string, unknown> } | null;
@@ -30,6 +30,11 @@ export type Harness = "opencode" | "codex" | "antigravity";
 /** The harness of a launch; a record of an older aiflow has none and is opencode. */
 export function harnessOf(launch: Launch): Harness {
   return launch.harness || "opencode";
+}
+
+/** The agent and its version, as exact as the launch tells: another version can have other routes. */
+export function agentVersion(launch: Launch): string {
+  return `${harnessOf(launch)} ${launch.version?.trim() || launch.major || "?"}`;
 }
 
 export interface WaitingFor {
@@ -61,8 +66,10 @@ export interface SessionRecord {
   /** Who set `window`: the project settings at the launch, or the user for this session. */
   window_source?: "project" | "session";
   window_default?: number;
-  /** The holder can compact this session (its adapter has `compact`). */
+  /** The holder can compact this session: its adapter has `compact` and the agent has the route for it. */
   compact?: boolean;
+  /** The version of the agent that answered that it has no route for a compaction (`agentVersion`). */
+  compact_missing?: string | null;
   /** A compaction runs now. */
   compacting?: boolean;
   /** What the adapter keeps across holder restarts (antigravity: `usage_base`). */

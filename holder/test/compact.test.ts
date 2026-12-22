@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { short } from "../src/holder";
+import { Holder, short } from "../src/holder";
 import { contextOf } from "../src/opencode2";
+import type { Launch } from "../src/record";
 import { kinds, type Rig, rig, started, until } from "./fake";
 import { type CodexRig, codexRig } from "./fakeCodex";
 
@@ -135,15 +136,48 @@ describe("the compaction threshold", () => {
     expect(prompts(r)).toEqual(["go", "next"]);
   });
 
-  test("a failed compaction is logged and not repeated; a missing route turns the support off", async () => {
+  test("a failed compaction is logged and tried again only at the next turn end", async () => {
     const r = make(1, {}, { window: 100_000 });
+    r.fake.on("POST", `/session/${S}/summarize`, () => new Response("overloaded", { status: 500 }));
+    await started(r);
+    for (const n of [1, 2]) {
+      await turn(r, 120_000);
+      await until(() => systems(r).length === n && r.record().status === "idle");
+      expect(r.fake.calls("POST", `/session/${S}/summarize`)).toHaveLength(n);
+    }
+    expect(r.record().compact).toBe(true);
+  });
+
+  test("a missing route turns the support off, also for the next holders of the same version", async () => {
+    const r = make(1, { version: "1.2.0" }, { window: 100_000 });
+    const calls = () => r.fake.calls("POST", `/session/${S}/summarize`).length;
     r.fake.on("POST", `/session/${S}/summarize`, () => new Response("no route", { status: 404 }));
     await started(r);
     await turn(r, 120_000);
-    await until(() => r.record().compact === false);
-    expect(r.fake.calls("POST", `/session/${S}/summarize`)).toHaveLength(1);
-    expect(systems(r)[0][0]).toBe("compact_failed");
-    expect(r.record().status).toBe("idle");
+    await until(() => r.record().compact === false && r.record().status === "idle");
+    await turn(r, 130_000);
+    await until(() => r.record().status === "idle");
+    expect(calls()).toBe(1);
+    expect(systems(r).map((s) => s[0])).toEqual(["compact_failed"]);
+    expect((await r.holder.command({ cmd: "window", tokens: 50_000 })).ok).toBe(false);
+
+    await r.holder.end("closed");
+    r.holder = new Holder(r.store, r.holder.deps);
+    await started(r);
+    expect(r.record().compact).toBe(false);
+    await turn(r, 140_000);
+    await until(() => r.record().status === "idle");
+    expect(calls()).toBe(1);
+
+    await r.holder.end("closed");
+    await r.store.update((x) => {
+      x.launch = { ...(x.launch as Launch), version: "1.3.0" };
+    });
+    r.holder = new Holder(r.store, r.holder.deps);
+    await started(r);
+    expect(r.record()).toMatchObject({ compact: true, compact_missing: null });
+    await turn(r, 150_000);
+    await until(() => calls() === 2);
   });
 
   test("a message held when the holder ends goes to the next holder", async () => {

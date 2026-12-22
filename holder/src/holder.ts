@@ -6,7 +6,7 @@ import { Codex } from "./codex";
 import { type Event, EventLog } from "./events";
 import { Opencode1 } from "./opencode1";
 import { Opencode2 } from "./opencode2";
-import { harnessOf, type Launch, type RecordStore, type SessionRecord } from "./record";
+import { agentVersion, harnessOf, type Launch, type RecordStore, type SessionRecord } from "./record";
 import { startServer } from "./server";
 import { startStdio } from "./stdio";
 
@@ -89,6 +89,9 @@ export const defaultDeps: HolderDeps = {
 interface Compaction {
   held: { text: string; source: Source } | null;
 }
+
+/** The agent does not know the request of a compaction: HTTP 404/405, or codex's answer to an unknown method. */
+const NoCompactRoute = / HTTP 40[45]\b|unknown variant `thread\/compact\/start`/;
 
 /** 18400 as 18.4K. */
 export function short(tokens: number): string {
@@ -210,6 +213,8 @@ export class Holder implements Sink {
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private ending = false;
   private compaction: Compaction | null = null;
+  /** The adapter has `compact` and this version of the agent has not refused it as unknown. */
+  private canCompact = false;
   /** The context of the last model step of the turn. */
   private lastContext = 0;
   private writes: Promise<unknown> = Promise.resolve();
@@ -246,6 +251,8 @@ export class Holder implements Sink {
         throw new Error("the adapter started no agent");
       }
       const thread = (await this.adapter.open(record.thread_id ?? null)) ?? record.thread_id ?? null;
+      const version = agentVersion(launch);
+      this.canCompact = this.adapter.compact !== undefined && record.compact_missing !== version;
       const token = randomBytes(24).toString("base64url");
       const path = this.deps.channelPath(this.store.sid);
       this.channel = new Channel(path, token, (c) => this.command(c));
@@ -258,7 +265,10 @@ export class Holder implements Sink {
         r.ended_at = null;
         r.error = null;
         r.waiting_for = null;
-        r.compact = this.adapter?.compact !== undefined;
+        r.compact = this.canCompact;
+        if (r.compact_missing !== version) {
+          r.compact_missing = null; // another version of the agent: its route is tried again
+        }
         r.compacting = false;
         if (r.status !== "running") {
           r.status = "idle";
@@ -387,7 +397,7 @@ export class Holder implements Sink {
     if (typeof tokens !== "number" || !Number.isInteger(tokens) || tokens <= 0) {
       return { ok: false, error: "window needs tokens, a positive integer" };
     }
-    if (!this.adapter?.compact) {
+    if (!this.canCompact) {
       return { ok: false, error: "this agent sets its compaction threshold itself" };
     }
     await this.save((r) => {
@@ -509,14 +519,17 @@ export class Holder implements Sink {
   // --- internals ---
 
   private overThreshold(): boolean {
+    if (!this.canCompact) {
+      return false;
+    }
     const r = this.store.read();
     const threshold = Number(r?.window || r?.window_default || 0);
-    return threshold > 0 && this.lastContext >= threshold && this.adapter?.compact !== undefined;
+    return threshold > 0 && this.lastContext >= threshold;
   }
 
   /**
    * One compaction between turns: the session is busy for its clients, but the log gets no turn lines. A failure is
-   * logged and not tried again until the next turn end.
+   * logged and not tried again until the next turn end; without a route for it, not until another version of the agent.
    */
   private async compact(before: number): Promise<void> {
     const mine: Compaction = { held: null };
@@ -529,7 +542,6 @@ export class Holder implements Sink {
       r.waiting_for = null;
       r.compacting = true;
     });
-    let missing = false;
     try {
       const { after } = (await this.need().compact?.()) ?? {};
       if (this.compaction === mine) {
@@ -538,7 +550,9 @@ export class Holder implements Sink {
       }
     } catch (e) {
       const error = e instanceof Error ? e.message : String(e);
-      missing = / HTTP 40[45]\b/.test(error);
+      if (NoCompactRoute.test(error)) {
+        this.canCompact = false;
+      }
       if (this.compaction === mine) {
         this.write({ kind: "system", code: "compact_failed", text: `Не удалось сжать контекст: ${error}` });
       }
@@ -554,8 +568,9 @@ export class Holder implements Sink {
       r.status = "idle";
       r.compacting = false;
       r.ended_at = new Date().toISOString();
-      if (missing) {
-        r.compact = false; // this version of the agent has no such route
+      if (!this.canCompact) {
+        r.compact = false;
+        r.compact_missing = this.launch ? agentVersion(this.launch) : null;
       }
     });
     if (mine.held) {
