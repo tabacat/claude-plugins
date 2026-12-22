@@ -13,8 +13,10 @@
     session?: boolean;
     prepare?: (chat: Chat) => void;
     width?: number;
+    /** The chat of a reviewer. */
+    readOnly?: boolean;
   }
-  let { history = chatFixture, answers = "history", session = true, prepare, width = 760 }: Props = $props();
+  let { history = chatFixture, answers = "history", session = true, prepare, width = 760, readOnly = false }: Props = $props();
   const SID = "opencode-5e1a2b3c";
 
   function make() {
@@ -29,6 +31,7 @@
   }
   const chat = make();
   onMount(() => {
+    chat.readOnly = readOnly;
     chat.setShown(true);
     chat.bind(session ? SID : null);
     prepare?.(chat);
@@ -37,7 +40,7 @@
 </script>
 
 <div class="column" style:width="{width}px">
-  <ChatView {chat} role="worker" note={session ? "" : "The task has no session yet — the tab comes alive by itself when the session starts."} />
+  <ChatView {chat} role={readOnly ? "reviewer" : "worker"} note={session ? "" : "The task has no session yet — the tab comes alive by itself when the session starts."} />
 </div>
 
 <style>

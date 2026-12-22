@@ -4,7 +4,7 @@
   import Glyph from "../Glyph.svelte";
   import type { Chat } from "./chat.svelte.ts";
 
-  /** The message to the session. An ended session has a button that continues it instead. */
+  /** The message to the session. An ended session has a button that continues it instead; a read-only one, a line that says so. */
   let { chat }: { chat: Chat } = $props();
   let picker = $state<HTMLInputElement>();
   const none = $derived(chat.phase === "none");
@@ -23,7 +23,11 @@
   }
 </script>
 
-{#if chat.ended}
+{#if chat.readOnly}
+  {#if chat.phase !== "gone"}
+    <div class="box ended"><span>{T("Ревьюера ведёт очередь: здесь только просмотр", "The queue leads the reviewer: view only")}</span></div>
+  {/if}
+{:else if chat.ended}
   <div class="box ended">
     <span>{T("Сессия завершена", "The session has ended")}</span>
     <Button size="s" disabled={chat.sending} onclick={() => void chat.resume()}>{T("Продолжить сессию", "Continue the session")}</Button>

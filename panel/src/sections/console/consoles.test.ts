@@ -458,6 +458,33 @@ describe("chats", () => {
     expect(service.connections.openStreams).toHaveLength(1);
     expect(service.connections.sockets).toHaveLength(0);
   });
+
+  test("a reviewer with a chat opens as a read-only chat, also by “Continue” and after a reload", async () => {
+    const sid = "opencode-000000a2";
+    const round ={ ...service.items("search-suggest")[0]!, kind: "reviewer" as const, role: "reviewer", sid, chat: true, state: "ended" as const };
+    service.items("search-suggest").push({ ...round, key: "r1", round: 1 }, { ...round, key: "r2", round: 2 });
+    service.histories[sid] = history([]);
+    service.action = () => ({ kind: "chat", sid, task: "search-suggest", role: "reviewer" });
+    await start();
+    openSession(service.panel, "shop-api", "search-suggest", "r1");
+    await settle();
+    const tab = tabOf("search-suggest");
+    expect(tab).toMatchObject({ kind: "chat", sid, role: "reviewer" });
+    expect(tab.chat?.readOnly).toBe(true);
+    expect(tab.item?.key).toBe("r2"); // the last round of the session
+    openSession(service.panel, "shop-api", "search-suggest", "r1");
+    await settle();
+    expect(service.actions).toHaveLength(1); // it is open already
+    consoles.openAgain(tab);
+    await settle();
+    expect(service.actions.map((action) => action.action)).toEqual(["open_reviewer", "open_reviewer"]);
+    expect(await tab.chat!.resume()).toBe(false); // nothing is written to a reviewer
+    expect(service.actions).toHaveLength(2);
+
+    stop!();
+    await start();
+    expect(tabOf("search-suggest").chat?.readOnly).toBe(true);
+  });
 });
 
 describe("windows", () => {

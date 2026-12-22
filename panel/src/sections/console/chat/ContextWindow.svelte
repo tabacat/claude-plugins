@@ -81,7 +81,9 @@
     </div>
   {/if}
 
-  {#if chat.status?.compact}
+  {#if chat.readOnly}
+    <!-- The queue sets the threshold of a reviewer: nothing to choose. -->
+  {:else if chat.status?.compact}
     <div class="threshold">
       <span>{thresholdTitle}</span>
       <div class="options" role="radiogroup" tabindex="-1" aria-label={thresholdTitle} onkeydown={(event) => moveChoice(event, "[role=radio]")}>

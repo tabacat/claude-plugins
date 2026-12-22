@@ -14,9 +14,15 @@ export const sessionItems = (task: Task | undefined): SessionStep[] => task?.ses
 
 export const isLive = (item: SessionStep | null | undefined): boolean => !!item && ["working", "waiting", "idle"].includes(item.state);
 
-/** The session that a tab of the task shows. */
-export const itemOf = (items: SessionStep[], kind: ConsoleKind, sid: string | null): SessionStep | null =>
-  items.find((item) => item.kind === (kind === "reviewer" ? "reviewer" : "claude") && item.sid === sid) ?? null;
+/**
+ * The session that a tab of the task shows. A chat is of a task session or of a reviewer. A reviewer session runs several
+ * rounds: the last one says its state.
+ */
+export function itemOf(items: SessionStep[], kind: ConsoleKind, sid: string | null): SessionStep | null {
+  const last = (of: SessionStep["kind"]) => items.findLast((item) => item.kind === of && item.sid === sid) ?? null;
+  if (kind === "chat") return last("claude") ?? last("reviewer");
+  return last(kind === "reviewer" ? "reviewer" : "claude");
+}
 
 /** The session that goes on with the work of `sid`, at the end of the chain; null when there is none. */
 export function continuation(items: SessionStep[], sid: string | null): string | null {

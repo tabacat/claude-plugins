@@ -280,7 +280,43 @@ public sealed class SessionStepsTests : ViewCase
         Assert.Equal(["Implementation", "r1 · review", "r1 · fixes"], Items().Select(i => (string?)i["label"]));
     }
 
+    [Fact]
+    public void ReviewerRowsOfAHolderSessionAreChatsUnderItsSid()
+    {
+        const string PlanSid = "opencode-000000a1";
+        const string CodeSid = "opencode-000000a2";
+        const string LiveSid = "opencode-000000a3";
+        foreach (var sid in (string[])[PlanSid, CodeSid, LiveSid])
+        {
+            UnifiedRecord(sid);
+        }
+
+        AddNew("a", new JsonObject { ["state"] = "in_review", ["pr"] = 5 });
+        var plan = Plan("ses_p", 60);
+        plan["hosted_sid"] = PlanSid;
+        var held = Run("ses_r", 2, 40);
+        held["hosted_sid"] = CodeSid;
+        WriteRuns(plan, Run("ses_old", 1, 50), held);
+        LivePhase(new JsonObject { ["phase"] = "reviewer", ["session"] = "ses_live", ["hosted_sid"] = LiveSid, ["round"] = 3 });
+
+        var items = Items().ToDictionary(i => (string)i["key"]!);
+
+        Assert.Equal((PlanSid, true), ((string?)items["ses_p#plan"]["sid"], (bool?)items["ses_p#plan"]["chat"]));
+        Assert.Equal((CodeSid, true), ((string?)items["ses_r#r2"]["sid"], (bool?)items["ses_r#r2"]["chat"]));
+        Assert.Equal((LiveSid, true), ((string?)items["ses_live#r3"]["sid"], (bool?)items["ses_live#r3"]["chat"]));
+        Assert.Equal("ses_old", (string?)items["ses_old#r1"]["sid"]); // a run of the old `opencode run`
+        Assert.False(items["ses_old#r1"].ContainsKey("chat"));
+    }
+
     // -- helpers
+
+    private static void UnifiedRecord(string sid) => Aiflow.Tools.Sessions.HostedSessions.Write(new JsonObject
+    {
+        ["sid"] = sid,
+        ["tool"] = "opencode",
+        ["format"] = Aiflow.Tools.Sessions.HolderEvents.Format,
+        ["status"] = "stopped",
+    });
 
     private List<JsonObject> Items(JsonObject? row = null) =>
         [.. ((JsonArray)(row ?? Row())["session_steps"]!["items"]!).Cast<JsonObject>()];
