@@ -38,18 +38,6 @@ public sealed class CursorCli(string root, HostedSeams? seams = null) : HolderCl
         return Launch(Py.Str(record["sid"]), Py.AsString(record["model"]), force, Py.Str(record["cwd"]), TurnEnv(record));
     }
 
-    /// <summary>
-    /// The reviewer in a holder: no <c>--force</c> and no allow rules, so every command and write is an ask, which the
-    /// review rejects. Its instructions are the rules file of the session.
-    /// </summary>
-    public override JsonObject? ReviewerLaunch(ReviewerSpec spec)
-    {
-        var launch = Launch(spec.Sid, spec.Model, force: false, spec.Cwd, spec.EnvObject());
-        Directory.CreateDirectory(HostedSessions.JobDir(spec.Sid, Home));
-        File.WriteAllText(RulesPath(spec.Sid), spec.Instructions);
-        return launch;
-    }
-
     private JsonObject Launch(string sid, string? model, bool force, string cwd, JsonObject env)
     {
         var program = Program() ?? throw new AiflowError(Lang.L("cursor-agent не найден", "cursor-agent is not found"));

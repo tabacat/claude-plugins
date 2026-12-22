@@ -32,7 +32,6 @@ public sealed partial class ClaudeHolderCli(string root, HostedSeams? seams = nu
         "Read", "Grep", "Glob", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(gh pr view:*)", "Bash(gh pr diff:*)",
     ];
 
-    // the settings of a project often allow these to its working sessions
     private static readonly string[] DeniedGit =
     [
         "add", "apply", "branch", "checkout", "cherry-pick", "clean", "commit", "fetch", "merge", "pull", "push", "rebase", "reset",
@@ -41,11 +40,11 @@ public sealed partial class ClaudeHolderCli(string root, HostedSeams? seams = nu
 
     private static readonly string[] DeniedPr = ["checkout", "close", "comment", "create", "edit", "merge", "ready", "reopen", "review"];
 
-    // refused also when the settings of the user or the project allow them; PowerShell has no rule in the list above, but
-    // Claude Code lets through what it takes for a read-only command
+    // refused whatever else allows them (Claude Code lets through by itself what it takes for a read-only command); the
+    // allowed git commands only print
     private static readonly string[] DeniedTools =
     [
-        "Edit", "Write", "NotebookEdit", "PowerShell", "Bash(aiflow:*)", "Bash(gh api:*)", "Bash(gh workflow:*)",
+        "Edit", "Write", "NotebookEdit", "PowerShell", "Bash(aiflow:*)", "Bash(gh api:*)", "Bash(gh workflow:*)", "Bash(git *--output*)",
         .. DeniedGit.Select(c => $"Bash(git {c}:*)"), .. DeniedPr.Select(c => $"Bash(gh pr {c}:*)"),
     ];
 
@@ -183,7 +182,9 @@ public sealed partial class ClaudeHolderCli(string root, HostedSeams? seams = nu
 
     /// <summary>
     /// The reviewer: its instructions added to the prompt of Claude Code, the read-only tools, and the mode
-    /// <c>dontAsk</c>, which refuses every other call at once. The attached folders are open for reading.
+    /// <c>dontAsk</c>, which refuses every other call at once. The attached folders are open for reading. No settings
+    /// file of the user or the project, no MCP server and no memory is loaded: the holder carries over only the
+    /// connection settings of the user (<c>withConnection</c> in <c>holder/src/claude.ts</c>).
     /// </summary>
     public override JsonObject? ReviewerLaunch(ReviewerSpec spec)
     {
@@ -201,8 +202,12 @@ public sealed partial class ClaudeHolderCli(string root, HostedSeams? seams = nu
             ["allowedTools"] = Strings(ReviewerTools),
             ["settings"] = new JsonObject { ["permissions"] = new JsonObject { ["deny"] = Strings(DeniedTools) } },
             ["additionalDirectories"] = Strings(spec.Folders),
+            ["settingSources"] = new JsonArray(),
+            ["strictMcpConfig"] = true,
         };
-        return LaunchObject(spec.Cwd, OwnEnv(spec.EnvObject(), job), claude, spec.Model, spec.Effort);
+        var env = OwnEnv(spec.EnvObject(), job);
+        env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1";
+        return LaunchObject(spec.Cwd, env, claude, spec.Model, spec.Effort);
     }
 
     private static JsonObject SystemPrompt(string append) =>

@@ -104,6 +104,7 @@ public sealed class ReviewMainTests : RussianTests
         CallReviewer = (r, ctx, pr, rnd, maxRounds, model, brief, tmp, idle, timeout, cancel, resume) =>
         {
             _reviewerFolders.Add(ctx.Folders);
+            Assert.Equal(Py.Str(Store.Config()["base_branch"]), ctx.BaseBranch); // its own instructions come from there
             return Reviewer(new ReviewerCallInfo(brief, cancel, resume));
         },
         PatchId = PatchIdOf,

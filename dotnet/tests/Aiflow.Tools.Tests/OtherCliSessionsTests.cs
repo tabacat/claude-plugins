@@ -314,23 +314,6 @@ public sealed class OtherCliSessionsTests : IDisposable
     }
 
     [Fact]
-    public void The_cursor_reviewer_asks_before_it_acts_and_writes_nothing_into_the_working_copy()
-    {
-        var cursor = new FakeAgentCli(CliCatalog.Cursor, _root) { Tracked = false };
-        var sid = HostedSessions.NewSid(CliCatalog.Cursor);
-
-        var launch = ((HolderCli)cursor.Cli).ReviewerLaunch(new ReviewerSpec(sid, "reviewer", "RULES", [], string.Empty, string.Empty,
-            new Dictionary<string, string> { ["GH_TOKEN"] = "t" }, _root))!;
-
-        Assert.Equal(["/fake/bin/cursor-agent", "--trust", "acp"], ((JsonArray)launch["serve_argv"]!).Select(a => Py.Str(a)));
-        var rules = Path.Combine(HostedSessions.JobDir(sid), "instructions.md");
-        Assert.Contains(rules, Py.Str(launch["preface"]));
-        Assert.Equal("RULES", File.ReadAllText(rules));
-        Assert.Equal("t", Py.AsString(launch["env"]!["GH_TOKEN"]));
-        Assert.Empty(Directory.GetFileSystemEntries(_root));
-    }
-
-    [Fact]
     public void The_log_of_an_older_cursor_session_stays_readable()
     {
         const string sid = "cursor-0badc0de";

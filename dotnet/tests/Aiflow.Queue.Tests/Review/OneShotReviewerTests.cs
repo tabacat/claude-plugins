@@ -156,10 +156,13 @@ public sealed class OneShotReviewerTests : RussianTests
         Assert.Null(tool);
         Assert.Equal("ревьюер: Qwen Code не установлен — подключите его: Настройки → Инструменты", error);
 
-        // Antigravity CLI has no read-only one-shot run: refused before it is looked for
-        (tool, error) = ReviewerTools.Resolve(new JsonObject { ["reviewer_tool"] = "antigravity" }, _ => "/usr/bin/agy", oc);
-        Assert.Null(tool);
-        Assert.Contains("Antigravity CLI не может быть ревьюером", error, StringComparison.Ordinal);
+        // a CLI that cannot review is refused before it is looked for
+        foreach (var (id, name) in new[] { ("antigravity", "Antigravity CLI"), ("cursor", "Cursor CLI") })
+        {
+            (tool, error) = ReviewerTools.Resolve(new JsonObject { ["reviewer_tool"] = id }, _ => "/usr/bin/" + id, oc);
+            Assert.Null(tool);
+            Assert.Equal($"ревьюер: {name} не может быть ревьюером — выберите другой инструмент ревьюера в настройках проекта", error);
+        }
 
         // found, but disabled by default
         (tool, error) = ReviewerTools.Resolve(new JsonObject { ["reviewer_tool"] = "codex" }, which, oc);
