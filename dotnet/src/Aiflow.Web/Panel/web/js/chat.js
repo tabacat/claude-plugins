@@ -27,7 +27,7 @@ export function chatStart(c) {
       + `<div class="cxwin" role="dialog" aria-label="${T("Контекст сессии", "Context of the session")}" tabindex="-1" hidden></div>`;
     $("clog").append(el);
     c.chat = { el, sid: undefined, events: new Map(), seq: 0, status: null, open: new Set(), all: new Set(), wiz: {}, files: [], text: "", sending: false,
-      phase: "loading", es: null, retry: null, timer: null, ctx: contextState() };
+      phase: "loading", shown: false, run: 0, es: null, retry: null, timer: null, ctx: contextState() };
     chatBind(c);
   }
   const ch = c.chat;
@@ -60,18 +60,42 @@ export function chatStop(c, remove) {
   c.chat.phase = "stopped";
 }
 function chatStopFeed(ch) {
-  if (ch.es) { ch.es.onmessage = ch.es.onerror = null; ch.es.close(); ch.es = null; }
-  clearTimeout(ch.retry);
+  chatCut(ch);
   clearInterval(ch.timer);
-  ch.retry = ch.timer = null;
+  ch.timer = null;
+}
+// У чата одна связь со службой: новая (история, поток) или остановка обрывает прежнюю. Историю, которую уже
+// запросили, оборвать нельзя: её ответ узнаёт по ch.run, что он устарел, и потока не открывает
+function chatCut(ch) {
+  ch.run += 1;
+  if (ch.es) { ch.es.onerror = null; ch.es.close(); ch.es = null; }
+  clearTimeout(ch.retry);
+  ch.retry = null;
+}
+// Поток держит только показанная вкладка: по HTTP/1.1 браузер даёт на адрес шесть соединений на все вкладки, и потоки
+// фоновых чатов заняли бы их все — остальные запросы панели ждали бы вечно. Показали снова — поток с последнего seq
+export function chatShow(c, on) {
+  const ch = c.chat;
+  if (!ch || ch.shown === on) return;
+  ch.shown = on;
+  if (on) { if (ch.phase === "ready") chatFollow(c); }
+  else if (ch.es) chatStopFeed(ch);
+}
+// Фоновая вкладка узнаёт новое на каждом обновлении состояния: поток открывается до первого статуса (служба шлёт его
+// сразу после пропущенных событий) и закрывается. changed — статус стал другим
+export function chatPeek(c, changed) {
+  const ch = c.chat;
+  if (ch && !ch.shown && ch.phase === "ready" && !ch.es && !ch.retry) chatFollow(c, changed);
 }
 
 async function chatLoad(c) {
   const ch = c.chat, sid = ch.sid;
+  chatCut(ch);
+  const run = ch.run;
   let d;
   try { d = (await api("GET", `/api/session/${encodeURIComponent(sid)}/history`)).data; }
   catch (e) {
-    if (!c.chat || ch.sid !== sid || ch.phase === "stopped") return;
+    if (ch.run !== run) return;
     // 403: страница со старым токеном — общий путь staleToken, без повторов тем же токеном
     if (e.status === 403) { ch.phase = "error"; chatPaint(c); return staleToken(); }
     ch.phase = e.status === 404 ? "gone" : "error";
@@ -79,16 +103,18 @@ async function chatLoad(c) {
     if (ch.phase === "error") ch.retry = setTimeout(() => chatLoad(c), 3000);
     return;
   }
-  if (!c.chat || ch.sid !== sid || ch.phase === "stopped") return;
+  if (ch.run !== run) return;
   for (const e of d.events || []) chatApply(ch, e);
   if (d.status) ch.status = d.status;
   ch.phase = "ready";
   chatPaint(c, true);
-  chatFollow(c);
+  if (ch.shown) chatFollow(c);
 }
-// Поток событий после последнего seq. Обрыв: история ещё раз (404 — сессии больше нет), затем поток с нового seq
-function chatFollow(c) {
+// Поток событий после последнего seq. Обрыв: история ещё раз (404 — сессии больше нет), затем поток с нового seq.
+// peek — только до первого статуса (chatPeek)
+function chatFollow(c, peek) {
   const ch = c.chat, sid = ch.sid;
+  chatCut(ch);
   const es = new EventSource(`/api/session/${encodeURIComponent(sid)}/events?after=${ch.seq}&token=${encodeURIComponent(TOKEN)}`);
   ch.es = es;
   es.addEventListener("event", (m) => {
@@ -97,14 +123,16 @@ function chatFollow(c) {
     if (chatApply(ch, e)) chatSoon(c);
   });
   es.addEventListener("session", (m) => {
+    const was = status(ch);
     try { ch.status = JSON.parse(m.data); } catch (x) { return; }
     chatSoon(c);
+    if (!peek) return;
+    chatCut(ch);
+    if (status(ch) !== was) peek();
   });
   es.onerror = () => {
-    if (ch.es !== es) return;
-    es.close();
-    ch.es = null;
-    ch.retry = setTimeout(() => { if (c.chat === ch && ch.sid === sid && ch.phase !== "stopped") chatLoad(c); }, 2000);
+    chatCut(ch);
+    ch.retry = setTimeout(() => chatLoad(c), 2000);
   };
 }
 // Строка события в ленту: та же id заменяет прежнюю на её месте; уже виденный seq пропускается (переподключение)

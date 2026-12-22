@@ -298,6 +298,25 @@ public sealed class WorktreeDropTests : ProjectCase
     }
 
     [Fact]
+    public void NewRemovalForgetsTheOldResultAndARetryKeepsIt()
+    {
+        Finished();
+        var result = Path.Combine(Project.Root, ".aiflow", "a", "worktree.json");
+        WriteResult("a", new JsonObject { ["status"] = "failed", ["started"] = true, ["at"] = Ago(500) });
+        Tick();
+        Assert.Single(Drops);
+        Assert.False(File.Exists(result)); // the task was back at work since: its worktree is looked at anew
+        WriteResult("a", new JsonObject { ["status"] = "failed", ["started"] = true, ["at"] = Time.Iso() });
+        Tick();
+        var later = (JsonObject)Task("a")["worktree_drop"]!.DeepClone();
+        later["next_at"] = Ago(1);
+        Patch("a", new JsonObject { ["worktree_drop"] = later });
+        Tick();
+        Assert.Equal(2, Drops.Count);
+        Assert.True(File.Exists(result));
+    }
+
+    [Fact]
     public void RemovalThatDidNotStartCountsAsAFailedTry()
     {
         Finished();

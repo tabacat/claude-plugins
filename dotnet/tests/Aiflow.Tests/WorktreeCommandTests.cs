@@ -191,6 +191,84 @@ public sealed class DropWorktreeCommandTests : CommandTests
         Assert.Equal(string.Empty, Stashes());
         Assert.True(Py.Int(res["freed"]) >= 100);
     }
+
+    [Fact]
+    public void NewFilesAreSavedAlsoWhenStatusHidesThem()
+    {
+        Git(Project.Root, "config", "status.showUntrackedFiles", "no");
+        File.WriteAllText(Path.Combine(_wt, "src", "new.txt"), "new file");
+        var res = Drop();
+        Assert.Equal("done", Py.Str(res["status"]));
+        Assert.Contains("new.txt", Git(Project.Root, "show", "--name-only", "--format=", "stash@{0}^3").Stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WorktreeStaysWhenTheStashDoesNotSaveEverything()
+    {
+        var nested = Path.Combine(_wt, "nested");
+        Directory.CreateDirectory(nested);
+        Git(nested, "init", "-q");
+        File.WriteAllText(Path.Combine(nested, "keep.txt"), "keep");
+        var res = Drop();
+        Assert.Equal("failed", Py.Str(res["status"]));
+        Assert.Contains("nested", Py.Str(res["error"]), StringComparison.Ordinal);
+        Assert.True(File.Exists(Path.Combine(nested, "keep.txt")));
+        Assert.True(File.Exists(Path.Combine(_wt, "src", "big.bin")));
+    }
+
+    [Fact]
+    public void ChangesInASubmoduleKeepTheWorktree()
+    {
+        var lib = Path.Combine(Project.Tmp, "shared-lib");
+        Directory.CreateDirectory(lib);
+        Git(lib, "init", "-q");
+        File.WriteAllText(Path.Combine(lib, "lib.txt"), "one");
+        Git(lib, "add", "lib.txt");
+        Git(lib, "-c", "user.email=a@b", "-c", "user.name=t", "commit", "-q", "-m", "lib");
+        Git(_wt, "-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, "lib");
+        Git(_wt, "-c", "user.email=a@b", "-c", "user.name=t", "commit", "-q", "-m", "submodule");
+        File.WriteAllText(Path.Combine(_wt, "lib", "lib.txt"), "two");
+        var res = Drop();
+        Assert.Equal("failed", Py.Str(res["status"]));
+        Assert.False(res.ContainsKey("stashed")); // no stash was made
+        Assert.Equal("two", File.ReadAllText(Path.Combine(_wt, "lib", "lib.txt")));
+    }
+
+    [Fact]
+    public void RetryKeepsTheWorkMadeAfterTheFailedTry()
+    {
+        File.WriteAllText(Path.Combine(_wt, ".gitignore"), "bin/\n");
+        File.WriteAllText(Path.Combine(_wt, "src", "a.txt"), "committed");
+        Git(_wt, "add", ".gitignore", "src/a.txt");
+        Git(_wt, "-c", "user.email=a@b", "-c", "user.name=t", "commit", "-q", "-m", "more");
+        PyJson.Write(Path.Combine(Project.Root, ".aiflow", "a", "worktree.json"),
+            new JsonObject { ["status"] = "failed", ["started"] = true, ["dir"] = _wt, ["stashed"] = "earlier" });
+        File.Delete(Path.Combine(_wt, ".gitignore")); // the last try removed these
+        File.Delete(Path.Combine(_wt, "src", "big.bin"));
+        File.WriteAllText(Path.Combine(_wt, "src", "a.txt"), "changed later");
+        File.WriteAllText(Path.Combine(_wt, "src", "new.txt"), "new later");
+        Directory.CreateDirectory(Path.Combine(_wt, "bin"));
+        File.WriteAllText(Path.Combine(_wt, "bin", "out.txt"), "ignored");
+        var res = Drop();
+        Assert.Equal("done", Py.Str(res["status"]));
+        var changed = Git(Project.Root, "diff", "--name-only", "stash@{0}^1", "stash@{0}").Stdout;
+        Assert.Contains("src/a.txt", changed, StringComparison.Ordinal);
+        Assert.DoesNotContain("big.bin", changed, StringComparison.Ordinal);
+        Assert.DoesNotContain(".gitignore", changed, StringComparison.Ordinal);
+        var added = Git(Project.Root, "show", "--name-only", "--format=", "stash@{0}^3").Stdout;
+        Assert.Contains("src/new.txt", added, StringComparison.Ordinal);
+        Assert.DoesNotContain("out.txt", added, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RetryWithNothingNewKeepsTheNameOfTheEarlierStash()
+    {
+        PyJson.Write(Path.Combine(Project.Root, ".aiflow", "a", "worktree.json"),
+            new JsonObject { ["status"] = "failed", ["started"] = true, ["dir"] = _wt, ["stashed"] = "earlier" });
+        var res = Drop();
+        Assert.Equal("done", Py.Str(res["status"]));
+        Assert.Equal("earlier", Py.Str(res["stashed"]));
+    }
 }
 
 /// <summary>The command half of <c>WorktreeSetup</c> of <c>test_dispatcher.py</c>: <c>setup-worktree</c> itself.</summary>
