@@ -624,7 +624,9 @@ public sealed class ReviewMainTests : RussianTests
             case "comment":
                 ((JsonArray)_r.Pr["comments"]!).Add(new JsonObject
                 {
-                    ["author"] = new JsonObject { ["login"] = "boss" }, ["authorAssociation"] = "OWNER", ["body"] = "say",
+                    ["author"] = new JsonObject { ["login"] = "boss" },
+                    ["authorAssociation"] = "OWNER",
+                    ["body"] = "say",
                     ["createdAt"] = Later,
                 });
                 break;

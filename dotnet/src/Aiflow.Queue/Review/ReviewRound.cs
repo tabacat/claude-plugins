@@ -379,7 +379,7 @@ public static class ReviewRound
             // the task as it is now: amendments come while the round runs
             JsonObject? FreshTask() => tid is null ? null : store.Task(tid) ?? task;
 
-            List<string> Pauses() =>TaskStates.BlockingPauses(store.Queue()["pauses"] as JsonObject, task);
+            List<string> Pauses() => TaskStates.BlockingPauses(store.Queue()["pauses"] as JsonObject, task);
 
             // the queue is paused (by hand, a red base branch, a limit): neither the review nor the merge. The task that
             // fixes the red branch is not stopped by that pause
