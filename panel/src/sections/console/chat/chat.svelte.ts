@@ -23,6 +23,8 @@ const readFile = async (file: File): Promise<SessionFile> => ({ name: file.name,
 
 export class Chat {
   sid = $state<string | null>(null);
+  /** A reviewer: the queue leads it and answers its questions, the user only looks. */
+  readOnly = $state(false);
   /** `none`: the task has no session yet. `stopped`: the tab shows a terminal now. */
   phase = $state<"none" | "loading" | "ready" | "error" | "gone" | "stopped">("none");
   status = $state.raw<SessionStatus | null>(null);
@@ -284,6 +286,7 @@ export class Chat {
   }
 
   async #post(request: SessionRequest, failure: string): Promise<boolean> {
+    if (this.readOnly) return false;
     try {
       await this.#panel.api.action({ ...request, ...(this.#project === HOME ? {} : { project: this.#project }) });
       return true;

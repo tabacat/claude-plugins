@@ -69,6 +69,7 @@
 }} />
 <Story name="Permission" args={{ history: after([{ kind: "ask", id: "q1", ask_kind: "permission", text: "Run `rm -r build`?" }], { status: "waiting" }) }} />
 <Story name="Answered question" args={{ history: after([QUESTION, { kind: "answer", ask_id: "q2", reply: ["The new one"], text: "and drop the old one" }]) }} />
+<Story name="Read only (reviewer)" args={{ readOnly: true, history: after([QUESTION], { status: "waiting" }) }} />
 <Story name="Error of a turn" args={{ history: after([{ kind: "turn_end", reason: "error", error: "The provider answered 529: overloaded" }], { status: "failed" }) }} />
 <Story name="No connection" args={{ answers: "error" }} />
 <Story name="Loading" args={{ answers: "never" }} />

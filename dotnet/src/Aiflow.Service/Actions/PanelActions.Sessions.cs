@@ -134,6 +134,12 @@ public sealed partial class PanelActions
             return Error(404, L($"нет сессии {sid}", $"there is no session {sid}"));
         }
 
+        // a launch fixed by the queue is a reviewer: only the queue writes to it, the panel shows it read only
+        if (HolderCli.FixedLaunch(record))
+        {
+            return Error(409, L("сессию ревьюера ведёт очередь: здесь только просмотр", "the queue leads the reviewer session: it is view only"));
+        }
+
         var root = store?.Root ?? JsonRead.AsString(record["cwd"]) ?? seams?.Home ?? AiflowPaths.Home();
         if (SessionClis.OwnerOf(sid, root, seams) is not HolderCli cli)
         {

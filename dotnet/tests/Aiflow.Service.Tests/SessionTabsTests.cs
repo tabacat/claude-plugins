@@ -304,6 +304,35 @@ public sealed class SessionTabsTests : PanelCase
     }
 
     [Fact]
+    public void Reviewer_with_a_unified_log_opens_as_a_chat_in_the_panel()
+    {
+        const string Sid = "opencode-0000abcd";
+        Add("a", new JsonObject { ["state"] = "in_review" });
+        Directory.CreateDirectory(Path.Combine(Store.Runs, "a"));
+        File.WriteAllText(Path.Combine(Store.Runs, "a", "reviewer.json"), new JsonObject
+        {
+            ["runs"] = new JsonArray(new JsonObject { ["session"] = "ses_new", ["hosted_sid"] = Sid, ["dir"] = Root }),
+        }.ToJsonString());
+        HolderRecord(Sid, Root);
+        var terminals = new FakeTerminals();
+        var actions = PanelActions(terminals);
+
+        foreach (var want in (string?[])[null, "ses_new", Sid])
+        {
+            var (status, body) = Run("open_reviewer", new JsonObject { ["id"] = "a", ["sid"] = want, ["target"] = "panel" }, actions: actions);
+            Assert.Equal((200, "chat", Sid, "reviewer", "a"),
+                (status, JsonRead.AsString(body["kind"]), JsonRead.AsString(body["sid"]), JsonRead.AsString(body["role"]), JsonRead.AsString(body["task"])));
+        }
+
+        Assert.Empty(terminals.Opened);
+        Assert.Empty(Launched);
+
+        // the external terminal keeps the events of the session
+        var outside = Run("open_reviewer", new JsonObject { ["id"] = "a", ["sid"] = Sid, ["target"] = "external" }, actions: actions);
+        Assert.Equal((200, $"aiflow session-events {Sid} --follow"), (outside.Status, JsonRead.AsString(outside.Body["command"])));
+    }
+
+    [Fact]
     public void Running_first_turn_of_the_reviewer_opens_its_events()
     {
         const string Sid = "opencode-0000abcd";

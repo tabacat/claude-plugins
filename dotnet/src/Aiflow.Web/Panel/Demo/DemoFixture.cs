@@ -561,6 +561,11 @@ public static class DemoFixture
 
         var review = action == "open_reviewer";
         var picked = sid is { Length: > 0 } ? sid : current ?? JsonRead.Str(items[^1]["sid"]);
+        if (review && picked == ReviewerChatSid)
+        {
+            return new JsonObject { ["ok"] = true, ["kind"] = "chat", ["sid"] = ReviewerChatSid, ["task"] = task, ["role"] = "reviewer" };
+        }
+
         if (!review && picked == ChatSid)
         {
             // the session in the holder: the chat, no terminal
@@ -572,6 +577,42 @@ public static class DemoFixture
 
     /// <summary>The session in the holder of the console scenario: the worker of <see cref="ChatTask"/>, shown as a chat.</summary>
     public const string ChatSid = "opencode-5e1a2b3c";
+
+    /// <summary>The finished reviewer in the holder of the console scenario (task <c>orders-index</c>), shown as a read-only chat.</summary>
+    public const string ReviewerChatSid = "opencode-7b2c9d10";
+
+    /// <summary>The status of <see cref="ReviewerChatSid"/>: its round is over.</summary>
+    public static JsonObject ReviewerChatStatus(DateTimeOffset now) => new()
+    {
+        ["status"] = "stopped",
+        ["model"] = "deepseek-v4",
+        ["thread_id"] = "ses_demo_review",
+        ["ended_at"] = Ago(now, 690),
+        ["error"] = null,
+        ["live"] = false,
+    };
+
+    /// <summary>The events of <see cref="ReviewerChatSid"/>: the request of the queue and the verdict.</summary>
+    public static JsonArray ReviewerChatEvents(DateTimeOffset now)
+    {
+        var seq = 0;
+        JsonObject E(string kind, string? id, string? text) => new()
+        {
+            ["v"] = 1,
+            ["seq"] = ++seq,
+            ["at"] = Ago(now, 700),
+            ["turn"] = 1,
+            ["kind"] = kind,
+            ["id"] = id,
+            ["text"] = text,
+        };
+        return
+        [
+            E("user", "msg_r1", Lang.L("Проверь PR #55: раунд 1.", "Review PR #55: round 1.")),
+            E("text", "prt_r1", Lang.L("Замечаний нет: индекс совпадает с запросом, тесты есть. Одобряю.",
+                "No findings: the index matches the query and there are tests. Approved.")),
+        ];
+    }
 
     /// <summary>The compaction threshold of <see cref="ChatSid"/> until another one is chosen.</summary>
     public const long ChatWindow = 200_000;
@@ -1262,6 +1303,10 @@ public static class DemoFixture
             ("plan", "claude", "planner", plan, null, null, Plan(), "ended", 890),
             ("work", "claude", "worker", work, null, null, Work(), "ended", 800),
             ("r1-review", "reviewer", "reviewer", review, 1, "review", Lang.L("р1 · ревью", "r1 · review"), "ended", 700));
+
+        var reviewItem = (JsonObject)done["session_steps"]!["items"]![2]!;
+        reviewItem["sid"] = ReviewerChatSid;
+        reviewItem["chat"] = true;
 
         var login = ConsoleTask(Task("login-rate-limit", "Лимит попыток входа", "needs_human", now, 260, pr: 57), now, null, null,
             ("plan", "claude", "planner", plan, null, null, Plan(), "ended", 258),

@@ -355,13 +355,20 @@ public sealed partial class PanelActions
         }
 
         var hosted = JsonRead.AsString(run["hosted_sid"]) is { Length: > 0 } h ? h : null;
+        // session_open covers the Claude sessions only: the opencode reviewer keeps its own default
+        var inPanel = InPanel(body, followSetting: false);
+        if (inPanel && hosted is not null && HostedSessions.Chat(hosted, _c.HostedSeams?.Home))
+        {
+            // the chat of the panel is read only for it: the queue leads the reviewer
+            return Ok(new JsonObject { ["kind"] = "chat", ["sid"] = hosted, ["task"] = tid, ["role"] = "reviewer" });
+        }
+
         // opencode finds the session by the project where it went
         var dir = JsonRead.Truthy(run["dir"]) ? JsonRead.Str(run["dir"]) : string.Empty;
         var where = dir.Length > 0 && Directory.Exists(dir) ? dir : store.Root;
         // a reviewer in a holder: its events, read only; a run of the old `opencode run`: `opencode -s`
         var session = hosted ?? JsonRead.Str(run["session"]);
-        // session_open covers the Claude sessions only: the opencode reviewer keeps its own default
-        if (InPanel(body, followSetting: false))
+        if (inPanel)
         {
             // the reviewer session in a terminal of the panel; a review that still runs is opened the same way as by the menu
             var info = Terminals().Open(new TerminalRequest("reviewer", PanelLinks.ProjectKey(store.Root), tid, session, where,

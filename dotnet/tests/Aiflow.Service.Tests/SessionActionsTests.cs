@@ -145,6 +145,33 @@ public sealed class SessionActionsTests : PanelCase
     }
 
     [Fact]
+    public void The_panel_does_not_write_to_a_reviewer_session()
+    {
+        Session(HostedSessions.Idle);
+        var record = HostedSessions.Read(Sid)!;
+        record["launch_fixed"] = true;
+        record["launch"] = new JsonObject();
+        HostedSessions.Write(record);
+
+        foreach (var (action, value) in new (string, JsonObject)[]
+        {
+            ("session_send", new() { ["text"] = "hi" }),
+            ("session_answer", new() { ["ask_id"] = "per_1", ["reply"] = "once" }),
+            ("session_interrupt", []),
+            ("session_continue", []),
+            ("session_window", new() { ["tokens"] = 150_000 }),
+            ("session_unsend", new() { ["id"] = "m1" }),
+        })
+        {
+            value["sid"] = Sid;
+            Assert.Equal(409, Call(action, value).Status);
+        }
+
+        Assert.Empty(_channel);
+        Assert.Null(HostedSessions.Read(Sid)!["window"]);
+    }
+
+    [Fact]
     public void The_compaction_threshold_goes_to_the_live_holder_or_into_the_record()
     {
         Session(HostedSessions.Idle);

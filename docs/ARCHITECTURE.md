@@ -75,7 +75,7 @@
   плана) — сессия держателя `aiflow-holder` с ролью `reviewer`/`plan_reviewer` и фиксированным запуском
   (`Queue/Review/Reviewer.Hosted.cs`, `OpencodeCli.ReviewerLaunch`): права только на чтение, вопрос или запрос прав
   получает ответ очереди, после вердикта держатель закрывается; следующий раунд продолжает ту же сессию по
-  `hosted_sid` из `reviewer.json`. Консоль ревьюера — `aiflow session-events <sid> --follow`. Ревьюер и проверка плана могут идти и на
+  `hosted_sid` из `reviewer.json`. В панели ревьюер открывается чатом только для чтения (действия `session_*` для фиксированного запуска отклоняются); для внешнего терминала — `aiflow session-events <sid> --follow`. Ревьюер и проверка плана могут идти и на
   другом агентском CLI. `qwen` — такая же сессия держателя (`QwenCli.ReviewerLaunch` с
   `--approval-mode plan`). `claude` — тоже сессия держателя, через
   Claude Agent SDK (`ClaudeHolderCli.ReviewerLaunch`: режим `dontAsk` и список инструментов только для чтения; нужен

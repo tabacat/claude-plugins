@@ -523,6 +523,20 @@ public sealed class DemoModeTests() : LocalCase("ru")
     }
 
     [Fact]
+    public async Task Console_reviewer_in_a_holder_opens_as_a_chat_with_its_history()
+    {
+        await using var host = await DemoHost.StartAsync(DemoFixture.ConsoleName);
+
+        var open = (await host.SendAsync(HttpMethod.Post, "/api/action", """{"action":"open_reviewer","project":"shop-api","id":"orders-index"}""")).Json;
+        var history = await host.SendAsync(HttpMethod.Get, $"/api/session/{DemoFixture.ReviewerChatSid}/history", null);
+
+        Assert.Equal(("chat", "reviewer", DemoFixture.ReviewerChatSid),
+            (open.GetProperty("kind").GetString(), open.GetProperty("role").GetString(), open.GetProperty("sid").GetString()));
+        Assert.Equal("stopped", history.Json.GetProperty("status").GetProperty("status").GetString());
+        Assert.NotEmpty(history.Json.GetProperty("events").EnumerateArray());
+    }
+
+    [Fact]
     public async Task Other_scenarios_have_no_console()
     {
         await using var host = await DemoHost.StartAsync("board");

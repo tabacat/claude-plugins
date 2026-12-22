@@ -174,6 +174,22 @@ describe("the chat", () => {
     await tick();
   };
 
+  test("a read-only chat has no input, no answer buttons and no threshold", async () => {
+    await open();
+    chat.readOnly = true;
+    chat.status = { ...chat.status!, queued: [{ id: "m1", text: "a message of the queue" }] };
+    await tick();
+    expect(screen.queryByRole("button", { name: "Take back" })).toBeNull();
+    expect(screen.getByText("The queue leads the reviewer: view only")).toBeTruthy();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryAllByRole("radio")).toEqual([]);
+    expect(screen.queryByRole("button", { name: /Answer|Next|Send|Continue/ })).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: /context \d+%/ }));
+    expect(within(screen.getByRole("dialog")).queryByRole("radiogroup")).toBeNull();
+    await chat.send();
+    expect(service.actions).toEqual([]);
+  });
+
   test("a new event leaves the DOM of the other rows", async () => {
     await open();
     const rows = () => [...screen.getByRole("log").firstElementChild!.children];

@@ -20,7 +20,7 @@
 
 <div class={["card", { done: !waits }]}>
   <div class="mark">{T("Сессия спрашивает", "The session asks")}</div>
-  {#if !waits}
+  {#if !waits || chat.readOnly}
     {#each questions as one, i (i)}<div class="question">{one.text || one.header}</div>{/each}
     {#if answer}<div class="answer">{T("Ответ: ", "Answer: ")}{answerText(answer) || "—"}</div>{/if}
   {:else}

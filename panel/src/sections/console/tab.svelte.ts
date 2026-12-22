@@ -144,6 +144,7 @@ export class Tab {
   bindChat(sid: string | null): void {
     Object.assign(this, { sid, terminal: null, conn: "", state: sid ? "chat" : "none" });
     this.chat ??= new Chat(this.#owner.panel, this.project, this.task);
+    this.chat.readOnly = this.role === "reviewer";
     this.chat.bind(sid);
   }
 

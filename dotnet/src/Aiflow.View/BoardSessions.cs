@@ -141,6 +141,9 @@ internal static class BoardSessions
         // a session in the holder: the console of the panel shows it as a chat
         public bool Chat { get; init; }
 
+        // the holder session of a reviewer item, whose Sid is the CLI's own id
+        public string? Hosted { get; set; }
+
         public DateTimeOffset? At => Time.ParseIso(StartedAt);
     }
 
@@ -252,19 +255,22 @@ internal static class BoardSessions
             }
 
             var sid = JsonRead.Str(run["session"]);
+            var hosted = Text(run["hosted_sid"]);
             if (JsonRead.AsString(run["kind"]) == "plan")
             {
-                if (!plans.ContainsKey(sid))
+                if (!plans.TryGetValue(sid, out var plan))
                 {
-                    plans[sid] = PlanItem(sid, Text(run["at"]));
+                    plans[sid] = plan = PlanItem(sid, Text(run["at"]));
                 }
 
+                plan.Hosted = hosted ?? plan.Hosted;
                 continue;
             }
 
             if ((JsonRead.Int(run["round"]) ?? 0) is var r && r >= 1)
             {
                 rounds[r] = RoundItem(sid, r, Text(run["at"]));
+                rounds[r].Hosted = hosted;
             }
         }
 
@@ -291,9 +297,13 @@ internal static class BoardSessions
                 }
             }
 
-            if (live is not null && working)
+            if (live is not null)
             {
-                live.State = "working";
+                live.Hosted = Text(ph["hosted_sid"]) ?? live.Hosted;
+                if (working)
+                {
+                    live.State = "working";
+                }
             }
         }
 
@@ -347,11 +357,13 @@ internal static class BoardSessions
                 }
             }
 
+            // a reviewer chat goes by its holder session: the panel matches its tab to the item by this id
+            var hostedChat = HostedSessions.Chat(i.Hosted);
             var row = new JsonObject
             {
                 ["key"] = i.Key,
                 ["kind"] = i.Kind,
-                ["sid"] = i.Sid,
+                ["sid"] = hostedChat ? i.Hosted : i.Sid,
                 ["role"] = i.Role,
                 ["step"] = i.Step,
                 ["round"] = i.Round,
@@ -365,7 +377,7 @@ internal static class BoardSessions
                 row["continues"] = i.Continues; // the panel opens the continuation of a stopped session by this
             }
 
-            if (i.Chat)
+            if (i.Chat || hostedChat)
             {
                 row["chat"] = true; // the panel opens it as a chat, an ended one too (nothing is started)
             }

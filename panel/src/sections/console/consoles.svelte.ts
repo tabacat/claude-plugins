@@ -48,7 +48,9 @@ function readSaved(): Saved & { tabs: (Partial<SavedTab> & { project: string })[
   return { ...saved, tabs: tabs.filter((tab): tab is Partial<SavedTab> & { project: string } => typeof tab?.project === "string" && !!tab.project) };
 }
 
-const actionOf = (tab: Tab): OpenAction => (!tab.task ? "open_orchestrator" : tab.kind === "reviewer" ? "open_reviewer" : "open_session");
+/** A reviewer has a terminal or a read-only chat. The role alone does not say it: a tab keeps it under a later terminal. */
+const isReviewer = (tab: Tab): boolean => tab.kind === "reviewer" || (tab.kind === "chat" && tab.role === "reviewer");
+const actionOf = (tab: Tab): OpenAction => (!tab.task ? "open_orchestrator" : isReviewer(tab) ? "open_reviewer" : "open_session");
 
 export class Consoles implements TabOwner {
   readonly panel: Panel;
@@ -246,12 +248,12 @@ export class Consoles implements TabOwner {
     if (!item) return toast(T("Сессия не найдена: состояние обновится через несколько секунд", "The session is not found: the state updates in a few seconds"));
     const tab = this.get(tabKey(project, task));
     if (tab?.busy) return this.show(tab);
+    const review = item.kind === "reviewer";
     if (item.chat) {
       if (tab?.kind === "chat" && tab.sid === item.sid) return this.show(tab);
       if (tab?.terminal) await tab.detach();
-      return this.open("open_session", project, task, item.sid);
+      return this.open(review ? "open_reviewer" : "open_session", project, task, item.sid);
     }
-    const review = item.kind === "reviewer";
     const next = !review && !isLive(item) ? continuation(items, item.sid) : null;
     if (review || next || isLive(item)) {
       const same = tab?.sid === (next ?? item.sid) && (!review || tab.kind === "reviewer");
