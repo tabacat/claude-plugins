@@ -191,6 +191,42 @@ public sealed class DropWorktreeCommandTests : CommandTests
         Assert.Equal(string.Empty, Stashes());
         Assert.True(Py.Int(res["freed"]) >= 100);
     }
+
+    [Fact]
+    public void RetryKeepsTheWorkMadeAfterTheFailedTry()
+    {
+        File.WriteAllText(Path.Combine(_wt, ".gitignore"), "bin/\n");
+        File.WriteAllText(Path.Combine(_wt, "src", "a.txt"), "committed");
+        Git(_wt, "add", ".gitignore", "src/a.txt");
+        Git(_wt, "-c", "user.email=a@b", "-c", "user.name=t", "commit", "-q", "-m", "more");
+        PyJson.Write(Path.Combine(Project.Root, ".aiflow", "a", "worktree.json"),
+            new JsonObject { ["status"] = "failed", ["started"] = true, ["dir"] = _wt, ["stashed"] = "earlier" });
+        File.Delete(Path.Combine(_wt, ".gitignore")); // the last try removed these
+        File.Delete(Path.Combine(_wt, "src", "big.bin"));
+        File.WriteAllText(Path.Combine(_wt, "src", "a.txt"), "changed later");
+        File.WriteAllText(Path.Combine(_wt, "src", "new.txt"), "new later");
+        Directory.CreateDirectory(Path.Combine(_wt, "bin"));
+        File.WriteAllText(Path.Combine(_wt, "bin", "out.txt"), "ignored");
+        var res = Drop();
+        Assert.Equal("done", Py.Str(res["status"]));
+        var changed = Git(Project.Root, "diff", "--name-only", "stash@{0}^1", "stash@{0}").Stdout;
+        Assert.Contains("src/a.txt", changed, StringComparison.Ordinal);
+        Assert.DoesNotContain("big.bin", changed, StringComparison.Ordinal);
+        Assert.DoesNotContain(".gitignore", changed, StringComparison.Ordinal);
+        var added = Git(Project.Root, "show", "--name-only", "--format=", "stash@{0}^3").Stdout;
+        Assert.Contains("src/new.txt", added, StringComparison.Ordinal);
+        Assert.DoesNotContain("out.txt", added, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RetryWithNothingNewKeepsTheNameOfTheEarlierStash()
+    {
+        PyJson.Write(Path.Combine(Project.Root, ".aiflow", "a", "worktree.json"),
+            new JsonObject { ["status"] = "failed", ["started"] = true, ["dir"] = _wt, ["stashed"] = "earlier" });
+        var res = Drop();
+        Assert.Equal("done", Py.Str(res["status"]));
+        Assert.Equal("earlier", Py.Str(res["stashed"]));
+    }
 }
 
 /// <summary>The command half of <c>WorktreeSetup</c> of <c>test_dispatcher.py</c>: <c>setup-worktree</c> itself.</summary>
