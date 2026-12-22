@@ -76,9 +76,6 @@ public interface IAgentCli
 
     bool Stop(string sid);
 
-    /// <summary>Where the session is open in a terminal.</summary>
-    Attachment Attached(string sid);
-
     bool Rm(string sid);
 
     /// <summary>The command that opens the session in a terminal; <paramref name="running"/>: a turn runs.</summary>

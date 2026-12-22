@@ -795,7 +795,6 @@ public sealed partial class PanelTests : IDisposable
         Assert.Contains("c.followed = old;", consolePanel, StringComparison.Ordinal);
         // without a continuation the terminal keeps the last screen: "exited" with "Continue", no transcript
         Assert.Contains("why: \"no continuation\"", consolePanel, StringComparison.Ordinal);
-        Assert.Contains("if (c.state === \"elsewhere\") c.state = \"exited\";", consolePanel, StringComparison.Ordinal);
         // a stopped session without a continuation opens the terminal in the exited state for its sid
         Assert.Contains("Object.assign(tab, { kind: \"attach\", sid: s.sid, state: \"exited\", exitCode: null, conn: \"\" });", consolePanel, StringComparison.Ordinal);
     }
@@ -818,9 +817,6 @@ public sealed partial class PanelTests : IDisposable
         Assert.DoesNotContain("sel:", console, StringComparison.Ordinal);
         // an old docked message with view "text" opens the same session as an exited terminal tab
         Assert.Matches(@"m\.view === ""text"" && c\.task\) \{[\s\S]*?Object\.assign\(c, \{ sid: m\.sid \|\| c\.sid, state: ""exited"" \}\);", console);
-        // an idle reattach that ended by itself again settles as exited
-        Assert.Contains("why: \"idle, reattach ended: exited\"", consolePanel, StringComparison.Ordinal);
-        Assert.Contains("c.kind === \"attach\" && !c.busy && c.state === \"elsewhere\") {", consolePanel, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -852,7 +848,7 @@ public sealed partial class PanelTests : IDisposable
     }
 
     [Theory]
-    // claude attach exits: the chat stays, the leave of the alternate screen and the resume hint are not written
+    // the console of a session exits: its last screen stays, the leave of the alternate screen and the resume hint are not written
     [InlineData("attach", "\u001b[?1049hchat|| more\u001b[?1049l\r\nSession x has exited.||\r\nResume", "\u001b[?1049hchat more")]
     // attach leaves the alternate screen and comes back: everything is written as it came
     [InlineData("attach", "\u001b[?1049hchat\u001b[?1049l||editor||\u001b[?1049hback", "\u001b[?1049hchat\u001b[?1049leditor\u001b[?1049hback")]
@@ -934,18 +930,18 @@ public sealed partial class PanelTests : IDisposable
         var console = PanelFiles.Read("js/console.js");
         var conlog = PanelFiles.Read("js/conlog.js");
 
-        // idle: keep the terminal while claude attach runs; reattach once when it ended by itself (exited or elsewhere)
+        // idle: keep the terminal while its program runs; reattach once when it ended by itself
         Assert.Contains("why: \"idle, attach ended: reattach\"", consolePanel, StringComparison.Ordinal);
         Assert.Contains("const idle = me.state === \"idle\";", consolePanel, StringComparison.Ordinal);
         Assert.Contains("if (c.terminal && c.state === \"running\") return skip(", consolePanel, StringComparison.Ordinal);
-        Assert.Contains("if (c.state !== \"exited\" && c.state !== \"elsewhere\") return skip(", consolePanel, StringComparison.Ordinal);
+        Assert.Contains("if (c.state !== \"exited\") return skip(", consolePanel, StringComparison.Ordinal);
         // every event of the acceptance criteria is logged
         foreach (var ev in new[] { "follow", "pick_ended", "detach", "restore" })
         {
             Assert.Contains($"conLog(\"{ev}\"", consolePanel, StringComparison.Ordinal);
         }
 
-        foreach (var ev in new[] { "bind", "ws_open", "ws_close", "exit", "elsewhere", "check", "tab_close" })
+        foreach (var ev in new[] { "bind", "ws_open", "ws_close", "exit", "check", "tab_close" })
         {
             Assert.Contains($"conLog(\"{ev}\"", console, StringComparison.Ordinal);
         }

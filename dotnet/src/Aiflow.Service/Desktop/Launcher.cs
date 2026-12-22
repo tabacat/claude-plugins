@@ -23,7 +23,7 @@ public static class Launcher
     /// <summary>
     /// <c>subprocess.Popen</c>: starts the program and does not wait for it. A missing program throws, and so does a
     /// command line that would run a program <see cref="ProcessRunner.Refuse"/> refuses (a terminal that runs
-    /// <c>claude attach</c> in the tests).
+    /// <c>claude</c> in the tests).
     /// </summary>
     public static void Start(DesktopLaunch launch)
     {

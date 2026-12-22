@@ -629,7 +629,7 @@ public sealed class SessionCacheTests : ServiceCase
     public void Fresh_sessions_are_answered_without_reading()
     {
         var reads = 0;
-        var cache = new SessionCache(Seams with { Clock = TimeProvider.System, Claude = _ => { reads++; return Claude; } });
+        var cache = new SessionCache(Seams with { Clock = TimeProvider.System, Sessions = root => { reads++; return Claude.With(root); } });
         var entry = cache.Of("k", Store);
         entry.Sessions = new Dictionary<string, JsonObject> { ["s1"] = new() { ["state"] = "working" } };
         entry.SessionsAt = DateTimeOffset.UtcNow;
@@ -642,54 +642,37 @@ public sealed class SessionCacheTests : ServiceCase
     }
 
     [Fact]
-    public void Answer_of_a_queue_pass_is_adopted_without_reading_again()
+    public void Session_files_are_read_again_after_the_ttl_and_no_program_runs()
     {
-        var reads = 0;
-        var cache = new SessionCache(Seams with
+        var clock = new FixedClock(Clock.Now);
+        var cache = new SessionCache(Seams with { Clock = clock, Sessions = root => Aiflow.Tools.Sessions.SessionClis.ForRoot(root) });
+        JsonObject Read()
         {
-            Clock = TimeProvider.System,
-            Claude = _ => { reads++; return Claude; },
-            RecentAgents = _ => (DateTimeOffset.UtcNow,
-                new Dictionary<string, JsonObject> { ["s1"] = new() { ["state"] = "working" } }),
-        });
+            clock.Now += SessionCache.SessionsTtl + TimeSpan.FromSeconds(1);
+            cache.Get("k", Store);
+            Assert.True(cache.Of("k", Store).Done.Wait(TimeSpan.FromSeconds(10)));
+            return cache.Get("k", Store).Sessions!;
+        }
 
-        var (sessions, _, loaded) = cache.Get("k", Store);
-
-        Assert.True(loaded);
-        Assert.Equal("working", Py.Str(sessions!["s1"]!["state"]));
-        Assert.Equal(0, reads);
-    }
-
-    [Fact]
-    public void Hosted_sessions_are_read_again_with_each_adopted_answer()
-    {
-        var reads = 0;
-        var cache = new SessionCache(Seams with
+        Assert.Empty(Read());
+        foreach (var tool in (string[])["claude", "codex"])
         {
-            Clock = TimeProvider.System,
-            Claude = _ => { reads++; return Claude; },
-            RecentAgents = _ => (DateTimeOffset.UtcNow,
-                new Dictionary<string, JsonObject> { ["s1"] = new() { ["state"] = "working" } }),
-        });
-        Assert.False(cache.Get("k", Store).Sessions!.ContainsKey("codex-1a2b3c4d"));
+            Aiflow.Tools.Sessions.HostedSessions.Write(new JsonObject
+            {
+                ["sid"] = $"{tool}-1a2b3c4d",
+                ["tool"] = tool,
+                ["root"] = Aiflow.Tools.ClaudeEnv.NormCase(Path.GetFullPath(Store.Root)),
+                ["cwd"] = Store.Root,
+                ["status"] = "idle",
+                ["name"] = "worker: a",
+            });
+        }
 
-        Aiflow.Tools.Sessions.HostedSessions.Write(new JsonObject
-        {
-            ["sid"] = "codex-1a2b3c4d",
-            ["tool"] = "codex",
-            ["root"] = Aiflow.Tools.ClaudeEnv.NormCase(Path.GetFullPath(Store.Root)),
-            ["cwd"] = Store.Root,
-            ["status"] = "idle",
-            ["name"] = "worker: a",
-        });
-        Thread.Sleep(20); // the next answer of a queue pass is newer
-        var (sessions, _, _) = cache.Get("k", Store);
-        Assert.Equal(("done", "working"), (Py.AsString(sessions!["codex-1a2b3c4d"]?["state"]), Py.AsString(sessions["s1"]?["state"])));
+        var sessions = Read();
+        Assert.Equal(("done", "done"), (Py.AsString(sessions["claude-1a2b3c4d"]?["state"]), Py.AsString(sessions["codex-1a2b3c4d"]?["state"])));
 
         Aiflow.Tools.Sessions.HostedSessions.Remove("codex-1a2b3c4d");
-        Thread.Sleep(20);
-        Assert.False(cache.Get("k", Store).Sessions!.ContainsKey("codex-1a2b3c4d"));
-        Assert.Equal(0, reads); // the hosted sessions are files: no `claude agents`
+        Assert.Equal(["claude-1a2b3c4d"], Read().Select(s => s.Key));
     }
 
     [Fact]
@@ -699,10 +682,10 @@ public sealed class SessionCacheTests : ServiceCase
         var cache = new SessionCache(Seams with
         {
             Clock = TimeProvider.System,
-            Claude = _ =>
+            Sessions = root =>
             {
                 gate.Wait(TimeSpan.FromSeconds(10));
-                return Claude;
+                return Claude.With(root);
             },
         });
         var watch = System.Diagnostics.Stopwatch.StartNew();

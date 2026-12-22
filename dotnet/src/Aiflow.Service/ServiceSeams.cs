@@ -4,6 +4,7 @@ using Aiflow.Queue.Dispatch;
 using Aiflow.Service.Desktop;
 using Aiflow.Service.Node;
 using Aiflow.Tools;
+using Aiflow.Tools.Sessions;
 
 namespace Aiflow.Service;
 
@@ -35,15 +36,8 @@ public sealed record ServiceSeams
     public Func<Store, List<JsonObject>> Tick { get; init; } =
         _ => throw new InvalidOperationException("the queue pass is not given");
 
-    /// <summary><c>Claude(root)</c> of the panel sessions.</summary>
-    public Func<string, IClaude> Claude { get; init; } = Tools.Claude.Create;
-
-    /// <summary>
-    /// <c>recent_agents(root)</c>: the last answer of <c>claude agents</c> in this process (a queue pass reads it too), or
-    /// null; the panel adopts it instead of asking again.
-    /// </summary>
-    public Func<string, (DateTimeOffset At, IReadOnlyDictionary<string, JsonObject> Sessions)?> RecentAgents { get; init; } =
-        Tools.Claude.RecentAgents;
+    /// <summary>The session CLIs of a project root (<see cref="SessionClis.ForRoot"/>): the sessions of the panel.</summary>
+    public Func<string, SessionClis> Sessions { get; init; } = root => SessionClis.ForRoot(root);
 
     /// <summary><c>GH(root)</c> of the repository address.</summary>
     public Func<string, IGh> Gh { get; init; } = GH.Create;

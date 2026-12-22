@@ -38,7 +38,7 @@ public static class TickCommand
     /// <c>run_tick_now</c>: a queue pass under <c>tick.lock</c>; <see cref="TickBusy"/> when another one runs longer
     /// than <paramref name="wait"/> seconds (null: <see cref="CliSeams.TickWait"/>).
     /// </summary>
-    public static List<JsonObject> RunTickNow(CliContext c, Store store, double? wait = null, Action<string>? log = null)
+    public static List<JsonObject> RunTickNow(CliContext c, Store store, double? wait = null)
     {
         var tickLock = new FileLock(Path.Combine(store.Runs, "tick.lock"), staleMinutes: 15, c.Clock);
         if (!tickLock.Acquire(wait ?? c.Seams.TickWait))
@@ -49,8 +49,7 @@ public static class TickCommand
         try
         {
             var s = c.Seams;
-            var spawners = log is null ? s.Spawners : (s.Spawners ?? new DispatchSpawners()) with { Log = log };
-            return new Dispatcher(store, s.Claude?.Invoke(store.Root), s.Gh?.Invoke(store.Root), spawners, c.Clock).Tick();
+            return new Dispatcher(store, s.ClisOf(store.Root), s.Gh?.Invoke(store.Root), s.Spawners, c.Clock).Tick();
         }
         finally
         {

@@ -117,7 +117,7 @@ public sealed class TerminalHost : ITerminalHost, IDisposable
             }
             else
             {
-                // the exited and elsewhere terminals of this session are replaced: their tab now shows the new one
+                // the exited terminals of this session are replaced: their tab now shows the new one
                 foreach (var old in _terminals.Values.Where(t => !t.Running && t.Project == request.Project && t.Sid == request.Sid).ToList())
                 {
                     _terminals.Remove(old.Id);

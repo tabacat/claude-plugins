@@ -31,6 +31,9 @@ public sealed class FakeClaude(TimeProvider? clock = null) : IAgentCli
 
     public List<string> Stopped { get; } = [];
 
+    /// <summary>Called with the id of each new session, e.g. to write its record.</summary>
+    public Action<string>? Added { get; set; }
+
     public string LogText { get; set; } = string.Empty;
 
     public bool FailLaunch { get; set; }
@@ -42,12 +45,6 @@ public sealed class FakeClaude(TimeProvider? clock = null) : IAgentCli
     public string LaunchOutput { get; set; } = "launch failed";
 
     public bool FailResume { get; set; }
-
-    /// <summary>Sessions open in an external terminal.</summary>
-    public HashSet<string> AttachedIds { get; } = [];
-
-    /// <summary>Sessions open only in a console of the panel.</summary>
-    public HashSet<string> PanelIds { get; } = [];
 
     /// <summary>The id of the <paramref name="n"/>-th session this fake makes.</summary>
     public static string Sid(int n) => "claude-" + n.ToString("x8", CultureInfo.InvariantCulture);
@@ -120,6 +117,10 @@ public sealed class FakeClaude(TimeProvider? clock = null) : IAgentCli
         return (sid, string.Empty);
     }
 
+    /// <summary>The session CLIs of the project <paramref name="root"/> with this Claude Code among them.</summary>
+    public SessionClis With(string root, HostedSeams? seams = null) =>
+        new([.. SessionClis.HostedOf(root, seams).Where(c => c.Tool != Tool), this]);
+
     private string Add(string name, string? conversation)
     {
         var n = ++_made;
@@ -132,6 +133,7 @@ public sealed class FakeClaude(TimeProvider? clock = null) : IAgentCli
             ["sessionId"] = conversation ?? Uuid(n),
             ["updatedAt"] = Time.Iso(_clock),
         };
+        Added?.Invoke(Sid(n));
         return Sid(n);
     }
 
@@ -154,9 +156,6 @@ public sealed class FakeClaude(TimeProvider? clock = null) : IAgentCli
         Removed.Add(sid);
         return true;
     }
-
-    public Attachment Attached(string sid) =>
-        AttachedIds.Contains(sid) ? Attachment.External : PanelIds.Contains(sid) ? Attachment.Panel : Attachment.None;
 
     public IReadOnlyList<string> AttachCommand(string sid, bool running) => ["aiflow", "session-events", sid, "--chat"];
 

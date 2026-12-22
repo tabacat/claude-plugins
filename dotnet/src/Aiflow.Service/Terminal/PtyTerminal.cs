@@ -6,8 +6,8 @@ namespace Aiflow.Service.Terminal;
 
 /// <summary>
 /// One terminal of the panel: a program in a pseudo terminal, its scrollback and its viewers. The output is read on its
-/// own thread and goes to the scrollback and to every viewer; the end of the program is sent once, as <c>exit</c> or
-/// <c>elsewhere</c>, and then the channels of the viewers complete.
+/// own thread and goes to the scrollback and to every viewer; the end of the program is sent once, as <c>exit</c>,
+/// and then the channels of the viewers complete.
 /// </summary>
 /// <remarks>
 /// Locks: <c>_resizeLock</c> (outer) orders the size changes; <c>_lock</c> (inner) guards the viewers, the owner and the
@@ -38,7 +38,7 @@ internal sealed class PtyTerminal : IDisposable
     private bool _disposed;
 
     /// <param name="ended">Called once when the program ended (not when the terminal is disposed).</param>
-    /// <param name="log">Gets one line when the program ended: the exit code and whether the session lives on elsewhere.</param>
+    /// <param name="log">Gets one line when the program ended: the exit code.</param>
     public PtyTerminal(string id, TerminalRequest request, IPtyConnection pty, DateTimeOffset createdAt, Action? ended = null,
         Action<string>? log = null)
     {
@@ -229,27 +229,13 @@ internal sealed class PtyTerminal : IDisposable
             return;
         }
 
-        var elsewhere = false;
-        if (code == 0 && _request.StillAlive is { } alive)
-        {
-#pragma warning disable CA1031 // a failing check of the session is not "elsewhere"
-            try
-            {
-                elsewhere = alive();
-            }
-            catch (Exception)
-            {
-            }
-#pragma warning restore CA1031
-        }
-
         if (_log is not null && _request.Kind is "attach" or "resume")
         {
 #pragma warning disable CA1031 // a failing log never stops the end of a terminal
             try
             {
                 _log($"attach end: project={_request.Project} task={_request.Task ?? "-"} sid={_request.Sid} term={Id} "
-                    + $"kind={_request.Kind} code={code} result={(elsewhere ? "elsewhere" : "exited")}");
+                    + $"kind={_request.Kind} code={code}");
             }
             catch (Exception)
             {
@@ -260,7 +246,7 @@ internal sealed class PtyTerminal : IDisposable
         bool disposed;
         lock (_lock)
         {
-            _status = new Status(elsewhere ? TerminalInfo.Elsewhere : TerminalInfo.Exited, code);
+            _status = new Status(TerminalInfo.Exited, code);
             var end = EndEvent();
             foreach (var viewer in _viewers)
             {
@@ -288,11 +274,7 @@ internal sealed class PtyTerminal : IDisposable
 #pragma warning restore CA1031
     }
 
-    private TerminalEvent EndEvent()
-    {
-        var status = _status;
-        return status.State == TerminalInfo.Elsewhere ? new TerminalEvent(null, "elsewhere") : new TerminalEvent(null, "exit", status.ExitCode);
-    }
+    private TerminalEvent EndEvent() => new(null, "exit", _status.ExitCode);
 
     private async ValueTask WriteAsync(ReadOnlyMemory<byte> input, CancellationToken cancellation)
     {

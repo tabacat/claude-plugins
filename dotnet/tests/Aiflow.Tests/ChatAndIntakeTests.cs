@@ -16,7 +16,7 @@ public sealed class ChatAndIntakeTests : CliCase
         var (argv, cwd, env) = Assert.Single(Attached);
         Assert.Single(Claude.Launched);
         var sid = Assert.Single(Claude.Sessions).Key;
-        Assert.Equal(["claude", "attach", sid], argv.ToArray());
+        Assert.Equal(["aiflow", "session-events", sid, "--chat"], argv.ToArray());
         Assert.Equal(Root, cwd);
         Assert.Equal("1", env["CLAUDE_CODE_DISABLE_TERMINAL_TITLE"]);
         Assert.Contains(env.Keys, k => k.Equals("PATH", StringComparison.OrdinalIgnoreCase));
@@ -26,7 +26,7 @@ public sealed class ChatAndIntakeTests : CliCase
         Assert.Equal(0, code);
         Assert.Equal("Подключаюсь к координатору.\n\u001b]0;repo\u0007", stdout);
         Assert.Single(Claude.Launched); // the same coordinator
-        Assert.Equal(sid, Attached[^1].Argv[^1]);
+        Assert.Equal(sid, Attached[^1].Argv[2]);
     }
 
     [Fact]

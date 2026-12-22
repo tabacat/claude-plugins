@@ -439,16 +439,12 @@ public sealed partial class PanelActions
 
         var t = store.Task(tid);
         var want = Py.Truthy(body["sid"]) ? Py.Str(body["sid"]) : null;
-        string? cwd = null;
         JsonObject moved = [];
-        string sid;
-        string? conversation;
+        JsonObject? entry;
         if (want is not null)
         {
-            // a session of a step: it must belong to the task; a live one opens with attach, a stopped one with resume
-            var entry = ((string[])["planner", "worker"])
-                .SelectMany(r => ((t?["sessions"] as JsonObject)?[r] as JsonArray)?.OfType<JsonObject>() ?? [])
-                .FirstOrDefault(e => Py.AsString(e["id"]) == want);
+            // a session of a step: it must belong to the task
+            entry = SessionEntry(t, want);
             if (t is null || entry is null)
             {
                 return Error(400, L("такой сессии у задачи нет", "the task has no such session"));
@@ -457,17 +453,14 @@ public sealed partial class PanelActions
             IReadOnlyDictionary<string, JsonObject> agents;
             try
             {
-                agents = SessionClis.Of(_c.Seams.Claude(store.Root), store.Root).Sessions();
+                agents = _c.Seams.Sessions(store.Root).Sessions();
             }
             catch (AiflowError)
             {
                 agents = new Dictionary<string, JsonObject>();
             }
 
-            bool IsAlive(JsonObject e) => // failed, stopped, unknown: not alive
-                agents.TryGetValue(Py.Str(e["id"]), out var a) && Alive.Contains(Py.AsString(a["state"]));
-
-            if (!IsAlive(entry))
+            if (!agents.TryGetValue(want, out var a) || !Alive.Contains(Py.AsString(a["state"]))) // failed, stopped, unknown
             {
                 // the conversation of a stopped session went on in a new one (the queue woke it): the new one opens. The
                 // page may not know the new one yet and send the id of the old one
@@ -477,24 +470,6 @@ public sealed partial class PanelActions
                     entry = last;
                     moved["moved"] = Py.Str(last["id"]);
                 }
-            }
-
-            sid = Py.Str(entry["id"]);
-            if (HostedSessions.ToolOf(sid) is not null)
-            {
-                return OpenHostedSession(store, body, tid, t, sid, moved); // aiflow hosts it: no resume of Claude Code
-            }
-
-            conversation = SessionTabs.ResumeId(t, sid);
-            if (conversation is null && !IsAlive(entry))
-            {
-                conversation = Py.Truthy(entry["session_id"]) ? Py.Str(entry["session_id"]) : null;
-                if (conversation is null)
-                {
-                    return Error(400, L("сессию нельзя открыть", "the session cannot be opened"));
-                }
-
-                cwd = SessionTabs.SessionDir(store.Root, t, entry);
             }
         }
         else
@@ -509,51 +484,48 @@ public sealed partial class PanelActions
                     : new JsonObject { ["terminal"] = null, ["kind"] = "none" });
             }
 
-            if (t is null || last is null)
+            entry = last is null ? null : SessionEntry(t, last);
+            if (t is null || entry is null)
             {
                 return Error(400, L("у задачи ещё нет сессии", "the task has no session yet"));
             }
-
-            sid = last;
-            conversation = SessionTabs.ResumeId(t, sid);
         }
 
+        var sid = Py.Str(entry["id"]);
         if (HostedSessions.ToolOf(sid) is not null)
         {
-            return OpenHostedSession(store, body, tid, t!, sid, moved); // a sid comes only from a task
+            return OpenHostedSession(store, body, tid, t, sid, moved);
         }
 
+        // a background session of an older aiflow, which the queue did not wake since: its conversation in Claude Code
+        if (Py.AsString(entry["session_id"]) is not { Length: > 0 } conversation)
+        {
+            return Error(400, L("сессию нельзя открыть", "the session cannot be opened"));
+        }
+
+        var cwd = SessionTabs.SessionDir(store.Root, t, entry);
+        JsonObject answer;
         if (InPanel(body))
         {
-            // the same choice of the session as for an external terminal, in a terminal of the panel
-            var resume = conversation is not null;
-            var kind = resume ? "resume" : "attach";
-            var command = _c.Tabs.PanelCommand(resume ? conversation! : sid, resume);
-            var info = Terminals().Open(new TerminalRequest(kind, PanelLinks.ProjectKey(store.Root), tid, sid,
-                resume ? cwd ?? store.Root : store.Root, command)
+            var info = Terminals().Open(new TerminalRequest("resume", PanelLinks.ProjectKey(store.Root), tid, sid, cwd,
+                _c.Tabs.PanelCommand(conversation))
             {
                 Environment = SessionTabs.PanelEnv(),
-                StillAlive = resume ? null : StillAlive(store, sid),
             });
-            var opened = new JsonObject { ["terminal"] = info.Id, ["kind"] = kind, ["sid"] = sid };
-            foreach (var (k, v) in moved)
+            answer = new JsonObject { ["terminal"] = info.Id, ["kind"] = "resume", ["sid"] = sid };
+        }
+        else
+        {
+            var command = $"claude --resume {conversation}";
+            if (!Outside(() => _c.Tabs.OpenTerminal(store.Root, conversation, SessionTabs.TaskTabTitle(t, sid), cwd: cwd), command, out answer))
             {
-                opened[k] = v?.DeepClone();
+                return (400, answer);
             }
 
-            return Ok(opened);
+            // after the tab opened: a refused launch is not logged as an open; sid is the session of the task, as in the console lines
+            _c.Tabs.LogOpen(PanelLinks.ProjectKey(store.Root), tid, sid, "resume", "external-terminal");
         }
 
-        var title = SessionTabs.TaskTabTitle(t, sid);
-        var answer = conversation is not null
-            ? new JsonObject
-            {
-                ["where"] = _c.Tabs.OpenTerminal(store.Root, conversation, title, tool: "resume", cwd: cwd),
-                ["command"] = $"claude --resume {conversation}",
-            }
-            : new JsonObject { ["where"] = _c.Tabs.OpenTerminal(store.Root, sid, title), ["command"] = $"claude attach {sid}" };
-        // after the tab opened: a refused launch is not logged as an open; sid is the session of the task, as in the console lines
-        _c.Tabs.LogOpen(PanelLinks.ProjectKey(store.Root), tid, sid, conversation is not null ? "resume" : "attach", "external-terminal");
         foreach (var (k, v) in moved)
         {
             answer[k] = v?.DeepClone();
@@ -561,6 +533,27 @@ public sealed partial class PanelActions
 
         return Ok(answer);
     }
+
+    // a session in an external terminal: where it opened and the command to type by hand; a terminal that did not open
+    // gives the error with the same command, which the panel copies
+    private static bool Outside(Func<string> open, string command, out JsonObject answer)
+    {
+        try
+        {
+            answer = new JsonObject { ["where"] = open(), ["command"] = command };
+            return true;
+        }
+        catch (Exception e) when (e is AiflowError or IOException or System.ComponentModel.Win32Exception)
+        {
+            answer = new JsonObject { ["error"] = e.Message, ["command"] = command };
+            return false;
+        }
+    }
+
+    private static JsonObject? SessionEntry(JsonObject? t, string sid) =>
+        ((string[])["planner", "worker"])
+            .SelectMany(r => ((t?["sessions"] as JsonObject)?[r] as JsonArray)?.OfType<JsonObject>() ?? [])
+            .FirstOrDefault(e => Py.AsString(e["id"]) == sid);
 
     // a session aiflow hosts (codex-…): in a holder the chat of the panel, or `aiflow session-events --chat` in a terminal;
     // of `aiflow agent-host` a console with the running turn, then the conversation of its CLI
@@ -584,8 +577,11 @@ public sealed partial class PanelActions
         }
         else
         {
-            var where = _c.Tabs.OpenHosted(store.Root, sid, SessionTabs.TaskTabTitle(t, sid));
-            answer = new JsonObject { ["where"] = where, ["command"] = SessionTabs.HostedManual(sid) };
+            if (!Outside(() => _c.Tabs.OpenHosted(store.Root, sid, SessionTabs.TaskTabTitle(t, sid)), SessionTabs.HostedManual(sid), out answer))
+            {
+                return (400, answer);
+            }
+
             _c.Tabs.LogOpen(PanelLinks.ProjectKey(store.Root), tid, sid, "attach", "external-terminal");
         }
 
@@ -632,21 +628,6 @@ public sealed partial class PanelActions
     private ITerminalHost Terminals() =>
         _c.Terminals ?? throw new AiflowError(L("эта панель не открывает консоли", "this panel opens no consoles"));
 
-    // whether the session still runs when its attach ends with 0: then it was opened in another window
-    private Func<bool> StillAlive(Store store, string sid) => StillAlive(store.Root, sid);
-
-    private Func<bool> StillAlive(string root, string sid) => () =>
-    {
-        try
-        {
-            return _c.Seams.Claude(root).Agents().TryGetValue(sid, out var a) && Alive.Contains(Py.AsString(a["state"]));
-        }
-        catch (AiflowError)
-        {
-            return false;
-        }
-    };
-
     // the aiflow coordinator: one chat in the home folder for every project, only in a terminal of the panel
     private (int, JsonObject) OpenHomeCoordinator(JsonObject body)
     {
@@ -658,7 +639,7 @@ public sealed partial class PanelActions
         var terminals = Terminals();
         var home = AiflowPaths.Home();
 
-        // the user is still answering the trust prompt: no `claude --bg` spawn until the folder is trusted
+        // the user is still answering the trust prompt: no session starts until the folder is trusted
         var waiting = TrustTerminals(terminals).FirstOrDefault(t => t.State == TerminalInfo.Running);
         if (waiting is not null && !ClaudeTrust.Accepted(home))
         {
@@ -669,19 +650,18 @@ public sealed partial class PanelActions
         bool started;
         try
         {
-            (sid, started) = HomeCoordinator.Open(home, SessionClis.Of(_c.Seams.Claude(home), home, new HostedSeams { Home = home }));
+            (sid, started) = HomeCoordinator.Open(home, _c.Seams.Sessions(home));
         }
         catch (HomeCoordinator.NotTrustedError)
         {
-            // a background session cannot ask: an interactive claude shows the trust prompt in the tab
+            // a session in the holder cannot ask: an interactive claude shows the trust prompt in the tab
             return TrustStep(terminals.Open(new TerminalRequest("trust", HomeProject, null, TrustSid, home, _c.Tabs.InteractiveCommand())
             {
                 Environment = SessionTabs.PanelEnv(),
             }), home);
         }
 
-        var hosted = HostedSessions.ToolOf(sid) is not null;
-        if (hosted && HostedSessions.Chat(sid, home))
+        if (HostedSessions.Chat(sid, home))
         {
             foreach (var trust in TrustTerminals(terminals))
             {
@@ -691,11 +671,9 @@ public sealed partial class PanelActions
             return Ok(new JsonObject { ["kind"] = "chat", ["sid"] = sid, ["role"] = "coordinator", ["started"] = started });
         }
 
-        var info = terminals.Open(new TerminalRequest("coordinator", HomeProject, null, sid, home,
-            hosted ? _c.Tabs.HostedCommand(sid) : _c.Tabs.PanelCommand(sid, resume: false))
+        var info = terminals.Open(new TerminalRequest("coordinator", HomeProject, null, sid, home, _c.Tabs.HostedCommand(sid))
         {
             Environment = SessionTabs.PanelEnv(),
-            StillAlive = hosted ? null : StillAlive(home, sid),
         });
         foreach (var trust in TrustTerminals(terminals))
         {
@@ -720,37 +698,34 @@ public sealed partial class PanelActions
     // the coordinator chat of the project: the tab is named after the project
     private (int, JsonObject) OpenOrchestrator(Store store, JsonObject body)
     {
-        var (sid, started) = Coordinator.Open(store, SessionClis.Of(_c.Seams.Claude(store.Root), store.Root));
-        var hosted = HostedSessions.ToolOf(sid) is not null;
-        if (InPanel(body) && hosted && HostedSessions.Chat(sid, _c.HostedSeams?.Home))
+        var (sid, started) = Coordinator.Open(store, _c.Seams.Sessions(store.Root));
+        if (InPanel(body) && HostedSessions.Chat(sid, _c.HostedSeams?.Home))
         {
             return Ok(new JsonObject { ["kind"] = "chat", ["sid"] = sid, ["role"] = "coordinator", ["started"] = started });
         }
 
         if (InPanel(body))
         {
-            // a new chat has a new sid and so a new terminal; the one of the old chat ends when its attach sees the stop
+            // a new chat has a new sid and so a new terminal
             var info = Terminals().Open(new TerminalRequest("coordinator", PanelLinks.ProjectKey(store.Root), null, sid, store.Root,
-                hosted ? _c.Tabs.HostedCommand(sid) : _c.Tabs.PanelCommand(sid, resume: false))
+                _c.Tabs.HostedCommand(sid))
             {
                 Environment = SessionTabs.PanelEnv(),
-                StillAlive = hosted ? null : StillAlive(store, sid),
             });
             return Ok(new JsonObject { ["terminal"] = info.Id, ["kind"] = "coordinator", ["sid"] = sid, ["started"] = started });
         }
 
+        // A new chat (after a plugin update or a model change) replaces the old one with the same tab title. The tab of
+        // the old one may still be open: looking for the tab by its title would find it, and the new chat would open
+        // only at the second click.
         var title = SessionTabs.SessionTitle(new JsonObject { ["id"] = ProjectName(store.Root) }, sid);
-        if (hosted)
+        if (!Outside(() => _c.Tabs.OpenHosted(store.Root, sid, title, exact: true, reuse: !started), SessionTabs.HostedManual(sid), out var answer))
         {
-            var at = _c.Tabs.OpenHosted(store.Root, sid, title, exact: true, reuse: !started);
-            return Ok(new JsonObject { ["where"] = at, ["started"] = started, ["command"] = SessionTabs.HostedManual(sid) });
+            return (400, answer);
         }
 
-        // A new chat (after a plugin update or a model change) replaces the old one with the same tab title. The tab of
-        // the old one is still open until its `claude attach` notices the stop. Looking for the tab by its title would
-        // find it: it would come forward and close at once, and the new chat would open only at the second click.
-        var place = _c.Tabs.OpenTerminal(store.Root, sid, title, exact: true, reuse: !started);
-        return Ok(new JsonObject { ["where"] = place, ["started"] = started, ["command"] = $"claude attach {sid}" });
+        answer["started"] = started;
+        return Ok(answer);
     }
 
     private (int, JsonObject) OpenReviewer(Store store, JsonObject body)
@@ -851,9 +826,9 @@ public sealed partial class PanelActions
         try
         {
             // a short wait: a running pass holds the lock for its whole length, then the cancel goes as a command
-            r = TaskControl.CancelTasks(store, [tid], () => _c.Seams.Claude(store.Root), () => _c.Seams.Gh(store.Root),
+            r = TaskControl.CancelTasks(store, [tid], () => _c.Seams.Sessions(store.Root), () => _c.Seams.Gh(store.Root),
                 note: note, clock: _c.Clock, withDependents: withDependents, confirmed: confirmed, lockWaitSeconds: 3,
-                claudeAt: root => _c.Seams.Claude(root), ghAt: root => _c.Seams.Gh(root));
+                clisAt: root => _c.Seams.Sessions(root), ghAt: root => _c.Seams.Gh(root));
         }
         catch (QueueBusyError)
         {

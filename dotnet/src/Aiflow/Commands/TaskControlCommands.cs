@@ -43,9 +43,9 @@ public static class TaskControlCommands
                 continue;
             }
 
-            var r = TaskControl.CancelTasks(st, list, () => ClaudeOf(c, st.Root), () => GhOf(c, st.Root),
+            var r = TaskControl.CancelTasks(st, list, () => c.Seams.ClisOf(st.Root), () => GhOf(c, st.Root),
                 closePr: !c.Args.Flag("keep_pr"), clock: c.Clock, withDependents: c.Args.Flag("with_dependents"),
-                claudeAt: root => ClaudeOf(c, root), ghAt: root => GhOf(c, root));
+                clisAt: c.Seams.ClisOf, ghAt: root => GhOf(c, root));
             warnings.AddRange(r.Warnings);
             // a task of another group is named with its project, as it was given
             var prefix = st.Root == here.Root ? string.Empty : name + "/";
@@ -123,8 +123,6 @@ public static class TaskControlCommands
     }
 
     private static string ProjectName(string root) => Path.GetFileName(Path.TrimEndingDirectorySeparator(root));
-
-    private static IClaude ClaudeOf(CliContext c, string root) => c.Seams.Claude?.Invoke(root) ?? Claude.Create(root);
 
     private static IGh GhOf(CliContext c, string root) => c.Seams.Gh?.Invoke(root) ?? GH.Create(root);
 }

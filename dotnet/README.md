@@ -251,7 +251,7 @@ not run" and runs nothing.
 | `loading` | the request hangs (up to 10 minutes): the page keeps its skeleton |
 | `offline` | the connection breaks: the page says the service does not answer |
 | `offlinestale` | the first state answers the board, then the connection breaks: the page keeps the last board dimmed under the banner "Служба не отвечает. Ниже — данные на hh:mm" |
-| `console` | tasks for every console state: a working, a waiting and an idle session, one open in another window, past review rounds, a failed session, a task that waits for another and has no session, and a goal with two rounds. Only here do the open actions answer with a terminal, `/api/terminals` lists the opened ones, and `/api/terminal/{id}/ws` sends canned output and `size`; the `csv-export` console also gets `elsewhere`. Input is ignored |
+| `console` | tasks for every console state: a working, a waiting and an idle session, past review rounds, a failed session, a task that waits for another and has no session, and a goal with two rounds. Only here do the open actions answer with a terminal, `/api/terminals` lists the opened ones, and `/api/terminal/{id}/ws` sends canned output and `size`. Input is ignored |
 
 `GET /?demo=NAME` sets the cookie `aiflow_demo` of the browser, so one running demo shows every scenario: the command
 prints a link for each. An unknown name gives the scenario of the command. The fixtures live in

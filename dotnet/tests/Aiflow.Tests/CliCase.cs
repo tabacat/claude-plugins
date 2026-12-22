@@ -187,9 +187,6 @@ public abstract class CliCase : IDisposable
     /// <summary>The <c>aiflow review</c> runs that the queue started: task ids.</summary>
     protected List<string> Spawned { get; } = [];
 
-    /// <summary>The terminal tabs opened for task sessions: task ids.</summary>
-    protected List<string> Tabs { get; } = [];
-
     /// <summary>The programs on PATH of the runs (<c>shutil.which</c>): name → path. None by default.</summary>
     protected Dictionary<string, string> Tools { get; } = [];
 
@@ -212,7 +209,6 @@ public abstract class CliCase : IDisposable
 
     protected DispatchSpawners Spawners => new()
     {
-        OpenTab = (_, t, _) => Tabs.Add(Py.Str(t["id"])),
         SpawnSetup = (_, _, _) => Environment.ProcessId,
         SpawnReview = (_, t, _) =>
         {
@@ -233,7 +229,7 @@ public abstract class CliCase : IDisposable
         CurrentDirectory = () => Tmp,
         RunProcess = Runner.Run,
         Need = program => program,
-        Claude = _ => Claude,
+        Sessions = root => Claude.With(root, Hosted),
         Gh = _ => Gh,
         Hosted = Hosted,
         Spawners = Spawners,
@@ -391,7 +387,7 @@ public abstract class CliCase : IDisposable
     protected string Sid(string tid, string role) => Py.Str(((JsonArray)Task(tid)["sessions"]![role]!)[^1]!["id"]);
 
     /// <summary>A queue pass of the project (or of <paramref name="store"/>) with the fakes, as a pass of the service.</summary>
-    protected List<JsonObject> Tick(Store? store = null) => new Dispatcher(store ?? Store, Claude, Gh, Spawners).Tick();
+    protected List<JsonObject> Tick(Store? store = null) => new Dispatcher(store ?? Store, Claude.With(Root), Gh, Spawners).Tick();
 
     protected void Report(string tid, string role, string status, long? pr = null, string summary = "", string details = "",
         string? complexity = null) =>

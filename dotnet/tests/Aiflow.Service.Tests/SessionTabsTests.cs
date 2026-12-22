@@ -31,22 +31,8 @@ public sealed class SessionTabsTests : PanelCase
         Assert.Equal("webshop", SessionTabs.SessionTitle(new JsonObject { ["id"] = "webshop" }, "abc"));
         Assert.True(SessionTabs.SessionTitle(new JsonObject { ["id"] = "a", ["title"] = new string('я', 200) }, "s1").Length <= 60);
         Assert.Equal("a: b · s12345", SessionTabs.TaskTabTitle(new JsonObject { ["id"] = "a", ["title"] = "b" }, "s1234567"));
-    }
-
-    [Fact]
-    public void Tab_of_the_queue_keeps_the_window_of_the_person_in_front()
-    {
-        Windows.Open.Add("a · s1");
-
-        Assert.Equal("вкладке Windows Terminal", Tabs.OpenTaskTab(Root, new JsonObject { ["id"] = "a" }, "s1"));
-
-        Assert.Empty(Windows.Focused); // no window is looked for: the queue opened it
-        Assert.Equal(["a · s1"], Windows.Kept);
-        var launch = Assert.Single(Launched);
-        Assert.Equal(
-            ["wt.exe", "-w", "aiflow", "new-tab", "-d", Root, "--title", "a · s1", "--suppressApplicationTitle", "claude", "attach", "s1"],
-            launch.Args);
-        Assert.Equal("1", launch.Env!["CLAUDE_CODE_DISABLE_TERMINAL_TITLE"]);
+        // two sessions of one CLI have two tabs: the id without the CLI in front of it
+        Assert.Equal("a: b · 1a2b3c", SessionTabs.TaskTabTitle(new JsonObject { ["id"] = "a", ["title"] = "b" }, "claude-1a2b3c4d"));
     }
 
     [Fact]
@@ -59,6 +45,11 @@ public sealed class SessionTabsTests : PanelCase
 
         Assert.Equal("вкладке Windows Terminal", Tabs.OpenTerminal(Root, "s2", "a · s2"));
         Assert.Equal([("a · s1", false), ("a · s2", false), ("a · s2", false)], Windows.Focused);
+        var launch = Assert.Single(Launched);
+        Assert.Equal(
+            ["wt.exe", "-w", "aiflow", "new-tab", "-d", Root, "--title", "a · s2", "--suppressApplicationTitle", .. Tabs.PanelCommand("s2")],
+            launch.Args);
+        Assert.Equal("1", launch.Env!["CLAUDE_CODE_DISABLE_TERMINAL_TITLE"]);
     }
 
     [Fact]
@@ -66,9 +57,9 @@ public sealed class SessionTabsTests : PanelCase
     {
         Programs.Clear();
 
-        Assert.Equal("cmd", Tabs.OpenTerminal(Root, "s1", "a · s1", reuse: false));
+        Assert.Equal("cmd", Tabs.OpenTerminal(Root, "s1", "a · s1"));
 
-        Assert.Equal(["cmd", "/c", "start", "a · s1", "/D", Root, "claude", "attach", "s1"], Assert.Single(Launched).Args);
+        Assert.Equal(["cmd", "/c", "start", "a · s1", "/D", Root, .. Tabs.PanelCommand("s1")], Assert.Single(Launched).Args);
     }
 
     [Fact]
@@ -77,16 +68,18 @@ public sealed class SessionTabsTests : PanelCase
         Programs.Clear();
         Programs.Add("xterm");
         var linux = new SessionTabs(Seams with { Platform = "linux" });
+        var command = string.Join(' ', Tabs.PanelCommand("s1").Select(SessionTabs.ShQuote));
 
         Assert.Equal("xterm", linux.OpenTerminal("/work/my shop", "s1"));
-        Assert.Equal(["xterm", "-e", "sh", "-c", "cd '/work/my shop' && claude attach s1"], Launched[^1].Args);
+        Assert.Equal(["xterm", "-e", "sh", "-c", $"cd '/work/my shop' && {command}"], Launched[^1].Args);
 
-        Assert.Equal("Terminal", new SessionTabs(Seams with { Platform = "macos" }).OpenTerminal("/work", "s1", focus: false));
-        Assert.Equal(["osascript", "-e", "tell application \"Terminal\" to do script \"cd /work && claude attach s1\""], Launched[^1].Args);
+        Assert.Equal("Terminal", new SessionTabs(Seams with { Platform = "macos" }).OpenTerminal("/work", "s1"));
+        Assert.Equal(["osascript", "-e", $"tell application \"Terminal\" to do script \"cd /work && {command.Replace("\\", "\\\\")}\"",
+            "-e", "tell application \"Terminal\" to activate"], Launched[^1].Args);
 
         Programs.Clear();
         var error = Assert.Throws<AiflowError>(() => linux.OpenTerminal("/work", "s1"));
-        Assert.Equal("не нашёл терминал; выполните вручную: claude attach s1", error.Message);
+        Assert.Equal("не нашёл терминал; выполните вручную: claude --resume s1", error.Message);
     }
 
     [Fact]
@@ -110,18 +103,18 @@ public sealed class SessionTabsTests : PanelCase
             ["sessions"] = Sessions("""
                 {"planner": [{"id": "p1", "session_id": "uuid-p1"},
                              {"id": "p2", "session_id": "uuid-p2", "why": "plan_check"},
-                             {"id": "p3", "session_id": "uuid-p3", "why": "amend", "continues": "p2"}]}
+                             {"id": "p3", "session_id": "uuid-p3", "why": "amend", "continues": "p2"},
+                             {"id": "claude-00000004", "session_id": "uuid-p3", "tool": "claude", "why": "amend", "continues": "p3"}]}
                 """),
         });
-        Claude.Sessions["p1"] = new JsonObject { ["state"] = "stopped" };
-        Claude.Sessions["p2"] = new JsonObject { ["state"] = "stopped" };
-        Claude.Sessions["p3"] = new JsonObject { ["state"] = "done" };
+        const string Live = "claude-00000004"; // the wake of this version took the conversation of the old p3
+        Claude.Sessions[Live] = new JsonObject { ["state"] = "done" };
 
         var (status, body) = Run("open_session", new JsonObject { ["id"] = "a", ["sid"] = "p2" });
-        Assert.Equal((200, "p3", "claude attach p3"), (status, Py.AsString(body["moved"]), Py.AsString(body["command"])));
-        Assert.Equal("p3", Py.AsString(Run("open_session", new JsonObject { ["id"] = "a", ["sid"] = "p1" }).Body["moved"]));
-        Assert.False(Run("open_session", new JsonObject { ["id"] = "a", ["sid"] = "p3" }).Body.ContainsKey("moved"));
-        Assert.Equal(["p3", "p3", "p3"], Launched.Select(l => l.Args[^1]));
+        Assert.Equal((200, Live, $"aiflow session-events {Live} --chat"), (status, Py.AsString(body["moved"]), Py.AsString(body["command"])));
+        Assert.Equal(Live, Py.AsString(Run("open_session", new JsonObject { ["id"] = "a", ["sid"] = "p1" }).Body["moved"]));
+        Assert.False(Run("open_session", new JsonObject { ["id"] = "a", ["sid"] = Live }).Body.ContainsKey("moved"));
+        Assert.Equal([Live, Live, Live], Launched.Select(l => l.Args[^2]));
     }
 
     [Fact]
@@ -163,24 +156,52 @@ public sealed class SessionTabsTests : PanelCase
     }
 
     [Fact]
-    public void Open_session_with_sid_attaches_alive_and_resumes_stopped()
+    public void A_live_session_opens_its_chat_and_an_old_one_its_conversation()
     {
         Add("a", new JsonObject
         {
             ["state"] = "in_review",
             ["sessions"] = Sessions("""
                 {"planner": [{"id": "p1", "name": "planner: a", "session_id": "uuid-p1"}],
-                 "worker": [{"id": "w1", "name": "worker: a", "session_id": "uuid-w1"}]}
+                 "worker": [{"id": "claude-0000000a", "name": "worker: a", "session_id": "uuid-w1", "tool": "claude"}]}
                 """),
         });
-        Claude.Sessions["w1"] = new JsonObject { ["state"] = "working" };
-        Claude.Sessions["p1"] = new JsonObject { ["state"] = "failed" }; // a crashed session is resumed, like a stopped one
+        Claude.Sessions["claude-0000000a"] = new JsonObject { ["state"] = "working" };
 
-        Assert.Equal(200, Run("open_session", new JsonObject { ["id"] = "a", ["sid"] = "w1" }).Status);
-        Assert.Equal(200, Run("open_session", new JsonObject { ["id"] = "a", ["sid"] = "p1" }).Status);
-        Assert.Equal([("attach", "w1"), ("--resume", "uuid-p1")], Launched.Select(l => (l.Args[^2], l.Args[^1])));
+        var live = Run("open_session", new JsonObject { ["id"] = "a", ["sid"] = "claude-0000000a" }).Body;
+        Assert.Equal("aiflow session-events claude-0000000a --chat", Py.AsString(live["command"]));
+        Assert.Equal(["session-events", "claude-0000000a", "--chat"], Launched[^1].Args.TakeLast(3));
+
+        // a background session of an older version: the queue did not wake it since, nothing continues it
+        var old = Run("open_session", new JsonObject { ["id"] = "a", ["sid"] = "p1" }).Body;
+        Assert.Equal("claude --resume uuid-p1", Py.AsString(old["command"]));
+        Assert.Equal(["--resume", "uuid-p1"], Launched[^1].Args.TakeLast(2));
+
         Assert.Equal(200, Run("open_session", new JsonObject { ["id"] = "a" }).Status); // without sid: the last session
-        Assert.Equal("w1", LastSession);
+        Assert.Equal("claude-0000000a", Launched[^1].Args[^2]);
+    }
+
+    [Fact]
+    public void A_terminal_that_does_not_open_answers_the_command_to_type()
+    {
+        Add("a", new JsonObject
+        {
+            ["state"] = "in_review",
+            ["sessions"] = Sessions("""
+                {"planner": [{"id": "p1", "session_id": "uuid-p1"}], "worker": [{"id": "claude-0000000a", "session_id": "uuid-w1"}]}
+                """),
+        });
+        Seams = Seams with { Launch = _ => throw new System.ComponentModel.Win32Exception("no such program") };
+
+        var (status, body) = Run("open_session", new JsonObject { ["id"] = "a", ["sid"] = "claude-0000000a" });
+        Assert.Equal((400, "aiflow session-events claude-0000000a --chat"), (status, Py.AsString(body["command"])));
+        Assert.Contains("no such program", Py.AsString(body["error"]), StringComparison.Ordinal);
+
+        (status, body) = Run("open_session", new JsonObject { ["id"] = "a", ["sid"] = "p1" });
+        Assert.Equal((400, "claude --resume uuid-p1"), (status, Py.AsString(body["command"])));
+
+        (status, body) = Run("open_orchestrator");
+        Assert.Equal((400, $"aiflow session-events {Assert.Single(Claude.Sessions).Key} --chat"), (status, Py.AsString(body["command"])));
     }
 
     [Fact]
@@ -325,15 +346,14 @@ public sealed class SessionTabsTests : PanelCase
     }
 
     [Fact]
-    public void Resume_carries_the_session_settings_and_attach_stays_bare()
+    public void Resume_carries_the_session_settings()
     {
         var settings = SessionTabs.SettingsArg();
         Assert.Equal(Path.Combine(AiflowPaths.Home(), "session-settings.json"), settings);
         Assert.Equal(ClaudeEnv.SessionSettings, File.ReadAllText(settings));
 
         // the panel terminal: --settings before --resume, the id stays the last argument
-        Assert.Equal(["claude", "--settings", settings, "--resume", "uuid-1"], Tabs.PanelCommand("uuid-1", resume: true));
-        Assert.Equal(["claude", "attach", "s1"], Tabs.PanelCommand("s1", resume: false));
+        Assert.Equal(["claude", "--settings", settings, "--resume", "uuid-1"], Tabs.PanelCommand("uuid-1"));
 
         // an external tab: the same, and the shell line of linux quotes each argument
         Tabs.OpenTerminal(Root, "uuid-1", "a · uuid-1", tool: "resume");
@@ -350,7 +370,8 @@ public sealed class SessionTabsTests : PanelCase
     {
         var (status, body) = Run("open_orchestrator");
         Assert.Equal((200, true), (status, (bool)body["started"]!));
-        var sid = LastSession;
+        var sid = Launched[^1].Args[^2];
+        Assert.Equal(["session-events", sid, "--chat"], Launched[^1].Args.TakeLast(3));
         var title = SessionTabs.SessionTitle(new JsonObject { ["id"] = Path.GetFileName(Root) }, sid);
         Assert.Equal([(title, true)], Windows.Focused); // only the focus after the start, not a search for an old tab
 
@@ -364,7 +385,7 @@ public sealed class SessionTabsTests : PanelCase
     public void Real_launch_refuses_a_terminal_that_would_run_a_refused_tool()
     {
         var error = Assert.Throws<FileNotFoundException>(() =>
-            Launcher.Start(new DesktopLaunch(["wt.exe", "-w", "aiflow", "new-tab", "claude", "attach", "s1"], Root)));
+            Launcher.Start(new DesktopLaunch(["wt.exe", "-w", "aiflow", "new-tab", "claude", "--resume", "s1"], Root)));
 
         Assert.Equal("claude", error.FileName);
     }
@@ -404,48 +425,47 @@ public sealed class SessionTabsTests : PanelCase
     }
 
     [Fact]
-    public void Open_session_in_the_panel_opens_a_terminal_instead_of_an_external_tab()
+    public void Open_session_in_the_panel_opens_a_chat_or_the_old_conversation_in_a_terminal()
     {
+        const string Live = "claude-0000000a";
         Add("a", new JsonObject
         {
             ["state"] = "in_review",
             ["sessions"] = Sessions("""
                 {"planner": [{"id": "p1", "name": "planner: a", "session_id": "uuid-p1"}],
-                 "worker": [{"id": "w1", "name": "worker: a", "session_id": "uuid-w1"}]}
+                 "worker": [{"id": "claude-0000000a", "name": "worker: a", "session_id": "uuid-w1", "tool": "claude"}]}
                 """),
         });
-        Claude.Sessions["w1"] = new JsonObject { ["state"] = "working" };
-        Claude.Sessions["p1"] = new JsonObject { ["state"] = "failed" };
+        Claude.Sessions[Live] = new JsonObject { ["state"] = "working" };
+        HolderRecord(Live, Root, "claude");
         var terminals = new FakeTerminals();
         var actions = PanelActions(terminals);
         JsonObject InPanel(string sid) => new() { ["id"] = "a", ["sid"] = sid, ["target"] = "panel" };
 
-        var (status, body) = Run("open_session", InPanel("w1"), actions: actions);
-        Assert.Equal((200, "t1", "attach", "w1"),
-            (status, Py.AsString(body["terminal"]), Py.AsString(body["kind"]), Py.AsString(body["sid"])));
-        var attach = terminals.Opened[0];
-        Assert.Equal(["claude", "attach", "w1"], attach.Command);
-        Assert.Equal((Root, "a", Key), (attach.Cwd, attach.Task, attach.Project));
-        Assert.Equal("1", attach.Environment!["CLAUDE_CODE_DISABLE_TERMINAL_TITLE"]);
-        Assert.True(attach.StillAlive!()); // an attach that ends with 0 while the session works: opened elsewhere
+        var (status, body) = Run("open_session", InPanel(Live), actions: actions);
+        Assert.Equal((200, "chat", Live, "worker"),
+            (status, Py.AsString(body["kind"]), Py.AsString(body["sid"]), Py.AsString(body["role"])));
+        Assert.Empty(terminals.Opened);
 
         var resumed = Run("open_session", InPanel("p1"), actions: actions).Body;
-        Assert.Equal(("resume", "p1"), (Py.AsString(resumed["kind"]), Py.AsString(resumed["sid"])));
-        Assert.Equal(["claude", "--settings", SessionTabs.SettingsArg(), "--resume", "uuid-p1"], terminals.Opened[1].Command);
-        Assert.Null(terminals.Opened[1].StillAlive);
+        Assert.Equal(("t1", "resume", "p1"), (Py.AsString(resumed["terminal"]), Py.AsString(resumed["kind"]), Py.AsString(resumed["sid"])));
+        var opened = Assert.Single(terminals.Opened);
+        Assert.Equal(["claude", "--settings", SessionTabs.SettingsArg(), "--resume", "uuid-p1"], opened.Command);
+        Assert.Equal((Root, "a", Key), (opened.Cwd, opened.Task, opened.Project));
+        Assert.Equal("1", opened.Environment!["CLAUDE_CODE_DISABLE_TERMINAL_TITLE"]);
         Assert.Empty(Launched);
 
         // "external", or no target with session_open "terminal": the external terminal
-        Assert.Equal(200, Run("open_session", new JsonObject { ["id"] = "a", ["sid"] = "w1", ["target"] = "external" }, actions: actions).Status);
+        Assert.Equal(200, Run("open_session", new JsonObject { ["id"] = "a", ["sid"] = Live, ["target"] = "external" }, actions: actions).Status);
         Assert.Null(GlobalSettings.Set(GlobalSettings.SessionOpen, "terminal"));
-        Assert.Equal(200, Run("open_session", new JsonObject { ["id"] = "a", ["sid"] = "w1" }, actions: actions).Status);
+        Assert.Equal(200, Run("open_session", new JsonObject { ["id"] = "a", ["sid"] = Live }, actions: actions).Status);
         Assert.Equal(2, Launched.Count);
-        Assert.Equal(2, terminals.Opened.Count);
+        Assert.Single(terminals.Opened);
 
-        // no target with session_open "panel" (the default): a terminal of the panel
+        // no target with session_open "panel" (the default): the panel
         Assert.Null(GlobalSettings.Set(GlobalSettings.SessionOpen, "panel"));
-        var byDefault = Run("open_session", new JsonObject { ["id"] = "a", ["sid"] = "w1" }, actions: actions).Body;
-        Assert.Equal(("attach", 3, 2), (Py.AsString(byDefault["kind"]), terminals.Opened.Count, Launched.Count));
+        var byDefault = Run("open_session", new JsonObject { ["id"] = "a", ["sid"] = Live }, actions: actions).Body;
+        Assert.Equal(("chat", 2), (Py.AsString(byDefault["kind"]), Launched.Count));
     }
 
     [Fact]
@@ -525,6 +545,7 @@ public sealed class SessionTabsTests : PanelCase
     [Theory]
     [InlineData("opencode")]
     [InlineData("codex")]
+    [InlineData("claude")]
     public void A_task_without_a_session_is_an_empty_chat_when_its_planner_runs_in_the_holder(string tool)
     {
         Add("b");
@@ -539,15 +560,15 @@ public sealed class SessionTabsTests : PanelCase
         Assert.Empty(terminals.Opened);
 
         // a CLI outside the holder keeps the terminal tab that waits for the session
-        Store.SetConfig("planner_tool", "claude");
+        Store.SetConfig("planner_tool", "custom-gone");
         Assert.Equal("none", Py.AsString(Run("open_session", new JsonObject { ["id"] = "b", ["target"] = "panel" }, actions: PanelActions(terminals)).Body["kind"]));
     }
 
     // an open holder chat of a coordinator: its record in the unified format, idle (alive, between turns)
-    private static void HolderRecord(string sid, string root) => Aiflow.Tools.Sessions.HostedSessions.Write(new JsonObject
+    private static void HolderRecord(string sid, string root, string tool = "opencode") => Aiflow.Tools.Sessions.HostedSessions.Write(new JsonObject
     {
         ["sid"] = sid,
-        ["tool"] = "opencode",
+        ["tool"] = tool,
         ["runner"] = Aiflow.Tools.Sessions.HolderCli.Runner,
         ["format"] = Aiflow.Tools.Sessions.HolderEvents.Format,
         ["root"] = Aiflow.Tools.ClaudeEnv.NormCase(Path.GetFullPath(root)),
@@ -564,6 +585,7 @@ public sealed class SessionTabsTests : PanelCase
         string? Setting(string key) => string.IsNullOrWhiteSpace(Py.AsString(cfg[key])) ? null : Py.Str(cfg[key]).Trim();
         PyJson.Write(Path.Combine(Store.Runs, "orchestrator_chat.json"), new JsonObject
         {
+            ["sid"] = Sid,
             ["session_id"] = Sid,
             ["rev"] = Aiflow.Queue.Coordinator.Rev,
             ["version"] = BuildInfo.Version,
@@ -590,7 +612,7 @@ public sealed class SessionTabsTests : PanelCase
         var config = PyJson.Read(configPath) as JsonObject ?? [];
         config["coordinator_tool"] = "opencode";
         PyJson.Write(configPath, config);
-        PyJson.Write(Path.Combine(Home, "coordinator_chat.json"), new JsonObject { ["session_id"] = Sid });
+        PyJson.Write(Path.Combine(Home, "coordinator_chat.json"), new JsonObject { ["sid"] = Sid, ["session_id"] = Sid });
         HolderRecord(Sid, Home);
         var terminals = new FakeTerminals();
 
@@ -607,13 +629,12 @@ public sealed class SessionTabsTests : PanelCase
     [Fact]
     public void Open_session_without_target_follows_the_global_setting_only_where_there_are_terminals()
     {
-        Add("a", new JsonObject { ["state"] = "in_review", ["sessions"] = Sessions("""{"worker": [{"id": "w1"}]}""") });
-        Claude.Sessions["w1"] = new JsonObject { ["state"] = "working" };
+        Add("a", new JsonObject { ["state"] = "in_review", ["sessions"] = Sessions("""{"worker": [{"id": "w1", "session_id": "uuid-w1"}]}""") });
 
         // the default is "panel", but this panel has no terminals: the external terminal
         var (status, body) = Run("open_session", new JsonObject { ["id"] = "a" });
 
-        Assert.Equal((200, "claude attach w1"), (status, Py.AsString(body["command"])));
+        Assert.Equal((200, "claude --resume uuid-w1"), (status, Py.AsString(body["command"])));
         Assert.Single(Launched);
     }
 
@@ -621,6 +642,7 @@ public sealed class SessionTabsTests : PanelCase
     public void Open_session_in_the_panel_before_the_session_starts_answers_kind_none()
     {
         Add("b");
+        Store.SetConfig("planner_tool", "custom-gone"); // a CLI that aiflow runs in no holder
         var terminals = new FakeTerminals();
 
         var (status, body) = Run("open_session", new JsonObject { ["id"] = "b", ["target"] = "panel" }, actions: PanelActions(terminals));
@@ -638,8 +660,7 @@ public sealed class SessionTabsTests : PanelCase
     [Fact]
     public void Panel_target_without_terminals_opens_nothing()
     {
-        Add("a", new JsonObject { ["state"] = "in_review", ["sessions"] = Sessions("""{"worker": [{"id": "w1"}]}""") });
-        Claude.Sessions["w1"] = new JsonObject { ["state"] = "working" };
+        Add("a", new JsonObject { ["state"] = "in_review", ["sessions"] = Sessions("""{"worker": [{"id": "w1", "session_id": "uuid-w1"}]}""") });
 
         var (status, _) = Run("open_session", new JsonObject { ["id"] = "a", ["target"] = "panel" });
 
@@ -648,24 +669,22 @@ public sealed class SessionTabsTests : PanelCase
     }
 
     [Fact]
-    public void Orchestrator_in_the_panel_opens_a_coordinator_terminal()
+    public void Orchestrator_in_the_panel_opens_its_chat()
     {
+        Claude.Added = sid => HolderRecord(sid, Root, "claude");
         var terminals = new FakeTerminals();
         var actions = PanelActions(terminals);
         var panel = new JsonObject { ["target"] = "panel" };
 
         var (status, body) = Run("open_orchestrator", (JsonObject)panel.DeepClone(), actions: actions);
-        Assert.Equal((200, "t1", "coordinator", true),
-            (status, Py.AsString(body["terminal"]), Py.AsString(body["kind"]), (bool)body["started"]!));
+        Assert.Equal((200, "chat", "coordinator", true),
+            (status, Py.AsString(body["kind"]), Py.AsString(body["role"]), (bool)body["started"]!));
         var sid = Py.Str(body["sid"]);
-        var opened = Assert.Single(terminals.Opened);
-        Assert.Equal(("coordinator", (string?)null, sid), (opened.Kind, opened.Task, opened.Sid));
-        Assert.Equal(["claude", "attach", sid], opened.Command);
+        Assert.Equal(sid, Assert.Single(Claude.Sessions).Key);
 
-        // the running chat: the same session again, which the terminal host gives its open terminal for
-        var again = Run("open_orchestrator", (JsonObject)panel.DeepClone(), actions: actions).Body;
+        var again = Run("open_orchestrator", (JsonObject)panel.DeepClone(), actions: actions).Body; // the running chat
         Assert.Equal((false, sid), ((bool)again["started"]!, Py.Str(again["sid"])));
-        Assert.Equal([sid, sid], terminals.Opened.Select(r => r.Sid));
+        Assert.Empty(terminals.Opened);
         Assert.Empty(Launched);
     }
 
@@ -673,16 +692,17 @@ public sealed class SessionTabsTests : PanelCase
     public void Home_coordinator_opens_in_the_home_folder_without_a_project()
     {
         var roots = new List<string>();
-        Seams = Seams with { Claude = root => { roots.Add(root); return Claude; } };
+        Seams = Seams with { Sessions = root => { roots.Add(root); return Claude.With(root); } };
+        Claude.Added = sid => HolderRecord(sid, Home, "claude");
         var terminals = new FakeTerminals();
         var actions = PanelActions(terminals);
         var home = new JsonObject { ["home"] = true, ["target"] = "panel", ["project"] = null };
 
         var (status, body) = Run("open_orchestrator", (JsonObject)home.DeepClone(), actions: actions);
-        Assert.Equal((200, "coordinator", true), (status, Py.AsString(body["kind"]), (bool)body["started"]!));
+        Assert.Equal((200, "chat", "coordinator", true),
+            (status, Py.AsString(body["kind"]), Py.AsString(body["role"]), (bool)body["started"]!));
         var sid = Py.Str(body["sid"]);
-        var opened = Assert.Single(terminals.Opened);
-        Assert.Equal(("coordinator", "~home", (string?)null, sid, Home), (opened.Kind, opened.Project, opened.Task, opened.Sid, opened.Cwd));
+        Assert.Empty(terminals.Opened);
         var launch = Assert.Single(Claude.Launched);
         Assert.Equal(("aiflow-home", null), (Py.AsString(launch["name"]), Py.AsString(launch["agent"])));
         Assert.Equal([Home], roots.Distinct());
@@ -721,7 +741,6 @@ public sealed class SessionTabsTests : PanelCase
         Assert.Equal(("trust", "~home", (string?)null, Home), (opened.Kind, opened.Project, opened.Task, opened.Cwd));
         Assert.Equal(["claude"], opened.Command);
         Assert.Equal("1", opened.Environment!["CLAUDE_CODE_DISABLE_TERMINAL_TITLE"]);
-        Assert.Null(opened.StillAlive);
         Assert.Empty(Claude.Launched);
     }
 
@@ -752,15 +771,16 @@ public sealed class SessionTabsTests : PanelCase
 
             // the user accepted the prompt: the coordinator opens and the trust terminal is killed
             Claude.FailLaunch = false;
+            Claude.Added = sid => HolderRecord(sid, Home, "claude");
             File.WriteAllText(Path.Combine(config, ".claude.json"),
                 new JsonObject { ["projects"] = new JsonObject { [Home.Replace('\\', '/')] = new JsonObject { ["hasTrustDialogAccepted"] = true } } }.ToJsonString());
             Assert.True((bool)Run("home_trusted", new JsonObject(), actions: actions).Body["trusted"]!);
             var (status, body) = Run("open_orchestrator", (JsonObject)home.DeepClone(), actions: actions);
 
-            Assert.Equal((200, "coordinator", true), (status, Py.AsString(body["kind"]), (bool)body["started"]!));
+            Assert.Equal((200, "chat", true), (status, Py.AsString(body["kind"]), (bool)body["started"]!));
             Assert.False(body.ContainsKey("trust"));
             Assert.Equal(["t1"], terminals.Killed);
-            Assert.Equal(["trust", "coordinator"], terminals.Opened.Select(r => r.Kind));
+            Assert.Equal(["trust"], terminals.Opened.Select(r => r.Kind));
         }
         finally
         {

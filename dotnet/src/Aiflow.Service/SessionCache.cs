@@ -6,15 +6,15 @@ using Aiflow.Server.Modes;
 namespace Aiflow.Service;
 
 /// <summary>
-/// <c>_Cache</c> of <c>aiflow_ui.py</c> for every project of the service panel: the sessions (<c>claude agents</c>) and
-/// the repository address (<c>gh</c>) are slow, so a panel request does not wait for them the first time. A background
-/// thread refreshes them; stale sessions are waited for at most <see cref="StaleWait"/>. The repository address is kept
-/// in <c>repo_urls.json</c> of the home between restarts.
+/// The sessions (the session files of aiflow, no program runs) and the repository address (<c>gh</c>, slow) of every
+/// project of the service panel. A panel request does not wait for them the first time: a background thread refreshes
+/// them; stale sessions are waited for at most <see cref="StaleWait"/>. The repository address is kept in
+/// <c>repo_urls.json</c> of the home between restarts.
 /// </summary>
 public sealed class SessionCache(ServiceSeams seams) : ISessionCache
 {
     /// <summary><c>SESSIONS_TTL</c>: sessions older than this are read again.</summary>
-    public static readonly TimeSpan SessionsTtl = TimeSpan.FromSeconds(15);
+    public static readonly TimeSpan SessionsTtl = TimeSpan.FromSeconds(3);
 
     /// <summary><c>STALE_WAIT</c>: how long a request waits for stale sessions.</summary>
     public static readonly TimeSpan StaleWait = TimeSpan.FromSeconds(3);
@@ -81,7 +81,6 @@ public sealed class SessionCache(ServiceSeams seams) : ISessionCache
         {
             lock (_gate)
             {
-                Adopt();
                 if (!_done.IsSet || _seams.Clock.GetUtcNow() - SessionsAt <= SessionsTtl)
                 {
                     return;
@@ -99,7 +98,7 @@ public sealed class SessionCache(ServiceSeams seams) : ISessionCache
             Refresh();
             if (Loaded)
             {
-                _done.Wait(StaleWait); // the first load is not waited for: after a boot `claude agents` takes seconds
+                _done.Wait(StaleWait); // the first load is not waited for
             }
 
             lock (_gate)
@@ -114,39 +113,6 @@ public sealed class SessionCache(ServiceSeams seams) : ISessionCache
             }
         }
 
-        // _adopt: an answer of `claude agents` read later than ours (by a queue pass)
-        private void Adopt()
-        {
-            if (_seams.RecentAgents(_root) is { } recent && recent.At > SessionsAt)
-            {
-                // the answer holds the Claude Code sessions only: the hosted ones are read again from their records
-                // (files, fast), else the fresh timestamp would keep them as they were at the last full load
-                var merged = new Dictionary<string, JsonObject>(recent.Sessions);
-                try
-                {
-                    foreach (var cli in Aiflow.Tools.Sessions.SessionClis.HostedOf(_root))
-                    {
-                        foreach (var (sid, s) in cli.Sessions())
-                        {
-                            merged[sid] = s;
-                        }
-                    }
-                }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException or AiflowError)
-                {
-                    foreach (var (sid, s) in Sessions)
-                    {
-                        if (Aiflow.Tools.Sessions.HostedSessions.ToolOf(sid) is not null)
-                        {
-                            merged[sid] = s;
-                        }
-                    }
-                }
-
-                (SessionsAt, Sessions, Loaded) = (recent.At, merged, true);
-            }
-        }
-
         private void Load()
         {
             try
@@ -154,7 +120,7 @@ public sealed class SessionCache(ServiceSeams seams) : ISessionCache
                 IReadOnlyDictionary<string, JsonObject> sessions;
                 try
                 {
-                    sessions = Aiflow.Tools.Sessions.SessionClis.Of(_seams.Claude(_root), _root).Sessions();
+                    sessions = _seams.Sessions(_root).Sessions();
                 }
                 catch (AiflowError)
                 {

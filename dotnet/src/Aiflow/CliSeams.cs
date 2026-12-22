@@ -3,13 +3,13 @@ using Aiflow.Queue.Dispatch;
 using Aiflow.Service;
 using Aiflow.Service.Desktop;
 using Aiflow.Tools;
+using Aiflow.Tools.Sessions;
 
 namespace Aiflow;
 
 /// <summary>
 /// What <see cref="Cli.Run"/> takes from outside: the repository, programs, the clock, the service, the terminal.
-/// The defaults are the real ones; tests give fakes, as the Python tests patch <c>repo_root</c>, <c>Claude</c> and
-/// <c>GH</c>.
+/// The defaults are the real ones; tests give fakes, as the Python tests patch <c>repo_root</c> and <c>GH</c>.
 /// </summary>
 public sealed record CliSeams
 {
@@ -28,23 +28,20 @@ public sealed record CliSeams
     /// <summary><c>need</c>: the path of a program on PATH.</summary>
     public Func<string, string> Need { get; init; } = ProcessRunner.Need;
 
-    /// <summary><c>Claude(root)</c>; null: the <c>claude</c> program on PATH.</summary>
-    public Func<string, IClaude>? Claude { get; init; }
+    /// <summary>The session CLIs of a project root; null: the real ones over <see cref="Hosted"/> (<see cref="ClisOf"/>).</summary>
+    public Func<string, SessionClis>? Sessions { get; init; }
 
     /// <summary><c>GH(root)</c>; null: the <c>gh</c> program on PATH.</summary>
     public Func<string, IGh>? Gh { get; init; }
 
-    /// <summary>What the CLIs of hosted sessions (Codex) reach outside (<c>aiflow chat</c>); null: the real ones.</summary>
-    public Aiflow.Tools.Sessions.HostedSeams? Hosted { get; init; }
+    /// <summary>What the session CLIs reach outside; null: the real ones.</summary>
+    public HostedSeams? Hosted { get; init; }
 
-    /// <summary>
-    /// The background processes of a queue pass: the real ones, with the session tabs of the desktop as <c>open_tab</c>
-    /// (<see cref="SessionTabs.OpenTaskTab"/>); null: the defaults of the Dispatcher.
-    /// </summary>
-    public DispatchSpawners? Spawners { get; init; } = new()
-    {
-        OpenTab = (root, t, sid) => new SessionTabs(new ServiceSeams()).OpenTaskTab(root, t, sid),
-    };
+    /// <summary>The background processes of a queue pass; null: the defaults of the Dispatcher.</summary>
+    public DispatchSpawners? Spawners { get; init; }
+
+    /// <summary>The session CLIs of the project <paramref name="root"/>.</summary>
+    public SessionClis ClisOf(string root) => Sessions?.Invoke(root) ?? SessionClis.ForRoot(root, Hosted);
 
     /// <summary>The clock of the state files and the waits.</summary>
     public TimeProvider Time { get; init; } = TimeProvider.System;
@@ -68,7 +65,7 @@ public sealed record CliSeams
     public Func<string[], int> RunHub { get; init; } = _ => throw new InvalidOperationException("the hub is not available");
 
     /// <summary>The seams of the service of <c>run</c>, <c>up</c>, <c>down</c>, <c>ui</c>, <c>stop</c>; null: the real
-    /// ones with the queue pass of <c>tick</c> and <see cref="Claude"/>, <see cref="Gh"/>, <see cref="Time"/>.</summary>
+    /// ones with the queue pass of <c>tick</c> and <see cref="Sessions"/>, <see cref="Gh"/>, <see cref="Time"/>.</summary>
     public Func<Commands.CliContext, ServiceSeams>? ServiceSeams { get; init; }
 
     /// <summary><c>autostart_enabled</c> of <c>aiflow projects</c>; null: the real setting of this machine.</summary>
@@ -112,7 +109,7 @@ public sealed record CliSeams
 
     /// <summary>
     /// An interactive program in this console (<c>subprocess.call</c>: the argv, the folder, the whole environment);
-    /// returns its exit code. <c>aiflow chat</c> runs <c>claude attach</c> with it.
+    /// returns its exit code. <c>aiflow chat</c> runs the chat of the session with it.
     /// </summary>
     public Func<IReadOnlyList<string>, string, IReadOnlyDictionary<string, string>, int> Attach { get; init; } = RunInConsole;
 

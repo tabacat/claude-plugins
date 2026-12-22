@@ -661,7 +661,7 @@ public static class WorktreeCommands
         var started = Py.Truthy(prev["started"]) && Py.AsString(prev["dir"]) == dir;
         if (!started && !IsWorktreeRoot(real))
         {
-            // The folder is there, and the git worktree in it is not (its .git is gone: an empty folder after claude rm).
+            // The folder is there, and the git worktree in it is not (its .git is gone: an empty folder that a removal left behind).
             // git status and git stash here would go up to the main folder of the project: so it was, stash
             // --include-untracked took .aiflow/ from it (the queue decided the project was removed), .claude/launch.json
             // and other untracked files

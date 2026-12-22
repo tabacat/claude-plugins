@@ -12,8 +12,6 @@ public sealed class FakeWindows : IWindowFocus
 
     public List<(string Title, bool Exact)> Focused { get; } = [];
 
-    public List<string> Kept { get; } = [];
-
     public List<string> Explorers { get; } = [];
 
     public bool Focus(string title, double wait = 0, bool exact = false)
@@ -21,10 +19,6 @@ public sealed class FakeWindows : IWindowFocus
         Focused.Add((title, exact));
         return Open.Contains(title);
     }
-
-    public nint Foreground() => 42;
-
-    public void KeepFocus(nint previous, string title, double wait = 8) => Kept.Add(title);
 
     public void RaiseExplorer(string path, double wait = 5) => Explorers.Add(path);
 
