@@ -133,7 +133,7 @@ export async function afterTask(key, id) {
 // Окно просмотра (#viewer): им пользуется только вывод after_merge (ci.js).
 export const viewer = { key: null, id: null, timer: null, shown: "" };
 export const ROLE_NAME = { planner: () => T("Планировщик", "Planner"), worker: () => T("Исполнитель", "Worker"),
-                    reviewer: () => T("Ревьюер", "Reviewer") };
+                    reviewer: () => T("Ревьюер", "Reviewer"), coordinator: () => T("Координатор", "Coordinator") };
 
 function closeViewer() {
   clearInterval(viewer.timer);

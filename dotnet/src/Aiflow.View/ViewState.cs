@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Aiflow.Core;
 using Aiflow.Tools;
+using Aiflow.Tools.Sessions;
 
 namespace Aiflow.View;
 
@@ -417,6 +418,11 @@ public static partial class ViewState
                 if (Text(x.E["continues"]) is { } continues)
                 {
                     s["continues"] = continues; // the session this one continues (a wake resumed it as a new one)
+                }
+
+                if (HostedSessions.Chat(Py.Str(x.E["id"])))
+                {
+                    s["chat"] = true; // a session in the holder: the console shows it as a chat
                 }
 
                 // context share, cost and tokens from the transcript; absent while the session has no answer yet. In the
