@@ -38,11 +38,38 @@ public static class HolderStart
         Pid(record) is { } pid && (pid == Environment.ProcessId || alive(pid))
         && Time.AgeMinutes(JsonRead.AsString(record["starting"]!["at"])) < LimitMinutes;
 
+    /// <summary>
+    /// The messages of the user that he can still take back: those that wait in the holder for a pause of the agent
+    /// (<c>queued</c>), and without a holder and a start also those that no agent has accepted.
+    /// </summary>
+    public static List<PendingMessage> Waiting(JsonObject record)
+    {
+        var all = Messages(record["queued"]);
+        if (record["holder"] is not JsonObject && record["starting"] is not JsonObject)
+        {
+            all = all.Concat(Pending(record));
+        }
+
+        return [.. all.Where(m => m.Source == "panel")];
+    }
+
+    /// <summary>Removes a message from <see cref="Waiting"/>; null when it is not there.</summary>
+    public static PendingMessage? Remove(JsonObject record, string id)
+    {
+        if (Waiting(record).Find(m => m.Id == id) is not { } message)
+        {
+            return null;
+        }
+
+        record["queued"] = Array(Messages(record["queued"]).Where(m => m.Id != id));
+        SetPending(record, Pending(record).Where(m => m.Id != id));
+        return message;
+    }
+
     /// <summary>The messages the agent has not accepted, the oldest first.</summary>
     public static List<PendingMessage> Pending(JsonObject record)
     {
-        var messages = (record["pending"] as JsonArray ?? []).OfType<JsonObject>()
-            .Select(m => new PendingMessage(JsonRead.Str(m["id"]), JsonRead.Str(m["text"]), JsonRead.AsString(m["source"]) ?? "queue"));
+        var messages = Messages(record["pending"]);
         return JsonRead.AsString(record["pending_prompt"]) is { Length: > 0 } old
             ? [new PendingMessage("pending_prompt", old, JsonRead.AsString(record["pending_source"]) ?? "queue"), .. messages]
             : [.. messages];
@@ -50,12 +77,7 @@ public static class HolderStart
 
     public static void SetPending(JsonObject record, IEnumerable<PendingMessage> messages)
     {
-        record["pending"] = new JsonArray([.. messages.Select(m => (JsonNode?)new JsonObject
-        {
-            ["id"] = m.Id,
-            ["text"] = m.Text,
-            ["source"] = m.Source,
-        })]);
+        record["pending"] = Array(messages);
         record.Remove("pending_prompt");
         record.Remove("pending_source");
     }
@@ -64,6 +86,17 @@ public static class HolderStart
     public static void Clear(JsonObject record)
     {
         record["starting"] = null;
+        record["queued"] = new JsonArray();
         SetPending(record, []);
     }
+
+    private static IEnumerable<PendingMessage> Messages(JsonNode? list) => (list as JsonArray ?? []).OfType<JsonObject>()
+        .Select(m => new PendingMessage(JsonRead.Str(m["id"]), JsonRead.Str(m["text"]), JsonRead.AsString(m["source"]) ?? "queue"));
+
+    private static JsonArray Array(IEnumerable<PendingMessage> messages) => [.. messages.Select(m => (JsonNode?)new JsonObject
+    {
+        ["id"] = m.Id,
+        ["text"] = m.Text,
+        ["source"] = m.Source,
+    })];
 }

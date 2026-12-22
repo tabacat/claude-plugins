@@ -7,6 +7,11 @@ export interface History {
   events: SessionEvent[];
 }
 
+export interface QueuedMessage {
+  id: string;
+  text: string;
+}
+
 export interface SessionStatus {
   status: "running" | "waiting" | "idle" | "stopped" | "failed" | (string & {});
   model?: string | null;
@@ -17,6 +22,8 @@ export interface SessionStatus {
   compact?: boolean;
   /** It does this now. */
   compacting?: boolean;
+  /** The messages of the user that wait until the agent can take them. */
+  queued?: QueuedMessage[];
   /** The threshold in tokens: the one in force, the one without a choice, and the choice as text ("": none). */
   window?: number | null;
   window_default?: number | null;

@@ -5,6 +5,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   type CanUseTool,
+  type HookInput,
+  type HookJSONOutput,
   type Options,
   type PermissionResult,
   type Query,
@@ -66,9 +68,11 @@ interface Timing {
   followUp: number;
   /** How long the CLI may take to end by itself. */
   exit: number;
+  /** How long the CLI may take to read a message from its input. */
+  taken: number;
 }
 
-const DefaultTiming: Timing = { open: 120_000, followUp: 10_000, exit: 3000 };
+const DefaultTiming: Timing = { open: 120_000, followUp: 10_000, exit: 3000, taken: 50 };
 
 /** The variables of the holder with those of the launch; an empty value in the launch removes the variable. */
 export function claudeEnv(base: Record<string, string | undefined>, own: Record<string, string> | undefined): Record<string, string | undefined> {
@@ -259,6 +263,7 @@ interface Compacting {
  * itself and the turn ends with that `result`.
  */
 export class Claude implements Adapter {
+  readonly midTurn = "reported";
   private readonly input = new Input();
   private cli: ReturnType<QueryFactory> | null = null;
   private sink: Sink | null = null;
@@ -362,6 +367,10 @@ export class Claude implements Adapter {
     return "sent";
   }
 
+  waits(): boolean {
+    return this.waiting;
+  }
+
   async interrupt(): Promise<void> {
     if (this.compacting) {
       this.compacting.stopped = true;
@@ -444,9 +453,18 @@ export class Claude implements Adapter {
       pathToClaudeCodeExecutable: this.launch.serve_argv[this.launch.serve_argv.length - 1],
       executable: "node",
       spawnClaudeCodeProcess: (options): SpawnedProcess => (this.server.spawn as NonNullable<Server["spawn"]>)(options),
+      hooks: { PostToolBatch: [{ hooks: [(input) => this.onStep(input)] }] },
       canUseTool: (name, input, details) => this.onTool(name, input, details),
       ...(this.started ? { resume: id } : { sessionId: id }),
     };
+  }
+
+  /** The CLI makes its next request when this hook returns: a message that it has by then goes into that request. */
+  private async onStep(input: HookInput): Promise<HookJSONOutput> {
+    if (!input.agent_id && (await this.sink?.free())) {
+      await sleep(this.timing.taken);
+    }
+    return {};
   }
 
   private async read(cli: AsyncIterable<SDKMessage>): Promise<void> {
@@ -631,6 +649,7 @@ export class Claude implements Adapter {
     if (this.tasks.size || this.taskEnded) {
       this.waiting = true;
       this.awaitFollowUp();
+      void this.sink?.free();
       return;
     }
     this.finish("stop");

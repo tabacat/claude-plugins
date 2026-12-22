@@ -74,6 +74,46 @@ public sealed class SessionActionsTests : PanelCase
         Assert.Equal(409, Call("session_continue", new JsonObject { ["sid"] = Sid }).Status);
     }
 
+    private static JsonObject Message(string id, string source = "panel") => new() { ["id"] = id, ["text"] = "text " + id, ["source"] = source };
+
+    [Fact]
+    public void A_waiting_message_is_taken_back_from_the_live_holder()
+    {
+        Session(HostedSessions.Running);
+        HostedSessions.Update(Sid, r =>
+        {
+            r["queued"] = new JsonArray(Message("m1"));
+            r["pending"] = new JsonArray(Message("m2"));
+        });
+        // only what waits in the holder: the other one is on its way to the agent
+        Assert.Equal(["m1"], ((JsonArray)new SessionFeed().Status(Sid)!["queued"]!).Select(m => JsonRead.Str(m!["id"])));
+
+        Assert.Equal(200, Call("session_unsend", new JsonObject { ["sid"] = Sid, ["id"] = "m1" }).Status);
+        Assert.Equal(("unsend", "m1"), (JsonRead.Str(_channel[0]["cmd"]), JsonRead.Str(_channel[0]["id"])));
+    }
+
+    [Fact]
+    public void Without_a_holder_a_waiting_message_leaves_the_record()
+    {
+        Session(HostedSessions.Idle, live: false);
+        HostedSessions.Update(Sid, r =>
+        {
+            r["queued"] = new JsonArray(Message("m1"));
+            r["pending"] = new JsonArray(Message("m2"), Message("m3", "queue"));
+        });
+        Assert.Equal(["m1", "m2"], ((JsonArray)new SessionFeed().Status(Sid)!["queued"]!).Select(m => JsonRead.Str(m!["id"])));
+
+        var (code, body) = Call("session_unsend", new JsonObject { ["sid"] = Sid, ["id"] = "m2" });
+        Assert.Equal((200, "text m2"), (code, JsonRead.Str(body["text"])));
+        foreach (var id in new[] { "m2", "m3", "" })
+        {
+            Assert.Equal(409, Call("session_unsend", new JsonObject { ["sid"] = Sid, ["id"] = id }).Status);
+        }
+
+        Assert.Equal(["m3"], HolderStart.Pending(HostedSessions.Read(Sid)!).Select(m => m.Id));
+        Assert.Empty(_channel);
+    }
+
     [Fact]
     public void A_claude_session_in_a_holder_opens_by_its_id()
     {

@@ -42,6 +42,7 @@ public sealed class SessionFeed(string? home = null) : ISessionFeed
         status["window_setting"] = record["window_setting"]?.DeepClone();
         status["compact"] = JsonRead.Truthy(record["compact"]);
         status["compacting"] = JsonRead.Truthy(record["compacting"]);
+        status["queued"] = new JsonArray([.. HolderStart.Waiting(record).Select(m => (JsonNode?)new JsonObject { ["id"] = m.Id, ["text"] = m.Text })]);
         status["live"] = record["holder"] is JsonObject;
         return status;
     }

@@ -114,7 +114,7 @@ describe("the messages of a start", () => {
     const holders: unknown[] = [];
     r.fake.on("turn/start", async () => {
       await r.store.update((x) => {
-        x.pending?.push(message("c", "three", "panel"));
+        x.pending?.push(message("c", "three"));
       });
       holders.push(r.record().holder);
       return { turn: { id: "turn_1" } };
@@ -128,7 +128,7 @@ describe("the messages of a start", () => {
     expect(r.fake.calls("turn/steer").map(textOf)).toEqual(["three"]);
     expect(holders).toEqual([undefined, undefined]);
     expect(r.record()).toMatchObject({ status: "running", starting: null, pending: [], holder: { pid: process.pid } });
-    expect(r.lines().filter((l) => l.kind === "user").map((l) => [l.text, l.source])).toEqual([["one\n\ntwo", "panel"], ["three", "panel"]]);
+    expect(r.lines().filter((l) => l.kind === "user").map((l) => [l.text, l.source])).toEqual([["one\n\ntwo", "panel"], ["three", "queue"]]);
     await r.holder.end("test");
   });
 

@@ -277,7 +277,7 @@ test("a message during a turn joins it: one turn, and it ends with the queue emp
     cli.result({ queued_turn_count: 0 });
   });
   await until(() => r.of("text").length === 1);
-  await r.holder.send("and this", "panel");
+  await r.holder.send("and this", "queue");
   await ended(r);
   expect(r.fake.prompts).toEqual(["do it", "and this"]);
   expect(r.of("user").map((l) => l.text)).toEqual(["do it", "and this"]);

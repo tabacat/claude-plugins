@@ -60,7 +60,7 @@ describe("a codex server that does not answer", () => {
     const r = codex({ accept: Second }, { pending_prompt: "go" });
     r.fake.on("turn/steer", never);
     await r.holder.start();
-    await expect(r.holder.send("more", "panel")).rejects.toThrow("turn/steer: no answer in 0.1 s");
+    await expect(r.holder.send("more", "queue")).rejects.toThrow("turn/steer: no answer in 0.1 s");
     expect(r.fake.calls("turn/start")).toHaveLength(1);
     await r.holder.end("test");
   });

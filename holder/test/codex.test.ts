@@ -155,12 +155,12 @@ describe("codex session", () => {
     const r = codexRig({}, { pending_prompt: "go" });
     await r.holder.start();
     await until(() => r.fake.calls("turn/start").length === 1);
-    await r.holder.send("also check the tests", "panel");
+    await r.holder.send("also check the tests", "queue");
     expect(r.fake.calls("turn/steer")[0]).toMatchObject({ threadId: "thr_1", expectedTurnId: "turn_1", input: [{ type: "text", text: "also check the tests" }] });
     r.fake.on("turn/steer", () => {
       throw new Error("no active turn");
     });
-    await r.holder.send("one more", "panel");
+    await r.holder.send("one more", "queue");
     expect(r.fake.calls("turn/start")).toHaveLength(2);
     expect(r.fake.calls("turn/start")[1]).toMatchObject({ input: [{ type: "text", text: "one more" }] });
     await r.holder.end("test");

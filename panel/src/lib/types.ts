@@ -376,6 +376,7 @@ export interface SessionFile {
 /** An action on a chat. The shared coordinator has no project. */
 export type SessionRequest = { project?: string } & (
   | { action: "session_send"; value: { sid: string; text: string; task?: string; files?: SessionFile[] } }
+  | { action: "session_unsend"; value: { sid: string; id: string } }
   | { action: "session_interrupt" | "session_continue"; value: { sid: string } }
   | { action: "session_answer"; value: { sid: string; ask_id: string; reply: string | string[]; text?: string } }
   | { action: "session_window"; value: { sid: string; tokens: number } }

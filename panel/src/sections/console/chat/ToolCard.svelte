@@ -17,6 +17,8 @@
   const TAIL = 400;
   const diff = $derived(tool.diff ?? []);
   const output = $derived(tool.output ?? "");
+  /** The title of a command can be its description: then the open card shows the command. */
+  const command = $derived(typeof tool.input?.command === "string" && tool.input.command !== tool.title ? tool.input.command : "");
   const firstLine = $derived(output.split("\n").find((line) => line.trim()) ?? "");
   const lines = $derived(open ? output.replace(/\n$/, "").split("\n") : []);
   const cut = $derived(lines.length > TAIL && !whole);
@@ -37,6 +39,7 @@
   </button>
   {#if open}
     <div class="body">
+      {#if command}<pre class="command">{command}</pre>{/if}
       {#if diff.length}
         {#each diff as file, i (i)}
           <div class="path">{file.path}</div>
@@ -74,6 +77,7 @@
   .minus { color: var(--fail-text); }
   .body { border-top: 1px solid var(--line); max-height: 420px; overflow: auto; }
   pre { margin: 0; padding: 8px 10px; font: 12px/1.45 "JetBrains Mono", var(--mono); white-space: pre; color: var(--ink); }
+  .command { color: var(--ink-2); background: var(--surface-2); border-bottom: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
   .diff span { display: inline-block; min-width: 100%; }
   .added { color: var(--ok-text); background: var(--ok-fill); }
   .removed { color: var(--fail-text); background: var(--fail-fill); }

@@ -398,7 +398,7 @@ test("a message to a working session waits and becomes the next prompt", async (
 test("a message that never reached the agent is named in the log when the session ends", async () => {
   const r = await play(() => new Promise<string>(() => {}));
   await until(() => r.fake.prompts().length === 1);
-  await r.holder.send("too late", "panel");
+  await r.holder.send("too late", "queue");
   await r.holder.end("closed");
   expect(r.of("system").find((l) => l.code === "message_not_delivered")?.text).toContain("too late");
 });

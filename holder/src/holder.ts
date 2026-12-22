@@ -20,6 +20,7 @@ import {
   type SessionRecord,
   setPending,
   Stopped,
+  takeQueued,
 } from "./record";
 import { startServer } from "./server";
 import { startLines, startStdio } from "./stdio";
@@ -111,14 +112,11 @@ export const defaultDeps: HolderDeps = {
   exit: (code) => process.exit(code),
 };
 
-interface Message {
-  text: string;
+/** A message that waits until the agent can take it. */
+interface Queued extends PendingMessage {
   source: Source;
-}
-
-/** Texts that came while the context was compacted; they go as one new turn after it. */
-interface Compaction {
-  held: Message | null;
+  /** It is on its way: the user cannot take it back any more. */
+  going?: boolean;
 }
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -204,6 +202,7 @@ export async function runOnce(
       // one turn, no record: nothing to keep
       state: () => {},
       delivered: () => {},
+      free: async () => false,
     });
     void running.exited.then(({ code, tail }) => resolve({ reason: "error", error: exitText(launch, code, tail) }));
   });
@@ -248,11 +247,21 @@ export class Holder implements Sink {
   private readonly token = randomBytes(24).toString("base64url");
   /** The messages of `pending` that the agent has accepted. */
   private readonly accepted = new Set<string>();
-  private compaction: Compaction | null = null;
+  /** The compaction that runs now. */
+  private compaction: object | null = null;
   /** The last compaction, to its end. */
   private compacted: Promise<void> = Promise.resolve();
-  /** The text held during a compaction, while it is being sent. */
-  private unsent: Message | null = null;
+  /**
+   * The messages that wait: those of the user during a turn, and all during a compaction. One leaves the queue when the
+   * agent has accepted it.
+   */
+  private queue: Queued[] = [];
+  /** The messages that go into the running turn, to their end. */
+  private releasing: Promise<unknown> = Promise.resolve();
+  /** The agent is gone or takes no messages: the queue stays for the next holder. */
+  private closing = false;
+  /** The tools of the turn that run now. */
+  private readonly tools = new Set<string>();
   /** The adapter has `compact` and this version of the agent has not refused it as unknown. */
   private canCompact = false;
   /** The context of the last model step of the turn. */
@@ -310,6 +319,7 @@ export class Holder implements Sink {
           r.compact_missing = null; // another version of the agent: its route is tried again
         }
         r.compacting = false;
+        takeQueued(r);
         if (r.status !== "running") {
           r.status = "idle";
         }
@@ -347,7 +357,7 @@ export class Holder implements Sink {
     while (!this.ending) {
       if (batch.length) {
         if (this.compaction) {
-          await this.compacted; // a text held in memory would not be accepted yet
+          await this.compacted; // the agent has not accepted a text that waits in the queue
           continue;
         }
         await this.send(batch.map((m) => m.text).join("\n\n"), batch[0].source as Source);
@@ -407,6 +417,8 @@ export class Holder implements Sink {
         }
         await this.send(c.text, c.source ?? "panel");
         return { ok: true };
+      case "unsend":
+        return this.unsend(String(c.id ?? ""));
       case "answer":
         return this.answer(String(c.ask_id ?? ""), c.reply, c.text);
       case "interrupt":
@@ -426,14 +438,13 @@ export class Holder implements Sink {
 
   /**
    * A user message: an answer while an ask waits (a question gets it as a custom answer, a permission is rejected
-   * with it as the message), a message into the running turn, or a new turn. A message during a compaction waits
-   * for its end.
+   * with it as the message), a message into the running turn, or a new turn. During a turn a message of the user waits
+   * until the agent can take it, during a compaction every message waits for its end.
    */
   async send(text: string, source: Source): Promise<void> {
     const adapter = this.need();
     if (this.compaction) {
-      const held = this.compaction.held;
-      this.compaction.held = held ? { ...held, text: `${held.text}\n\n${text}` } : { text, source };
+      this.enqueue(text, source);
       return;
     }
     if (this.pendingAsk) {
@@ -443,6 +454,10 @@ export class Holder implements Sink {
     }
     this.disarmIdle();
     const busy = this.inTurn;
+    if (busy && source === "panel" && !adapter.waits?.()) {
+      this.enqueue(text, source);
+      return;
+    }
     if (busy) {
       // into the running turn, or queued by the adapter: then it is logged when the agent takes it (`delivered`)
       if ((await adapter.send(text, busy, source)) === "sent") {
@@ -462,6 +477,95 @@ export class Holder implements Sink {
       }
       throw e;
     }
+  }
+
+  private enqueue(text: string, source: Source): void {
+    this.queue.push({ id: randomBytes(8).toString("hex"), text, source });
+    this.publish();
+  }
+
+  /** The queue in the record is what the panel shows; what is on its way is not there any more. */
+  private publish(): void {
+    const queued = this.queue.filter((m) => !m.going).map(({ id, text, source }) => ({ id, text, source }));
+    void this.save((r) => {
+      r.queued = queued;
+    });
+  }
+
+  /** Takes a message back that has not gone to the agent; the reply has its text. */
+  private unsend(id: string): Reply {
+    const message = this.queue.find((m) => m.id === id && !m.going);
+    if (!message) {
+      return { ok: false, error: "the agent has this message already" };
+    }
+    this.queue = this.queue.filter((m) => m !== message);
+    this.publish();
+    return { ok: true, text: message.text };
+  }
+
+  /** The messages that wait, marked as on their way. */
+  private take(): Queued[] {
+    const batch = this.queue.filter((m) => !m.going);
+    for (const m of batch) {
+      m.going = true;
+    }
+    if (batch.length) {
+      this.publish();
+    }
+    return batch;
+  }
+
+  free(): Promise<boolean> {
+    if (!this.inTurn || this.compaction || this.pendingAsk || this.interrupting || this.ending) {
+      return Promise.resolve(false);
+    }
+    const batch = this.take();
+    if (!batch.length) {
+      return Promise.resolve(false);
+    }
+    const done = this.release(batch);
+    this.releasing = done;
+    return done;
+  }
+
+  /** Sends messages into the running turn. One that the agent refuses waits again. */
+  private async release(batch: Queued[]): Promise<boolean> {
+    for (const message of batch) {
+      try {
+        if ((await this.need().send(message.text, this.inTurn, message.source)) === "sent") {
+          this.write({ kind: "user", text: message.text, source: message.source });
+        }
+      } catch (e) {
+        process.stderr.write(`${notSent(e)}\n`);
+        for (const m of batch) {
+          m.going = false; // those that the agent has are not in the queue
+        }
+        this.publish();
+        return false;
+      }
+      this.queue = this.queue.filter((m) => m !== message);
+    }
+    return true;
+  }
+
+  /** The agent has nothing to do: the messages that wait become one new turn; without any the session rests. */
+  private async next(rest: () => void): Promise<void> {
+    await this.releasing;
+    if (this.ending || this.inTurn) {
+      return; // a turn that has started meanwhile takes them
+    }
+    const batch = this.take();
+    if (!batch.length) {
+      rest();
+      return;
+    }
+    try {
+      await this.send(batch.map((m) => m.text).join("\n\n"), batch[0].source);
+    } catch (e) {
+      await this.giveUp(notSent(e)); // its sender was told that the session has it: the next holder sends it
+      return;
+    }
+    this.queue = this.queue.filter((m) => !batch.includes(m));
   }
 
   async answer(askId: string, reply: string | string[] | undefined, text?: string): Promise<Reply> {
@@ -536,18 +640,36 @@ export class Holder implements Sink {
       void this.snapshot();
     }
     const failed = why === "error";
-    void this.save((r) => {
-      r.status = failed ? "failed" : "idle";
-      r.error = failed ? (error ?? "the turn failed") : null;
-      r.waiting_for = null;
-      r.ended_at = new Date().toISOString();
-    });
-    this.armIdle();
+    const rest = () => {
+      void this.save((r) => {
+        r.status = failed ? "failed" : "idle";
+        r.error = failed ? (error ?? "the turn failed") : null;
+        r.waiting_for = null;
+        r.ended_at = new Date().toISOString();
+      });
+      this.armIdle();
+    };
+    if (this.queue.length && !this.ending && !this.closing) {
+      void this.next(rest); // the session stays busy for its clients
+    } else {
+      rest();
+    }
   }
 
   part(event: Event): void {
     if (this.write(event) && event.kind === "usage") {
       this.lastContext = event.context;
+    }
+    if (event.kind !== "tool" || !event.id) {
+      return;
+    }
+    if (event.status === "running") {
+      this.tools.add(event.id);
+      return;
+    }
+    this.tools.delete(event.id);
+    if (!this.tools.size && !this.adapter?.midTurn) {
+      void this.free();
     }
   }
 
@@ -630,7 +752,7 @@ export class Holder implements Sink {
    * logged and not tried again until the next turn end; without a route for it, not until another version of the agent.
    */
   private async compact(before: number): Promise<void> {
-    const mine: Compaction = { held: null };
+    const mine = {};
     this.compaction = mine;
     this.inTurn = true;
     this.disarmIdle();
@@ -662,8 +784,11 @@ export class Holder implements Sink {
     this.inTurn = false;
     this.interrupting = false;
     void this.snapshot();
+    const more = this.queue.length > 0;
     void this.save((r) => {
-      r.status = "idle";
+      if (!more) {
+        r.status = "idle";
+      }
       r.compacting = false;
       r.ended_at = new Date().toISOString();
       if (!this.canCompact) {
@@ -671,18 +796,7 @@ export class Holder implements Sink {
         r.compact_missing = this.launch ? agentVersion(this.launch) : null;
       }
     });
-    if (!mine.held) {
-      this.armIdle();
-      return;
-    }
-    this.unsent = mine.held;
-    try {
-      await this.send(mine.held.text, mine.held.source);
-    } catch (e) {
-      await this.giveUp(notSent(e)); // its sender was told that the session has it: the next holder sends it
-      return;
-    }
-    this.unsent = null;
+    await this.next(() => this.armIdle());
   }
 
   /** Logs what fills the context now, when the agent tells. */
@@ -699,6 +813,7 @@ export class Holder implements Sink {
 
   private beginTurn(): void {
     this.lastContext = 0;
+    this.tools.clear();
     this.inTurn = true;
     this.turnStartedAt = Date.now();
     this.interrupting = false;
@@ -787,6 +902,7 @@ export class Holder implements Sink {
     if (this.ending) {
       return;
     }
+    this.closing = true;
     if (this.compaction) {
       const text = `Не удалось сжать контекст: ${exitText(this.launch, code, tail, "the compaction")}`;
       this.write({ kind: "system", code: "compact_failed", text });
@@ -827,6 +943,7 @@ export class Holder implements Sink {
       return;
     }
     process.stderr.write(`${error}\n`);
+    this.closing = true;
     this.turnEnded("error", error);
     await this.end(error, false, error);
   }
@@ -866,7 +983,7 @@ export class Holder implements Sink {
     }
     this.ending = true;
     this.disarmIdle();
-    const held = this.compaction?.held ?? this.unsent;
+    const left = this.queue.map(({ id, text, source }) => ({ id, text, source }));
     if (this.compaction) {
       this.compaction = null; // no turn runs, so there is no turn to end
       this.inTurn = false;
@@ -887,9 +1004,10 @@ export class Holder implements Sink {
       r.compacting = false;
       r.ended_at = new Date().toISOString();
       const messages = this.waiting(r);
-      if (held && r.status !== Stopped) {
-        messages.push({ id: randomBytes(8).toString("hex"), text: held.text, source: held.source });
+      if (r.status !== Stopped) {
+        messages.push(...left);
       }
+      r.queued = [];
       setPending(r, messages); // the next holder of the session sends them
       if (error) {
         r.status = "failed";

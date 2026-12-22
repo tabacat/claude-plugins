@@ -74,6 +74,8 @@ export interface SessionRecord {
   starting?: { id: string; pid: number; at: string } | null;
   /** The messages that the agent has not accepted yet, in order (`pendingOf`). */
   pending?: PendingMessage[] | null;
+  /** The messages that wait in the holder until the agent can take them, in order; the user can take them back. */
+  queued?: PendingMessage[] | null;
   /** The first message of a record of an older aiflow. */
   pending_prompt?: string | null;
   pending_source?: string | null;
@@ -117,6 +119,14 @@ export function setPending(record: SessionRecord, messages: PendingMessage[]): v
     record.pending_prompt = null; // `messages` has it, unless it was accepted
     record.pending_source = null;
   }
+}
+
+/** What waited in a holder that is gone (it was killed) goes first to the agent of the next one. */
+export function takeQueued(record: SessionRecord): void {
+  if (record.queued?.length) {
+    setPending(record, [...record.queued, ...pendingOf(record)]);
+  }
+  record.queued = [];
 }
 
 export class RecordStore {

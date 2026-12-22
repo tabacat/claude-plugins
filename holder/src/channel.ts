@@ -10,6 +10,7 @@ export type Command =
   | { cmd: "hello"; protocol: number; token: string }
   | { cmd: "send"; text: string; source?: "queue" | "panel" | "answer" }
   | { cmd: "answer"; ask_id: string; reply: string | string[]; text?: string }
+  | { cmd: "unsend"; id: string }
   | { cmd: "interrupt" }
   | { cmd: "close" }
   | { cmd: "status" }

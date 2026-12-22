@@ -36,6 +36,11 @@ export interface Sink {
   state(patch: Record<string, unknown>): void;
   /** A message that `send` queued went to the agent now: it is logged and starts a turn. */
   delivered(text: string, source: Source): void;
+  /**
+   * The agent takes a message now: it is between two steps of its turn. Only an adapter with `midTurn` `"reported"` calls
+   * it. Resolves when the messages that waited for this are sent; false: there were none.
+   */
+  free(): Promise<boolean>;
 }
 
 export type Source = "queue" | "panel" | "answer";
@@ -51,6 +56,13 @@ export interface Adapter {
    * new turn); `queued`: the agent takes it later, and the adapter calls `Sink.delivered` when it does.
    */
   send(text: string, busy: boolean, source: Source): Promise<"sent" | "queued">;
+  /**
+   * When a message of the user can go into a running turn: when its tools have ended (absent), when the adapter calls
+   * `Sink.free`, or never (the agent takes it after the turn).
+   */
+  readonly midTurn?: "reported" | "never";
+  /** The turn runs, but the agent only waits for its background work: a message goes to it at once. */
+  waits?(): boolean;
   interrupt(): Promise<void>;
   /** Answers an ask: once|always|reject for a permission, labels or a custom text for a question. */
   reply(ask: Ask, reply: string | string[], text?: string): Promise<void>;
