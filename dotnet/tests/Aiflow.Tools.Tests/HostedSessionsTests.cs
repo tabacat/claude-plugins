@@ -114,6 +114,35 @@ public sealed class HostedSessionsTests : IDisposable
     }
 
     [Fact]
+    public void A_resume_follows_the_window_of_the_project_until_the_session_has_its_own()
+    {
+        static (long?, string?, long?, string?) Window(string sid)
+        {
+            var r = HostedSessions.Read(sid)!;
+            return (Py.Int(r["window"]), Py.AsString(r["window_source"]), Py.Int(r["window_default"]), Py.AsString(r["window_setting"]));
+        }
+
+        static LaunchSpec Role(long window) => new() { Name = "x", Prompt = "go", Window = window, WindowDefault = window, WindowSetting = "worker_context" };
+        var (sid, _) = _codex.Cli.Launch(Role(220_000));
+        Assert.Equal((220_000L, "project", 220_000L, "worker_context"), Window(sid!));
+
+        _codex.Cli.Resume(sid!, "next", Role(300_000));
+        Assert.Equal((300_000L, "project", 300_000L, "worker_context"), Window(sid!));
+
+        HostedSessions.Update(sid!, r =>
+        {
+            r["window"] = 150_000;
+            r["window_source"] = "session";
+        });
+        _codex.Cli.Resume(sid!, "next", Role(400_000));
+        Assert.Equal((150_000L, "session", 400_000L, "worker_context"), Window(sid!));
+
+        // a session of no project role: the default of aiflow, no setting to name
+        var (other, _) = _codex.Cli.Launch(new LaunchSpec { Name = "y", Prompt = "go" });
+        Assert.Equal((null, null, HostedCli.DefaultWindow, string.Empty), Window(other!));
+    }
+
+    [Fact]
     public void Full_access_only_for_bypass_permissions()
     {
         var (sid, _) = _codex.Cli.Launch(new LaunchSpec { Name = "x", Prompt = "go", Mode = "bypassPermissions" });

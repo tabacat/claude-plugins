@@ -21,6 +21,9 @@ public sealed class OpencodeCli(string root, HostedSeams? seams = null) : Holder
 
     public override string Tool => CliCatalog.Opencode;
 
+    // the settings planner_context and worker_context are for the windows of Claude Code
+    protected override long? OwnWindow => 200_000;
+
     private string? Exe() => Seams.OpencodeExe is { } exe ? exe() : Opencode.Exe(Seams.Which);
 
     protected override IReadOnlyList<string>? Program() => Exe() is { } exe ? [exe] : null;

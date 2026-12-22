@@ -143,6 +143,23 @@ public sealed class OtherCliSessionsTests : IDisposable
     }
 
     [Fact]
+    public void An_opencode_session_compacts_at_its_own_threshold_in_every_role()
+    {
+        var oc = new FakeAgentCli(CliCatalog.Opencode, _root);
+        var spec = new LaunchSpec { Name = "x", Prompt = "go", Window = 400_000, WindowDefault = 400_000, WindowSetting = "planner_context" };
+        var (sid, _) = oc.Cli.Launch(spec);
+
+        var record = HostedSessions.Read(sid!)!;
+        Assert.Equal((200_000L, 200_000L, string.Empty), (Py.Int(record["window"]), Py.Int(record["window_default"]), Py.Str(record["window_setting"])));
+
+        // a threshold chosen while the holder is down survives the next message
+        HostedSessions.Update(sid!, r => r["compact"] = true);
+        Assert.Equal((true, (string?)null), ((HolderCli)oc.Cli).Window(sid!, 150_000));
+        oc.Cli.Resume(sid!, "next", spec);
+        Assert.Equal(150_000L, Py.Int(HostedSessions.Read(sid!)!["window"]));
+    }
+
+    [Fact]
     public void An_opencode_session_says_why_it_cannot_start()
     {
         var oc = new FakeAgentCli(CliCatalog.Opencode, _root) { OpencodeVersion = "unknown" };

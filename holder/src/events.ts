@@ -42,7 +42,28 @@ export type Event =
       cache_write: number;
       cost: number;
       context: number;
-    };
+      /** The context window of the model, when the agent reports it. */
+      window?: number;
+    }
+  | ContextEvent;
+
+/** What fills the context now; a later line replaces the earlier one. Only what the agent reports. */
+export interface ContextEvent {
+  kind: "context";
+  id: "context";
+  used: number;
+  window: number;
+  /** The size at which the agent compacts by itself. */
+  threshold?: number;
+  categories: { key: string; tokens: number }[];
+  groups?: {
+    mcp_tools?: { server: string; tools: number; tokens: number }[];
+    memory_files?: { path: string; tokens: number }[];
+    agents?: { name: string; tokens: number }[];
+    skills?: { name: string; tokens: number }[];
+    mcp_deferred?: { server: string; tools: number }[];
+  };
+}
 
 export interface Question {
   key: string;

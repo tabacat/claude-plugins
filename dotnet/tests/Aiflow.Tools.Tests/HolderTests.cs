@@ -88,9 +88,11 @@ public sealed class HolderTests : IDisposable
             Row(5, 1, "usage", new JsonObject { ["id"] = "s1", ["input"] = 10, ["output"] = 2, ["reasoning"] = 1, ["cache_read"] = 4, ["cache_write"] = 0 }),
             Row(6, 1, "text", new JsonObject { ["id"] = "x1", ["text"] = "first answer" }),
             Row(7, 1, "turn_end", new JsonObject { ["reason"] = "stop" }),
-            Row(8, 2, "turn_start", new JsonObject { ["model"] = "m" }),
-            Row(9, 2, "ask", new JsonObject { ["id"] = "per_1", ["ask_kind"] = "permission", ["text"] = "Run rm?", ["options"] = new JsonArray("once", "reject") }),
-            Row(10, 2, "usage", new JsonObject { ["id"] = "s2", ["input"] = 99, ["output"] = 0, ["reasoning"] = 0, ["cache_read"] = 0, ["cache_write"] = 0 }),
+            // what fills the context is no usage: it changes no figure below
+            Row(8, 1, "context", new JsonObject { ["id"] = "context", ["used"] = 5000, ["window"] = 200000, ["categories"] = new JsonArray(new JsonObject { ["key"] = "messages", ["tokens"] = 5000 }) }),
+            Row(9, 2, "turn_start", new JsonObject { ["model"] = "m" }),
+            Row(10, 2, "ask", new JsonObject { ["id"] = "per_1", ["ask_kind"] = "permission", ["text"] = "Run rm?", ["options"] = new JsonArray("once", "reject") }),
+            Row(11, 2, "usage", new JsonObject { ["id"] = "s2", ["input"] = 99, ["output"] = 0, ["reasoning"] = 0, ["cache_read"] = 0, ["cache_write"] = 0 }),
         };
         File.WriteAllText(HostedSessions.EventLog(sid), string.Concat(rows.Select(r => PyJson.Line(r) + "\n")));
 

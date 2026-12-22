@@ -1046,6 +1046,36 @@ public sealed partial class PanelTests : IDisposable
     }
 
     [Fact]
+    public void The_chat_footer_opens_the_context_window_with_the_compaction_threshold()
+    {
+        var chat = PanelFiles.Read("js/chat.js");
+        var context = PanelFiles.Read("js/chat-context.js");
+
+        // the button and the window; the percentage is counted against the threshold, yellow from 80%
+        Assert.Contains("const context = contextButton(ch);", chat, StringComparison.Ordinal);
+        Assert.Contains("T(\"Сжимаю контекст\", \"Compacting the context\")", chat, StringComparison.Ordinal);
+        Assert.Contains("aria-haspopup=\"dialog\"", context, StringComparison.Ordinal);
+        Assert.Contains("const WARN = 80;", context, StringComparison.Ordinal);
+        foreach (var s in new[]
+        {
+            "T(\"Сжимать контекст на\"", "T(\"Порог сжатия задаёт сам CLI\"", "T(\"Запас до сжатия\"", "T(\"Свободно\"", "T(\"Занято \"",
+            "T(\"Инструменты MCP\"", "T(\"Файлы памяти\"", "T(\"Отложенные инструменты MCP\"", "T(\"Системный промпт\"",
+        })
+        {
+            Assert.Contains(s, context, StringComparison.Ordinal);
+        }
+
+        // the base options of the design, for opencode its own
+        Assert.Contains("const OPTIONS = [200000, 300000, 500000];", context, StringComparison.Ordinal);
+        Assert.Contains("const OPENCODE_OPTIONS = [100000, 150000, 200000];", context, StringComparison.Ordinal);
+        Assert.Contains("action: \"session_window\", value: { tokens }", chat, StringComparison.Ordinal);
+        // closes by Esc and a click outside; a closed chat leaves no listeners behind
+        Assert.Contains("ev.key === \"Escape\"", context, StringComparison.Ordinal);
+        Assert.Contains("document.addEventListener(\"pointerdown\", down, true)", context, StringComparison.Ordinal);
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Count(chat, @"closeContext\((ch|c\.chat)\);"));
+    }
+
+    [Fact]
     public void Board_states_loading_offline_no_tasks_no_projects()
     {
         var page = PanelFiles.Read("ui.html");

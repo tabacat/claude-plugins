@@ -39,6 +39,15 @@ export interface SessionRecord {
   turn_at?: string | null;
   ended_at?: string | null;
   error?: string | null;
+  /** The compaction threshold of the session in tokens; 0 or absent: `window_default`. */
+  window?: number;
+  /** Who set `window`: the project settings at the launch, or the user for this session. */
+  window_source?: "project" | "session";
+  window_default?: number;
+  /** The holder can compact this session (its adapter has `compact`). */
+  compact?: boolean;
+  /** A compaction runs now. */
+  compacting?: boolean;
   [key: string]: unknown;
 }
 

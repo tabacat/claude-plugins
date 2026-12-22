@@ -92,7 +92,54 @@
 .chfile button { min-height: 0; width: 18px; height: 18px; padding: 0; border: 0; background: transparent; color: var(--muted); }
 .chin.chlock { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; font-size: 13px; color: var(--muted); }
 .chin.chlock button { min-height: 28px; padding: 0 12px; font-size: 12.5px; }
-.chfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 16px 8px; font-size: 11.5px; color: var(--muted); }
+.chfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; padding: 0 16px 8px; font-size: 11.5px; color: var(--muted); }
 .chfoot[hidden] { display: none; }
-.chsep { color: var(--faint); }
-.chsid { font-family: "JetBrains Mono", var(--mono); }
+.chsid { margin-left: auto; font-family: "JetBrains Mono", var(--mono); }
+/* окно «Контекст» и его кнопка в подвале (HANDOFF: «Окно „Контекст“»). Цвета категорий — токены --ctx-* */
+.cxbtn { display: inline-flex; align-items: center; gap: 6px; height: 22px; min-height: 0; padding: 0 7px; margin: 0 -7px; border: 1px solid transparent; border-radius: 6px;
+  background: transparent; color: var(--ink-2); font-size: 11.5px; font-weight: 400; line-height: normal; white-space: nowrap; }
+.cxbtn:hover { background: var(--soft-hover); }
+.cxbtn[aria-expanded="true"] { background: var(--step); border-color: var(--line-strong); }
+.cxbtn.warn { color: var(--w-wait); }
+.cxmini { width: 28px; height: 5px; border-radius: 3px; background: var(--rule); overflow: hidden; }
+.cxmini i { display: block; height: 100%; background: var(--ctx-msg); }
+.cxbtn.warn .cxmini i { background: var(--wait-ring); }
+.cxwin { position: absolute; z-index: 30; left: 12px; bottom: 34px; width: 380px; max-width: calc(100% - 24px); max-height: calc(100% - 90px); overflow-y: auto; box-sizing: border-box;
+  background: var(--surface); color: var(--ink); border-radius: 12px; box-shadow: var(--sh-pop); padding: 14px 16px; font-size: 13.5px; }
+.cxwin[hidden] { display: none; }
+.cxwin:focus { outline: 0; }
+.cxhead { display: flex; align-items: center; justify-content: space-between; font-size: 15px; font-weight: 650; }
+.cxclose { width: 28px; height: 28px; min-height: 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); display: flex; align-items: center; justify-content: center; }
+.cxclose:hover { background: var(--soft-hover); color: var(--ink); }
+.cxclose svg { width: 12px; height: 12px; display: block; }
+.cxused { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: 8px; }
+.cxused b { font-size: 16px; font-weight: 600; }
+.cxused span { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cxbar { display: flex; gap: 2px; height: 6px; border-radius: 3px; overflow: hidden; background: var(--line); margin-top: 6px; }
+.cxbar i { flex: none; height: 100%; }
+.cxbar i, .cxdot { background: var(--ctx-other); }
+.cxwin i.cx-msg { background: var(--ctx-msg); } .cxwin i.cx-mcp { background: var(--ctx-mcp); } .cxwin i.cx-tools { background: var(--ctx-tools); }
+.cxwin i.cx-prompt { background: var(--ctx-prompt); } .cxwin i.cx-reserve { background: var(--track); } .cxwin i.cx-free { background: var(--line); }
+.cxth { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
+.cxopts { display: flex; flex-wrap: wrap; gap: 4px; }
+.cxopts button { height: 26px; min-height: 0; padding: 0 9px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); color: var(--ink-2); font-size: 12.5px; font-weight: 400; }
+.cxopts button:hover:not(:disabled) { background: var(--soft-hover); }
+.cxopts button[aria-checked="true"] { background: var(--st-badge); border-color: var(--run); color: var(--seg-on-ink); font-weight: 600; }
+.cxnote { font-size: 12.5px; line-height: 1.45; color: var(--muted); margin-top: 6px; }
+.cxnote.cxown { margin-top: 14px; }
+.cxrows { display: flex; flex-direction: column; margin-top: 10px; }
+.cxrow { display: flex; align-items: center; gap: 10px; padding: 4px 0; font-variant-numeric: tabular-nums; }
+.cxrow.gap { margin-top: 8px; }
+.cxdot { flex: none; width: 11px; height: 11px; border-radius: 3px; }
+.cxname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cxname.mono { font: 12px/1.5 "JetBrains Mono", var(--mono); }
+.cxtok { width: 64px; text-align: right; color: var(--ink-2); }
+.cxpct { width: 52px; text-align: right; }
+.cxgroups { display: flex; flex-direction: column; margin-top: 6px; border-top: 1px solid var(--line); padding-top: 6px; }
+.cxgroup { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 0; padding: 6px 4px; border: 0; border-radius: 6px; background: transparent; color: var(--ink); font-size: 13.5px; font-weight: 400; line-height: normal; text-align: left; }
+.cxgroup:hover { background: var(--soft-hover); }
+.cxgroup svg { flex: none; width: 10px; height: 10px; color: var(--faint); }
+.cxgroup[aria-expanded="true"] svg { transform: rotate(90deg); }
+.cxmeta { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cxitems { display: flex; flex-direction: column; gap: 2px; padding: 0 4px 6px 22px; }
+.cxitem { display: flex; gap: 8px; font-size: 12.5px; color: var(--ink-2); }

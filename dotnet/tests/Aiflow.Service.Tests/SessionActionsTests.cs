@@ -40,6 +40,9 @@ public sealed class SessionActionsTests : PanelCase
         ["format"] = HolderEvents.Format,
         ["status"] = status,
         ["holder"] = live ? new JsonObject { ["pid"] = HolderPid, ["channel"] = "x", ["token"] = "t" } : null,
+        ["compact"] = true,
+        ["window_default"] = 200_000,
+        ["window_setting"] = "worker_context",
     });
 
     private static JsonObject Row(long seq, string kind, string? id = null, string? text = null) => new()
@@ -83,6 +86,59 @@ public sealed class SessionActionsTests : PanelCase
         HostedSessions.Write(new JsonObject { ["sid"] = "qwen-0000abcd", ["tool"] = "qwen", ["status"] = HostedSessions.Idle });
         Assert.Equal(400, Call("session_send", new JsonObject { ["sid"] = "qwen-0000abcd", ["text"] = "hi" }).Status); // no holder
         Assert.Empty(_channel);
+    }
+
+    [Fact]
+    public void The_compaction_threshold_goes_to_the_live_holder_or_into_the_record()
+    {
+        Session(HostedSessions.Idle);
+        var (code, body) = Call("session_window", new JsonObject { ["sid"] = Sid, ["tokens"] = 150_000 });
+        Assert.Equal((200, Sid, 150_000L), (code, Py.Str(body["sid"]), Py.Int(body["window"])));
+        var command = Assert.Single(_channel);
+        Assert.Equal(("window", 150_000L), (Py.Str(command["cmd"]), Py.Int(command["tokens"])));
+        Assert.Null(HostedSessions.Read(Sid)!["window"]); // the holder writes its own record
+
+        // the holder is down: the record keeps it for the next one
+        Session(HostedSessions.Stopped, live: false);
+        Assert.Equal(200, Call("session_window", new JsonObject { ["sid"] = Sid, ["tokens"] = 100_000 }).Status);
+        Assert.Single(_channel);
+        var record = HostedSessions.Read(Sid)!;
+        Assert.Equal((100_000L, "session"), (Py.Int(record["window"]), Py.Str(record["window_source"])));
+    }
+
+    [Fact]
+    public void A_threshold_out_of_range_or_for_a_session_that_does_not_compact_is_refused()
+    {
+        Session(HostedSessions.Idle);
+        foreach (var tokens in new JsonNode?[] { 99_999, 1_000_001, "many", null })
+        {
+            Assert.Equal(400, Call("session_window", new JsonObject { ["sid"] = Sid, ["tokens"] = tokens }).Status);
+        }
+
+        HostedSessions.Update(Sid, r => r["compact"] = false);
+        Assert.Equal(409, Call("session_window", new JsonObject { ["sid"] = Sid, ["tokens"] = 200_000 }).Status);
+        HostedSessions.Write(new JsonObject { ["sid"] = "qwen-0000abcd", ["tool"] = "qwen", ["status"] = HostedSessions.Idle });
+        Assert.Equal(400, Call("session_window", new JsonObject { ["sid"] = "qwen-0000abcd", ["tokens"] = 200_000 }).Status); // no holder
+        Assert.Empty(_channel);
+    }
+
+    [Fact]
+    public void The_status_carries_the_threshold_in_force_and_its_default()
+    {
+        Session(HostedSessions.Idle);
+        var feed = new SessionFeed();
+
+        var status = feed.Status(Sid)!;
+        Assert.Equal((200_000L, 200_000L, "worker_context"), (Py.Int(status["window"]), Py.Int(status["window_default"]), Py.Str(status["window_setting"])));
+        Assert.Equal((true, false), ((bool)status["compact"]!, (bool)status["compacting"]!));
+
+        HostedSessions.Update(Sid, r =>
+        {
+            r["window"] = 150_000;
+            r["compacting"] = true;
+        });
+        status = feed.Status(Sid)!;
+        Assert.Equal((150_000L, 200_000L, true), (Py.Int(status["window"]), Py.Int(status["window_default"]), (bool)status["compacting"]!));
     }
 
     [Fact]

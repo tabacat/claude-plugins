@@ -38,11 +38,23 @@ export const defaultDeps: HolderDeps = {
   exit: (code) => process.exit(code),
 };
 
+/** Texts that came while the context was compacted; they go as one new turn after it. */
+interface Compaction {
+  held: { text: string; source: "queue" | "panel" | "answer" } | null;
+}
+
+/** 18400 as 18.4K. */
+export function short(tokens: number): string {
+  const fixed = (n: number) => n.toFixed(1).replace(/\.0$/, "");
+  return tokens >= 1_000_000 ? `${fixed(tokens / 1_000_000)}M` : tokens >= 1000 ? `${fixed(tokens / 1000)}K` : String(tokens);
+}
+
 type Status = "idle" | "running" | "waiting";
 
 /**
  * One session: owns the agent server, writes the event log and the record status, takes commands over the channel
- * and ends after `idle_minutes` without a turn.
+ * and ends after `idle_minutes` without a turn. After a turn whose context reached the session's threshold (the
+ * record's `window`, else `window_default`) it asks the agent to compact once.
  */
 export class Holder implements Sink {
   private adapter: Adapter | null = null;
@@ -55,6 +67,9 @@ export class Holder implements Sink {
   private pendingAsk: Ask | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private ending = false;
+  private compaction: Compaction | null = null;
+  /** The context of the last model step of the turn. */
+  private lastContext = 0;
   private writes: Promise<unknown> = Promise.resolve();
   readonly log: EventLog;
 
@@ -96,6 +111,8 @@ export class Holder implements Sink {
         r.ended_at = null;
         r.error = null;
         r.waiting_for = null;
+        r.compact = this.adapter?.compact !== undefined;
+        r.compacting = false;
         if (r.status !== "running") {
           r.status = "idle";
         }
@@ -143,6 +160,8 @@ export class Holder implements Sink {
         return { ok: true };
       case "status":
         return { ok: true, status: this.status, turn: this.log.turn, waiting_for: this.pendingAsk };
+      case "window":
+        return this.window(c.tokens);
       default:
         return { ok: false, error: `unknown command ${(c as { cmd?: string }).cmd}` };
     }
@@ -150,10 +169,16 @@ export class Holder implements Sink {
 
   /**
    * A user message: an answer while an ask waits (a question gets it as a custom answer, a permission is rejected
-   * with it as the message), a message into the running turn, or a new turn.
+   * with it as the message), a message into the running turn, or a new turn. A message during a compaction waits
+   * for its end.
    */
   async send(text: string, source: "queue" | "panel" | "answer"): Promise<void> {
     const adapter = this.need();
+    if (this.compaction) {
+      const held = this.compaction.held;
+      this.compaction.held = held ? { ...held, text: `${held.text}\n\n${text}` } : { text, source };
+      return;
+    }
     if (this.pendingAsk) {
       const ask = this.pendingAsk;
       await this.answer(ask.id, ask.kind === "permission" ? "reject" : [], text);
@@ -203,6 +228,21 @@ export class Holder implements Sink {
     await this.need().interrupt();
   }
 
+  /** Sets the compaction threshold of this session; it applies from the next turn end. */
+  private async window(tokens: unknown): Promise<Reply> {
+    if (typeof tokens !== "number" || !Number.isInteger(tokens) || tokens <= 0) {
+      return { ok: false, error: "window needs tokens, a positive integer" };
+    }
+    if (!this.adapter?.compact) {
+      return { ok: false, error: "this agent sets its compaction threshold itself" };
+    }
+    await this.save((r) => {
+      r.window = tokens;
+      r.window_source = "session";
+    });
+    return { ok: true };
+  }
+
   // --- Sink: what the adapter reports ---
 
   turnStarted(): void {
@@ -213,7 +253,7 @@ export class Holder implements Sink {
   }
 
   turnEnded(reason: "stop" | "interrupted" | "error", error?: string, at?: number): void {
-    if (!this.inTurn || (at !== undefined && at < this.turnStartedAt)) {
+    if (this.compaction || !this.inTurn || (at !== undefined && at < this.turnStartedAt)) {
       return;
     }
     const why = this.interrupting && reason !== "error" ? "interrupted" : reason;
@@ -221,6 +261,13 @@ export class Holder implements Sink {
     this.interrupting = false;
     this.pendingAsk = null;
     this.write({ kind: "turn_end", reason: why, ...(error ? { error } : {}) });
+    if (why === "stop" && !this.ending && this.overThreshold()) {
+      void this.compact(this.lastContext);
+      return;
+    }
+    if (!this.ending) {
+      void this.snapshot();
+    }
     const failed = why === "error";
     void this.save((r) => {
       r.status = failed ? "failed" : "idle";
@@ -232,7 +279,9 @@ export class Holder implements Sink {
   }
 
   part(event: Event): void {
-    this.write(event);
+    if (this.write(event) && event.kind === "usage") {
+      this.lastContext = event.context;
+    }
   }
 
   asked(ask: Ask): void {
@@ -272,7 +321,77 @@ export class Holder implements Sink {
 
   // --- internals ---
 
+  private overThreshold(): boolean {
+    const r = this.store.read();
+    const threshold = Number(r?.window || r?.window_default || 0);
+    return threshold > 0 && this.lastContext >= threshold && this.adapter?.compact !== undefined;
+  }
+
+  /**
+   * One compaction between turns: the session is busy for its clients, but the log gets no turn lines. A failure is
+   * logged and not tried again until the next turn end.
+   */
+  private async compact(before: number): Promise<void> {
+    const mine: Compaction = { held: null };
+    this.compaction = mine;
+    this.inTurn = true;
+    this.disarmIdle();
+    void this.save((r) => {
+      r.status = "running";
+      r.error = null;
+      r.waiting_for = null;
+      r.compacting = true;
+    });
+    let missing = false;
+    try {
+      const { after } = (await this.need().compact?.()) ?? {};
+      if (this.compaction === mine) {
+        const to = after ? ` → ${short(after)}` : "";
+        this.write({ kind: "system", code: "compacted", text: `Контекст сжат: ${short(before)}${to}` });
+      }
+    } catch (e) {
+      const error = e instanceof Error ? e.message : String(e);
+      missing = / HTTP 40[45]\b/.test(error);
+      if (this.compaction === mine) {
+        this.write({ kind: "system", code: "compact_failed", text: `Не удалось сжать контекст: ${error}` });
+      }
+    }
+    if (this.compaction !== mine) {
+      return; // the holder ended meanwhile
+    }
+    this.compaction = null;
+    this.inTurn = false;
+    this.interrupting = false;
+    void this.snapshot();
+    void this.save((r) => {
+      r.status = "idle";
+      r.compacting = false;
+      r.ended_at = new Date().toISOString();
+      if (missing) {
+        r.compact = false; // this version of the agent has no such route
+      }
+    });
+    if (mine.held) {
+      await this.send(mine.held.text, mine.held.source).catch((e) => process.stderr.write(`held message: ${String(e)}\n`));
+    } else {
+      this.armIdle();
+    }
+  }
+
+  /** Logs what fills the context now, when the agent tells. */
+  private async snapshot(): Promise<void> {
+    try {
+      const event = await this.adapter?.contextUsage?.();
+      if (event && !this.ending) {
+        this.write(event);
+      }
+    } catch (e) {
+      process.stderr.write(`context usage: ${String(e)}\n`);
+    }
+  }
+
   private beginTurn(): void {
+    this.lastContext = 0;
     this.inTurn = true;
     this.turnStartedAt = Date.now();
     this.interrupting = false;
@@ -293,11 +412,13 @@ export class Holder implements Sink {
     });
   }
 
-  private write(event: Event): void {
+  /** False when the log already has the same part, or on a write error. */
+  private write(event: Event): boolean {
     try {
-      this.log.write(event);
+      return this.log.write(event);
     } catch (e) {
       process.stderr.write(`event log: ${String(e)}\n`);
+      return false;
     }
   }
 
@@ -340,7 +461,10 @@ export class Holder implements Sink {
     if (this.ending) {
       return;
     }
-    if (this.inTurn) {
+    if (this.compaction) {
+      const text = `Не удалось сжать контекст: the agent server exited (code ${code})${tail ? `: ${tail.slice(-400)}` : ""}`;
+      this.write({ kind: "system", code: "compact_failed", text });
+    } else if (this.inTurn) {
       const error = `the opencode server exited (code ${code}) during the turn${tail ? `: ${tail.slice(-400)}` : ""}`;
       this.turnEnded("error", error);
     }
@@ -371,6 +495,11 @@ export class Holder implements Sink {
     }
     this.ending = true;
     this.disarmIdle();
+    const held = this.compaction?.held;
+    if (this.compaction) {
+      this.compaction = null; // no turn runs, so there is no turn to end
+      this.inTurn = false;
+    }
     if (this.inTurn) {
       this.turnEnded("interrupted");
     }
@@ -383,7 +512,12 @@ export class Holder implements Sink {
     await this.save((r) => {
       r.holder = null;
       r.server_pid = null;
+      r.compacting = false;
       r.ended_at = new Date().toISOString();
+      if (held && !r.pending_prompt) {
+        r.pending_prompt = held.text; // the next holder of the session sends it
+        r.pending_source = held.source;
+      }
       if (r.status === "running" || r.status === "waiting") {
         r.status = "idle";
       }

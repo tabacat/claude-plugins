@@ -55,6 +55,14 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
 
     public string Root { get; } = root;
 
+    /// <summary>The compaction threshold of a session whose launch names none (the coordinators).</summary>
+    public const long DefaultWindow = 500_000;
+
+    /// <summary>
+    /// The compaction threshold of this CLI in every role, whatever the project settings say; null: the one of the launch.
+    /// </summary>
+    protected virtual long? OwnWindow => null;
+
     public HostedSeams Seams { get; } = seams ?? new HostedSeams();
 
     public abstract string Tool { get; }
@@ -240,8 +248,9 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
     }
 
     // the settings of the turns: a resume may change the model, the effort, the window, the folders and the mode. A
-    // model of Claude Code (left in a role row whose tool changed) is not passed: the CLI keeps its default model.
-    protected static void Apply(JsonObject record, LaunchSpec spec)
+    // model of Claude Code (left in a role row whose tool changed) is not passed: the CLI keeps its default model. A
+    // window that the user chose for the session stays, only its default follows the settings.
+    protected void Apply(JsonObject record, LaunchSpec spec)
     {
         if (spec.Model is { Length: > 0 } && !Models.IsClaudeModel(spec.Model))
         {
@@ -258,9 +267,16 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
             record["mode"] = spec.Mode;
         }
 
-        if (spec.Window > 0)
+        if ((OwnWindow ?? spec.Window) is > 0 and var window && Py.AsString(record["window_source"]) != "session")
         {
-            record["window"] = spec.Window;
+            record["window"] = window;
+            record["window_source"] = "project";
+        }
+
+        if ((OwnWindow ?? spec.WindowDefault ?? (record["window_default"] is null ? DefaultWindow : null)) is { } fallback)
+        {
+            record["window_default"] = fallback;
+            record["window_setting"] = OwnWindow is null ? spec.WindowSetting ?? string.Empty : string.Empty;
         }
 
         if (spec.Dirs is not null)
