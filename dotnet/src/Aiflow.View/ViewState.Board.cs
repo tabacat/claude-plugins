@@ -25,7 +25,7 @@ public static partial class ViewState
     /// The scripts of the task's steps with their state: now only <c>after_merge</c> of a merged task. A result whose
     /// command differs from the one configured at its place shows as waiting; a record without the list
     /// <c>scripts</c> (an earlier version) is not tracked. <c>log</c>: the output file of the command exists
-    /// (<c>runs/&lt;id&gt;/after_merge/&lt;i&gt;.log</c>).
+    /// (<c>.aiflow/&lt;id&gt;/after_merge/&lt;i&gt;.log</c>).
     /// </summary>
     public static List<JsonObject> StepScripts(JsonObject t, JsonObject cfg, string? runsDir = null)
     {
