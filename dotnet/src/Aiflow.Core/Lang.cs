@@ -2,16 +2,13 @@ using System.Text.Json;
 
 namespace Aiflow.Core;
 
-/// <summary>
-/// Interface language of the panel, notifications, queue events and CLI output: <c>en</c> or <c>ru</c>
-/// (<c>lang()</c>, <c>forget_lang()</c> and <c>L()</c> of <c>aiflow_core.py</c>).
-/// </summary>
+/// <summary>The language of the panel, notifications, queue events and CLI output: <c>en</c> or <c>ru</c>.</summary>
 public static class Lang
 {
     public const string English = "en";
     public const string Russian = "ru";
 
-    /// <summary>The languages, as <c>LANGS</c>.</summary>
+    /// <summary>The languages.</summary>
     public static readonly IReadOnlyList<string> All = [English, Russian];
 
     private static readonly Lock Gate = new();
@@ -92,7 +89,7 @@ public static class Lang
                 return string.Empty;
             }
 
-            // Python reads `(json or {}).get("lang") or ""`: anything but an object fails there and means English.
+            // Anything but an object with "lang" means English.
             if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("lang", out var lang))
             {
                 return string.Empty;

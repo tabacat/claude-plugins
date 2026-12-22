@@ -4,25 +4,24 @@ using System.Text.RegularExpressions;
 namespace Aiflow.Core;
 
 /// <summary>
-/// CI checks of a commit and of the base branch for the panel and the queue (<c>ci_summary</c>, <c>ci_job</c>,
-/// <c>ci_checks</c>, <c>base_ci_summary</c>, <c>ci_text</c> and the <c>CI_*</c> sets of <c>aiflow_core.py</c>). The
-/// results have no paths and no log text: they go to the server.
+/// CI checks of a commit and of the base branch for the panel and the queue. The results have no paths and no log text:
+/// they go to the server.
 /// </summary>
 public static partial class Ci
 {
-    /// <summary><c>CI_PASS</c>.</summary>
+    /// <summary>The conclusions of a check that passed.</summary>
     public static readonly IReadOnlySet<string> Pass = new HashSet<string> { "SUCCESS", "NEUTRAL", "SKIPPED" };
 
-    /// <summary><c>CI_FAIL</c>.</summary>
+    /// <summary>The conclusions of a check that failed.</summary>
     public static readonly IReadOnlySet<string> Fail = new HashSet<string>
     {
         "FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE",
     };
 
-    /// <summary><c>CI_RERUN_STATUSES</c>: the "failed" bucket of the CI window; these are what a rerun restarts.</summary>
+    /// <summary>The "failed" bucket of the CI window; these are what a rerun restarts.</summary>
     public static readonly IReadOnlySet<string> RerunStatuses = new HashSet<string> { "failure", "timed_out", "startup_failure" };
 
-    /// <summary><c>CI_CONTEXT_STATUS</c>: the state of a commit status (not a check run) as a job status.</summary>
+    /// <summary>The state of a commit status (not a check run) as a job status.</summary>
     public static readonly IReadOnlyDictionary<string, string> ContextStatus = new Dictionary<string, string>
     {
         ["SUCCESS"] = "success",
@@ -32,12 +31,12 @@ public static partial class Ci
         ["EXPECTED"] = "pending",
     };
 
-    /// <summary><c>BASE_CI_FAIL</c>: conclusions of a base branch run that make it red.</summary>
+    /// <summary>Conclusions of a base branch run that make it red.</summary>
     public static readonly IReadOnlySet<string> BaseFail = new HashSet<string> { "failure", "timed_out", "startup_failure" };
 
     /// <summary>
-    /// <c>ci_summary</c>: how many checks passed, failed and still run. Skipped jobs do not count: they checked nothing,
-    /// and "3 of 3 passed" about them would be untrue.
+    /// How many checks passed, failed and still run. Skipped jobs do not count: they checked nothing, and "3 of 3
+    /// passed" about them would be untrue.
     /// </summary>
     public static JsonObject Summary(JsonArray? rollup, string? sha = null)
     {
@@ -76,8 +75,8 @@ public static partial class Ci
     }
 
     /// <summary>
-    /// <c>ci_job</c>: one check of a commit as a job of the CI window. Reads a GraphQL node (after
-    /// <c>pr_from_graphql</c>) and an item of <c>gh pr view --json statusCheckRollup</c>.
+    /// One check of a commit as a job of the CI window. Reads a GraphQL node (with the fields of its workflow run
+    /// flattened) and an item of <c>gh pr view --json statusCheckRollup</c>.
     /// </summary>
     public static JsonObject Job(JsonObject c)
     {
@@ -127,7 +126,7 @@ public static partial class Ci
         };
     }
 
-    /// <summary><c>ci_checks</c>: the checks of the PR head commit by job, for the CI window of the panel.</summary>
+    /// <summary>The checks of the PR head commit by job, for the CI window of the panel.</summary>
     public static JsonObject Checks(JsonArray? rollup, string? sha = null, string? url = null)
     {
         var jobs = (rollup ?? []).OfType<JsonObject>().Select(Job).ToList();
@@ -142,9 +141,8 @@ public static partial class Ci
     }
 
     /// <summary>
-    /// <c>base_ci_summary</c>: CI/CD of the base branch for the project header: one run per workflow that runs on push.
-    /// Red when one failed, running when one has not finished, else green. Cancelled and skipped are not failed. No such
-    /// workflows — null.
+    /// CI/CD of the base branch for the project header: one run per workflow that runs on push. Red when one failed,
+    /// running when one has not finished, else green. Cancelled and skipped are not failed. No such workflows — null.
     /// </summary>
     public static JsonObject? BaseSummary(string branch, JsonArray? runs, string checkedAt)
     {
@@ -174,7 +172,7 @@ public static partial class Ci
         var newest = list[0];
         foreach (var r in list.Skip(1))
         {
-            // max(): the first of equal keys stays
+            // of equal times the first run stays
             if (string.CompareOrdinal(Text(r["createdAt"]), Text(newest["createdAt"])) > 0)
             {
                 newest = r;
@@ -193,7 +191,7 @@ public static partial class Ci
         };
     }
 
-    /// <summary><c>ci_text</c>: "прошло 3 из 4, упало 1"; empty without checks.</summary>
+    /// <summary>The summary as text: "прошло 3 из 4, упало 1"; empty without checks.</summary>
     public static string CiText(JsonObject? ci)
     {
         if (ci is null || ci.Count == 0 || !JsonRead.Truthy(ci["total"]))
@@ -213,10 +211,10 @@ public static partial class Ci
         return text;
     }
 
-    /// <summary><c>CI_RUN_URL_RE</c>: the run id in a job's address.</summary>
+    /// <summary>The run id in a job's address.</summary>
     [GeneratedRegex(@"/actions/runs/(\d+)", RegexOptions.CultureInvariant)]
     public static partial Regex RunUrlRegex();
 
-    // str(x or "")
+    // the value as text; empty when JsonRead.Truthy is false
     private static string Text(JsonNode? node) => JsonRead.Truthy(node) ? JsonRead.Str(node) : string.Empty;
 }

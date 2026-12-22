@@ -2,12 +2,11 @@ using System.Text.Json.Nodes;
 
 namespace Aiflow.Core;
 
-/// <summary>Project settings: the defaults of <c>.aiflow/config.json</c> and the notification level (<c>aiflow_core.py</c>).</summary>
+/// <summary>Project settings: the defaults of <c>.aiflow/config.json</c> and the notification level.</summary>
 public static class Settings
 {
-    // DEFAULT_CONFIG of aiflow_core.py, key for key and in the same order: Store.config and migrate_config write the
-    // keys in this order. The panel port and the queue pass interval are settings of the service (GlobalSettings), not of
-    // a project: a project file that still has them keeps them, unread.
+    // Store.Config and Store.MigrateConfig give the keys in this order. The panel port and the queue pass interval are
+    // settings of the service (GlobalSettings), not of a project: a project file that has them keeps them, unread.
     private const string DefaultConfigJson = """
         {
           "concurrency": 2,
@@ -95,7 +94,9 @@ public static class Settings
         }
         """;
 
-    /// <summary>Events that wait for the user: desktop notifications, and monitor lines at <c>notify: important</c> (<c>NOTIFY_KINDS</c>).</summary>
+    /// <summary>
+    /// Events that wait for the user: desktop notifications, and monitor lines at <c>notify: important</c>.
+    /// </summary>
     public static readonly IReadOnlySet<string> NotifyKinds = new HashSet<string>
     {
         "goal_done", "answered", "plan_ready", "plan_updated", "needs_input", "needs_human", "merged", "done",
@@ -103,30 +104,30 @@ public static class Settings
         "base_red", "ci_no_runner", "foreign_comment",
     };
 
-    /// <summary>Wake the orchestrator but show no desktop notification (<c>NO_TOAST_KINDS</c>).</summary>
+    /// <summary>Events that wake the orchestrator but show no desktop notification.</summary>
     public static readonly IReadOnlySet<string> NoToastKinds = new HashSet<string> { "cancelled" };
 
-    /// <summary>Notifications with a sound: a decision or an answer is wanted (<c>LOUD_KINDS</c>).</summary>
+    /// <summary>Notifications with a sound: a decision or an answer is wanted.</summary>
     public static readonly IReadOnlySet<string> LoudKinds = new HashSet<string>
     {
         "plan_ready", "plan_updated", "plan_questions", "needs_input", "needs_human", "after_merge_failed", "base_red",
         "ci_no_runner",
     };
 
-    /// <summary>Notifications that stay when the task is opened in the panel (<c>UNTAGGED_TOAST_KINDS</c>).</summary>
+    /// <summary>Notifications that stay when the task is opened in the panel.</summary>
     public static readonly IReadOnlySet<string> UntaggedToastKinds = new HashSet<string> { "after_merge_failed" };
 
-    /// <summary><c>DEFAULT_CONFIG</c>: a new copy on each call, so the caller may change it.</summary>
+    /// <summary>The default settings: a new copy on each call, so the caller may change it.</summary>
     public static JsonObject DefaultConfig() => (JsonObject)AiflowJson.Parse(DefaultConfigJson)!;
 
-    /// <summary><c>notify_level</c>: answers, important, all or none; anything else is answers.</summary>
+    /// <summary>The notification level: answers, important, all or none; anything else is answers.</summary>
     public static string NotifyLevel(JsonObject cfg)
     {
         var v = JsonRead.Str(JsonRead.Or(cfg["notify"], JsonValue.Create("answers"))).ToLowerInvariant();
         return v is "answers" or "important" or "all" or "none" ? v : "answers";
     }
 
-    /// <summary><c>should_notify</c>: the monitor writes a line about an event of this kind.</summary>
+    /// <summary>The monitor writes a line about an event of this kind.</summary>
     public static bool ShouldNotify(JsonObject cfg, string kind)
     {
         var level = NotifyLevel(cfg);
@@ -138,12 +139,12 @@ public static class Settings
         return level == "all" || (level == "important" && NotifyKinds.Contains(kind));
     }
 
-    /// <summary><c>notify_status</c>: write lines about the monitor and the service themselves.</summary>
+    /// <summary>The monitor also writes lines about itself and the service.</summary>
     public static bool NotifyStatus(JsonObject cfg) => NotifyLevel(cfg) is "important" or "all";
 
     /// <summary>
-    /// <c>stale_settings</c>: values in <c>.aiflow/config.json</c> that were the defaults of earlier versions: advice key →
-    /// text. aiflow does not change them (the user may have chosen them), it tells about them once.
+    /// Values in <c>.aiflow/config.json</c> that were the defaults of earlier versions: advice key → text. aiflow does
+    /// not change them (the user may have chosen them), it tells about them once.
     /// </summary>
     public static Dictionary<string, string> StaleSettings(JsonObject user)
     {
@@ -195,7 +196,7 @@ public static class Settings
         return output;
     }
 
-    // `x in value` of Python for a list, a dict (its keys) or a string (a substring)
+    // the item is in the list, is a key of the object or a part of the string
     private static bool ContainsString(JsonNode? value, string item) => value switch
     {
         JsonArray a => a.Any(v => JsonRead.AsString(v) == item),

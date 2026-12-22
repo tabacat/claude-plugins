@@ -6,23 +6,22 @@ using System.Text.RegularExpressions;
 namespace Aiflow.Core;
 
 /// <summary>
-/// The <c>gh</c> account of a project (<c>gh_account_for</c>, <c>gh_token</c>, <c>is_gh</c>, <c>gh_account_env</c>,
-/// <c>GH_LOGIN_RE</c>, <c>GH_TOKEN_TTL</c> of <c>aiflow_core.py</c>): gh of aiflow and of the task sessions runs as the
-/// project's account, not as the active account of gh.
+/// The <c>gh</c> account of a project: gh of aiflow and of the task sessions runs as the project's account, not as the
+/// active account of gh.
 /// </summary>
 public static partial class GhAccount
 {
-    /// <summary><c>GH_TOKEN_TTL</c>: a token from gh is read again after 10 minutes (it may be refreshed).</summary>
+    /// <summary>A token from gh is read again after 10 minutes (it may be refreshed).</summary>
     public const int TokenTtlSeconds = 600;
 
     private static readonly ConcurrentDictionary<string, (DateTimeOffset At, string Token)> Tokens = new();
 
-    /// <summary><c>GH_LOGIN_RE</c>: a GitHub login (it goes into a shell command: letters, digits, hyphen only).</summary>
+    /// <summary>A GitHub login (it goes into a shell command: letters, digits, hyphen only).</summary>
     [GeneratedRegex("^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$", RegexOptions.CultureInvariant)]
     public static partial Regex LoginRegex();
 
     /// <summary>
-    /// <c>gh_account_for</c>: <c>gh_account</c> of the project whose folder (or worktree <c>.claude/worktrees/&lt;id&gt;</c>)
+    /// The setting <c>gh_account</c> of the project whose folder (or worktree <c>.claude/worktrees/&lt;id&gt;</c>)
     /// holds <paramref name="start"/>: the first <c>.aiflow/config.json</c> upwards. "" when it is not set or not a
     /// valid login.
     /// </summary>
@@ -64,7 +63,7 @@ public static partial class GhAccount
 
             if (JsonRead.Truthy(data) && data is not JsonObject)
             {
-                return string.Empty; // AttributeError of .get on a list or a value
+                return string.Empty; // a list or a value has no settings
             }
 
             var login = JsonRead.Str(JsonRead.Or((data as JsonObject)?["gh_account"], string.Empty)).Trim();
@@ -75,7 +74,7 @@ public static partial class GhAccount
     }
 
     /// <summary>
-    /// <c>gh_token</c>: the token of <paramref name="login"/> from gh (<c>gh auth token --user</c>), cached for
+    /// The token of <paramref name="login"/> from gh (<c>gh auth token --user</c>), cached for
     /// <see cref="TokenTtlSeconds"/>; "" when the account is not signed in to gh. <paramref name="run"/> replaces the
     /// call of gh (default: <see cref="ProcessRunner.Start"/>, without the account layer).
     /// </summary>
@@ -108,17 +107,17 @@ public static partial class GhAccount
         return token;
     }
 
-    /// <summary>Forgets the cached tokens (<c>_gh_tokens.clear()</c> of the tests).</summary>
+    /// <summary>Forgets the cached tokens (for the tests).</summary>
     public static void ForgetTokens() => Tokens.Clear();
 
-    /// <summary><c>is_gh</c>: the program is gh (file stem, any case).</summary>
+    /// <summary>The program is gh (by the file name without its extension, any case).</summary>
     public static bool IsGh(string exe) => Path.GetFileNameWithoutExtension(exe).ToLowerInvariant() == "gh";
 
     /// <summary>
-    /// <c>gh_account_env</c>: the environment of a gh call in a project with <c>gh_account</c>: <c>GH_TOKEN</c> of that
-    /// account, unless a token is already given (the review bot). Returns the environment (null: inherit) and an
-    /// error: the account is not signed in, and gh must not run, or it would silently act as the active account.
-    /// <paramref name="token"/> replaces <see cref="Token"/>.
+    /// The environment of a gh call in a project with <c>gh_account</c>: <c>GH_TOKEN</c> of that account, unless a
+    /// token is already given (the review bot). Returns the environment (null: inherit) and an error: the account is
+    /// not signed in, and gh must not run, or it would silently act as the active account. <paramref name="token"/>
+    /// replaces <see cref="Token"/>.
     /// </summary>
     public static (IReadOnlyDictionary<string, string>? Env, string Error) Env(IReadOnlyList<string> cmd, string? cwd,
         IReadOnlyDictionary<string, string>? env, Func<string, string>? token = null)
@@ -150,7 +149,7 @@ public static partial class GhAccount
         return (output, string.Empty);
     }
 
-    /// <summary><c>dict(os.environ)</c>: the environment of this process (keys case-insensitive on Windows).</summary>
+    /// <summary>The environment of this process (keys case-insensitive on Windows).</summary>
     public static Dictionary<string, string> CurrentEnvironment()
     {
         var env = new Dictionary<string, string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);

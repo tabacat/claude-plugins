@@ -3,26 +3,24 @@ using System.Text.RegularExpressions;
 namespace Aiflow.Core;
 
 /// <summary>
-/// Retries of gh after network failures of GitHub (<c>GH_NET_SAFE</c>, <c>GH_NET_ANY</c>, <c>GH_RETRY_DELAYS</c>,
-/// <c>gh_is_read</c>, <c>gh_with_retry</c> of <c>aiflow_core.py</c>): one network failure must not send a task to
-/// "needs a human".
+/// Retries of gh after network failures of GitHub: one network failure must not send a task to "needs a human".
 /// </summary>
 public static partial class GhRetry
 {
-    /// <summary><c>GH_RETRY_DELAYS</c>: seconds before the 2nd, 3rd and 4th attempt.</summary>
+    /// <summary>Seconds before the 2nd, 3rd and 4th attempt.</summary>
     public static readonly IReadOnlyList<int> Delays = [3, 10, 30];
 
-    /// <summary><c>GH_NET_SAFE</c>: a network failure before the request was sent; a retry is always safe.</summary>
+    /// <summary>A network failure before the request was sent; a retry is always safe.</summary>
     [GeneratedRegex("TLS handshake timeout|dial tcp|no such host|connection refused|could not resolve|network is unreachable",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     public static partial Regex NetSafe();
 
-    /// <summary><c>GH_NET_ANY</c>: a failure after sending; the request may have arrived, so only reads are retried.</summary>
+    /// <summary>A failure after sending; the request may have arrived, so only reads are retried.</summary>
     [GeneratedRegex(@"i/o timeout|connection reset|unexpected EOF|\bEOF\b|context deadline exceeded|timeout awaiting|HTTP 50[0234]|HTTP 429|was submitted too quickly|secondary rate limit",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     public static partial Regex NetAny();
 
-    /// <summary><c>gh_is_read</c>: the gh command only reads (an <c>api</c> GET or query, <c>pr view</c>, <c>run list</c>…).</summary>
+    /// <summary>The gh command only reads (an <c>api</c> GET or query, <c>pr view</c>, <c>run list</c>…).</summary>
     public static bool IsRead(IReadOnlyList<string> args)
     {
         if (args.Count > 0 && args[0] == "api")
@@ -53,9 +51,9 @@ public static partial class GhRetry
     }
 
     /// <summary>
-    /// <c>gh_with_retry</c>: runs <paramref name="call"/> again after a network failure of GitHub, waiting
-    /// <see cref="Delays"/> (<paramref name="sleep"/> replaces the wait in tests). A read that hangs (an
-    /// <see cref="AiflowError"/> about a timeout) is run again at once, one time; a second hang is the error.
+    /// Runs <paramref name="call"/> again after a network failure of GitHub, waiting <see cref="Delays"/>
+    /// (<paramref name="sleep"/> replaces the wait in tests). A read that hangs (an <see cref="AiflowError"/> about a
+    /// timeout) is run again at once, one time; a second hang is the error.
     /// </summary>
     public static ProcessResult WithRetry(Func<ProcessResult> call, IReadOnlyList<string> args, Action<TimeSpan>? sleep = null)
     {

@@ -2,13 +2,12 @@ using System.Text.Json.Nodes;
 
 namespace Aiflow.Core;
 
-/// <summary>Session reports, <c>.aiflow/&lt;id&gt;/report.json</c> (<c>write_report</c> of <c>aiflow_store.py</c>).</summary>
+/// <summary>Session reports, <c>.aiflow/&lt;id&gt;/report.json</c>.</summary>
 public static class Reports
 {
     /// <summary>
-    /// <c>write_report</c>: writes the report of a session and adds it to the task log. <paramref name="model"/>,
-    /// <paramref name="effort"/> and <paramref name="context"/> are those of an interactive session, checked as the
-    /// worker settings.
+    /// Writes the report of a session and adds it to the task log. <paramref name="model"/>, <paramref name="effort"/>
+    /// and <paramref name="context"/> are those of an interactive session, checked as the worker settings.
     /// </summary>
     public static JsonObject WriteReport(string root, string tid, string role, string status, long? pr = null,
         string summary = "", string details = "", string? complexity = null, string? model = null,
