@@ -132,7 +132,7 @@ public abstract class PanelCase : ServiceCase
     }
 
     /// <summary>The queued commands, taken as a queue pass takes them.</summary>
-    protected List<JsonObject> TakeCommands() => [.. Store.TakeCommands().OfType<JsonObject>()];
+    protected List<JsonObject> TakeCommands() => Taken(Store);
 
     protected static JsonObject Json(string json) => (JsonObject)JsonNode.Parse(json)!;
 

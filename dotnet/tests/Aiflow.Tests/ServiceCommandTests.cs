@@ -536,6 +536,39 @@ public sealed class ServiceCommandTests : CliCase
     }
 
     [Fact]
+    public void Ui_port_that_the_system_refuses_is_an_error_of_the_command()
+    {
+        var make = ServiceSeams!;
+        ServiceSeams = c => make(c) with
+        {
+            StartPanel = _ => throw new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.AccessDenied),
+        };
+
+        var (code, output, err) = Run("ui", "--port", "9999");
+
+        Assert.Equal(1, code);
+        Assert.StartsWith("aiflow: порт 9999 не разрешён системой", err, StringComparison.Ordinal);
+        Assert.DoesNotContain("повтор", err, StringComparison.Ordinal); // the command does not try again
+        Assert.Empty(output);
+        Assert.False(File.Exists(Path.Combine(Root, ".aiflow", "ui.pid")));
+    }
+
+    [Fact]
+    public void Ui_forgets_its_panel_also_when_the_panel_does_not_stop()
+    {
+        var make = ServiceSeams!;
+        ServiceSeams = c => make(c) with { StartPanel = _ => { }, StopPanel = _ => throw new InvalidOperationException("stuck") };
+        _windowEndsPanel = true;
+
+        var (code, _, err) = Run("ui", "--port", "9999", "--open");
+
+        Assert.Equal(1, code);
+        Assert.Contains("the test ends the panel", err, StringComparison.Ordinal);
+        Assert.Contains("stuck", err, StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(Root, ".aiflow", "ui.pid")));
+    }
+
+    [Fact]
     public void Up_open_of_a_service_of_2_0_opens_the_window_itself()
     {
         FakeRunning(piped: false);

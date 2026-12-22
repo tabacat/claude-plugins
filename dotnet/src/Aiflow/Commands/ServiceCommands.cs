@@ -8,6 +8,7 @@ using Aiflow.Server.Panel.Demo;
 using Aiflow.Service;
 using Aiflow.Service.Desktop;
 using Aiflow.Service.Node;
+using Microsoft.AspNetCore.Builder;
 
 namespace Aiflow.Commands;
 
@@ -418,7 +419,7 @@ public static class ServiceCommands
         var token = ServiceClient.PanelToken();
         var app = PanelHost.Build(token, own, service: false, () => [root!], c.Clock, host: null,
             sessions: new SessionCache(seams), seams: seams);
-        app.StartAsync().GetAwaiter().GetResult();
+        StartPanel(app, own, seams, c);
         var pidFile = Path.Combine(store.Runs, "ui.pid");
         try
         {
@@ -456,12 +457,25 @@ public static class ServiceCommands
         }
         finally
         {
-            app.StopAsync().GetAwaiter().GetResult();
-            ((IDisposable)app).Dispose();
+            PanelHost.Stop(app, seams.StopPanel, line => c.Stderr.WriteLine(line));
             File.Delete(pidFile);
         }
 
         return 0;
+    }
+
+    // starts a panel of the foreground; a port that is busy or refused is an error of the command, not a crash
+    private static void StartPanel(WebApplication app, int port, ServiceSeams seams, CliContext c)
+    {
+        try
+        {
+            seams.StartPanel(app);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            PanelHost.Stop(app, _ => { }, line => c.Stderr.WriteLine(line));
+            throw new AiflowError(PanelHost.StartError(port, e));
+        }
     }
 
     /// <summary>The port of <c>aiflow ui --demo</c> without <c>--port</c>: not 8765, the usual port of the service panel.</summary>
@@ -505,7 +519,8 @@ public static class ServiceCommands
 
         using var stop = new ManualResetEventSlim(false);
         var app = DemoPanel.BuildHost(Convert.ToHexString(RandomNumberGenerator.GetBytes(24)), port, scenario);
-        app.StartAsync().GetAwaiter().GetResult();
+        var seams = new ServiceSeams();
+        StartPanel(app, port, seams, c);
         try
         {
             var address = $"http://127.0.0.1:{port}/";
@@ -537,8 +552,7 @@ public static class ServiceCommands
         }
         finally
         {
-            app.StopAsync().GetAwaiter().GetResult();
-            ((IDisposable)app).Dispose();
+            PanelHost.Stop(app, seams.StopPanel, line => c.Stderr.WriteLine(line));
         }
 
         return 0;

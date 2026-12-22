@@ -7,9 +7,6 @@ using IOPath = System.IO.Path;
 
 namespace Aiflow.Tools;
 
-/// <summary>One message with usage of a Claude transcript: the model, the API usage and the time stamp.</summary>
-public sealed record SessionMessage(string Model, JsonObject Usage, string? At);
-
 /// <summary>
 /// Claude Code transcripts (<c>~/.claude/projects/*/&lt;session&gt;.jsonl</c> and the subagent logs next to them): usage,
 /// the conversation for reading, background commands, the path and the age (<c>aiflow_usage.py</c>). The Claude folder
@@ -20,9 +17,12 @@ public static partial class Transcripts
     /// <summary><c>MESSAGE_CHARS</c>: a longer message is cut (a task text can be huge, the panel shows the conversation).</summary>
     public const int MessageChars = 20_000;
 
+    /// <summary>How many messages with usage stay in memory over all transcripts.</summary>
+    public const int UsageCacheMessages = 200_000;
+
     private static readonly TimeSpan IndexTtl = TimeSpan.FromSeconds(5);
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: false);
-    private static readonly ConcurrentDictionary<string, (DateTime MTime, IReadOnlyDictionary<string, SessionMessage> Messages)> UsageCache = new();
+    private static readonly TranscriptUsageCache UsageCache = new(UsageCacheMessages);
     private static readonly ConcurrentDictionary<string, (long At, TimeProvider Clock, Dictionary<string, List<string>> Index)> Index = new();
 
     private static readonly string[] ToolLineKeys =
@@ -58,7 +58,7 @@ public static partial class Transcripts
                     continue;
                 }
 
-                foreach (var (id, message) in FileMessages(path))
+                foreach (var (id, message) in MessagesOf(path))
                 {
                     output[id] = message;
                 }
@@ -99,18 +99,17 @@ public static partial class Transcripts
         return files;
     }
 
-    /// <summary>The messages with usage of one transcript file, cached by its write time.</summary>
-    internal static IReadOnlyDictionary<string, SessionMessage> MessagesOf(string path) => FileMessages(path);
+    /// <summary>The messages with usage of one transcript file, from the cache (<see cref="TranscriptUsageCache"/>).</summary>
+    internal static IReadOnlyDictionary<string, SessionMessage> MessagesOf(string path) => UsageCache.Messages(path);
 
-    /// <summary><c>message_usage</c>: the usage of an API message → ours (input, output, cache_read, cache_write, cache_write_1h).</summary>
-    public static JsonObject MessageUsage(JsonObject u) => new()
-    {
-        ["input"] = Tools.Usage.Int(u["input_tokens"]),
-        ["output"] = Tools.Usage.Int(u["output_tokens"]),
-        ["cache_read"] = Tools.Usage.Int(u["cache_read_input_tokens"]),
-        ["cache_write"] = Tools.Usage.Int(u["cache_creation_input_tokens"]),
-        ["cache_write_1h"] = Tools.Usage.Int((Py.Or(u["cache_creation"], null) as JsonObject)?["ephemeral_1h_input_tokens"]),
-    };
+    /// <summary>The message of a transcript with the usage <paramref name="u"/> of the API.</summary>
+    internal static SessionMessage MessageOf(string model, JsonObject u, string? at) => new(model,
+        Tools.Usage.Int(u["input_tokens"]),
+        Tools.Usage.Int(u["output_tokens"]),
+        Tools.Usage.Int(u["cache_read_input_tokens"]),
+        Tools.Usage.Int(u["cache_creation_input_tokens"]),
+        Tools.Usage.Int((Py.Or(u["cache_creation"], null) as JsonObject)?["ephemeral_1h_input_tokens"]),
+        at);
 
     /// <summary><c>last_words</c>: the start of the session's last message: where it stopped and what it waits for.</summary>
     public static string LastWords(string? sessionId, int limit = 420)
@@ -176,7 +175,7 @@ public static partial class Transcripts
             IReadOnlyDictionary<string, SessionMessage> messages;
             try
             {
-                messages = FileMessages(files[i]);
+                messages = MessagesOf(files[i]);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
@@ -184,14 +183,14 @@ public static partial class Transcripts
             }
 
             var fu = new JsonObject();
-            foreach (var (id, (model, u, at)) in messages)
+            foreach (var (id, message) in messages)
             {
                 if (seen is not null && !seen.Add(id))
                 {
                     continue;
                 }
 
-                if (step?.Invoke(at) is { } key)
+                if (step?.Invoke(message.At) is { } key)
                 {
                     var s = steps[key] as JsonObject;
                     if (s is null)
@@ -203,12 +202,12 @@ public static partial class Transcripts
                     s[field] = Tools.Usage.Int(s[field]) + 1;
                 }
 
-                if (fu[model] is not JsonObject m)
+                if (fu[message.Model] is not JsonObject m)
                 {
-                    fu[model] = m = Tools.Usage.Zero();
+                    fu[message.Model] = m = Tools.Usage.Zero();
                 }
 
-                foreach (var (kind, value) in MessageUsage(u))
+                foreach (var (kind, value) in message.Usage())
                 {
                     m[kind] = Tools.Usage.Int(m[kind]) + Tools.Usage.Int(value);
                 }
@@ -630,45 +629,6 @@ public static partial class Transcripts
         {
             yield return line;
         }
-    }
-
-    // _file_msgs: {message id: (model, usage, time)} of one transcript, cached by mtime
-    private static IReadOnlyDictionary<string, SessionMessage> FileMessages(string path)
-    {
-        var mtime = MTime(path);
-        if (UsageCache.TryGetValue(path, out var cached) && cached.MTime == mtime)
-        {
-            return cached.Messages;
-        }
-
-        // streaming writes one message several times: the last record wins
-        var perMessage = new OrderedDictionary<string, SessionMessage>(StringComparer.Ordinal);
-        var i = -1;
-        foreach (var line in ReadLines(path))
-        {
-            i++;
-            if (!line.Contains("\"usage\"", StringComparison.Ordinal) || !PyJson.TryParse(line, out var node))
-            {
-                continue;  // without usage: not parsed, most lines are such
-            }
-
-            if (node is not JsonObject obj || obj["message"] is not JsonObject msg || msg["usage"] is not JsonObject usage)
-            {
-                continue;
-            }
-
-            var model = Py.Truthy(msg["model"]) ? Py.Str(msg["model"]) : "?";
-            if (model == "<synthetic>")
-            {
-                continue;
-            }
-
-            var id = Py.Truthy(msg["id"]) ? Py.Str(msg["id"]) : $"{path}:{i}";
-            perMessage[id] = new SessionMessage(model, usage, Py.AsString(obj["timestamp"]));
-        }
-
-        UsageCache[path] = (mtime, perMessage);
-        return perMessage;
     }
 
     // _transcripts: the logs of the session in projects/*/<id>.jsonl. The folders are scanned once in a few seconds, not

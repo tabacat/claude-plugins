@@ -121,6 +121,14 @@ public abstract class ServiceCase : IDisposable
         Running = piped ? new FakeService(Home, version, port, url => ShownUrls.Add(url)) : null;
     }
 
+    /// <summary>The queued commands of a project, taken and confirmed as a queue pass does it.</summary>
+    protected static List<JsonObject> Taken(Store store)
+    {
+        List<JsonObject> commands = [.. store.TakeCommands().OfType<JsonObject>()];
+        Assert.All(commands, c => Assert.True(store.ConfirmCommand(c)));
+        return commands;
+    }
+
     /// <summary>The events of the project log (<c>events.jsonl</c>).</summary>
     protected List<JsonObject> LoggedEvents()
     {

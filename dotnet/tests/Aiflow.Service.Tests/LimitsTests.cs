@@ -649,7 +649,7 @@ public sealed class LimitsMonitorTests : ServiceCase
         Assert.Equal(33.5, (double)claude["windows"]![0]!["used_percent"]!);
     }
 
-    private List<JsonObject> Commands() => [.. Store.TakeCommands().OfType<JsonObject>()];
+    private List<JsonObject> Commands() => Taken(Store);
 
     private static JsonObject Provider(JsonNode? limits, string id) =>
         (JsonObject)((JsonArray)limits!["providers"]!).Single(p => Py.AsString(p!["id"]) == id)!;
@@ -672,7 +672,7 @@ public sealed class LimitsMonitorTests : ServiceCase
         Assert.Contains("пауз", text, StringComparison.Ordinal);
         foreach (var store in new[] { Store, other.Store })
         {
-            var command = Assert.Single(store.TakeCommands().OfType<JsonObject>());
+            var command = Assert.Single(Taken(store));
             Assert.Equal(("limit_pause", reset), (Py.AsString(command["cmd"]), Time.ParseIso(Py.AsString(command["until"]))!.Value));
         }
 

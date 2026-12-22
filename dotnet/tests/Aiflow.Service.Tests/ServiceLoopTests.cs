@@ -571,6 +571,123 @@ public sealed class ServicePanelTests : ServiceCase
         Assert.Equal(0, panel.Port);
     }
 
+    [Theory]
+    [InlineData("busy", "занят")]
+    [InlineData("bound", "занят")]
+    [InlineData("refused", "не разрешён системой")]
+    [InlineData("other", "не запустилась")]
+    public void Panel_that_cannot_start_says_why_once_and_starts_later(string failure, string reason)
+    {
+        var port = FreePort();
+        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["ui_port"] = port });
+        var (tries, broken) = (0, true);
+        var start = Seams.StartPanel;
+        using var panel = new PanelHost(new ServiceHost(Seams with
+        {
+            StartPanel = app =>
+            {
+                tries++;
+                if (broken)
+                {
+                    throw failure switch
+                    {
+                        "busy" => new IOException("bind", new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.AddressAlreadyInUse)),
+                        "bound" => new IOException("bind", new Microsoft.AspNetCore.Connections.AddressInUseException("in use")),
+                        "refused" => new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.AccessDenied),
+                        _ => new InvalidOperationException("no certificate"),
+                    };
+                }
+
+                start(app);
+            },
+        }));
+
+        panel.Ensure();
+        panel.Ensure(); // too early for another try
+        Assert.Equal(1, tries);
+        Clock.Now += TimeSpan.FromSeconds(31);
+        panel.Ensure();
+
+        Assert.Equal(2, tries);
+        Assert.False(panel.Running);
+        Assert.Contains($"{port}", panel.Error, StringComparison.Ordinal);
+        Assert.Contains(reason, panel.Error, StringComparison.Ordinal);
+        Assert.Contains("повтор через 30 с", panel.Error, StringComparison.Ordinal);
+        Assert.Single(LogText.ToString().Split('\n'), l => l.Contains(panel.Error, StringComparison.Ordinal));
+
+        broken = false;
+        Clock.Now += TimeSpan.FromSeconds(31);
+        panel.Ensure();
+
+        Assert.True(panel.Running, panel.Error);
+        Assert.Equal(string.Empty, panel.Error);
+    }
+
+    [Fact]
+    public void Panel_that_fails_to_stop_does_not_hold_a_change_of_the_port()
+    {
+        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["ui_port"] = FreePort() });
+        using var panel = new PanelHost(new ServiceHost(Seams with { StopPanel = _ => throw new IOException("stuck") }));
+        panel.Ensure();
+        Assert.True(panel.Running, panel.Error);
+
+        var port = FreePort();
+        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["ui_port"] = port });
+        panel.Ensure();
+
+        Assert.True(panel.Running, panel.Error);
+        Assert.Equal(port, panel.Port);
+        Assert.Contains("stuck", LogText.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Service_passes_its_projects_without_the_panel_and_ends_clean_when_the_panel_does_not_stop()
+    {
+        PyJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["ui_port"] = FreePort() });
+        new ServiceClient(clock: Clock).Register(Root);
+        var ticks = 0;
+        var broken = true;
+        var start = Seams.StartPanel;
+        var host = new ServiceHost(Seams with
+        {
+            Tick = _ =>
+            {
+                Interlocked.Increment(ref ticks);
+                return [];
+            },
+            StartPanel = app =>
+            {
+                if (Volatile.Read(ref broken))
+                {
+                    throw new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.AccessDenied);
+                }
+
+                start(app);
+            },
+            StopPanel = _ => throw new InvalidOperationException("stuck"),
+        });
+        var info = Path.Combine(Home, "service.json");
+        JsonNode? Info(string key) => (PyJson.Read(info) as JsonObject)?[key];
+        var result = -1;
+        var serve = new Thread(() => result = host.Serve()) { IsBackground = true };
+        serve.Start();
+
+        Assert.True(NodeServerStub.WaitFor(() => Volatile.Read(ref ticks) >= 1, TimeSpan.FromSeconds(20)));
+        Assert.Contains("не разрешён системой", Py.Str(Info("panel_error")), StringComparison.Ordinal);
+
+        Volatile.Write(ref broken, false);
+        Clock.Now += TimeSpan.FromSeconds(31);
+        Assert.True(NodeServerStub.WaitFor(() => Py.Int(Info("port")) > 0, TimeSpan.FromSeconds(20)));
+        Assert.Equal(string.Empty, Py.Str(Info("panel_error")));
+
+        host.RequestStop();
+        Assert.True(serve.Join(TimeSpan.FromSeconds(20)));
+        Assert.Equal(0, result);
+        Assert.False(File.Exists(info));
+        Assert.False(File.Exists(Path.Combine(Home, "service.lock")));
+        Assert.False(ServiceInstance.Held(Home));
+    }
+
     [Fact]
     public void Pass_interval_comes_from_the_service_settings_not_the_project()
     {

@@ -219,6 +219,14 @@ public static class TaskKeys
     /// <summary>The ids of outside accounts' comments already told by a <c>foreign_comment</c> event; every id, no cap.</summary>
     public const string ForeignTold = "foreign_told";
 
+    // -- commands of the panel and the CLI
+
+    /// <summary>
+    /// The <c>cid</c> of the last command whose repeat would add something (<c>amend</c>, <c>goal_rounds</c>), written
+    /// together with its effect: a pass that stopped before it saved the queue does not apply the command twice.
+    /// </summary>
+    public const string LastCommand = "last_command";
+
     // -- dependencies
 
     /// <summary>The last check of a dependency from another project: at, status, note.</summary>
@@ -333,7 +341,7 @@ public static class TaskKeys
         Sessions, Launching, Usage, Waits, Setup, FilesDropped, AfterMerge,
         ReportSeen, ReportPrev, Bounced, Nudged, AutoResumed, HungJobs, LimitHits, LimitStopped, ApiRetries,
         PlanCheck, PlanSeenAt, PlanQuestions, Hold, PlanAt, PlanOwed, Revising, ApproveHold, FolderTimes,
-        Amendments, AmendLostTold, CommentsSeenAt, CommentsFloor, ForeignTold,
+        Amendments, AmendLostTold, CommentsSeenAt, CommentsFloor, ForeignTold, LastCommand,
         DepsChecked, DepsPublished, DepsWaitMerge,
         ReadyAt, ReviewWait, AutoReview, ReviewRetried, ExtraRounds, FilesCache, Ci, CiChecks, PrLines, PrState,
         CiWake, ApprovedSha, ApprovedAt, AwaitingMerge,

@@ -183,10 +183,19 @@ public partial class Dispatcher
             }
         }
 
+        RestoreTask(t);
+        return Lang.L($"задача {tid}: ошибка в коде aiflow ({why}); остальные задачи идут, трассировка — "
+            + $".aiflow/{tid}/log.jsonl", $"task {tid}: an error in the aiflow code ({why}); the other tasks go "
+            + $"on, the traceback is in .aiflow/{tid}/log.jsonl");
+    }
+
+    // the task as it is on disk; it stays as it is when the file cannot be read
+    private void RestoreTask(JsonObject t)
+    {
         JsonObject? saved;
         try
         {
-            saved = Store.Task(tid);
+            saved = Store.Task(Py.Str(t["id"]));
         }
         catch (Exception)
         {
@@ -201,10 +210,6 @@ public partial class Dispatcher
                 t[k] = v?.DeepClone();
             }
         }
-
-        return Lang.L($"задача {tid}: ошибка в коде aiflow ({why}); остальные задачи идут, трассировка — "
-            + $".aiflow/{tid}/log.jsonl", $"task {tid}: an error in the aiflow code ({why}); the other tasks go "
-            + $"on, the traceback is in .aiflow/{tid}/log.jsonl");
     }
 
     /// <summary>

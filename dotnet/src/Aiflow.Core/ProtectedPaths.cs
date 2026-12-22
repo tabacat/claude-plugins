@@ -85,7 +85,8 @@ public static partial class ProtectedPaths
 
     /// <summary>
     /// <c>apply_allowed_paths</c>: records the allowed protected paths of the task (under the queue pass lock). True
-    /// when the task waits for a person and must be retried after the permission.
+    /// when the task waits for a person and must be retried after the permission. The same paths again (a repeated
+    /// command) with no open request add nothing to the history and the journal.
     /// </summary>
     public static bool ApplyAllowedPaths(Store store, JsonObject t, IReadOnlyList<string> paths, TimeProvider? clock = null)
     {
@@ -94,29 +95,35 @@ public static partial class ProtectedPaths
             t["allowed_protected_paths"] = allowed = [];
         }
 
+        var changed = Py.Truthy(t["path_asked"]) || Py.Truthy(t["path_request"]);
         foreach (var g in paths)
         {
             if (!allowed.Any(a => Py.AsString(a) == g))
             {
                 allowed.Add(g);
+                changed = true;
             }
         }
 
         t.Remove("path_asked");
         t.Remove("path_request");
-        if (t["history"] is not JsonArray history)
+        var joined = string.Join(", ", paths);
+        if (changed)
         {
-            t["history"] = history = [];
+            if (t["history"] is not JsonArray history)
+            {
+                t["history"] = history = [];
+            }
+
+            history.Add(new JsonObject
+            {
+                ["at"] = Time.Iso(clock),
+                ["from"] = t["state"]?.DeepClone(),
+                ["to"] = t["state"]?.DeepClone(),
+                ["note"] = Lang.L("разрешены защищённые пути: ", "protected paths allowed: ") + joined,
+            });
         }
 
-        var joined = string.Join(", ", paths);
-        history.Add(new JsonObject
-        {
-            ["at"] = Time.Iso(clock),
-            ["from"] = t["state"]?.DeepClone(),
-            ["to"] = t["state"]?.DeepClone(),
-            ["note"] = Lang.L("разрешены защищённые пути: ", "protected paths allowed: ") + joined,
-        });
         var waits = Py.AsString(t["state"]) == "needs_human";
         if (waits)
         {
@@ -125,8 +132,12 @@ public static partial class ProtectedPaths
         }
 
         store.SaveTask(t);
-        var id = Py.Str(t["id"]);
-        store.Event("config", id, Lang.L($"{id}: разрешены защищённые пути — ", $"{id}: protected paths allowed: ") + joined);
+        if (changed)
+        {
+            var id = Py.Str(t["id"]);
+            store.Event("config", id, Lang.L($"{id}: разрешены защищённые пути — ", $"{id}: protected paths allowed: ") + joined);
+        }
+
         return waits;
     }
 
