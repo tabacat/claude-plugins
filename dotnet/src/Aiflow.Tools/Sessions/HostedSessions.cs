@@ -413,7 +413,8 @@ public static partial class HostedSessions
         JsonObject? steps = null; // a unified log: the usage of the steps of the open turn, given at its end
         foreach (var e in Logged(sid, null))
         {
-            if (unified)
+            // a unified log can begin with the lines of the CLI of an older session (MixedEvents): those are read below
+            if (unified && MixedEvents.Unified(e))
             {
                 switch (Py.AsString(e["kind"]))
                 {
@@ -485,7 +486,6 @@ public static partial class HostedSessions
         }
 
         var reader = Reader(sid);
-        var unified = Unified(sid);
         void Take(IEnumerable<HostedLine> lines, JsonObject? turn)
         {
             foreach (var line in lines)
@@ -493,7 +493,7 @@ public static partial class HostedSessions
                 if (line.Who == "user" && turn is not null)
                 {
                     // the lines still open before it keep the time of their turn
-                    at = (unified ? turn["at"] : turn["prompt_at"])?.DeepClone();
+                    at = (MixedEvents.Unified(turn) ? turn["at"] : turn["prompt_at"])?.DeepClone();
                 }
 
                 if (line.Who != "error")
@@ -505,7 +505,8 @@ public static partial class HostedSessions
 
         foreach (var e in Logged(sid, null))
         {
-            var turn = unified ? Py.AsString(e["kind"]) == "turn_start" : Py.AsString(e["aiflow"]) == "turn";
+            // a unified log can begin with the lines of the CLI of an older session (MixedEvents)
+            var turn = MixedEvents.Unified(e) ? Py.AsString(e["kind"]) == "turn_start" : Py.AsString(e["aiflow"]) == "turn";
             Take(reader.Feed(e), turn ? e : null);
         }
 

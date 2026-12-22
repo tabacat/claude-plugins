@@ -12,7 +12,17 @@ export interface Launch {
   variant?: string | null;
   effort?: string | null;
   idle_minutes?: number | null;
-  major: number;
+  /** The agent: `opencode` (an HTTP server, the default for records without it) or `antigravity` (stdio). */
+  harness?: Harness;
+  /** The major version of opencode; not used by other harnesses. */
+  major?: number;
+}
+
+export type Harness = "opencode" | "antigravity";
+
+/** The harness of a launch; a record of an older aiflow has none and is opencode. */
+export function harnessOf(launch: Launch): Harness {
+  return launch.harness ?? "opencode";
 }
 
 export interface WaitingFor {
@@ -39,6 +49,8 @@ export interface SessionRecord {
   turn_at?: string | null;
   ended_at?: string | null;
   error?: string | null;
+  /** What the adapter keeps across holder restarts (antigravity: `usage_base`). */
+  adapter_state?: Record<string, unknown> | null;
   [key: string]: unknown;
 }
 

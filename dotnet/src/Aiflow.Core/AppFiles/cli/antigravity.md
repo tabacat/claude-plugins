@@ -18,5 +18,7 @@ this map:
   and the search guard is off. Follow the rules even when nothing stops you.
 - aiflow keeps its hooks and its MCP server in `.agents/hooks.json` and `.agents/mcp_config.json` of the working copy
   (the group `aiflow`). Never stage or commit these two files, and never change the `aiflow` group in them.
+- The session is one long conversation: each message of aiflow or of the user comes as a new message in it, also
+  after a pause. A message that arrives while you work comes through the hook, in the result of a tool call.
 - A turn ends when you stop answering. Before that, send the report that the rules require: without it the queue does
   not know the result.
