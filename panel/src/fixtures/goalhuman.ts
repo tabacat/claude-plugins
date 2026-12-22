@@ -1,0 +1,1433 @@
+// Captured from the demo panel by `npm run fixtures`: do not edit.
+import type { PanelState } from "../lib/types.ts";
+
+export default {
+ "version": "0.0.0",
+ "lang": "ru",
+ "service": true,
+ "now": "2026-12-22T10:36:46+00:00",
+ "node": null,
+ "limits": null,
+ "project_groups": [],
+ "projects": [
+  {
+   "key": "analytics",
+   "name": "analytics",
+   "root": "~/projects/analytics",
+   "sessions_loading": false,
+   "version": "0.0.0",
+   "lang": "ru",
+   "repo": "analytics",
+   "repo_url": "https://github.com/example/analytics",
+   "base": "main",
+   "base_ci": {
+    "state": "ok",
+    "branch": "main",
+    "sha": "9f8e7d6c5b4a",
+    "checked_at": "2026-12-22T10:33:46+00:00",
+    "url": "https://github.com/example/demo/actions?query=branch%3Amain",
+    "workflows": [
+     {
+      "name": "CI",
+      "state": "ok",
+      "at": "2026-12-22T10:28:46+00:00",
+      "url": null
+     },
+     {
+      "name": "CD",
+      "state": "ok",
+      "at": "2026-12-22T10:28:46+00:00",
+      "url": null
+     }
+    ]
+   },
+   "cd": null,
+   "paused": null,
+   "review_hold": null,
+   "review_lock": false,
+   "concurrency": 2,
+   "monitor_pid": 4242,
+   "tick_error": null,
+   "usage": {},
+   "cost": 0,
+   "unpriced": [],
+   "coordinator": null,
+   "tasks": [
+    {
+     "id": "funnel-dashboard",
+     "title": "Дашборд воронки продаж: от визита до оплаты",
+     "state": "goal_working",
+     "label": "цель: решает, что дальше",
+     "kind": "goal",
+     "answer": null,
+     "stage": 1,
+     "skipped": [],
+     "complexity": "complex",
+     "pr": null,
+     "pr_state": null,
+     "pr_url": null,
+     "rounds": 0,
+     "max_rounds": 5,
+     "allowed_paths": [],
+     "tokens": 0,
+     "cycles": {},
+     "steps": [
+      {
+       "step": 0,
+       "minutes": 800,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 1,
+       "minutes": 800,
+       "human_minutes": 0,
+       "cycles": {}
+      }
+     ],
+     "usage": {},
+     "cost": 0,
+     "session": {
+      "role": "goal",
+      "id": "demo-goal",
+      "state": "waiting",
+      "waiting": true
+     },
+     "sessions": [],
+     "session_steps": {
+      "items": [],
+      "rounds": []
+     },
+     "session_now": null,
+     "pending": [],
+     "needs": "Источник визитов отдаёт данные с задержкой в сутки. Строить дашборд на вчерашних данных или ждать потоковый источник?",
+     "action": null,
+     "hold": null,
+     "activity": null,
+     "waits_for": [],
+     "serve": [],
+     "ci": null,
+     "ci_checks": null,
+     "step_scripts": [],
+     "scripts_pending": false,
+     "models": {},
+     "reviewer_session": null,
+     "depends_on": [],
+     "state_at": "2026-12-22T01:43:46+00:00",
+     "split_of": null,
+     "split_into": [],
+     "goal": null,
+     "goal_round": null,
+     "goal_info": {
+      "state": "human",
+      "round": 3,
+      "max": 10,
+      "tasks": 5,
+      "finished": 5,
+      "text": "круг 3 закончен — сессия цели решает, что дальше",
+      "log": [
+       {
+        "round": 1,
+        "summary": "Собрать события воронки в витрину: события, витрина, тесты.",
+        "tasks": [
+         "funnel-events",
+         "funnel-mart",
+         "funnel-tests"
+        ],
+        "at": "2026-12-21T09:36:46+00:00",
+        "total": 3,
+        "merged": 3,
+        "running": 0,
+        "human": 0,
+        "dropped": 0
+       },
+       {
+        "round": 2,
+        "summary": "все смержены",
+        "tasks": [
+         "weekly-report",
+         "funnel-sql"
+        ],
+        "at": "2026-12-21T17:56:46+00:00",
+        "total": 2,
+        "merged": 2,
+        "running": 0,
+        "human": 0,
+        "dropped": 0
+       },
+       {
+        "round": 3,
+        "summary": "Решить, откуда брать визиты для дашборда.",
+        "tasks": [],
+        "at": "2026-12-22T02:16:46+00:00",
+        "total": 0,
+        "merged": 0,
+        "running": 0,
+        "human": 0,
+        "dropped": 0
+       }
+      ]
+     },
+     "created_at": "2026-12-21T07:56:46+00:00",
+     "updated_at": "2026-12-22T01:43:46+00:00",
+     "active_at": "2026-12-22T01:43:46+00:00",
+     "open_url": null,
+     "launching": false,
+     "review_lock": false,
+     "amendments": 0,
+     "amend_pending": 0,
+     "wants_paths": [],
+     "questions": [
+      "Источник визитов отдаёт данные с задержкой в сутки. Строить дашборд на вчерашних данных или ждать потоковый источник?"
+     ],
+     "asks_paths": false
+    },
+    {
+     "id": "funnel-events",
+     "title": "События воронки в хранилище",
+     "state": "merged",
+     "label": "смержено",
+     "kind": "task",
+     "answer": null,
+     "stage": 7,
+     "skipped": [],
+     "complexity": "complex",
+     "pr": 300,
+     "pr_state": "merged",
+     "pr_url": "https://github.com/example/demo/pull/300",
+     "rounds": 1,
+     "max_rounds": 5,
+     "allowed_paths": [],
+     "tokens": 0,
+     "cycles": {},
+     "steps": [
+      {
+       "step": 0,
+       "minutes": 187,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 1,
+       "minutes": 187,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 2,
+       "minutes": 187,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 3,
+       "minutes": 187,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 4,
+       "minutes": 187,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 5,
+       "minutes": 187,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 6,
+       "minutes": 187,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 7,
+       "minutes": 187,
+       "human_minutes": 0,
+       "cycles": {}
+      }
+     ],
+     "usage": {},
+     "cost": 0,
+     "session": null,
+     "sessions": [
+      {
+       "id": "c-funnel-events-plan",
+       "role": "planner",
+       "n": 1,
+       "started_at": "2026-12-21T08:16:46+00:00",
+       "state": "ended",
+       "model": "claude-sonnet-5-5",
+       "context": 18,
+       "cost": 0.09,
+       "tokens": 48000
+      },
+      {
+       "id": "c-funnel-events-work",
+       "role": "worker",
+       "n": 2,
+       "started_at": "2026-12-21T08:46:46+00:00",
+       "state": "ended",
+       "model": "claude-sonnet-5-5",
+       "context": 18,
+       "cost": 0.09,
+       "tokens": 48000
+      },
+      {
+       "id": "c-funnel-events-r1-review",
+       "role": "reviewer",
+       "n": 3,
+       "started_at": "2026-12-21T10:36:46+00:00",
+       "state": "ended",
+       "model": "deepseek-v4 · opencode"
+      },
+      {
+       "id": "c-funnel-events-r1-fix",
+       "role": "worker",
+       "n": 4,
+       "started_at": "2026-12-21T10:51:46+00:00",
+       "state": "ended",
+       "model": "claude-sonnet-5-5",
+       "context": 41,
+       "cost": 0.89,
+       "tokens": 211000
+      },
+      {
+       "id": "c-funnel-events-r2-review",
+       "role": "reviewer",
+       "n": 5,
+       "started_at": "2026-12-21T11:11:46+00:00",
+       "state": "ended",
+       "model": "deepseek-v4 · opencode"
+      }
+     ],
+     "session_steps": {
+      "items": [
+       {
+        "key": "plan",
+        "kind": "claude",
+        "sid": "c-funnel-events-plan",
+        "role": "planner",
+        "step": 1,
+        "round": null,
+        "half": null,
+        "label": "План",
+        "started_at": "2026-12-21T08:16:46+00:00",
+        "state": "ended"
+       },
+       {
+        "key": "work",
+        "kind": "claude",
+        "sid": "c-funnel-events-work",
+        "role": "worker",
+        "step": 3,
+        "round": null,
+        "half": null,
+        "label": "Реализация",
+        "started_at": "2026-12-21T08:46:46+00:00",
+        "state": "ended"
+       },
+       {
+        "key": "r1-review",
+        "kind": "reviewer",
+        "sid": "c-funnel-events-r1-review",
+        "role": "reviewer",
+        "step": 5,
+        "round": 1,
+        "half": "review",
+        "label": "р1 · ревью",
+        "started_at": "2026-12-21T10:36:46+00:00",
+        "state": "ended"
+       },
+       {
+        "key": "r1-fix",
+        "kind": "claude",
+        "sid": "c-funnel-events-r1-fix",
+        "role": "worker",
+        "step": 5,
+        "round": 1,
+        "half": "fix",
+        "label": "р1 · правки",
+        "started_at": "2026-12-21T10:51:46+00:00",
+        "state": "ended"
+       },
+       {
+        "key": "r2-review",
+        "kind": "reviewer",
+        "sid": "c-funnel-events-r2-review",
+        "role": "reviewer",
+        "step": 5,
+        "round": 2,
+        "half": "review",
+        "label": "р2 · ревью",
+        "started_at": "2026-12-21T11:11:46+00:00",
+        "state": "ended"
+       }
+      ],
+      "rounds": [
+       {
+        "n": 1,
+        "review": {
+         "key": "r1-review",
+         "state": "done"
+        },
+        "fix": {
+         "key": "r1-fix",
+         "state": "done"
+        },
+        "approved": false
+       },
+       {
+        "n": 2,
+        "review": {
+         "key": "r2-review",
+         "state": "done"
+        },
+        "fix": null,
+        "approved": true
+       }
+      ]
+     },
+     "session_now": null,
+     "pending": [],
+     "needs": null,
+     "action": null,
+     "hold": null,
+     "activity": null,
+     "waits_for": [],
+     "serve": [],
+     "ci": null,
+     "ci_checks": null,
+     "step_scripts": [],
+     "scripts_pending": false,
+     "models": {},
+     "reviewer_session": null,
+     "depends_on": [],
+     "state_at": "2026-12-21T11:36:46+00:00",
+     "split_of": null,
+     "split_into": [],
+     "goal": "funnel-dashboard",
+     "goal_round": 1,
+     "goal_info": null,
+     "created_at": "2026-12-21T09:36:46+00:00",
+     "updated_at": "2026-12-21T11:36:46+00:00",
+     "active_at": "2026-12-22T02:16:46+00:00",
+     "open_url": null,
+     "launching": false,
+     "review_lock": false,
+     "amendments": 0,
+     "amend_pending": 0,
+     "wants_paths": [],
+     "questions": [],
+     "asks_paths": false
+    },
+    {
+     "id": "funnel-mart",
+     "title": "Витрина воронки продаж",
+     "state": "merged",
+     "label": "смержено",
+     "kind": "task",
+     "answer": null,
+     "stage": 7,
+     "skipped": [],
+     "complexity": "complex",
+     "pr": 301,
+     "pr_state": "merged",
+     "pr_url": "https://github.com/example/demo/pull/301",
+     "rounds": 1,
+     "max_rounds": 5,
+     "allowed_paths": [],
+     "tokens": 0,
+     "cycles": {},
+     "steps": [
+      {
+       "step": 0,
+       "minutes": 175,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 1,
+       "minutes": 175,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 2,
+       "minutes": 175,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 3,
+       "minutes": 175,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 4,
+       "minutes": 175,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 5,
+       "minutes": 175,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 6,
+       "minutes": 175,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 7,
+       "minutes": 175,
+       "human_minutes": 0,
+       "cycles": {}
+      }
+     ],
+     "usage": {},
+     "cost": 0,
+     "session": null,
+     "sessions": [
+      {
+       "id": "c-funnel-mart-plan",
+       "role": "planner",
+       "n": 1,
+       "started_at": "2026-12-21T09:56:46+00:00",
+       "state": "ended",
+       "model": "claude-sonnet-5-5",
+       "context": 18,
+       "cost": 0.09,
+       "tokens": 48000
+      },
+      {
+       "id": "c-funnel-mart-work",
+       "role": "worker",
+       "n": 2,
+       "started_at": "2026-12-21T10:26:46+00:00",
+       "state": "ended",
+       "model": "claude-sonnet-5-5",
+       "context": 18,
+       "cost": 0.09,
+       "tokens": 48000
+      },
+      {
+       "id": "c-funnel-mart-r1-review",
+       "role": "reviewer",
+       "n": 3,
+       "started_at": "2026-12-21T12:16:46+00:00",
+       "state": "ended",
+       "model": "deepseek-v4 · opencode"
+      },
+      {
+       "id": "c-funnel-mart-r1-fix",
+       "role": "worker",
+       "n": 4,
+       "started_at": "2026-12-21T12:31:46+00:00",
+       "state": "ended",
+       "model": "claude-sonnet-5-5",
+       "context": 41,
+       "cost": 0.89,
+       "tokens": 211000
+      },
+      {
+       "id": "c-funnel-mart-r2-review",
+       "role": "reviewer",
+       "n": 5,
+       "started_at": "2026-12-21T12:51:46+00:00",
+       "state": "ended",
+       "model": "deepseek-v4 · opencode"
+      }
+     ],
+     "session_steps": {
+      "items": [
+       {
+        "key": "plan",
+        "kind": "claude",
+        "sid": "c-funnel-mart-plan",
+        "role": "planner",
+        "step": 1,
+        "round": null,
+        "half": null,
+        "label": "План",
+        "started_at": "2026-12-21T09:56:46+00:00",
+        "state": "ended"
+       },
+       {
+        "key": "work",
+        "kind": "claude",
+        "sid": "c-funnel-mart-work",
+        "role": "worker",
+        "step": 3,
+        "round": null,
+        "half": null,
+        "label": "Реализация",
+        "started_at": "2026-12-21T10:26:46+00:00",
+        "state": "ended"
+       },
+       {
+        "key": "r1-review",
+        "kind": "reviewer",
+        "sid": "c-funnel-mart-r1-review",
+        "role": "reviewer",
+        "step": 5,
+        "round": 1,
+        "half": "review",
+        "label": "р1 · ревью",
+        "started_at": "2026-12-21T12:16:46+00:00",
+        "state": "ended"
+       },
+       {
+        "key": "r1-fix",
+        "kind": "claude",
+        "sid": "c-funnel-mart-r1-fix",
+        "role": "worker",
+        "step": 5,
+        "round": 1,
+        "half": "fix",
+        "label": "р1 · правки",
+        "started_at": "2026-12-21T12:31:46+00:00",
+        "state": "ended"
+       },
+       {
+        "key": "r2-review",
+        "kind": "reviewer",
+        "sid": "c-funnel-mart-r2-review",
+        "role": "reviewer",
+        "step": 5,
+        "round": 2,
+        "half": "review",
+        "label": "р2 · ревью",
+        "started_at": "2026-12-21T12:51:46+00:00",
+        "state": "ended"
+       }
+      ],
+      "rounds": [
+       {
+        "n": 1,
+        "review": {
+         "key": "r1-review",
+         "state": "done"
+        },
+        "fix": {
+         "key": "r1-fix",
+         "state": "done"
+        },
+        "approved": false
+       },
+       {
+        "n": 2,
+        "review": {
+         "key": "r2-review",
+         "state": "done"
+        },
+        "fix": null,
+        "approved": true
+       }
+      ]
+     },
+     "session_now": null,
+     "pending": [],
+     "needs": null,
+     "action": null,
+     "hold": null,
+     "activity": null,
+     "waits_for": [],
+     "serve": [],
+     "ci": null,
+     "ci_checks": null,
+     "step_scripts": [],
+     "scripts_pending": false,
+     "models": {},
+     "reviewer_session": null,
+     "depends_on": [],
+     "state_at": "2026-12-21T13:16:46+00:00",
+     "split_of": null,
+     "split_into": [],
+     "goal": "funnel-dashboard",
+     "goal_round": 1,
+     "goal_info": null,
+     "created_at": "2026-12-21T11:16:46+00:00",
+     "updated_at": "2026-12-21T13:16:46+00:00",
+     "active_at": "2026-12-22T02:50:46+00:00",
+     "open_url": null,
+     "launching": false,
+     "review_lock": false,
+     "amendments": 0,
+     "amend_pending": 0,
+     "wants_paths": [],
+     "questions": [],
+     "asks_paths": false
+    },
+    {
+     "id": "funnel-tests",
+     "title": "Тесты витрины воронки",
+     "state": "merged",
+     "label": "смержено",
+     "kind": "task",
+     "answer": null,
+     "stage": 7,
+     "skipped": [],
+     "complexity": "complex",
+     "pr": 302,
+     "pr_state": "merged",
+     "pr_url": "https://github.com/example/demo/pull/302",
+     "rounds": 1,
+     "max_rounds": 5,
+     "allowed_paths": [],
+     "tokens": 0,
+     "cycles": {},
+     "steps": [
+      {
+       "step": 0,
+       "minutes": 172,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 1,
+       "minutes": 172,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 2,
+       "minutes": 172,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 3,
+       "minutes": 172,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 4,
+       "minutes": 172,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 5,
+       "minutes": 172,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 6,
+       "minutes": 172,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 7,
+       "minutes": 172,
+       "human_minutes": 0,
+       "cycles": {}
+      }
+     ],
+     "usage": {},
+     "cost": 0,
+     "session": null,
+     "sessions": [
+      {
+       "id": "c-funnel-tests-plan",
+       "role": "planner",
+       "n": 1,
+       "started_at": "2026-12-21T10:16:46+00:00",
+       "state": "ended",
+       "model": "claude-sonnet-5-5",
+       "context": 18,
+       "cost": 0.09,
+       "tokens": 48000
+      },
+      {
+       "id": "c-funnel-tests-work",
+       "role": "worker",
+       "n": 2,
+       "started_at": "2026-12-21T10:46:46+00:00",
+       "state": "ended",
+       "model": "claude-sonnet-5-5",
+       "context": 18,
+       "cost": 0.09,
+       "tokens": 48000
+      },
+      {
+       "id": "c-funnel-tests-r1-review",
+       "role": "reviewer",
+       "n": 3,
+       "started_at": "2026-12-21T12:36:46+00:00",
+       "state": "ended",
+       "model": "deepseek-v4 · opencode"
+      },
+      {
+       "id": "c-funnel-tests-r1-fix",
+       "role": "worker",
+       "n": 4,
+       "started_at": "2026-12-21T12:51:46+00:00",
+       "state": "ended",
+       "model": "claude-sonnet-5-5",
+       "context": 41,
+       "cost": 0.89,
+       "tokens": 211000
+      },
+      {
+       "id": "c-funnel-tests-r2-review",
+       "role": "reviewer",
+       "n": 5,
+       "started_at": "2026-12-21T13:11:46+00:00",
+       "state": "ended",
+       "model": "deepseek-v4 · opencode"
+      }
+     ],
+     "session_steps": {
+      "items": [
+       {
+        "key": "plan",
+        "kind": "claude",
+        "sid": "c-funnel-tests-plan",
+        "role": "planner",
+        "step": 1,
+        "round": null,
+        "half": null,
+        "label": "План",
+        "started_at": "2026-12-21T10:16:46+00:00",
+        "state": "ended"
+       },
+       {
+        "key": "work",
+        "kind": "claude",
+        "sid": "c-funnel-tests-work",
+        "role": "worker",
+        "step": 3,
+        "round": null,
+        "half": null,
+        "label": "Реализация",
+        "started_at": "2026-12-21T10:46:46+00:00",
+        "state": "ended"
+       },
+       {
+        "key": "r1-review",
+        "kind": "reviewer",
+        "sid": "c-funnel-tests-r1-review",
+        "role": "reviewer",
+        "step": 5,
+        "round": 1,
+        "half": "review",
+        "label": "р1 · ревью",
+        "started_at": "2026-12-21T12:36:46+00:00",
+        "state": "ended"
+       },
+       {
+        "key": "r1-fix",
+        "kind": "claude",
+        "sid": "c-funnel-tests-r1-fix",
+        "role": "worker",
+        "step": 5,
+        "round": 1,
+        "half": "fix",
+        "label": "р1 · правки",
+        "started_at": "2026-12-21T12:51:46+00:00",
+        "state": "ended"
+       },
+       {
+        "key": "r2-review",
+        "kind": "reviewer",
+        "sid": "c-funnel-tests-r2-review",
+        "role": "reviewer",
+        "step": 5,
+        "round": 2,
+        "half": "review",
+        "label": "р2 · ревью",
+        "started_at": "2026-12-21T13:11:46+00:00",
+        "state": "ended"
+       }
+      ],
+      "rounds": [
+       {
+        "n": 1,
+        "review": {
+         "key": "r1-review",
+         "state": "done"
+        },
+        "fix": {
+         "key": "r1-fix",
+         "state": "done"
+        },
+        "approved": false
+       },
+       {
+        "n": 2,
+        "review": {
+         "key": "r2-review",
+         "state": "done"
+        },
+        "fix": null,
+        "approved": true
+       }
+      ]
+     },
+     "session_now": null,
+     "pending": [],
+     "needs": null,
+     "action": null,
+     "hold": null,
+     "activity": null,
+     "waits_for": [],
+     "serve": [],
+     "ci": null,
+     "ci_checks": null,
+     "step_scripts": [],
+     "scripts_pending": false,
+     "models": {},
+     "reviewer_session": null,
+     "depends_on": [],
+     "state_at": "2026-12-21T13:36:46+00:00",
+     "split_of": null,
+     "split_into": [],
+     "goal": "funnel-dashboard",
+     "goal_round": 1,
+     "goal_info": null,
+     "created_at": "2026-12-21T11:36:46+00:00",
+     "updated_at": "2026-12-21T13:36:46+00:00",
+     "active_at": "2026-12-22T02:56:46+00:00",
+     "open_url": null,
+     "launching": false,
+     "review_lock": false,
+     "amendments": 0,
+     "amend_pending": 0,
+     "wants_paths": [],
+     "questions": [],
+     "asks_paths": false
+    },
+    {
+     "id": "weekly-report",
+     "title": "Еженедельный отчёт по воронке",
+     "state": "merged",
+     "label": "смержено",
+     "kind": "task",
+     "answer": null,
+     "stage": 7,
+     "skipped": [],
+     "complexity": "complex",
+     "pr": 303,
+     "pr_state": "merged",
+     "pr_url": "https://github.com/example/demo/pull/303",
+     "rounds": 1,
+     "max_rounds": 5,
+     "allowed_paths": [],
+     "tokens": 0,
+     "cycles": {},
+     "steps": [
+      {
+       "step": 0,
+       "minutes": 50,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 1,
+       "minutes": 50,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 2,
+       "minutes": 50,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 3,
+       "minutes": 50,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 4,
+       "minutes": 50,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 5,
+       "minutes": 50,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 6,
+       "minutes": 50,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 7,
+       "minutes": 50,
+       "human_minutes": 0,
+       "cycles": {}
+      }
+     ],
+     "usage": {},
+     "cost": 0,
+     "session": null,
+     "sessions": [
+      {
+       "id": "c-weekly-report-plan",
+       "role": "planner",
+       "n": 1,
+       "started_at": "2026-12-22T05:46:46+00:00",
+       "state": "ended",
+       "model": "claude-sonnet-5-5",
+       "context": 18,
+       "cost": 0.09,
+       "tokens": 48000
+      },
+      {
+       "id": "c-weekly-report-work",
+       "role": "worker",
+       "n": 2,
+       "started_at": "2026-12-22T06:16:46+00:00",
+       "state": "ended",
+       "model": "claude-sonnet-5-5",
+       "context": 18,
+       "cost": 0.09,
+       "tokens": 48000
+      },
+      {
+       "id": "c-weekly-report-r1-review",
+       "role": "reviewer",
+       "n": 3,
+       "started_at": "2026-12-22T08:06:46+00:00",
+       "state": "ended",
+       "model": "deepseek-v4 · opencode"
+      },
+      {
+       "id": "c-weekly-report-r1-fix",
+       "role": "worker",
+       "n": 4,
+       "started_at": "2026-12-22T08:21:46+00:00",
+       "state": "ended",
+       "model": "claude-sonnet-5-5",
+       "context": 41,
+       "cost": 0.89,
+       "tokens": 211000
+      },
+      {
+       "id": "c-weekly-report-r2-review",
+       "role": "reviewer",
+       "n": 5,
+       "started_at": "2026-12-22T08:41:46+00:00",
+       "state": "ended",
+       "model": "deepseek-v4 · opencode"
+      }
+     ],
+     "session_steps": {
+      "items": [
+       {
+        "key": "plan",
+        "kind": "claude",
+        "sid": "c-weekly-report-plan",
+        "role": "planner",
+        "step": 1,
+        "round": null,
+        "half": null,
+        "label": "План",
+        "started_at": "2026-12-22T05:46:46+00:00",
+        "state": "ended"
+       },
+       {
+        "key": "work",
+        "kind": "claude",
+        "sid": "c-weekly-report-work",
+        "role": "worker",
+        "step": 3,
+        "round": null,
+        "half": null,
+        "label": "Реализация",
+        "started_at": "2026-12-22T06:16:46+00:00",
+        "state": "ended"
+       },
+       {
+        "key": "r1-review",
+        "kind": "reviewer",
+        "sid": "c-weekly-report-r1-review",
+        "role": "reviewer",
+        "step": 5,
+        "round": 1,
+        "half": "review",
+        "label": "р1 · ревью",
+        "started_at": "2026-12-22T08:06:46+00:00",
+        "state": "ended"
+       },
+       {
+        "key": "r1-fix",
+        "kind": "claude",
+        "sid": "c-weekly-report-r1-fix",
+        "role": "worker",
+        "step": 5,
+        "round": 1,
+        "half": "fix",
+        "label": "р1 · правки",
+        "started_at": "2026-12-22T08:21:46+00:00",
+        "state": "ended"
+       },
+       {
+        "key": "r2-review",
+        "kind": "reviewer",
+        "sid": "c-weekly-report-r2-review",
+        "role": "reviewer",
+        "step": 5,
+        "round": 2,
+        "half": "review",
+        "label": "р2 · ревью",
+        "started_at": "2026-12-22T08:41:46+00:00",
+        "state": "ended"
+       }
+      ],
+      "rounds": [
+       {
+        "n": 1,
+        "review": {
+         "key": "r1-review",
+         "state": "done"
+        },
+        "fix": {
+         "key": "r1-fix",
+         "state": "done"
+        },
+        "approved": false
+       },
+       {
+        "n": 2,
+        "review": {
+         "key": "r2-review",
+         "state": "done"
+        },
+        "fix": null,
+        "approved": true
+       }
+      ]
+     },
+     "session_now": null,
+     "pending": [],
+     "needs": null,
+     "action": null,
+     "hold": null,
+     "activity": null,
+     "waits_for": [],
+     "serve": [],
+     "ci": null,
+     "ci_checks": null,
+     "step_scripts": [],
+     "scripts_pending": false,
+     "models": {},
+     "reviewer_session": null,
+     "depends_on": [],
+     "state_at": "2026-12-22T09:06:46+00:00",
+     "split_of": null,
+     "split_into": [],
+     "goal": "funnel-dashboard",
+     "goal_round": 2,
+     "goal_info": null,
+     "created_at": "2026-12-22T03:56:46+00:00",
+     "updated_at": "2026-12-22T09:06:46+00:00",
+     "active_at": "2026-12-22T08:23:46+00:00",
+     "open_url": null,
+     "launching": false,
+     "review_lock": false,
+     "amendments": 0,
+     "amend_pending": 0,
+     "wants_paths": [],
+     "questions": [],
+     "asks_paths": false
+    },
+    {
+     "id": "funnel-sql",
+     "title": "SQL витрины для дашборда воронки",
+     "state": "merged",
+     "label": "смержено",
+     "kind": "task",
+     "answer": null,
+     "stage": 7,
+     "skipped": [],
+     "complexity": "complex",
+     "pr": 304,
+     "pr_state": "merged",
+     "pr_url": "https://github.com/example/demo/pull/304",
+     "rounds": 1,
+     "max_rounds": 5,
+     "allowed_paths": [],
+     "tokens": 0,
+     "cycles": {},
+     "steps": [
+      {
+       "step": 0,
+       "minutes": 47,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 1,
+       "minutes": 47,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 2,
+       "minutes": 47,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 3,
+       "minutes": 47,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 4,
+       "minutes": 47,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 5,
+       "minutes": 47,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 6,
+       "minutes": 47,
+       "human_minutes": 0,
+       "cycles": {}
+      },
+      {
+       "step": 7,
+       "minutes": 47,
+       "human_minutes": 0,
+       "cycles": {}
+      }
+     ],
+     "usage": {},
+     "cost": 0,
+     "session": null,
+     "sessions": [
+      {
+       "id": "c-funnel-sql-plan",
+       "role": "planner",
+       "n": 1,
+       "started_at": "2026-12-22T06:06:46+00:00",
+       "state": "ended",
+       "model": "claude-sonnet-5-5",
+       "context": 18,
+       "cost": 0.09,
+       "tokens": 48000
+      },
+      {
+       "id": "c-funnel-sql-work",
+       "role": "worker",
+       "n": 2,
+       "started_at": "2026-12-22T06:36:46+00:00",
+       "state": "ended",
+       "model": "claude-sonnet-5-5",
+       "context": 18,
+       "cost": 0.09,
+       "tokens": 48000
+      },
+      {
+       "id": "c-funnel-sql-r1-review",
+       "role": "reviewer",
+       "n": 3,
+       "started_at": "2026-12-22T08:26:46+00:00",
+       "state": "ended",
+       "model": "deepseek-v4 · opencode"
+      },
+      {
+       "id": "c-funnel-sql-r1-fix",
+       "role": "worker",
+       "n": 4,
+       "started_at": "2026-12-22T08:41:46+00:00",
+       "state": "ended",
+       "model": "claude-sonnet-5-5",
+       "context": 41,
+       "cost": 0.89,
+       "tokens": 211000
+      },
+      {
+       "id": "c-funnel-sql-r2-review",
+       "role": "reviewer",
+       "n": 5,
+       "started_at": "2026-12-22T09:01:46+00:00",
+       "state": "ended",
+       "model": "deepseek-v4 · opencode"
+      }
+     ],
+     "session_steps": {
+      "items": [
+       {
+        "key": "plan",
+        "kind": "claude",
+        "sid": "c-funnel-sql-plan",
+        "role": "planner",
+        "step": 1,
+        "round": null,
+        "half": null,
+        "label": "План",
+        "started_at": "2026-12-22T06:06:46+00:00",
+        "state": "ended"
+       },
+       {
+        "key": "work",
+        "kind": "claude",
+        "sid": "c-funnel-sql-work",
+        "role": "worker",
+        "step": 3,
+        "round": null,
+        "half": null,
+        "label": "Реализация",
+        "started_at": "2026-12-22T06:36:46+00:00",
+        "state": "ended"
+       },
+       {
+        "key": "r1-review",
+        "kind": "reviewer",
+        "sid": "c-funnel-sql-r1-review",
+        "role": "reviewer",
+        "step": 5,
+        "round": 1,
+        "half": "review",
+        "label": "р1 · ревью",
+        "started_at": "2026-12-22T08:26:46+00:00",
+        "state": "ended"
+       },
+       {
+        "key": "r1-fix",
+        "kind": "claude",
+        "sid": "c-funnel-sql-r1-fix",
+        "role": "worker",
+        "step": 5,
+        "round": 1,
+        "half": "fix",
+        "label": "р1 · правки",
+        "started_at": "2026-12-22T08:41:46+00:00",
+        "state": "ended"
+       },
+       {
+        "key": "r2-review",
+        "kind": "reviewer",
+        "sid": "c-funnel-sql-r2-review",
+        "role": "reviewer",
+        "step": 5,
+        "round": 2,
+        "half": "review",
+        "label": "р2 · ревью",
+        "started_at": "2026-12-22T09:01:46+00:00",
+        "state": "ended"
+       }
+      ],
+      "rounds": [
+       {
+        "n": 1,
+        "review": {
+         "key": "r1-review",
+         "state": "done"
+        },
+        "fix": {
+         "key": "r1-fix",
+         "state": "done"
+        },
+        "approved": false
+       },
+       {
+        "n": 2,
+        "review": {
+         "key": "r2-review",
+         "state": "done"
+        },
+        "fix": null,
+        "approved": true
+       }
+      ]
+     },
+     "session_now": null,
+     "pending": [],
+     "needs": null,
+     "action": null,
+     "hold": null,
+     "activity": null,
+     "waits_for": [],
+     "serve": [],
+     "ci": null,
+     "ci_checks": null,
+     "step_scripts": [],
+     "scripts_pending": false,
+     "models": {},
+     "reviewer_session": null,
+     "depends_on": [],
+     "state_at": "2026-12-22T09:26:46+00:00",
+     "split_of": null,
+     "split_into": [],
+     "goal": "funnel-dashboard",
+     "goal_round": 2,
+     "goal_info": null,
+     "created_at": "2026-12-22T04:16:46+00:00",
+     "updated_at": "2026-12-22T09:26:46+00:00",
+     "active_at": "2026-12-22T08:30:46+00:00",
+     "open_url": null,
+     "launching": false,
+     "review_lock": false,
+     "amendments": 0,
+     "amend_pending": 0,
+     "wants_paths": [],
+     "questions": [],
+     "asks_paths": false
+    }
+   ],
+   "events": [],
+   "now": "2026-12-22T10:36:46+00:00",
+   "stats": null,
+   "folders": [
+    {
+     "path": "D:\\data\\crm-exports",
+     "label": "Выгрузки CRM",
+     "description": "Сырые выгрузки CRM за 2026 — образцы для тестов витрины",
+     "access": "read",
+     "roles": [
+      "planner",
+      "worker",
+      "reviewer"
+     ],
+     "status": "ok",
+     "files": 240,
+     "files_capped": false,
+     "modified": "2026-12-20T08:36:46+00:00"
+    },
+    {
+     "path": "D:\\specs\\funnel-metrics",
+     "label": "Спека метрик",
+     "description": "Определения метрик воронки",
+     "access": "read",
+     "roles": [
+      "planner",
+      "worker",
+      "reviewer"
+     ],
+     "status": "missing",
+     "files": 0,
+     "files_capped": false,
+     "modified": null
+    }
+   ]
+  }
+ ]
+} satisfies PanelState as PanelState;

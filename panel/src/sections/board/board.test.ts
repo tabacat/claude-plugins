@@ -1,0 +1,652 @@
+// The board in the frame, as the user has it: what a click does, and what stays when a new state comes.
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
+import { tick } from "svelte";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { fakePanel, fixture, json, type Routes } from "../../fixtures/index.ts";
+import Frame from "../../frame/Frame.svelte";
+import { setLang } from "../../lib/lang.svelte.ts";
+import type { Panel } from "../../lib/panel.svelte.ts";
+import type { ActionRequest, GoalInfo, Mode, PanelState, Project, Task } from "../../lib/types.ts";
+import { openProjectChat, openSession } from "../console/index.ts";
+import { openProjectSettings } from "../project-settings/index.ts";
+import { boardOf } from "./state.svelte.ts";
+import { makeProject, makeState, makeTask } from "./testing.ts";
+
+vi.mock("../console/index.ts", async (original) => ({ ...(await original<object>()), openSession: vi.fn(), openProjectChat: vi.fn() }));
+vi.mock("../project-settings/index.ts", async (original) => ({ ...(await original<object>()), openProjectSettings: vi.fn() }));
+
+const scrolled = vi.fn();
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  setLang("en");
+  localStorage.clear();
+  history.replaceState(null, "", "/");
+  vi.stubGlobal("matchMedia", () => ({ addEventListener: () => undefined, removeEventListener: () => undefined }));
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} }); // jsdom has none
+  vi.stubGlobal("innerWidth", 1920);
+  Element.prototype.scrollIntoView = scrolled; // nor this
+  scrolled.mockClear();
+  for (const mock of [openSession, openProjectChat, openProjectSettings]) vi.mocked(mock).mockClear();
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+interface Opened {
+  panel: Panel;
+  /** The actions that came to the backend. */
+  sent: ActionRequest[];
+  /** How many times the panel has asked for the state. */
+  loads: () => number;
+  /** A new state comes. */
+  update: (change: (state: PanelState) => void) => Promise<void>;
+}
+
+/** The fields of the answer, or a whole response. */
+type Reply = (request: ActionRequest) => object | Promise<object>;
+
+async function open(projects: Project[], { mode = "local", reply = () => ({}), groups, routes = {} }: { mode?: Mode; reply?: Reply; groups?: PanelState["project_groups"]; routes?: Routes } = {}): Promise<Opened> {
+  const state: PanelState = { ...makeState(projects), ...(groups && { project_groups: groups }) };
+  const sent: ActionRequest[] = [];
+  let loaded = 0;
+  const panel = fakePanel(
+    {
+      "GET /api/state": () => { loaded++; return state; },
+      "POST /api/action": async ({ body }) => {
+        sent.push(body as ActionRequest);
+        const answer = await reply(body as ActionRequest);
+        return answer instanceof Response ? answer : { ok: true, ...answer };
+      },
+      ...routes,
+    },
+    { mode },
+  );
+  render(Frame, { panel });
+  await settle();
+  const update: Opened["update"] = async (change) => {
+    change(state);
+    await panel.store.load();
+    await tick();
+  };
+  return { panel, sent, loads: () => loaded, update };
+}
+
+/** The answers that are on their way come. */
+const settle = () => vi.advanceTimersByTimeAsync(0);
+const rowOf = (id: string) => [...document.querySelectorAll<HTMLElement>("[data-row]")].find((row) => row.dataset.row!.endsWith(`|${id}`))!;
+const inRow = (id: string) => within(rowOf(id));
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const click = (element: HTMLElement) => fireEvent.click(element);
+const dialog = () => within(screen.getByRole("dialog"));
+
+async function choose(id: string, item: string | RegExp): Promise<void> {
+  await click(button(`Task actions ${id}`));
+  await click(screen.getByRole("menuitem", { name: item }));
+}
+
+const webshop = (tasks: Task[], fields: Partial<Project> = {}) => makeProject({ key: "shop", name: "webshop", monitor_pid: 1, concurrency: 2, tasks, ...fields });
+
+const goalOf = (id: string, info: Partial<GoalInfo> = {}, fields: Partial<Task> = {}) =>
+  makeTask(id, { kind: "goal", goal_info: { state: "waiting", round: 2, max: 3, tasks: 2, finished: 1, text: "", log: [], ...info }, ...fields });
+
+describe("a new state", () => {
+  test("a row that changed is the same element, with its focus and its open menu", async () => {
+    const { update } = await open([webshop([makeTask("a"), makeTask("b")])]);
+    const row = rowOf("a");
+    const more = button("Task actions a");
+    await click(more);
+    await tick();
+    const item = screen.getByRole("menuitem", { name: "Amend…" });
+    item.focus();
+    await update(({ projects }) => {
+      projects[0]!.tasks![0]!.title = "Another title";
+      projects[0]!.tasks!.push(makeTask("c", { created_at: "2026-02-01T00:00:00Z" }));
+    });
+    expect(rowOf("a")).toBe(row);
+    expect(row.textContent).toContain("Another title");
+    expect(rowOf("c")).toBeTruthy();
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(item);
+  });
+
+  test("a window keeps the typed text, also when its task is gone; the action then reports the error", async () => {
+    const { update, sent } = await open([webshop([makeTask("a"), makeTask("b")])], { reply: () => json({ error: "no such task" }, 404) });
+    await choose("a", "Amend…");
+    const field = dialog().getByRole("textbox") as HTMLTextAreaElement;
+    await fireEvent.input(field, { target: { value: "also the footer" } });
+    await update(({ projects }) => void projects[0]!.tasks!.shift());
+    expect(rowOf("a")).toBeUndefined();
+    expect(dialog().getByRole("textbox")).toBe(field);
+    expect(field.value).toBe("also the footer");
+    await click(dialog().getByRole("button", { name: "Send the amendment" }));
+    await settle();
+    expect(sent).toEqual([{ action: "amend", project: "shop", id: "a", value: "also the footer" }]);
+    expect(screen.getByText(/no such task/)).toBeTruthy();
+  });
+
+  test("the steps window stays open and closes with its task", async () => {
+    const { update } = await open([webshop([makeTask("a"), makeTask("b")])]);
+    await click(inRow("a").getByRole("button", { name: /All steps/ }));
+    const window = screen.getByRole("dialog");
+    await update(({ projects }) => void (projects[0]!.tasks![0]!.stage = 4));
+    expect(screen.getByRole("dialog")).toBe(window);
+    await update(({ projects }) => void projects[0]!.tasks!.shift());
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("a text over an element changes with the state", async () => {
+    const { update } = await open([webshop([makeTask("a", { label: "writes the code" })])]);
+    await fireEvent.mouseEnter(inRow("a").getByText("running"));
+    expect(screen.getByRole("tooltip").textContent).toBe("writes the code");
+    await update(({ projects }) => void (projects[0]!.tasks![0]!.label = "runs the tests"));
+    expect(screen.getByRole("tooltip").textContent).toBe("runs the tests");
+  });
+
+  test("an unknown state, a project that cannot be read and a dependency nobody knows are shown", async () => {
+    await open([
+      webshop([makeTask("odd", { state: "teleporting", label: "teleporting" }), makeTask("waits", { state: "new", stage: 0, waits_for: ["elsewhere/thing"], depends_on: ["elsewhere/thing"] })]),
+      makeProject({ key: "bad", name: "broken", error: "aiflow.json: unexpected end of file" }),
+    ]);
+    expect(rowOf("odd")).toBeTruthy();
+    expect(inRow("waits").getByText("elsewhere / thing")).toBeTruthy();
+    expect(screen.getAllByText("aiflow.json: unexpected end of file").length).toBeGreaterThan(0);
+  });
+});
+
+describe("the two modes", () => {
+  const checks = { stage: 5, state: "in_review", pr: 5, pr_url: "https://github.com/acme/webshop/pull/5", ci_checks: { sha: "abc", started_at: null, url: null, jobs: [{ name: "build", status: "failure", run_id: 7 }] } } as unknown as Partial<Task>;
+
+  test("local: the queue talks to the user in sessions", async () => {
+    await open([webshop([makeTask("a", { session: { id: "s1", role: "worker", state: "working" } as Task["session"] })])]);
+    await click(rowOf("a").querySelector<HTMLElement>("[data-head]")!);
+    expect(openSession).toHaveBeenCalledWith(expect.anything(), "shop", "a", undefined);
+    await click(button("Give a task"));
+    expect(openProjectChat).toHaveBeenCalledWith(expect.anything(), "shop");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("server: no session, folder or removal, and a form gives the task", async () => {
+    const { sent } = await open([webshop([makeTask("a", { session: { id: "s1", role: "worker", state: "working" } as Task["session"] })], { node: { id: "n1", name: "office", online: true } as Project["node"] })], { mode: "server" });
+    expect(rowOf("a").querySelector("[data-head]")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open the project folder" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+    await click(button("Give a task"));
+    const window = dialog();
+    await click(window.getByRole("button", { name: "Give the task" }));
+    await settle();
+    expect(window.getByRole("alert").textContent).toBe("A title and the task text are needed.");
+    await fireEvent.input(window.getByLabelText("Title"), { target: { value: "Footer" } });
+    await fireEvent.input(window.getByLabelText("What to do"), { target: { value: "Add a footer" } });
+    await click(window.getByRole("button", { name: "Give the task" }));
+    await settle();
+    expect(sent).toEqual([{ action: "enqueue", project: "shop", value: { title: "Footer", text: "Add a footer" } }]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test.each([["local", true], ["server", false]] as const)("%s: what the board offers", async (mode, local) => {
+    const node = local ? {} : { node: { id: "n1", name: "office", online: true } };
+    const session = { id: "s1", role: "worker", state: "idle", waiting: true };
+    const step = { key: "s1", kind: "claude", sid: "s1", role: "worker", step: 3, round: null, half: null, label: "worker", started_at: null, state: "idle" };
+    const red = { reasons: ["integration_red"], lifts: "a green build", can_fix: true } as unknown as Project["review_hold"];
+    await open([webshop([
+      makeTask("plan", { state: "plan_review", stage: 2, needs: "approve the plan" }),
+      makeTask("stuck", { state: "needs_human", needs: "protected path .github/**", asks_paths: true, session, reviewer_session: "r1", session_steps: { items: [step], rounds: [] } }),
+      makeTask("checked", checks),
+      goalOf("goal", { state: "human", round: 3 }, { session }),
+      goalOf("spent", { state: "out", round: 3 }),
+    ], { ...node, review_hold: red })], { mode, groups: [{ id: "g", name: "Shop", collapsed: false, keys: ["shop"] }] });
+    const has = (id: string, name: string | RegExp) => !!inRow(id).queryByRole("button", { name });
+    const menu = async (id: string) => {
+      await click(button(`Task actions ${id}`));
+      const items = screen.getAllByRole("menuitem").map((item) => item.textContent!.trim());
+      await click(button(`Task actions ${id}`));
+      return items;
+    };
+
+    // In both modes.
+    expect(has("plan", "Approve plan")).toBe(true);
+    expect(has("stuck", "Retry")).toBe(true);
+    expect(has("goal", "More rounds…")).toBe(true);
+    expect(has("spent", "5 more rounds")).toBe(true);
+    expect(button("Pause queue")).toBeTruthy();
+    expect(await menu("plan")).toEqual(expect.arrayContaining(["After…", "Amend…", "Pause", "Cancel"]));
+
+    // Only on the local panel.
+    expect(has("stuck", "Allow paths…")).toBe(local);
+    expect(has("stuck", "Open session")).toBe(local);
+    expect(has("goal", "Answer")).toBe(local);
+    expect(rowOf("stuck").querySelector("[data-head]") !== null).toBe(local);
+    const items = await menu("stuck");
+    for (const item of ["Allow paths…", "Reviewer", "In an external terminal", "Add files…"]) expect(items.includes(item), item).toBe(local);
+    for (const name of ["Add a fix task", "Continue review and merge", "Add project"]) expect(!!screen.queryByRole("button", { name }), name).toBe(local);
+    expect(document.querySelector("[draggable]") !== null).toBe(local);
+    await click(inRow("stuck").getByRole("button", { name: /All steps/ }));
+    expect(!!screen.getByRole("dialog").querySelector("[data-session]:not(:disabled)")).toBe(local);
+    await click(rowOf("checked").querySelector<HTMLElement>("button.ci")!);
+    expect(!!screen.queryByRole("button", { name: "Rerun failed" })).toBe(local);
+  });
+
+  test("server: projects stand under their node; one that is off says so, one without a name is still there", async () => {
+    await open([
+      webshop([makeTask("a")], { node: { id: "n1", name: "office", online: true, last_seen: "2026-01-01T10:00:00Z" } }),
+      makeProject({ key: "docs", name: "docs", node: { id: "n2", name: "laptop", online: false, last_seen: "2026-01-01T10:00:00Z", plugin_version: "3.3.2" } }),
+      makeProject({ key: "api", name: "api", node: { id: "n3" } }),
+      makeProject({ key: "bad", name: "broken", error: "unreadable" }),
+    ], { mode: "server" });
+    const node = (name: string) => screen.getByRole("heading", { name }).closest("section")!;
+    expect(node("office").textContent).toMatch(/online.*last seen/s);
+    expect(node("office").querySelector("h2 i")!.classList.contains("online")).toBe(true);
+    expect(node("laptop").textContent).toMatch(/offline.*snapshot from.*plugin 3\.3\.2/s);
+    expect(node("laptop").textContent).toContain("docs");
+    expect(node("laptop").querySelector("h2 i")!.classList.contains("online")).toBe(false);
+    expect(node("n3").textContent).toContain("api");
+    expect(node("node").textContent).toMatch(/broken.*unreadable/s);
+  });
+
+  test("both gears open the settings of the project; one that cannot be read has none", async () => {
+    await open([webshop([makeTask("a")]), makeProject({ key: "bad", name: "broken", error: "unreadable" })]);
+    const gears = screen.getAllByRole("button", { name: /^Project settings/ });
+    expect(gears).toHaveLength(2);
+    for (const gear of gears) await click(gear);
+    expect(vi.mocked(openProjectSettings).mock.calls.map(([, key]) => key)).toEqual(["shop", "shop"]);
+  });
+
+  test("the checks open for a look, stay after a click and close with the second one", async () => {
+    await open([webshop([makeTask("a", checks)])]);
+    const chip = rowOf("a").querySelector<HTMLElement>("button.ci")!;
+    await fireEvent.mouseEnter(chip);
+    expect(screen.getByRole("dialog").textContent).toContain("build");
+    await fireEvent.mouseLeave(chip);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await click(chip);
+    await fireEvent.mouseLeave(chip);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    await click(chip);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("the window of the checks closes when its chip leaves the page", async () => {
+    const { update } = await open([webshop([makeTask("a", checks)])]);
+    await click(rowOf("a").querySelector<HTMLElement>("button.ci")!);
+    await update(({ projects }) => Object.assign(projects[0]!.tasks![0]!, { stage: 3, state: "in_progress" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("the windows of a task", () => {
+  test("cancel names the dependents before it can be confirmed", async () => {
+    let answer: (value: object) => void = () => undefined;
+    const { sent } = await open([webshop([makeTask("a")])], {
+      reply: ({ action }) => (action === "cancel_preview" ? new Promise<object>((resolve) => (answer = resolve)) : {}),
+    });
+    await choose("a", "Cancel");
+    await tick();
+    expect((dialog().getByRole("button", { name: "checking dependents…" }) as HTMLButtonElement).disabled).toBe(true);
+    answer({ dependents: [{ id: "b", title: "Footer" }, { id: "c", project: "docs" }] });
+    await settle();
+    await click(dialog().getByRole("button", { name: "Cancel all (3)" }));
+    await settle();
+    expect(sent.at(-1)).toMatchObject({ action: "cancel", project: "shop", id: "a" });
+    expect(JSON.parse(sent.at(-1)!.value as string)).toEqual({ with_dependents: true, confirmed: ["b", "docs/c"] });
+  });
+
+  test("cancel without the list of the dependents is the plain question", async () => {
+    const { sent } = await open([webshop([makeTask("a")])], {
+      reply: ({ action }) => (action === "cancel_preview" ? json({ error: "busy" }, 500) : {}),
+    });
+    await choose("a", "Cancel");
+    await settle();
+    await click(dialog().getByRole("button", { name: "Cancel the task" }));
+    await settle();
+    expect(sent.at(-1)).toEqual({ action: "cancel", project: "shop", id: "a" });
+  });
+
+  test("after: one request for each change, none without a change", async () => {
+    const { sent } = await open([webshop([makeTask("a", { state: "new", stage: 0, depends_on: ["b"], waits_for: ["b"] }), makeTask("b"), makeTask("c")])]);
+    await choose("a", "After…");
+    await click(dialog().getByRole("button", { name: "Save" }));
+    await settle();
+    expect(dialog().getByRole("alert").textContent).toBe("Nothing changed.");
+    await click(dialog().getByRole("checkbox", { name: /^b/ }));
+    await click(dialog().getByRole("checkbox", { name: /^c/ }));
+    await click(dialog().getByRole("button", { name: "Save" }));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(sent).toHaveLength(2);
+    expect(sent.every(({ action, id }) => action === "after" && id === "a")).toBe(true);
+  });
+
+  test("allow paths: the ticked ones and the typed ones, at least one", async () => {
+    const { sent } = await open([webshop([makeTask("a", { state: "needs_human", needs: "protected path", asks_paths: true, wants_paths: [".github/**", "deploy/**"] })])]);
+    await click(inRow("a").getByRole("button", { name: "Allow paths…" }));
+    for (const box of dialog().getAllByRole("checkbox")) await click(box);
+    await click(dialog().getByRole("button", { name: "Allow" }));
+    await settle();
+    expect(dialog().getByRole("alert").textContent).toBe("Tick or type at least one path.");
+    await click(dialog().getByRole("checkbox", { name: "deploy/**" }));
+    await fireEvent.input(dialog().getByLabelText("Other paths"), { target: { value: "infra/**, docs/*" } });
+    await click(dialog().getByRole("button", { name: "Allow" }));
+    await settle();
+    expect(sent).toEqual([{ action: "allow_paths", project: "shop", id: "a", value: "deploy/**, infra/**, docs/*" }]);
+  });
+
+  test("files go with their content and the note", async () => {
+    const { panel, sent } = await open([webshop([makeTask("a")])]);
+    boardOf(panel).dialog = { kind: "files", project: "shop", task: "a", files: [new File(["total"], "totals.csv")] };
+    await tick();
+    await fireEvent.input(dialog().getByRole("textbox"), { target: { value: "use these" } });
+    await click(dialog().getByRole("button", { name: "Attach" }));
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent).toEqual([{ action: "add_files", project: "shop", id: "a", value: { files: [{ name: "totals.csv", data: btoa("total") }], note: "use these" } }]);
+  });
+
+  test("a project leaves the service only after the question", async () => {
+    const { sent } = await open([webshop([])]);
+    await click(button("Remove"));
+    expect(sent).toEqual([]);
+    await click(dialog().getByRole("button", { name: "Remove project" }));
+    await settle();
+    expect(sent).toEqual([{ action: "forget", project: "shop" }]);
+  });
+
+  test("the output of a script is read again until the script ends", async () => {
+    const running = (status: string) => ({ step_scripts: [{ hook: "after_merge", scripts: [{ cmd: "deploy", status }] }] }) as unknown as Partial<Task>;
+    const asked = vi.fn(() => ({ text: "line", truncated: false }));
+    const { panel, update } = await open([webshop([makeTask("a", running("run"))])], { routes: { "GET /api/script_log": asked } });
+    boardOf(panel).dialog = { kind: "script", project: "shop", task: "a", index: 0 };
+    await settle();
+    expect(asked).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(asked).toHaveBeenCalledTimes(2);
+    await update(({ projects }) => Object.assign(projects[0]!.tasks![0]!, { state: "merged", ...running("ok") }));
+    await vi.advanceTimersByTimeAsync(3000);
+    const last = asked.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(asked).toHaveBeenCalledTimes(last);
+    expect(dialog().getByText("line")).toBeTruthy();
+  });
+});
+
+describe("after an action the panel asks for the state again", () => {
+  /** Before the next poll. */
+  const expectReload = async ({ loads }: Opened, act: () => Promise<unknown>) => {
+    const before = loads();
+    await act();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(loads()).toBe(before + 1);
+  };
+  const press = (name: string) => click(dialog().getByRole("button", { name }));
+
+  test("more rounds: the number that was chosen, or five at once", async () => {
+    const opened = await open([webshop([goalOf("g", { state: "human" }), goalOf("spent", { state: "out" })])]);
+    await click(inRow("g").getByRole("button", { name: "More rounds…" }));
+    await fireEvent.change(dialog().getByLabelText("How many rounds to add"), { target: { value: "10" } });
+    await expectReload(opened, () => press("Give the rounds"));
+    await expectReload(opened, () => click(inRow("spent").getByRole("button", { name: "5 more rounds" })));
+    expect(opened.sent).toEqual([
+      { action: "goal_rounds", project: "shop", id: "g", value: 10 },
+      { action: "goal_rounds", project: "shop", id: "spent", value: 5 },
+    ]);
+  });
+
+  test("a new task from the form", async () => {
+    const opened = await open([webshop([])], { mode: "server" });
+    await click(button("Give a task"));
+    await fireEvent.input(dialog().getByLabelText("Title"), { target: { value: "Footer" } });
+    await fireEvent.input(dialog().getByLabelText("What to do"), { target: { value: "Add a footer" } });
+    await expectReload(opened, () => press("Give the task"));
+    expect(opened.sent.map(({ action }) => action)).toEqual(["enqueue"]);
+  });
+
+  test("a new project", async () => {
+    const found = { path: "C:/docs", name: "docs", exists: true, git: true, branch: "main", branches: ["main"], base: "main", concurrency: 2, origin: false, origin_url: null, registered: false, initialized: false };
+    const opened = await open([webshop([])], { reply: ({ action }) => (action === "add_project" ? { key: "docs" } : found) });
+    await click(button("Add project"));
+    await fireEvent.input(dialog().getByLabelText("Repository folder"), { target: { value: "C:/docs" } });
+    await vi.advanceTimersByTimeAsync(400);
+    await expectReload(opened, () => press("Add project"));
+    expect(opened.sent.at(-1)!.action).toBe("add_project");
+  });
+
+  test("the failed checks and one script run again", async () => {
+    const pr = { stage: 5, state: "in_review", pr: 5, ci_checks: { sha: "abc", started_at: null, url: null, jobs: [{ name: "build", status: "failure", run_id: 7 }] } } as unknown as Partial<Task>;
+    const scripts = { step_scripts: [{ hook: "after_merge", status: "fail", busy: false, scripts: [{ cmd: "build", status: "ok" }, { cmd: "deploy", status: "fail" }] }] } as unknown as Partial<Task>;
+    const opened = await open([webshop([makeTask("a", pr), makeTask("b", scripts)])]);
+    await click(rowOf("a").querySelector<HTMLElement>("button.ci")!);
+    await expectReload(opened, () => press("Rerun failed"));
+    await click(rowOf("b").querySelector<HTMLElement>("button.ci")!);
+    await expectReload(opened, () => click(dialog().getAllByRole("button", { name: "Rerun" })[1]!));
+    expect(opened.sent).toEqual([
+      { action: "rerun_ci", project: "shop", id: "a" },
+      { action: "rerun_script", project: "shop", id: "b", hook: "after_merge", index: 1 },
+    ]);
+  });
+});
+
+describe("a new project", () => {
+  const found = (path: string, name: string) => ({
+    path, name, exists: true, git: true, branch: "main", branches: ["main", "develop"], base: "develop", concurrency: 2, origin: false, origin_url: null, registered: false, initialized: false,
+  });
+  const folder = () => dialog().getByLabelText("Repository folder");
+  const type = (value: string) => fireEvent.input(folder(), { target: { value } });
+
+  test("an answer for a folder that is not in the field any more is dropped", async () => {
+    const answers = new Map<string, (value: object) => void>();
+    await open([webshop([])], { reply: ({ value }) => new Promise<object>((resolve) => answers.set(value as string, resolve)) });
+    await click(button("Add project"));
+    await type("C:/first");
+    await vi.advanceTimersByTimeAsync(400);
+    await type("C:/second");
+    await vi.advanceTimersByTimeAsync(400);
+    answers.get("C:/second")!(found("C:/second", "second"));
+    await settle();
+    answers.get("C:/first")!(found("C:/first", "first"));
+    await settle();
+    expect((dialog().getByLabelText("Project name") as HTMLInputElement).value).toBe("second");
+  });
+
+  test("a folder without a repository cannot be added", async () => {
+    await open([webshop([])], { reply: () => ({ ...found("C:/x", "x"), git: false }) });
+    await click(button("Add project"));
+    await type("C:/x");
+    await vi.advanceTimersByTimeAsync(400);
+    expect(dialog().getByText(/no git repository/)).toBeTruthy();
+    expect((dialog().getByRole("button", { name: "Add project" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test("it is selected when the state has it", async () => {
+    const { panel, sent, update } = await open([webshop([])], { reply: ({ action }) => (action === "add_project" ? { key: "docs" } : found("C:/docs", "docs")) });
+    await click(button("Add project"));
+    await type("C:/docs");
+    await vi.advanceTimersByTimeAsync(400);
+    await click(dialog().getByRole("button", { name: "Add project" }));
+    await settle();
+    expect(JSON.parse(sent.at(-1)!.value as string)).toEqual({ path: "C:/docs", base: "develop", concurrency: 2, name: "docs" });
+    expect(panel.ui.project).toBe("");
+    await update(({ projects }) => void projects.push(makeProject({ key: "docs", name: "docs" })));
+    expect(panel.ui.project).toBe("docs");
+  });
+});
+
+describe("groups of projects", () => {
+  const three = () => ["one", "two", "three"].map((key) => makeProject({ key, name: key }));
+  const place = (key: string) => document.querySelector<HTMLElement>(`[data-drop-project="${key}"]`)!;
+  const dataTransfer = () => ({ setData: () => undefined, effectAllowed: "", dropEffect: "" });
+  const GROUPS = () => [{ id: "g", name: "Shop", collapsed: false, keys: ["one", "two"] }];
+  const grab = (key: string) => fireEvent.dragStart(place(key).querySelector("[draggable]")!, { dataTransfer: dataTransfer() });
+
+  test("a drop on a project joins the two; the new groups are shown at once", async () => {
+    const { sent } = await open(three(), { groups: [], reply: () => ({ project_groups: [{ id: "g", name: "Shop", collapsed: false, keys: ["two", "one"] }] }) });
+    await grab("one");
+    await fireEvent.dragOver(place("two"), { dataTransfer: dataTransfer() });
+    await fireEvent.drop(place("two"), { dataTransfer: dataTransfer() });
+    await settle();
+    expect(sent).toEqual([{ action: "project_groups", op: "join", key: "one", target: "two" }]);
+    expect(document.querySelector("[data-drop-group=g]")).toBeTruthy();
+  });
+
+  test("a drop on the head of the column takes a project out", async () => {
+    const { sent } = await open(three(), { groups: GROUPS() });
+    await grab("one");
+    const head = screen.getByText("Projects");
+    await fireEvent.dragOver(head, { dataTransfer: dataTransfer() });
+    await fireEvent.drop(head, { dataTransfer: dataTransfer() });
+    await settle();
+    expect(sent).toEqual([{ action: "project_groups", op: "leave", key: "one" }]);
+  });
+
+  test("a drag goes on while a new state comes; a drop on a project that is gone does nothing", async () => {
+    const { sent, update } = await open(three(), { groups: [] });
+    await grab("one");
+    const target = place("two");
+    await update(({ projects }) => void projects.splice(1, 1));
+    expect(place("two")).toBe(target);
+    await fireEvent.dragOver(target, { dataTransfer: dataTransfer() });
+    await fireEvent.drop(target, { dataTransfer: dataTransfer() });
+    await settle();
+    expect(sent).toEqual([]);
+    expect(place("two")).toBeNull();
+  });
+
+  test("no group changes without a connection", async () => {
+    let works = true;
+    const state = { ...makeState(three()), project_groups: GROUPS() };
+    const { panel, sent } = await open([], { routes: { "GET /api/state": () => { if (!works) throw new TypeError("network"); return state; } } });
+    works = false;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(document.querySelector("[draggable]")).toBeNull();
+    await fireEvent.dblClick(screen.getByText("Shop"));
+    expect(screen.queryByLabelText("Group name")).toBeNull();
+    const fold = button("Collapse group Shop") as HTMLButtonElement;
+    expect(fold.disabled).toBe(true);
+    await click(fold);
+    await boardOf(panel).changeGroups({ op: "rename", id: "g", value: "Store" }); // a name typed before the connection went away
+    expect(sent).toEqual([]);
+  });
+
+  test("a group folds and unfolds", async () => {
+    const { sent } = await open(three(), { groups: GROUPS(), reply: ({ value }) => ({ project_groups: [{ ...GROUPS()[0]!, collapsed: value }] }) });
+    await click(button("Collapse group Shop"));
+    await settle();
+    expect(place("one")).toBeNull();
+    await click(button("Expand group Shop"));
+    await settle();
+    expect(place("one")).toBeTruthy();
+    expect(sent.map(({ op, id, value }) => [op, id, value])).toEqual([["collapse", "g", true], ["collapse", "g", false]]);
+  });
+
+  const rename = async () => {
+    await fireEvent.dblClick(screen.getByText("Shop"));
+    return screen.getByLabelText("Group name") as HTMLInputElement;
+  };
+
+  test("a new name: Enter or leaving the field saves it, once", async () => {
+    const { sent } = await open(three(), { groups: GROUPS() });
+    let field = await rename();
+    await fireEvent.input(field, { target: { value: " Store " } });
+    await fireEvent.keyDown(field, { key: "Enter" });
+    await settle();
+    field = await rename();
+    await fireEvent.input(field, { target: { value: "Market" } });
+    field.blur();
+    await settle();
+    expect(sent.map(({ op, value }) => [op, value])).toEqual([["rename", "Store"], ["rename", "Market"]]);
+  });
+
+  test("Escape, an empty and an unchanged name send nothing", async () => {
+    const { sent } = await open(three(), { groups: GROUPS() });
+    for (const [value, key] of [["Store", "Escape"], ["  ", "Enter"], ["Shop", "Enter"]] as const) {
+      const field = await rename();
+      await fireEvent.input(field, { target: { value } });
+      await fireEvent.keyDown(field, { key });
+      await settle();
+      expect(screen.queryByLabelText("Group name")).toBeNull();
+    }
+    expect(sent).toEqual([]);
+  });
+
+  test("a new state leaves the field with its text and focus", async () => {
+    const { update } = await open(three(), { groups: GROUPS() });
+    const field = await rename();
+    await fireEvent.input(field, { target: { value: "Sto" } });
+    await update(({ projects }) => void projects.unshift(makeProject({ key: "zero", name: "zero" })));
+    expect(screen.getByLabelText("Group name")).toBe(field);
+    expect(field.value).toBe("Sto");
+    expect(document.activeElement).toBe(field);
+  });
+});
+
+describe("the way to a task", () => {
+  test("it opens the tab, all projects, the folded project, the goal and the finished tasks", async () => {
+    const tasks = [goalOf("g", { log: [{ round: 1, summary: "", tasks: ["inside"], total: 1, merged: 1 }] }), makeTask("inside", { goal: "g", goal_round: 1, state: "merged" }), makeTask("done", { state: "merged" })];
+    const { panel } = await open([webshop(tasks), makeProject({ key: "docs", name: "docs" })]);
+    const board = boardOf(panel);
+    for (const id of ["inside", "done"]) {
+      board.toggleProject("shop", false);
+      panel.ui.select({ project: "docs" });
+      panel.ui.showTab("events");
+      await tick();
+      scrolled.mockClear();
+      await board.goTo("shop", id);
+      expect(panel.ui.tab).toBe("tasks");
+      expect(panel.ui.project).toBe("");
+      expect(rowOf(id)).toBeTruthy();
+    }
+    expect(scrolled).toHaveBeenCalled();
+    expect(board.highlight).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(board.highlight).toBeNull();
+  });
+
+  test("a click on the id in the current steps shows the row", async () => {
+    const { panel } = await open([webshop([makeTask("a", { depends_on: [] }), makeTask("b")])]);
+    await click(within(document.querySelector<HTMLElement>("[data-step$='|a']")!).getByRole("button", { name: "a" }));
+    await tick();
+    expect(boardOf(panel).highlight).toBe(rowOf("a").dataset.row);
+    expect(scrolled).toHaveBeenCalled();
+  });
+
+  test("Escape closes the window of the row first, then the highlight, and gives the focus back", async () => {
+    const { panel } = await open([webshop([makeTask("a"), makeTask("b")])]);
+    const board = boardOf(panel);
+    board.toggleHighlight(rowOf("a").dataset.row as never, rowOf("a").dataset.row as never);
+    const steps = inRow("a").getByRole("button", { name: /All steps/ });
+    await click(steps);
+    await fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(steps);
+    expect(board.highlight).not.toBeNull();
+    await fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(board.highlight).toBeNull();
+  });
+
+  test("a press outside closes the window of a row and does its own work", async () => {
+    await open([webshop([makeTask("a"), makeTask("b")])]);
+    await click(inRow("a").getByRole("button", { name: /All steps/ }));
+    const other = inRow("b").getByRole("button", { name: /All steps/ });
+    await fireEvent.mouseDown(other);
+    await click(other);
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(rowOf("b").contains(screen.getByRole("dialog"))).toBe(true);
+  });
+});
+
+test.each(["board", "rows", "goalhuman"] as const)("the header, the column and the strip count the same: %s", async (name) => {
+  const { panel } = await open([], { routes: { "GET /api/state": () => fixture(name) } });
+  const waiting = screen.getByRole("tab", { name: /^Tasks/ }).textContent!.match(/\d+/)![0];
+  expect(screen.getByRole("button", { name: /^All projects/, pressed: true }).textContent).toContain(`waiting for you: ${waiting}`);
+  panel.ui.rail = true;
+  await tick();
+  expect(button(/^Current steps: .* waiting for you/).getAttribute("aria-label")).toContain(`waiting for you: ${waiting}`);
+});
+
+test("a refusal of the backend is shown and the row works again", async () => {
+  await open([webshop([makeTask("a")])], { routes: { "POST /api/action": () => json({ error: "the queue is locked" }, 409) } });
+  await choose("a", "Pause");
+  await settle();
+  expect(screen.getAllByText(/the queue is locked/).length).toBeGreaterThan(0);
+});

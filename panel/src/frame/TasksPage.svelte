@@ -42,5 +42,5 @@
 
 <style>
   div { margin-top: 8px; }
-  .hint { max-width: none; font-size: 12.5px; }
+  .hint { max-width: none; font-size: 13px; margin-top: 4px; }
 </style>

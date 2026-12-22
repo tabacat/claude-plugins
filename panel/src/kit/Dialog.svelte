@@ -17,10 +17,14 @@
     cancel?: string;
     ready?: boolean;
     width?: number;
+    /** The full height of the page and no padding: for a long text that scrolls inside. */
+    tall?: boolean;
+    /** A form that grows while it is filled in: it stands higher on the page than a question. */
+    form?: boolean;
     onsubmit?: () => void | string | Promise<void | string>;
     children?: Snippet;
   }
-  let { title, onclose, submit, danger = false, cancel, ready = true, width = 520, onsubmit, children }: Props = $props();
+  let { title, onclose, submit, danger = false, cancel, ready = true, width = 520, tall = false, form = false, onsubmit, children }: Props = $props();
 
   let box: HTMLElement;
   let error = $state("");
@@ -32,7 +36,7 @@
 
   onMount(() => {
     const before = document.activeElement as HTMLElement | null;
-    const first = box.querySelector<HTMLElement>("[data-autofocus], textarea, input:not([type=checkbox]), select, [data-submit]") ?? focusable()[0];
+    const first = box.querySelector<HTMLElement>("[data-autofocus], textarea, input:not([type=checkbox]), select, [data-submit]:not(:disabled)") ?? focusable()[0];
     first?.focus();
     return () => before?.isConnected && before.focus();
   });
@@ -76,7 +80,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="scrim" onkeydown={keydown} onmousedown={outside}>
+<div class={["scrim", { tall, form }]} onkeydown={keydown} onmousedown={outside}>
   <div class="dialog" role="dialog" aria-modal="true" aria-labelledby={id} style:--w="{width}px" bind:this={box}>
     <div class="head">
       <h2 {id}>{title}</h2>
@@ -105,7 +109,15 @@
   .head { display: flex; align-items: flex-start; gap: 12px; }
   .head :global(.dialog-close) { padding: 4px; }
   h2 { font-size: 17px; font-weight: 700; margin: 0; flex: 1; overflow-wrap: anywhere; line-height: 1.35; }
-  .dialog :global(p) { margin: 0; color: var(--ink-2); font-size: 13.5px; line-height: 1.5; }
+  .dialog :global(:where(p)) { /* a window can give its paragraph another size with one class */ margin: 0; color: var(--ink-2); font-size: 13.5px; line-height: 1.5; }
+  .form { padding-top: min(170px, 16vh); }
+  .form .dialog { border-radius: 14px; padding: 20px 22px 18px; }
+  .form .head { align-items: center; gap: 8px; }
+  .form .head :global(.dialog-close) { width: 28px; height: 28px; padding: 6px; }
+  .form h2 { font-weight: 650; }
+  .tall { padding: 3vh 2vw; align-items: stretch; overflow: hidden; }
+  .tall .dialog { padding: 0; gap: 0; overflow: hidden; }
+  .tall .head { align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--line); }
   .error { color: var(--w-fail); font-size: 12.5px; }
   .foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 </style>

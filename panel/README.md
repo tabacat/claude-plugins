@@ -97,4 +97,11 @@ Good to know:
 
 `*.stories.svelte` with `defineMeta` from `@storybook/svelte-vite`. The toolbar has the theme, the language and the mode. A story of a section makes its
 panel with `fakePanel` and `fixture` from `src/fixtures`: see `src/frame/FrameStage.svelte`,
-and `src/sections/console/stories` for terminals and chats with ready output.
+and `src/sections/console/stories` for terminals and chats with ready output. The name of a story is plain text in the
+file: Storybook does not find stories made in an `{#each}`.
+
+`fixture` has `board`, `console`, `noprojects`, `rows` (every kind of row) and `goal`, `goalhuman`, `goalout`, `goaldeciding`, `goalreached` (a goal in
+each state). For the server it leaves out the local parts and gives the projects to two nodes. When one task or project is enough, make it
+with `src/sections/board/testing.ts`.
+
+`src/sections/board/stories/BoardStage.svelte` is the stage of the board: the whole page, or only the part that the story gives as `children`.

@@ -18,7 +18,7 @@
     children: Snippet;
   }
   let { kind = "plain", href, on = false, onclick, class: extra, children, ...rest }: Props = $props();
-  const classes = $derived(["chip", kind, kind.startsWith("pr-") && "pr", kind.startsWith("queue-") && "queue", on && "on", extra]);
+  const classes = $derived(["chip", kind, kind.startsWith("pr-") && "pr", /^(goal|holds|serve|dep-)/.test(kind) && "pill", on && "on", extra]);
 </script>
 
 {#if href}
@@ -52,7 +52,7 @@
   .dep-hold { background: var(--hold-a); }
   .dep-done { background: var(--step); color: var(--muted); }
   .dep-none { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-strong); }
-  .queue-on, .queue-paused { border-radius: 10px; padding: 3px 9px; font-size: 12.5px; font-weight: 400; }
+  .queue-on, .queue-paused, .queue-none { border-radius: 10px; padding: 3px 9px; font-size: 12.5px; font-weight: 400; }
   .queue-on { background: var(--ok-fill); color: var(--ok-text); }
   .queue-paused { background: var(--wait-fill); color: var(--wait-text); }
 </style>

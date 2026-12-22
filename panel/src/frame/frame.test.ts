@@ -82,7 +82,7 @@ describe("states without a board", () => {
     await press("Retry now");
     await vi.advanceTimersByTimeAsync(0);
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.getByText("shop-api")).toBeTruthy();
+    expect(screen.getAllByText("shop-api").length).toBeGreaterThan(0);
   });
 
   test("a lost connection keeps the data and counts down to the next try outside of the alert", async () => {
@@ -96,7 +96,7 @@ describe("states without a board", () => {
     await vi.advanceTimersByTimeAsync(2000);
     expect(screen.getByText("next try in 3 s.")).toBeTruthy();
     expect(screen.getByRole("alert").textContent).toBe(alert);
-    expect(screen.getByText("shop-api")).toBeTruthy();
+    expect(screen.getAllByText("shop-api").length).toBeGreaterThan(0);
   });
 
   test("an error of the backend is shown in its own words", async () => {
