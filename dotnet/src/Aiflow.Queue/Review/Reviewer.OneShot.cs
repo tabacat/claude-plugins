@@ -34,10 +34,15 @@ public static partial class Reviewer
             var input = repair
                 ? prompt + "\n\n# Your previous reply\n\n" + last + "\n\n# Now\n\n" + RepairMessage(key, true)
                 : prompt;
-            var run = OneShotCommand.Build(tool, input, model, file);
+            var run = OneShotCommand.Build(tool, input, model, file, cwd: r.Cwd, holder: ctx.Holder);
             if (run.UsesFile)
             {
                 File.WriteAllText(file, PyJson.TextMode(input), new System.Text.UTF8Encoding(false));
+            }
+
+            if (run is { Launch: { } launch, LaunchFile: { } launchFile })
+            {
+                PyJson.Write(launchFile, launch);
             }
 
             ctx.SetPhase(plan ? "plan_reviewer" : "reviewer", new JsonObject
