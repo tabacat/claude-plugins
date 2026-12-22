@@ -79,7 +79,9 @@
   `opencode serve`, пишет единый лог событий `aiflow-events/1` (схема — `dotnet/protocol/session-events/`) и статус
   записи, принимает команды по каналу `aiflow-holder-<sid>` (сообщение, ответ на вопрос, прерывание) и переживает
   перезапуск сервиса. Простаивающую сессию она закрывает (`session_idle_minutes`). Панель читает лог через
-  `GET /api/session/<sid>/history` и `…/events` (SSE), команды шлёт действиями `session_*`. Консоль —
+  `GET /api/session/<sid>/history` и `…/events` (SSE), команды шлёт действиями `session_*`: вкладка консоли такой
+  сессии — чат (`Panel/web/js/chat.js`, `css/chat.css`) вместо xterm; `open_session` отвечает `kind: "chat"`, строки
+  шагов держателя несут `chat: true`. Консоль CLI —
   `aiflow session-events <sid> --follow`. Поправка к работающей сессии уходит в неё сообщением. Хуки —
   `aiflow hook <имя> --cli <tool>` (`Hooks/AgentCliHooks.cs`); у opencode, Cursor CLI и своих CLI хуков нет. Свой CLI без команды продолжения ролям с
   сессией недоступен. Gemini CLI убран из каталога: сохранённое `gemini` — неизвестный CLI.

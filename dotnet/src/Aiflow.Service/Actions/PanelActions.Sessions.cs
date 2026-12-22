@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Aiflow.Core;
+using Aiflow.Queue;
 using Aiflow.Server.Modes;
 using Aiflow.Tools.Sessions;
 using static Aiflow.Core.Lang;
@@ -20,9 +21,41 @@ public sealed partial class PanelActions
         handlers["session_send"] = (s, b, _) => SessionAction(s, b, (cli, sid, v) =>
         {
             var text = Py.AsString(v["text"]) ?? string.Empty;
-            if (text.Trim().Length == 0 || text.Length > MaxMessage)
+            var items = v["files"] as JsonArray ?? [];
+            if ((text.Trim().Length == 0 && items.Count == 0) || text.Length > MaxMessage)
             {
                 return Error(400, L("нужен текст сообщения", "the text of the message is needed"));
+            }
+
+            if (items.Count > 0)
+            {
+                var files = new List<(string Name, byte[] Data)>();
+                try
+                {
+                    foreach (var f in items.OfType<JsonObject>())
+                    {
+                        var name = Py.Truthy(f["name"]) ? Py.Str(f["name"]) : "file";
+                        files.Add((name, Convert.FromBase64String(Py.Truthy(f["data"]) ? Py.Str(f["data"]) : string.Empty)));
+                    }
+                }
+                catch (FormatException)
+                {
+                    return Error(400, L("файл повреждён при передаче", "a file was damaged in transfer"));
+                }
+
+                List<string> saved;
+                try
+                {
+                    saved = TaskControl.SaveFiles(FilesFolder(b, sid, Py.AsString(v["task"])), files);
+                }
+                catch (AiflowError e)
+                {
+                    return Error(400, e.Message);
+                }
+
+                // the session reads the files by their full path, like the attachments of a task
+                text = (text.Trim().Length > 0 ? text.TrimEnd() + "\n\n" : string.Empty)
+                    + string.Join("\n", saved.Select(p => "Attached: " + p));
             }
 
             var (sent, error) = cli.Send(sid, text, "panel");
@@ -48,6 +81,21 @@ public sealed partial class PanelActions
             var (done, error) = cli.Continue(sid);
             return done is null ? Error(409, error) : Ok(new JsonObject { ["sid"] = sid });
         });
+    }
+
+    // where the files of a message go: the files folder of the task (the one of add_files) when the session is one of
+    // the task of the project, else <home>/sessions/files/<sid>/ (a coordinator chat, a session of no task)
+    private string FilesFolder(JsonObject body, string sid, string? tid)
+    {
+        if (tid is { Length: > 0 } && Py.AsString(body["project"]) is { Length: > 0 } project
+            && _c.Projects.TryGetStore(project, out var store) && store.Task(tid) is { } t
+            && ((string[])["planner", "worker"]).Any(r =>
+                ((t["sessions"] as JsonObject)?[r] as JsonArray)?.OfType<JsonObject>().Any(e => Py.AsString(e["id"]) == sid) == true))
+        {
+            return TaskControl.TaskFilesDir(store, tid);
+        }
+
+        return Path.Combine(_c.HostedSeams?.Home ?? AiflowPaths.Home(), "sessions", "files", sid);
     }
 
     // the holder session of value.sid and its CLI; 400 for a bad request, 404 for no such session
