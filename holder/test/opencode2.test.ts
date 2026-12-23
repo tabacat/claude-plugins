@@ -77,7 +77,7 @@ describe("opencode 2", () => {
     expect(lines[3]).toMatchObject({ id: "call_1", name: "shell", title: "echo hi", status: "running" });
     expect(lines[4]).toMatchObject({ id: "call_1", status: "done", output: "hi\n", input: { command: "echo hi" } });
     expect(lines[5]).toMatchObject({ id: `${m}:t0`, text: "done" });
-    expect(lines[6]).toMatchObject({ input: 150, output: 10, reasoning: 5,cache_read: 50, cost: 0.01, context: 150 });
+    expect(lines[6]).toMatchObject({ input: 150, output: 10, reasoning: 5, cache_read: 50, cost: 0.01, context: 150 });
     expect(lines[7]).toMatchObject({ reason: "stop" });
     await until(() => r.record().status === "idle");
   });

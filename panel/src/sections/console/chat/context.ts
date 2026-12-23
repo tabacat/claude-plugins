@@ -31,7 +31,7 @@ const CATEGORIES: Record<string, [Colour, string, string]> = {
   "opencode:codemode": ["tools", "Инструменты: код", "Tools: code mode"],
   "opencode:cm_catalog": ["other", "Каталог инструментов", "Tool catalogue"],
   "opencode:other_tools": ["tools", "Инструменты: прочие", "Tools: other"],
-  "opencode:mcp": ["mcp","Инструменты MCP", "MCP tools"],
+  "opencode:mcp": ["mcp", "Инструменты MCP", "MCP tools"],
   "opencode:media": ["other", "Изображения и файлы", "Images and files"],
   "opencode:compaction": ["other", "Сводка сжатия", "Compaction summary"],
   "opencode:notices": ["other", "Служебные сообщения", "Notices"],
