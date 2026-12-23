@@ -5,7 +5,7 @@
   import type { Consoles } from "./consoles.svelte.ts";
   import Dot from "./Dot.svelte";
   import Glyph, { type GlyphName } from "./Glyph.svelte";
-  import { headRole, tabInfo, tabName } from "./info.ts";
+  import { headRole, tabInfo, tabModel, tabName } from "./info.ts";
   import SessionPicker from "./SessionPicker.svelte";
   import { HOME } from "./session.ts";
   import type { Tab } from "./tab.svelte.ts";
@@ -16,6 +16,7 @@
   const { ui } = panel;
   const info = $derived(tabInfo(tab));
   const role = $derived(headRole(panel, tab, info));
+  const model = $derived(tabModel(tab));
   const isTerminal = $derived(tab.kind !== "chat");
 
   function goToBoard() {
@@ -48,6 +49,7 @@
     <span class="name">{tabName(tab)}</span>
   {/if}
   <SessionPicker {tab} {role} onpick={(key) => consoles.openItem(tab.project, tab.task!, key)} />
+  {#if model}<span class="model" title={T("Модель сессии", "The model of the session")}>{model}</span>{/if}
   <span class={["state", info.tone]}>{info.word}</span>
   <span class="actions">
     {#if isTerminal && tab.state === "running" && tab.conn === "open" && info.tone === "run"}
@@ -86,6 +88,7 @@
   .name { font-size: 14px; font-weight: 650; line-height: normal; }
   button.name { padding: 0; border: 0; border-radius: 4px; }
   button.name:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .model { font-size: 12.5px; color: var(--muted); }
   .state { font-size: 12px; font-weight: 600; color: var(--muted); }
   .run { color: var(--w-run); }
   .wait { color: var(--w-wait); }

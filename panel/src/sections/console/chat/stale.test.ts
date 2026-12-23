@@ -169,7 +169,7 @@ describe("the chat of a coordinator", () => {
     expect(chat.earlier).toHaveLength(1);
     expect(chat.pending).toBeNull();
     expect(chat.context).toBeNull();
-    expect(totals(chat.events, chat.status)).toMatchObject({ cost: 0, tokens: 0 });
+    expect(totals(chat.events)).toEqual({ cost: 0, tokens: 0 });
     chat.stop();
   });
 

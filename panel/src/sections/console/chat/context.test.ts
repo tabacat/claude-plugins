@@ -38,6 +38,13 @@ test("after a compaction the size is not known until the next turn, and the old 
   expect(contextInfo([], status(), null)).toBeNull();
 });
 
+test("the compactions of the holder and of the CLI itself count, the failed ones do not", () => {
+  const system = (seq: number, code: string) => event({ kind: "system", seq, text: "", code });
+  expect(contextInfo([usage(1, 50_000)], status(), null)).toMatchObject({ compactions: 0 });
+  const events = [usage(1, 50_000), compacted(2), usage(3, 60_000), system(4, "context_compaction"), system(5, "compact_failed"), system(6, "restarted")];
+  expect(contextInfo(events, status(), null)).toMatchObject({ compactions: 2, used: 60_000 });
+});
+
 test("the messages stand first, then the bigger parts; the reserve is a part of what is left", () => {
   const categories = [
     { key: "skills", tokens: 10 }, { key: "mcp_tools", tokens: 30 }, { key: "messages", tokens: 20 }, { key: "new_kind", tokens: 5 },

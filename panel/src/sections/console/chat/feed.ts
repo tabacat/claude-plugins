@@ -171,8 +171,14 @@ export function currentWork(events: SessionEvent[], status: SessionStatus | null
 
 const finite = (value: unknown): number => (Number.isFinite(value) ? (value as number) : 0);
 
-/** The model of the session and what it has spent. */
-export function totals(events: SessionEvent[], status: SessionStatus | null): { model: string; cost: number; tokens: number } {
+/** The model of the session and its effort. */
+export function modelOf(events: SessionEvent[], status: SessionStatus | null): string {
+  const turn = events.findLast((event) => event.kind === "turn_start");
+  return [status?.model || turn?.model, status?.effort || turn?.effort].filter(Boolean).join(" · ");
+}
+
+/** What the session has spent. */
+export function totals(events: SessionEvent[]): { cost: number; tokens: number } {
   let cost = 0;
   let tokens = 0;
   for (const event of events) {
@@ -180,8 +186,7 @@ export function totals(events: SessionEvent[], status: SessionStatus | null): { 
     cost += finite(event.cost);
     tokens += finite(event.input) + finite(event.output);
   }
-  const turn = events.findLast((event) => event.kind === "turn_start");
-  return { model: [status?.model || turn?.model, status?.effort || turn?.effort].filter(Boolean).join(" · "), cost, tokens };
+  return { cost, tokens };
 }
 
 /** The input of a tool in one line. */

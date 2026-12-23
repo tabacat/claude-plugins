@@ -16,6 +16,18 @@
   const ready = $derived(isReady(draft, step));
   const options = $derived(ask.ask_kind === "permission" ? PERMISSIONS.map(({ reply, label }) => ({ value: reply, label: label(), about: "" }))
     : (question.options ?? []).map((option, i) => ({ value: option, label: option, about: question.descriptions?.[i] ?? "" })));
+
+  /** The next part, and after the last one the answer goes. */
+  function goOn() {
+    if (!ready) return;
+    if (step < questions.length - 1) chat.move(ask, 1);
+    else if (!chat.sending) void chat.answer(ask);
+  }
+  function keydown(event: KeyboardEvent) {
+    if (event.key !== "Enter" || event.isComposing) return;
+    event.preventDefault();
+    if (!event.repeat) goOn(); // a held key does not run through the parts
+  }
 </script>
 
 <div class={["card", { done: !waits }]}>
@@ -38,15 +50,15 @@
       {/each}
       {#if question.custom}
         <input type="text" placeholder={T("Свой вариант", "Your own answer")} aria-label={T("Свой вариант", "Your own answer")} value={draft.own[step] ?? ""}
-          oninput={(event) => chat.writeOwn(ask, event.currentTarget.value)} />
+          oninput={(event) => chat.writeOwn(ask, event.currentTarget.value)} onkeydown={keydown} />
       {/if}
     </div>
     <div class="buttons">
       {#if step > 0}<Button size="s" onclick={() => chat.move(ask, -1)}>{T("Назад", "Back")}</Button>{/if}
       {#if step === questions.length - 1}
-        <Button size="s" disabled={!ready || chat.sending} onclick={() => void chat.answer(ask)}>{T("Ответить", "Answer")}</Button>
+        <Button size="s" disabled={!ready || chat.sending} onclick={goOn}>{T("Ответить", "Answer")}</Button>
       {:else}
-        <Button size="s" disabled={!ready} onclick={() => chat.move(ask, 1)}>{T("Далее", "Next")}</Button>
+        <Button size="s" disabled={!ready} onclick={goOn}>{T("Далее", "Next")}</Button>
       {/if}
     </div>
   {/if}
