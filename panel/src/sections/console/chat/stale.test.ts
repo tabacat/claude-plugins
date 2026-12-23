@@ -1,10 +1,14 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { json } from "../../../fixtures/index.ts";
 import Frame from "../../../frame/Frame.svelte";
 import { setLang } from "../../../lib/lang.svelte.ts";
+import { getConsoles } from "../consoles.svelte.ts";
 import { openCoordinator } from "../index.ts";
 import { event, history, resetPage, Service, settle } from "../testing/service.ts";
+import { Chat } from "./chat.svelte.ts";
+import { totals } from "./feed.ts";
 import { staleness, STALE_MS, STALE_TOKENS } from "./stale.ts";
 import type { SessionEvent } from "./types.ts";
 
@@ -120,9 +124,63 @@ describe("the chat of a coordinator", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  test("the button waits during a turn, and a refusal leaves the chat", async () => {
+  test("the button waits during a turn", async () => {
     await open(said("a task", "queued"), { status: "running" });
     expect(header().disabled).toBe(true);
-    cleanup();
+  });
+
+  test("the button waits while the new session starts, and a refusal leaves the chat as it was", async () => {
+    await open([...said("an old task", "queued", 2 * HOUR), usage(84_000)]);
+    let refuse!: (answer: Response) => void;
+    service.action = () => new Promise<Response>((done) => (refuse = done));
+    await fireEvent.input(input(), { target: { value: "half a sentence" } });
+    await fireEvent.click(header());
+    await settle();
+    expect(header().disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Starting…" }).disabled).toBe(true);
+
+    refuse(json({ error: "the coordinator is working now" }, 409));
+    await settle(100);
+    expect(screen.getByText(/The new session did not start: the coordinator is working now/)).toBeTruthy();
+    expect(screen.getByText("an old task")).toBeTruthy();
+    expect(input().value).toBe("half a sentence");
+    expect(header().disabled).toBe(false);
+    expect(notice()).not.toBeNull();
+    expect(screen.queryByRole("separator", { name: "New session" })).toBeNull();
+  });
+
+  test("attached files go along into the new session", async () => {
+    await open(said("a task", "queued"));
+    service.histories.new = history([], { previous: "old" });
+    const picker = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+    await fireEvent.change(picker, { target: { files: [new File(["text"], "notes.txt", { type: "text/plain" })] } });
+    await fireEvent.click(header());
+    await settle(100);
+    expect(screen.getByRole("separator", { name: "New session" })).toBeTruthy();
+    expect(screen.getByText("notes.txt")).toBeTruthy();
+  });
+
+  test("totals and the pending question ignore the earlier session", async () => {
+    service.histories.old = history([...said("a task", "queued"), usage(84_000), event({ kind: "ask", id: "q1", ask_kind: "permission", text: "May I?" })]);
+    service.histories.new = history([], { previous: "old", status: "waiting" });
+    const chat = new Chat(service.panel, "shop-api", null);
+    chat.bind("new");
+    await settle();
+    expect(chat.earlier).toHaveLength(1);
+    expect(chat.pending).toBeNull();
+    expect(chat.context).toBeNull();
+    expect(totals(chat.events, chat.status)).toMatchObject({ cost: 0, tokens: 0 });
+    chat.stop();
+  });
+
+  test("the chat of a task has no button for a new session", async () => {
+    service.histories.s1 = history(said("a task", "queued"));
+    service.action = () => ({ kind: "chat", role: "worker", sid: "s1" });
+    render(Frame, { panel: service.panel });
+    await settle(500);
+    await getConsoles(service.panel).open("open_session", "shop-api", "search-suggest");
+    await settle(100);
+    expect(screen.getByText("a task")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "New session" })).toBeNull();
   });
 });

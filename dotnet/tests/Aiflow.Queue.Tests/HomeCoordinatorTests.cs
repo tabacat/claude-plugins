@@ -90,6 +90,45 @@ public sealed class HomeCoordinatorTests : IDisposable
     }
 
     [Fact]
+    public void A_new_chat_is_linked_to_the_one_that_the_user_has_written_to()
+    {
+        // the fake of Claude Code writes no record of its own: the panel chat of a holder has one
+        _claude.Added = sid => HostedSessions.Write(new JsonObject
+        {
+            ["sid"] = sid,
+            ["tool"] = "claude",
+            ["runner"] = HolderCli.Runner,
+            ["format"] = HolderEvents.Format,
+            ["status"] = "idle",
+        }, _home);
+        var codex = new FakeCodex(_home, home: _home);
+        var clis = new SessionClis([_claude, codex.Cli]);
+        string? Previous(string sid) => JsonRead.AsString(HostedSessions.Read(sid, _home)!["previous"]);
+        string Fresh()
+        {
+            var (sid, _) = HomeCoordinator.Open(_home, clis, fresh: true);
+            _claude.FinishTurn(sid);
+            return sid;
+        }
+
+        var (first, _) = HomeCoordinator.Open(_home, clis);
+        _claude.FinishTurn(first);
+        var second = Fresh();
+        Assert.Null(Previous(second)); // nothing was said in the first one
+
+        HostedSessions.Append(second, """{"kind":"user","id":"u1","text":"a task"}""", _home);
+        Assert.Equal(second, Previous(Fresh()));
+        var latest = Fresh();
+        Assert.Equal(second, Previous(latest)); // presses in a row leave one link
+
+        HostedSessions.Append(latest, """{"kind":"user","id":"u2","text":"another"}""", _home);
+        AiflowJson.Write(Path.Combine(_home, "config.json"), new JsonObject { ["coordinator_tool"] = "codex" });
+        var (changed, started) = HomeCoordinator.Open(_home, clis); // aiflow itself replaces the chat
+        Assert.True(started);
+        Assert.Equal(latest, Previous(changed));
+    }
+
+    [Fact]
     public void A_fresh_chat_that_does_not_start_leaves_the_old_one()
     {
         var clis = new SessionClis([_claude]);
