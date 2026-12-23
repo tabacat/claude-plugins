@@ -29,8 +29,10 @@
     note?: string;
     mono?: boolean;
     warn?: boolean;
+    /** The list opens over the button: for a place at the bottom of the screen. */
+    up?: boolean;
   }
-  let { label, options, value, onchange, placeholder = "", search, free = false, empty = "", note = "", mono = false, warn = false }: Props = $props();
+  let { label, options, value, onchange, placeholder = "", search, free = false, empty = "", note = "", mono = false, warn = false, up = false }: Props = $props();
 
   let open = $state(false);
   let query = $state("");
@@ -113,7 +115,7 @@
   <button type="button" class={["button", mono && "mono", warn && "warn"]} aria-haspopup="listbox" aria-expanded={open} aria-label="{label}: {text}" bind:this={button}
     onclick={() => (open ? hide(true) : show())}><span>{text}</span><i><Icon name="chevron" size={10} /></i></button>
   {#if open}
-    <div class="pop">
+    <div class={["pop", { up }]}>
       {#if search}
         <input type="text" role="combobox" aria-expanded="true" aria-controls="{id}-list" aria-activedescendant={shown.length || takes ? `${id}-${active}` : undefined}
           aria-label={search} placeholder={search} spellcheck="false" autocomplete="off" bind:value={query} oninput={() => (active = 0)} />
@@ -142,6 +144,7 @@
     position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; width: 340px; max-width: calc(100vw - 32px); background: var(--surface);
     border-radius: 10px; box-shadow: var(--sh-pop); padding: 6px;
   }
+  .pop.up { top: auto; bottom: calc(100% + 4px); }
   input { width: 100%; height: 32px; padding: 0 10px; margin-bottom: 4px; }
   .list { max-height: 280px; overflow-y: auto; outline: none; }
   .group { font-size: 11.5px; font-weight: 600; color: var(--faint); padding: 8px 8px 4px; text-transform: uppercase; letter-spacing: .04em; }

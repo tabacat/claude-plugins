@@ -102,12 +102,9 @@ public sealed partial class CliDetector(ServiceSeams seams)
 
             // the models of what was found and has none yet: a second round, after the versions
             var lists = new List<Action>();
-            foreach (var spec in CliCatalog.All.Where(s => s.ModelsArgs is not null && !_models.ContainsKey(s.Id)))
+            foreach (var spec in CliCatalog.All.Where(Unlisted))
             {
-                if (_probes[spec.Id].Probe is { Path: { } path, Error: null })
-                {
-                    lists.Add(() => StoreModels(spec.Id, Models([path, .. spec.ModelsArgs!])));
-                }
+                lists.Add(() => ReadModels(spec));
             }
 
             foreach (var cli in customs.Where(c => c.Models is not null && !_models.ContainsKey(c.Id)))
@@ -135,10 +132,41 @@ public sealed partial class CliDetector(ServiceSeams seams)
     }
 
     /// <summary>
+    /// The row of <see cref="Tools"/> of one CLI of the catalogue (the chat of a session needs only its own). A kept
+    /// detection younger than <see cref="CacheFor"/> is used as it is, else only this CLI is probed: what was found about
+    /// the others, and its age, stays. <paramref name="models"/> false: its models are not asked for.
+    /// </summary>
+    public JsonObject Row(CliToolSpec spec, bool models)
+    {
+        var config = GlobalSettings.ReadTools();
+        lock (_gate)
+        {
+            if (!_probes.TryGetValue(spec.Id, out var p) || seams.Clock.GetUtcNow() - p.At >= CacheFor)
+            {
+                _models.Remove(spec.Id);
+                Keep(spec.Id, Probe(spec));
+            }
+
+            if (models && Unlisted(spec))
+            {
+                ReadModels(spec);
+            }
+
+            return Item(spec, config);
+        }
+    }
+
+    // the CLI was found, but its models were not asked for yet
+    private bool Unlisted(CliToolSpec spec) =>
+        spec.ModelsArgs is not null && !_models.ContainsKey(spec.Id) && _probes[spec.Id].Probe is { Path: not null, Error: null };
+
+    private void ReadModels(CliToolSpec spec) => StoreModels(spec.Id, Models([_probes[spec.Id].Probe.Path!, .. spec.ModelsArgs!]));
+
+    /// <summary>
     /// The CLIs as the last detection left them, without a probe: the rows of <see cref="Tools"/> cut to what a role row
     /// of the settings window needs (<c>id, name, state, why, models, models_at, models_error, efforts, session, reviews</c>).
-    /// Empty when a CLI was never probed or its detection is older than <see cref="CacheFor"/>: the window then asks
-    /// <c>get_tools</c> itself.
+    /// Empty when a CLI was never probed, its detection is older than <see cref="CacheFor"/> or its models were not asked
+    /// for: the window then asks <c>get_tools</c> itself.
     /// </summary>
     public JsonArray Cached()
     {
@@ -148,7 +176,7 @@ public sealed partial class CliDetector(ServiceSeams seams)
         {
             var now = seams.Clock.GetUtcNow();
             var ids = CliCatalog.All.Select(s => s.Id).Concat(customs.Select(c => c.Id));
-            if (ids.Any(id => !_probes.TryGetValue(id, out var p) || now - p.At >= CacheFor))
+            if (ids.Any(id => !_probes.TryGetValue(id, out var p) || now - p.At >= CacheFor) || CliCatalog.All.Any(Unlisted))
             {
                 return [];
             }

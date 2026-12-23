@@ -351,6 +351,45 @@ public sealed class HolderTests : IDisposable
     }
 
     [Fact]
+    public void A_resume_takes_the_model_of_the_settings_unless_the_user_chose_one_for_the_session()
+    {
+        try
+        {
+            var fake = Fake();
+            var cli = (HolderCli)fake.Cli;
+            LaunchSpec With(string model, string effort) => new() { Cwd = _env.Dir, Model = model, Effort = effort };
+            (string? Model, string? Variant) Launched() =>
+                (JsonRead.AsString(fake.Turns[^1]["launch"]!["model"]), JsonRead.AsString(fake.Turns[^1]["launch"]!["variant"]));
+            var sid = HostedSessions.NewSid("opencode");
+            HostedSessions.Write(new JsonObject
+            {
+                ["sid"] = sid,
+                ["tool"] = "opencode",
+                ["cwd"] = _env.Dir,
+                ["status"] = HostedSessions.Idle,
+                ["model"] = "acme/one",
+                ["effort"] = "low",
+            }, fake.Seams.Home);
+
+            Assert.Equal(sid, cli.Resume(sid, "go", With("acme/two", "medium")).Sid);
+            Assert.Equal(("acme/two", "medium"), Launched());
+
+            Assert.Equal((true, null), cli.Model(sid, "acme/three", "high", "why"));
+            Assert.Equal(sid, cli.Resume(sid, "go on", With("acme/two", "medium")).Sid);
+            Assert.Equal(("acme/three", "high"), Launched());
+
+            // the default of the CLI is a choice too
+            Assert.Equal((true, null), cli.Model(sid, "", "", "why"));
+            Assert.Equal(sid, cli.Resume(sid, "go on", With("acme/two", "medium")).Sid);
+            Assert.Equal((null, null), Launched());
+        }
+        finally
+        {
+            Opencode.ForgetMajors();
+        }
+    }
+
+    [Fact]
     public void The_version_of_opencode_is_asked_again_after_its_program_changes()
     {
         Opencode.ForgetMajors();

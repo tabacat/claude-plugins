@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { sessionModels } from "../../../fixtures/chats.ts";
   import { chatFixture, fakePanel, json } from "../../../fixtures/index.ts";
   import { Chat } from "../chat/chat.svelte.ts";
   import ChatView from "../chat/ChatView.svelte";
@@ -25,7 +26,7 @@
         if (answers === "never") return new Promise<object>(() => undefined);
         return answers === "history" ? history() : json({ error: "no session" }, answers === "gone" ? 404 : 500);
       },
-      "POST /api/action": () => ({}),
+      "POST /api/action": ({ body }) => ((body as { action: string }).action === "session_models" ? sessionModels(SID) : {}),
     });
     return new Chat(panel, "shop-api", "search-suggest");
   }

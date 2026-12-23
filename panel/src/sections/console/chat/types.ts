@@ -16,6 +16,8 @@ export interface SessionStatus {
   status: "running" | "waiting" | "idle" | "stopped" | "failed" | (string & {});
   model?: string | null;
   effort?: string | null;
+  /** Who set the model and the effort: `session` is the user, for this chat only. */
+  model_source?: "project" | "session" | null;
   /** When the current turn started. */
   turn_at?: string | null;
   started_at?: string | null;
@@ -23,8 +25,10 @@ export interface SessionStatus {
   previous?: string | null;
   /** The session compacts its context by itself at a threshold. */
   compact?: boolean;
-  /** It does this now. */
+  /** It does this now. A holder that was killed during it leaves the flag behind: it counts only with `live`. */
   compacting?: boolean;
+  /** The session has a holder. */
+  live?: boolean;
   /** The messages of the user that wait until the agent can take them. */
   queued?: QueuedMessage[];
   /** The threshold in tokens: the one in force, the one without a choice, and the choice as text ("": none). */

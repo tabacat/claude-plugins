@@ -171,10 +171,19 @@ export function currentWork(events: SessionEvent[], status: SessionStatus | null
 
 const finite = (value: unknown): number => (Number.isFinite(value) ? (value as number) : 0);
 
-/** The model of the session and its effort. */
+/**
+ * The model of the session and its effort; empty: the default of the CLI, or not known. After a choice of the user only the
+ * status counts: the last turn still ran on the old ones.
+ */
+export function modelParts(events: SessionEvent[], status: SessionStatus | null): { model: string; effort: string } {
+  const turn = status?.model_source === "session" ? undefined : events.findLast((event) => event.kind === "turn_start");
+  return { model: status?.model || turn?.model || "", effort: status?.effort || turn?.effort || "" };
+}
+
+/** The two in one line. */
 export function modelOf(events: SessionEvent[], status: SessionStatus | null): string {
-  const turn = events.findLast((event) => event.kind === "turn_start");
-  return [status?.model || turn?.model, status?.effort || turn?.effort].filter(Boolean).join(" · ");
+  const { model, effort } = modelParts(events, status);
+  return [model, effort].filter(Boolean).join(" · ");
 }
 
 /** What the session has spent. */

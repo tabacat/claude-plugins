@@ -1,5 +1,5 @@
 // The chats of StoryService: a history for each session, and what the user sends stays in it.
-import type { Task } from "../lib/types.ts";
+import type { SessionModels, Task } from "../lib/types.ts";
 import type { History, SessionEvent } from "../sections/console/chat/types.ts";
 import type { FakeConnections } from "./connections.ts";
 import { chatFixture } from "./index.ts";
@@ -39,6 +39,14 @@ function taskHistory(sid: string, task: Task): History {
   };
 }
 
+/** What the CLI of the session offers for `session_models`. */
+export function sessionModels(sid: string): SessionModels {
+  const list = (...models: string[]) => models.map((one) => ({ value: one, label: one }));
+  return sid.startsWith("opencode-")
+    ? { tool: "opencode", name: "opencode", models: list("deepseek-v4", "deepseek-chat", "gpt-5"), efforts: ["low", "medium", "high"] }
+    : { tool: "claude", name: "Claude Code", models: list("opus", "sonnet", "haiku", "fable"), efforts: ["low", "medium", "high", "xhigh", "max"] };
+}
+
 export class StoryChats {
   readonly #connections: FakeConnections;
   readonly #histories = new Map<string, History>();
@@ -66,6 +74,13 @@ export class StoryChats {
     },
     session_interrupt: ({ value }) => this.#add((value as { sid: string }).sid, { kind: "turn_end", reason: "interrupted" }, "idle"),
     session_continue: ({ value }) => this.#add((value as { sid: string }).sid, { kind: "turn_start" }, "running"),
+    session_models: ({ value }) => sessionModels((value as { sid: string }).sid),
+    session_model: ({ value }) => {
+      const { sid, model, effort } = value as { sid: string; model: string; effort: string };
+      const history = this.#histories.get(sid);
+      if (history) history.status = { ...history.status, model, effort, model_source: "session" };
+      return this.#add(sid, { kind: "system", code: "holder_end", text: `Модель чата изменена: ${[model || "модель по умолчанию", effort].filter(Boolean).join(" · ")}` });
+    },
   };
 
   #add(sid: string, body: object, status?: string): object {

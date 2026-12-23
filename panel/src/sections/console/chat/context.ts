@@ -4,7 +4,7 @@
 import { plRu, T } from "../../../lib/lang.svelte.ts";
 import type { ContextEvent, ContextGroupRow, SessionEvent, SessionStatus, UsageEvent } from "./types.ts";
 
-const OPTIONS = [200_000, 300_000, 500_000];
+const OPTIONS = [200_000, 300_000, 400_000, 500_000, 700_000, 1_000_000];
 const OPENCODE_OPTIONS = [100_000, 150_000, 200_000];
 const RESERVE = "autocompact_buffer";
 const FREE = "free_space";

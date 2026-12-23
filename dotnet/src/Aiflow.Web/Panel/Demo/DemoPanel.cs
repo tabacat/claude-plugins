@@ -42,6 +42,9 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
     // the compaction threshold chosen for the session in the holder: in memory, for every browser of this run
     private long chatWindow = DemoFixture.ChatWindow;
 
+    // the model and the effort chosen for it, kept in the same way; null: nothing was chosen
+    private volatile DemoFixture.ChatChoice? chatModel;
+
     // the /api/state requests of the scenario offlinestale since it was chosen
     private int staleCalls;
 
@@ -219,6 +222,12 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
                 && chosen.TryGetProperty("tokens", out var size) && size.ValueKind == JsonValueKind.Number && size.TryGetInt64(out var tokens):
                 Interlocked.Exchange(ref chatWindow, tokens);
                 return Json(new JsonObject { ["ok"] = true, ["sid"] = DemoFixture.ChatSid, ["window"] = tokens });
+            case "session_models" when console:
+                return Json(DemoFixture.ChatModels());
+            case "session_model" when console && body.TryGetProperty("value", out var picked) && Str(picked, "sid") == DemoFixture.ChatSid:
+                var choice = new DemoFixture.ChatChoice(Str(picked, "model") ?? string.Empty, Str(picked, "effort") ?? string.Empty);
+                chatModel = choice;
+                return Json(new JsonObject { ["ok"] = true, ["sid"] = DemoFixture.ChatSid, ["model"] = choice.Model, ["effort"] = choice.Effort });
             case "check_update":
                 return Json(DemoFixture.CheckUpdate());
             case "get_tools" or "check_tool" or "set_tool" or "add_tool" or "remove_tool" or "refresh_tool_models" or "finish_tools_setup":
@@ -339,7 +348,7 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
         var now = time.GetUtcNow();
         var reviewer = sid == DemoFixture.ReviewerChatSid;
         var events = reviewer ? DemoFixture.ReviewerChatEvents(now) : DemoFixture.ChatEvents(now);
-        var status = reviewer ? DemoFixture.ReviewerChatStatus(now) : DemoFixture.ChatStatus(now, Interlocked.Read(ref chatWindow));
+        var status = reviewer ? DemoFixture.ReviewerChatStatus(now) : DemoFixture.ChatStatus(now, Interlocked.Read(ref chatWindow), chatModel);
         if (parts[1] == "history")
         {
             await Json(new JsonObject { ["sid"] = sid, ["status"] = status, ["events"] = events }).ExecuteAsync(context);

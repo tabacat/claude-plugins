@@ -57,6 +57,15 @@ The record of the session holds the threshold in tokens:
 After a `turn_end` with the reason `stop`, when the last `usage.context` of the turn reached the threshold, the holder asks
 the agent to compact once. A message that comes meanwhile waits and starts the next turn.
 
+## The model
+
+- `model`, `effort`: what the next launch of the session runs on; empty: the default of the CLI.
+- `model_source`: `project` or absent (the launcher takes both from the project settings and the task) or `session` (the
+  user chose them for this session). A launch or a resume does not overwrite a `session` choice, also an empty one.
+
+A holder keeps the model that it started with. To change it, the service closes an idle holder (`close` with `if_idle`),
+writes the record, and the next message starts a holder that resumes the same conversation.
+
 ## The launch
 
 The service writes `launch` into the record, the holder reads it: `serve_argv`, `cwd` and `env` start the agent,
@@ -171,6 +180,8 @@ A named pipe (Windows) or a Unix socket `aiflow-holder-<sid>`, for the current u
 3. `{"cmd": "answer", "ask_id": "…", "reply": "once" | "always" | "reject" | ["<label>", …], "text": "…"}`.
 4. `{"cmd": "interrupt"}`: stops the turn; the session waits for the next message.
 5. `{"cmd": "status"}`: the state of the holder.
-6. `{"cmd": "close"}`: stops the agent's server and the holder.
+6. `{"cmd": "close"}`: stops the agent's server and the holder. With `"if_idle": true` a holder with a turn, a question, a
+   compaction or a waiting message refuses (`"busy": true` in the reply) and goes on; after it agrees it takes no more
+   messages. `"why": "…"` is the text of the `holder_end` line.
 7. `{"cmd": "window", "tokens": 200000}`: sets the compaction threshold of this session; it applies from the next turn end.
    An error when the adapter cannot compact, and from a holder that does not know the command yet.

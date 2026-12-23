@@ -263,6 +263,8 @@ export class Holder implements Sink {
   private releasing: Promise<unknown> = Promise.resolve();
   /** The agent is gone or takes no messages: the queue stays for the next holder. */
   private closing = false;
+  /** A client was told that this holder closes, because the session was idle: a new message would be cut off. */
+  private agreed = false;
   /** The tools of the turn that run now. */
   private readonly tools = new Set<string>();
   /** The adapter has `compact` and this version of the agent has not refused it as unknown. */
@@ -420,6 +422,9 @@ export class Holder implements Sink {
         if (typeof c.text !== "string" || !c.text.trim()) {
           return { ok: false, error: "send needs text" };
         }
+        if (this.agreed) {
+          return { ok: false, error: "the session is closing: send the message again in a moment" };
+        }
         await this.send(c.text, c.source ?? "panel");
         return { ok: true };
       case "unsend":
@@ -430,8 +435,7 @@ export class Holder implements Sink {
         await this.interrupt();
         return { ok: true };
       case "close":
-        setTimeout(() => void this.end("closed"), 10);
-        return { ok: true };
+        return this.close(c.if_idle === true, typeof c.why === "string" && c.why.trim() ? c.why : "closed");
       case "status":
         return { ok: true, status: this.status, turn: this.log.turn, waiting_for: this.pendingAsk };
       case "window":
@@ -614,6 +618,19 @@ export class Holder implements Sink {
     }
     this.interrupting = true;
     await this.need().interrupt();
+  }
+
+  /** Ends the holder after the reply. With `ifIdle` only between turns: nothing of the agent's work is cut off. */
+  private close(ifIdle: boolean, why: string): Reply {
+    if (ifIdle) {
+      // a compaction counts as a turn here; what waits in the queue starts the next turn at once
+      if (this.inTurn || this.pendingAsk || this.compaction || this.queue.length) {
+        return { ok: false, busy: true, error: "the agent is working: a turn, a question or a compaction is in progress" };
+      }
+      this.agreed = true;
+    }
+    setTimeout(() => void this.end(why), 10);
+    return { ok: true };
   }
 
   /** Sets the compaction threshold of this session; it applies from the next turn end. */

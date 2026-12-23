@@ -12,7 +12,8 @@ export type Command =
   | { cmd: "answer"; ask_id: string; reply: string | string[]; text?: string }
   | { cmd: "unsend"; id: string }
   | { cmd: "interrupt" }
-  | { cmd: "close" }
+  /** `if_idle`: refused (`busy: true`) while the agent works. `why`: the text of the `holder_end` line. */
+  | { cmd: "close"; if_idle?: boolean; why?: string }
   | { cmd: "status" }
   | { cmd: "window"; tokens: number };
 

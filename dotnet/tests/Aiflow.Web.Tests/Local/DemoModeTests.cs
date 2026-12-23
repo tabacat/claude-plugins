@@ -508,6 +508,17 @@ public sealed class DemoModeTests() : LocalCase("ru")
         var chosen = (await host.SendAsync(HttpMethod.Get, $"/api/session/{DemoFixture.ChatSid}/history", null)).Json.GetProperty("status");
         Assert.Equal((150_000, DemoFixture.ChatWindow), (chosen.GetProperty("window").GetInt64(), chosen.GetProperty("window_default").GetInt64()));
 
+        // the models of its CLI, and the one that the page can change
+        var models = (await host.SendAsync(HttpMethod.Post, "/api/action",
+            $$$"""{"action":"session_models","value":{"sid":"{{{DemoFixture.ChatSid}}}"}}""")).Json;
+        Assert.Contains(models.GetProperty("models").EnumerateArray(), m => m.GetProperty("value").GetString() == chosen.GetProperty("model").GetString());
+        Assert.Contains(models.GetProperty("efforts").EnumerateArray(), e => e.GetString() == chosen.GetProperty("effort").GetString());
+        await host.SendAsync(HttpMethod.Post, "/api/action",
+            $$$"""{"action":"session_model","value":{"sid":"{{{DemoFixture.ChatSid}}}","model":"openai/gpt-5","effort":""}}""");
+        chosen = (await host.SendAsync(HttpMethod.Get, $"/api/session/{DemoFixture.ChatSid}/history", null)).Json.GetProperty("status");
+        Assert.Equal(("openai/gpt-5", "", "session"),
+            (chosen.GetProperty("model").GetString(), chosen.GetProperty("effort").GetString(), chosen.GetProperty("model_source").GetString()));
+
         // the stream sends the events after ?after= and then the status
         using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var client = new HttpClient { BaseAddress = host.Address };

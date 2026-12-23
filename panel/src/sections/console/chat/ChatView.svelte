@@ -5,6 +5,7 @@
   import Feed from "./Feed.svelte";
   import Footer from "./Footer.svelte";
   import Input from "./Input.svelte";
+  import ModelWindow from "./ModelWindow.svelte";
   import Queue from "./Queue.svelte";
   import { staleness } from "./stale.ts";
   import StaleNotice from "./StaleNotice.svelte";
@@ -22,6 +23,7 @@
     fresh?: { busy: boolean; start: () => void } | undefined;
   }
   let { chat, role, note = "", shown = true, fresh }: Props = $props();
+  let modelButton = $state<HTMLButtonElement>();
   let contextButton = $state<HTMLButtonElement>();
 
   // The warning comes by itself to an open chat.
@@ -41,8 +43,15 @@
     <StaleNotice idleMs={stale.idleMs} tokens={stale.tokens} busy={fresh.busy} onfresh={fresh.start} onclose={() => (chat.staleClosed = stale.turn)} />
   {/if}
   <Input {chat} />
-  <Footer {chat} bind:contextButton />
+  <Footer {chat} bind:modelButton bind:contextButton />
   {#if shown && chat.contextOpen && chat.context}<ContextWindow {chat} info={chat.context} button={contextButton} />{/if}
+  {#if shown && chat.modelOpen && chat.ownsModel}
+    <ModelWindow tool={chat.models?.name ?? ""} model={chat.status?.model ?? ""} effort={chat.status?.effort ?? ""}
+      models={chat.models?.models ?? null} efforts={chat.models?.efforts ?? null} error={chat.modelsError} tokens={chat.context?.used ?? null}
+      busy={chat.atWork} saving={chat.modelSaving} button={modelButton} onretry={() => void chat.loadModels()}
+      onapply={async (model, effort) => { if (await chat.setModel(model, effort)) modelButton?.focus(); }}
+      onclose={(back) => { chat.modelOpen = false; if (back) modelButton?.focus(); }} />
+  {/if}
 </div>
 
 <style>

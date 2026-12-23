@@ -100,6 +100,19 @@ describe("the compaction threshold", () => {
     await until(() => r.fake.calls("POST", `/session/${S}/summarize`).length === 1);
   });
 
+  test("a close that needs an idle session is refused during a compaction", async () => {
+    const r = make(1, {}, { window: 100_000 });
+    const route = summarize(r);
+    await started(r);
+    await turn(r, 120_000);
+    await until(() => r.record().compacting === true);
+    expect(await r.holder.command({ cmd: "close", if_idle: true })).toMatchObject({ ok: false, busy: true });
+    r.fake.push(one("session.idle"));
+    route.release();
+    await until(() => r.record().compacting === false);
+    expect(systems(r).map(([code]) => code)).toEqual(["compacted"]);
+  });
+
   test("messages during a compaction become one turn after it", async () => {
     const r = make(1, {}, { window: 100_000 });
     const route = summarize(r);
