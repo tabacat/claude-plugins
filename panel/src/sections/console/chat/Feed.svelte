@@ -76,6 +76,7 @@
     {#if chat.open.has(key)}<div class="row nested">{@render cards(tools)}</div>{/if}
   {/if}
 {/snippet}
+{#snippet markdown(text: string)}<Markdown {text} onlink={(href) => chat.openLink(href)} />{/snippet}
 {#snippet pill(text: string, tone: string)}<div class={["pill", tone]}><span>{text}</span></div>{/snippet}
 
 <div class="feed" role="log" aria-live="polite" {@attach followEnd}
@@ -98,10 +99,10 @@
           {:else if row.kind === "user"}
             <div class={["user", { own: row.own }]}>
               {#if !row.own}<span class="from">{senderOf(role)}</span>{/if}
-              <div>{row.text}</div>
+              <div>{#if row.own}{row.text}{:else}{@render markdown(row.text)}{/if}</div>
             </div>
           {:else if row.kind === "text"}
-            <Markdown text={row.text} onlink={(href) => chat.openLink(href)} />
+            <div class="said">{@render markdown(row.text)}</div>
           {:else if row.kind === "fold"}
             <WorkRow open={chat.open.has(row.key)} ruled ontoggle={() => toggle(chat.open, row.key)}>
               <span>{T("Работал", "Worked for")} {workTime(row.ms)}</span>
@@ -130,10 +131,12 @@
   .user { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
   .from { font-size: 11.5px; font-weight: 600; color: var(--muted); }
   .user div {
-    max-width: 82%; background: var(--tip-bg); color: var(--tip-ink); border-radius: 14px 14px 4px 14px; padding: 8px 12px; white-space: pre-wrap;
-    overflow-wrap: anywhere;
+    max-width: 82%; background: var(--tip-bg); color: var(--tip-ink); border-radius: 14px 14px 4px 14px; padding: 8px 12px;
+    overflow-wrap: anywhere; --md-fill: color-mix(in srgb, var(--tip-ink) 14%, transparent); --md-line: color-mix(in srgb, var(--tip-ink) 35%, transparent);
   }
-  .user.own div { background: color-mix(in srgb, var(--ink) 11%, transparent); color: var(--ink); }
+  /* What the user typed stays as typed. */
+  .user.own div { background: color-mix(in srgb, var(--ink) 11%, transparent); color: var(--ink); white-space: pre-wrap; }
+  .said { padding: 0 0 6px 30px; }
   .role { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12.5px; }
   .avatar { flex: none; width: 22px; height: 22px; border-radius: 50%; font-size: 11.5px; font-weight: 650; display: inline-flex; align-items: center; justify-content: center; }
   .planner { background: var(--goal); color: var(--on-goal); }
