@@ -64,12 +64,12 @@ export type Routes = Record<string, (request: { url: string; body: unknown }) =>
 
 export const json = (data: unknown, status = 200): Response => new Response(JSON.stringify(data), { status });
 
-/** `fetch` that answers from `routes` ("GET /api/state"), with 404 for the rest. /api/wait stays silent by default. */
+/** `fetch` that answers from `routes` ("GET /api/state", or "GET /api/session/*" for all paths below), with 404 for the rest. /api/wait stays silent by default. */
 export function fakeTransport(routes: Routes): typeof fetch {
   return async (input, init) => {
     const url = String(input);
     const route = `${init?.method ?? "GET"} ${url.split("?")[0]}`;
-    const reply = routes[route];
+    const reply = routes[route] ?? Object.entries(routes).find(([key]) => key.endsWith("/*") && route.startsWith(key.slice(0, -1)))?.[1];
     if (reply) {
       const answer = await reply({ url, body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined });
       return answer instanceof Response ? answer : json(answer);

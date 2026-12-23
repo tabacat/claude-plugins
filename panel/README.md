@@ -114,6 +114,9 @@ with `src/sections/board/testing.ts`.
 
 `src/sections/board/stories/BoardStage.svelte` is the stage of the board: the whole page, or only the part that the story gives as `children`.
 
+A story of the whole page takes its backend from `StoryService` (`src/fixtures/service.ts`): every tab of the page has data, and the consoles open. When a
+page asks for a new route or action, add it there too: without it the page shows `no route …` in the story.
+
 One section without the frame: `src/fixtures/SectionStory.svelte` in a story, `openSection` from `src/fixtures/testing.ts` in a test.
 `answer("usage")` gives a captured answer with its dates moved to now, `settingsRoutes` the actions of the settings, and `src/fixtures/server.ts` has
 the nodes and the audit log, which the demo does not have.
