@@ -33,7 +33,16 @@ export type Event =
   // the agent's list of steps, always the whole list; `text` is the plan in words when the agent wrote one
   | { kind: "plan"; id: "plan"; entries: PlanEntry[]; text?: string }
   | { kind: "system"; id?: string; code: string; text: string }
-  | { kind: "turn_start"; model: string | null; effort: string | null; agent: string | null }
+  | {
+      kind: "turn_start";
+      model: string | null;
+      effort: string | null;
+      agent: string | null;
+      /** The number of the turn whose message the user has changed: this turn takes its place. */
+      replaces?: number;
+      /** With `replaces`: the agent does not know the replaced turn, nor any turn after it, any more. */
+      rewound?: boolean;
+    }
   | { kind: "turn_end"; reason: "stop" | "interrupted" | "error"; error?: string }
   | {
       kind: "usage";

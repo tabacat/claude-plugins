@@ -110,6 +110,7 @@ public static class ActionRegistry
         new("session_window", false, ActionNeed.None),
         new("session_models", false, ActionNeed.None),
         new("session_model", false, ActionNeed.None),
+        new("session_edit", false, ActionNeed.None),
     ];
 
     private static readonly Dictionary<string, ActionInfo> ByName = All.ToDictionary(a => a.Name, StringComparer.Ordinal);

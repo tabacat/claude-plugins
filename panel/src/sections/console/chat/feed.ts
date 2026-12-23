@@ -21,16 +21,20 @@ export interface EarlierSession {
 
 /**
  * `key` stays with the row: a new event draws only its own row. `fold`: the row shows only while the fold with this key is open.
+ * `version`: the same for the fold of the earlier versions of a message, which lies around the folds of its turns.
  * `past`: of an earlier session.
  */
-export type Row = { key: string; fold?: string; past?: boolean } & (
+export type Row = { key: string; fold?: string; version?: string; past?: boolean } & (
   | { kind: "head"; model: string | null; effort: string | null }
-  | { kind: "user"; text: string; own: boolean }
+  /** `turn`: the number of its turn in the log. `replaces`: it took the place of an earlier message, which the agent forgot or keeps. */
+  | { kind: "user"; text: string; own: boolean; turn: number; replaces?: "rewind" | "correction" }
   | { kind: "text"; text: string }
   /** The calls with nothing said between them. `live`: the one that runs now. `only`: its fold has no other calls and opens them too. */
   | { kind: "tools"; tools: ToolItem[]; live: ToolEvent | null; only?: boolean }
   /** The work of a finished turn, and how long it took. */
   | { kind: "fold"; ms: number }
+  /** The turns that the agent forgot when the user changed a message, also those of several changes. */
+  | { kind: "versions" }
   | { kind: "ask"; ask: AskEvent; answer: AnswerEvent | undefined }
   | { kind: "pill"; text: string; tone: "" | "system" | "error" }
   /** The line between two sessions. `at`: when the one below it started. */
@@ -56,6 +60,10 @@ export function pendingAsk(events: SessionEvent[], status: SessionStatus | null)
 /** A turn, or the part of it after a message of the user. */
 interface Stretch {
   turn: number;
+  /** The number of the turn in the log, which counts the turns of all its holders. */
+  logged: number;
+  /** The key of the fold with the earlier versions of a message, when the agent forgot this turn. */
+  version?: string;
   rows: Row[];
   start: number;
   end: number;
@@ -79,6 +87,20 @@ function folded({ rows, start, end, waited }: Stretch): Row[] {
   return out.toSpliced(first, 0, { key, kind: "fold", ms: Math.max(0, end - start - waited) || 0 });
 }
 
+/** The forgotten turns go under one line in their place. */
+function versioned(stretches: Stretch[]): Row[] {
+  let last: string | undefined;
+  return stretches.flatMap((one) => {
+    const rows = one.settled ? folded(one) : one.rows;
+    const { version } = one;
+    if (!version || !rows.length) return rows;
+    const inside = rows.map((row): Row => ({ ...row, version }));
+    if (version === last) return inside;
+    last = version;
+    return [{ key: version, kind: "versions" }, ...inside];
+  });
+}
+
 /** `active`: the last turn still runs, so its call without a result runs too. `prefix`: keeps the keys of two sessions apart. */
 export function feedRows(events: SessionEvent[], active = false, prefix = ""): Row[] {
   const answers = answersOf(events);
@@ -87,8 +109,13 @@ export function feedRows(events: SessionEvent[], active = false, prefix = ""): R
   let model: string | null = null;
   let effort: string | null = null;
   let turn = 0;
+  let logged = 0;
   let now!: Stretch;
-  const begin = (at: number) => stretches.push((now = { turn, rows: [], start: at, end: at, waited: 0, settled: false }));
+  const begin = (at: number) => stretches.push((now = { turn, logged, rows: [], start: at, end: at, waited: 0, settled: false }));
+  /** What the first message of this turn replaces. */
+  let replaces: "rewind" | "correction" | undefined;
+  /** The turns that replaced a forgotten one, with the key of its fold: a message that is changed again keeps one fold. */
+  const versions = new Map<number, string>();
   // The name of the role stands before the first row of the model, after a message of the user and after a change of the model.
   let needsHead = true;
   for (const event of events) {
@@ -97,8 +124,19 @@ export function feedRows(events: SessionEvent[], active = false, prefix = ""): R
     if (event.kind === "turn_start") {
       for (const one of stretches) one.settled = true;
       turn++;
+      logged = event.turn;
+      const old = event.replaces;
+      replaces = old ? (event.rewound ? "rewind" : "correction") : undefined;
+      if (old && event.rewound) {
+        const version = versions.get(old) ?? `v${prefix}${old}`;
+        versions.set(logged, version);
+        for (const one of stretches) if (one.logged >= old) one.version ??= version;
+      }
       begin(at);
-    } else if (!now) begin(at);
+    } else if (!now) {
+      logged = event.turn;
+      begin(at);
+    }
     now.end = at;
     const head = () => {
       if (needsHead) now.rows.push({ key: `h${key}`, kind: "head", model, effort });
@@ -110,12 +148,15 @@ export function feedRows(events: SessionEvent[], active = false, prefix = ""): R
         model = event.model ?? null;
         effort = event.effort ?? null;
         break;
-      case "user":
+      case "user": {
         if (event.source === "answer") break; // the card of the question shows it
         if (now.rows.length) begin(at);
-        now.rows.push({ key, kind: "user", text: event.text, own: event.source !== "queue" });
+        const own = event.source !== "queue";
+        now.rows.push({ key, kind: "user", text: event.text, own, turn: logged, ...(own && replaces && { replaces }) });
+        if (own) replaces = undefined;
         needsHead = true;
         break;
+      }
       case "text":
         head();
         now.rows.push({ key, kind: "text", text: event.text });
@@ -148,7 +189,13 @@ export function feedRows(events: SessionEvent[], active = false, prefix = ""): R
   if (active)
     for (const row of stretches.filter((one) => one.turn === turn && !one.settled).flatMap((one) => one.rows))
       if (row.kind === "tools") row.live = row.tools.findLast(({ tool }) => tool.status === "running")?.tool ?? null;
-  return stretches.flatMap((one) => (one.settled ? folded(one) : one.rows));
+  return versioned(stretches);
+}
+
+/** The text that the user starts from when they change the message of this turn. A rewind takes all their messages of it away, so all come back. */
+export function editText(events: SessionEvent[], { turn, rewind }: { turn: number; rewind: boolean }): string {
+  const own = events.flatMap((event) => (event.kind === "user" && event.turn === turn && event.source !== "queue" && event.source !== "answer" ? [event.text] : []));
+  return rewind ? own.join("\n\n") : (own.at(-1) ?? "");
 }
 
 /** A call that an earlier session has left without a result does not run any more. */

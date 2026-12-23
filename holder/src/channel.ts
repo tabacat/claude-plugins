@@ -8,7 +8,8 @@ export const ChannelProtocol = 1;
 
 export type Command =
   | { cmd: "hello"; protocol: number; token: string }
-  | { cmd: "send"; text: string; source?: "queue" | "panel" | "answer" }
+  /** `edits`: a correction of the message of this stopped turn; refused (`busy: true`) unless the turn is still the last. */
+  | { cmd: "send"; text: string; source?: "queue" | "panel" | "answer"; edits?: { turn: number } }
   | { cmd: "answer"; ask_id: string; reply: string | string[]; text?: string }
   | { cmd: "unsend"; id: string }
   | { cmd: "interrupt" }

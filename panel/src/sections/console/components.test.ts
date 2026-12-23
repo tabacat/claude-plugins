@@ -354,6 +354,83 @@ describe("the chat", () => {
     expect(service.actions).toMatchObject([{}, { action: "session_interrupt" }]);
   });
 
+  describe("a message whose answer was stopped", () => {
+    const said = (words: string) => event({ kind: "user", text: words, source: "panel" });
+    const stopped = () => [event({ kind: "turn_start" }), said("look"), said("and there"), event({ kind: "text", text: "half" }), event({ kind: "turn_end", reason: "interrupted" })];
+    const later = (one: ReturnType<typeof event>) => ({ ...one, turn: 2 });
+    const editor = () => screen.queryByRole<HTMLTextAreaElement>("textbox", { name: "Text of the message" });
+    const button = () => screen.queryByRole("button", { name: "Edit" });
+    async function openStopped(rewind = true) {
+      await open(history(stopped(), { status: "idle", edit: { turn: 1, rewind } }));
+      expect(screen.getAllByRole("button", { name: "Edit" })).toHaveLength(1);
+      expect(button()!.closest(".row")!.textContent).toContain("and there"); // the last own message of the turn
+      await fireEvent.click(button()!);
+    }
+
+    test("the button is there only while the turn is the last one", async () => {
+      await open(history(stopped(), { status: "running" }));
+      expect(button()).toBeNull();
+      service.connections.openStreams[0]!.event("session", { status: "idle", edit: { turn: 1, rewind: true } });
+      await tick();
+      expect(button()).not.toBeNull();
+      service.connections.openStreams[0]!.event("session", { status: "running", edit: null });
+      await tick();
+      expect(button()).toBeNull();
+    });
+
+    test("Shift+Enter does not send, Escape changes nothing, Enter sends the new text", async () => {
+      await openStopped();
+      expect(editor()!.value).toBe("look\n\nand there");
+      expect(document.activeElement).toBe(editor());
+      await fireEvent.input(editor()!, { target: { value: "look here" } });
+      await fireEvent.keyDown(editor()!, { key: "Enter", shiftKey: true });
+      await fireEvent.keyDown(editor()!, { key: "Escape" });
+      expect(editor()).toBeNull();
+      expect(service.actions).toEqual([]);
+      expect(screen.getByText("and there")).toBeTruthy();
+
+      await fireEvent.click(button()!);
+      await fireEvent.input(editor()!, { target: { value: "look here" } });
+      await fireEvent.keyDown(editor()!, { key: "Enter" });
+      await settle();
+      expect(service.actions).toMatchObject([{ action: "session_edit", value: { sid: "s1", turn: 1, text: "look here" } }]);
+      expect(editor()).toBeNull();
+    });
+
+    test("a refusal leaves the editor open with its text", async () => {
+      await openStopped();
+      service.action = () => new Response(JSON.stringify({ error: "the agent is at work" }), { status: 409 });
+      await fireEvent.input(editor()!, { target: { value: "look here" } });
+      await fireEvent.click(within(screen.getByRole("group", { name: "Editing the message" })).getByRole("button", { name: "Send" }));
+      await settle();
+      expect(editor()!.value).toBe("look here");
+      expect(toasts.text).toContain("the agent is at work");
+    });
+
+    test("a rewind folds the old turn, and the new message is marked", async () => {
+      await openStopped();
+      await come(later(event({ kind: "turn_start", replaces: 1, rewound: true })));
+      await come(later(said("look here")));
+      expect(editor()).toBeNull();
+      expect(screen.queryByText("half")).toBeNull();
+      expect(screen.getByText("look here").closest(".row")!.textContent).toContain("Edited");
+      await fireEvent.click(screen.getByRole("button", { name: "Earlier version of the message" }));
+      expect(screen.getByText("half")).toBeTruthy();
+      expect(screen.getByText("and there")).toBeTruthy();
+    });
+
+    test("a correction says so before and after, and the old turn stays in view", async () => {
+      await openStopped(false);
+      expect(editor()!.value).toBe("and there");
+      expect(screen.getByText(/^The agent remembers the earlier version/)).toBeTruthy();
+      await come(later(event({ kind: "turn_start", replaces: 1, rewound: false })));
+      await come(later(said("look here")));
+      expect(screen.getByText("half")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Earlier version of the message" })).toBeNull();
+      expect(screen.getByText("look here").closest(".row")!.textContent).toContain("Corrects the earlier message");
+    });
+  });
+
   describe("bold text in the field", () => {
     let field: HTMLTextAreaElement;
     beforeEach(async () => {

@@ -240,6 +240,62 @@ describe("what the user sends", () => {
     expect(service.actions.map(({ action, value }) => [action, value])).toEqual([["session_interrupt", { sid: "s1" }], ["session_continue", { sid: "s1" }]]);
   });
 
+  describe("a changed message", () => {
+    const said = () => [event({ kind: "turn_start" }), event({ kind: "user", text: "look", source: "panel" }), event({ kind: "turn_end", reason: "interrupted" })];
+    const edit = { turn: 1, rewind: true };
+    const write = (words: string) => (chat.editing!.text = words);
+
+    test("it goes with its turn; the input field stays as it is", async () => {
+      await start(said(), { edit });
+      chat.text = "my next message";
+      chat.startEdit();
+      expect(chat.editing).toEqual({ turn: 1, rewind: true, text: "look" });
+      write("look there");
+      await chat.saveEdit();
+      expect(service.actions).toEqual([{ action: "session_edit", project: "shop-api", value: { sid: "s1", turn: 1, text: "look there" } }]);
+      expect([chat.editing, chat.editable, chat.editSaving, chat.text]).toEqual([null, null, false, "my next message"]);
+    });
+
+    test("a refused one stays open with its text", async () => {
+      await start(said(), { edit });
+      service.action = () => json({ error: "the agent is at work" }, 409);
+      chat.startEdit();
+      write("look there");
+      await chat.saveEdit();
+      expect([chat.editing?.text, chat.editSaving]).toEqual(["look there", false]);
+      expect(toasts.text).toBe("The message was not changed: the agent is at work");
+    });
+
+    test("new events and a new status leave the open editor, a new turn and another session close it", async () => {
+      await start(said(), { edit });
+      chat.startEdit();
+      write("look there");
+      open()[0]!.event("event", event({ kind: "system", text: "the holder ends" }));
+      open()[0]!.event("session", { status: "running", edit: null });
+      expect(chat.editing?.text).toBe("look there");
+      open()[0]!.event("event", { ...event({ kind: "turn_start" }), turn: 2 });
+      expect(chat.editing).toBeNull();
+
+      open()[0]!.event("session", { status: "idle", edit: { turn: 1, rewind: false } });
+      chat.startEdit();
+      expect(chat.editing).not.toBeNull();
+      chat.bind("s2");
+      expect(chat.editing).toBeNull();
+    });
+
+    test("there is nothing to change while the agent works and in a chat that is only shown", async () => {
+      await start(said(), { edit });
+      expect(chat.editable).toEqual(edit);
+      chat.status = { ...chat.status!, status: "running" };
+      expect(chat.editable).toBeNull();
+      chat.status = { ...chat.status!, status: "idle" };
+      chat.readOnly = true;
+      expect(chat.editable).toBeNull();
+      chat.startEdit();
+      expect(chat.editing).toBeNull();
+    });
+  });
+
   test("a new threshold shows at once; when the service refuses it, the old one comes back", async () => {
     await start([event({ kind: "usage", context: 50_000, window: 1_000_000 })], { compact: true, window: 200_000 });
     let refuse = (_: Response) => undefined as void;

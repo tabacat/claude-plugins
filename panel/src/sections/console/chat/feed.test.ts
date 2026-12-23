@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import { setLang } from "../../../lib/lang.svelte.ts";
 import { event, resetPage } from "../testing/service.ts";
-import { feedRows, type Row } from "./feed.ts";
+import { editText, feedRows, type Row } from "./feed.ts";
 import type { SessionEvent, ToolEvent } from "./types.ts";
 import { workSummary, workTime } from "./work.ts";
 
@@ -85,6 +85,61 @@ describe("the fold of a turn", () => {
       event({ kind: "answer", ask_id: "q", reply: "yes", at: at(30) }), text("done", 33), end(33),
     ];
     expect(feedRows(events).find((row) => row.kind === "fold")).toMatchObject({ ms: 5 * 60_000 });
+  });
+});
+
+describe("a changed message", () => {
+  const inTurn = (turn: number, ...events: SessionEvent[]) => events.map((one): SessionEvent => ({ ...one, turn }));
+  const again = (replaces: number, rewound: boolean) => event({ kind: "turn_start", model: "m", replaces, rewound });
+  const stopped = (turn: number, words: string, first = start()) => inTurn(turn, first, user(words), tool("Read"), text(`half of ${words}`), end(0, "interrupted"));
+  const before = inTurn(1, start(), user("hello"), text("hi"), end());
+  const marks = (events: SessionEvent[]) => feedRows(events).flatMap((row) => (row.kind === "user" ? [[row.text, row.replaces]] : []));
+  /** What lies in the fold of the earlier versions, by its key, and what does not. */
+  const layers = (events: SessionEvent[]) => {
+    const rows = feedRows(events).filter((row) => row.kind === "user" || row.kind === "text" || row.kind === "versions");
+    const words = (list: Row[]) => list.map((row) => ("text" in row ? row.text : row.kind));
+    const keys = [...new Set(rows.flatMap((row) => row.version ?? []))];
+    return { shown: words(rows.filter((row) => !row.version)), folds: keys.map((key) => [key, words(rows.filter((row) => row.version === key))]) };
+  };
+
+  test("after a rewind the old turn lies in one fold in its place, with its own fold inside", () => {
+    const events = [...before, ...stopped(2, "first"), ...inTurn(3, again(2, true), user("second"), text("done"), end())];
+    expect(layers(events)).toEqual({ shown: ["hello", "hi", "versions", "second", "done"], folds: [["v2", ["first", "half of first"]]] });
+    expect(marks(events)).toEqual([["hello", undefined], ["first", undefined], ["second", "rewind"]]);
+    const rows = feedRows(events);
+    expect(rows.find((row) => row.kind === "versions")!.key).toBe("v2");
+    expect(rows.find((row) => row.kind === "tools")).toMatchObject({ version: "v2", fold: rows.find((row) => row.kind === "fold")!.key });
+  });
+
+  test("a message that is changed again keeps one fold with all its versions", () => {
+    const once = [...before, ...stopped(2, "first"), ...stopped(3, "second", again(2, true))];
+    const events = [...once, ...inTurn(4, again(3, true), user("third"))];
+    expect(layers(events)).toEqual({ shown: ["hello", "hi", "versions", "third"], folds: [["v2", ["first", "half of first", "second", "half of second"]]] });
+    const key = (list: SessionEvent[]) => feedRows(list).find((row) => row.kind === "versions")!.key;
+    expect(key(events)).toBe(key(once)); // an open fold stays open
+  });
+
+  test("two messages that were changed have two folds", () => {
+    const one = [...stopped(1, "a"), ...inTurn(2, again(1, true), user("b"), end())];
+    expect(layers([...one, ...stopped(3, "c"), ...inTurn(4, again(3, true), user("d"))]).folds.map(([key]) => key)).toEqual(["v1", "v3"]);
+  });
+
+  test("after a correction nothing is hidden, and only the first message of the turn has the mark", () => {
+    const events = [...stopped(1, "first"), ...inTurn(2, again(1, false), user("second"), text("ok"), user("and more"))];
+    expect(layers(events)).toEqual({ shown: ["first", "half of first", "second", "ok", "and more"], folds: [] });
+    expect(marks(events)).toEqual([["first", undefined], ["second", "correction"], ["and more", undefined]]);
+  });
+
+  test("a correction that is changed with a rewind hides only itself", () => {
+    const events = [...stopped(1, "first"), ...stopped(2, "second", again(1, false)), ...inTurn(3, again(2, true), user("third"))];
+    expect(layers(events)).toEqual({ shown: ["first", "half of first", "versions", "third"], folds: [["v2", ["second", "half of second"]]] });
+  });
+
+  test("the editor starts from all messages of a turn that goes away, else from the last one", () => {
+    const answer = event({ kind: "user", text: "yes", source: "answer" });
+    const events = [...before, ...inTurn(2, start(), user("look"), text("so"), answer, user("and this"), end(0, "interrupted"))];
+    expect(editText(events, { turn: 2, rewind: true })).toBe("look\n\nand this");
+    expect(editText(events, { turn: 2, rewind: false })).toBe("and this");
   });
 });
 

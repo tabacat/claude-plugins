@@ -12,7 +12,8 @@ namespace Aiflow.Service.Actions;
 /// <summary>
 /// The actions on a session in a holder: <c>session_send</c>, <c>session_unsend</c>, <c>session_answer</c>, <c>session_interrupt</c>,
 /// <c>session_continue</c>, <c>session_window</c> (the compaction threshold of this session), <c>session_model</c> (its model
-/// and effort from the next turn on) and <c>session_models</c> (what its CLI offers for that). The body is
+/// and effort from the next turn on), <c>session_models</c> (what its CLI offers for that) and <c>session_edit</c> (another
+/// text for the message whose answer the user stopped). The body is
 /// <c>{action, project, value:{sid, ...}}</c>; the session is found by its sid among the hosted sessions, so a session of
 /// the home folder (<c>~home</c>) works as well.
 /// </summary>
@@ -115,6 +116,22 @@ public sealed partial class PanelActions
             var shown = (model.Length > 0 ? model : L("модель по умолчанию", "default model")) + (effort.Length > 0 ? " · " + effort : string.Empty);
             var (ok, error) = cli.Model(sid, model, effort, L($"Модель чата изменена: {shown}", $"The model of the chat was changed: {shown}"));
             return ok ? Ok(new JsonObject { ["sid"] = sid, ["model"] = model, ["effort"] = effort }) : Error(409, error ?? string.Empty);
+        });
+        handlers["session_edit"] = (s, b, _) => SessionAction(s, b, (cli, sid, v) =>
+        {
+            var text = JsonRead.AsString(v["text"]) ?? string.Empty;
+            if (text.Trim().Length == 0 || text.Length > MaxMessage)
+            {
+                return Error(400, L("нужен текст сообщения", "the text of the message is needed"));
+            }
+
+            if (JsonRead.Int(v["turn"]) is not (> 0 and var turn))
+            {
+                return Error(400, L("нужен номер хода", "the number of the turn is needed"));
+            }
+
+            var (sent, error) = cli.Edit(sid, turn, text);
+            return sent is null ? Error(409, error) : Ok(new JsonObject { ["sid"] = sid });
         });
     }
 

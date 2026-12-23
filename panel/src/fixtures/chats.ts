@@ -1,6 +1,6 @@
 // The chats of StoryService: a history for each session, and what the user sends stays in it.
 import type { SessionModels, Task } from "../lib/types.ts";
-import type { History, SessionEvent } from "../sections/console/chat/types.ts";
+import type { History, SessionEvent, SessionStatus } from "../sections/console/chat/types.ts";
 import type { FakeConnections } from "./connections.ts";
 import { chatFixture } from "./index.ts";
 
@@ -72,7 +72,20 @@ export class StoryChats {
       const { sid, ...answer } = value as { sid: string; ask_id: string; reply: string | string[]; text?: string };
       return this.#add(sid, { kind: "answer", ...answer }, "running");
     },
-    session_interrupt: ({ value }) => this.#add((value as { sid: string }).sid, { kind: "turn_end", reason: "interrupted" }, "idle"),
+    session_interrupt: ({ value }) => {
+      const { sid } = value as { sid: string };
+      const turn = this.#histories.get(sid)?.events.at(-1)?.turn;
+      const said = this.#histories.get(sid)?.events.filter((event) => event.kind === "user" && event.turn === turn) ?? [];
+      const own = said.filter((event) => event.kind === "user" && event.source !== "queue");
+      const rewind = own.length === said.length && /^(claude|codex|opencode)-/.test(sid);
+      return this.#add(sid, { kind: "turn_end", reason: "interrupted" }, "idle", own.length && turn ? { turn, rewind } : null);
+    },
+    session_edit: ({ value }) => {
+      const { sid, turn, text } = value as { sid: string; turn: number; text: string };
+      const rewound = !!this.#histories.get(sid)?.status.edit?.rewind;
+      this.#add(sid, { kind: "turn_start", turn: turn + 1, replaces: turn, rewound }, "running");
+      return this.#add(sid, { kind: "user", text });
+    },
     session_continue: ({ value }) => this.#add((value as { sid: string }).sid, { kind: "turn_start" }, "running"),
     session_models: ({ value }) => sessionModels((value as { sid: string }).sid),
     session_model: ({ value }) => {
@@ -83,13 +96,14 @@ export class StoryChats {
     },
   };
 
-  #add(sid: string, body: object, status?: string): object {
+  /** With a new status the message that the user can change is `edit`, or none. */
+  #add(sid: string, body: object, status?: string, edit: SessionStatus["edit"] = null): object {
     const history = this.#histories.get(sid);
     if (!history) return { ok: true };
     const last = history.events.at(-1);
     const event = { v: 1, seq: (last?.seq ?? 0) + 1, at: new Date().toISOString(), turn: last?.turn ?? 1, ...body } as SessionEvent;
     history.events.push(event);
-    if (status) history.status = { ...history.status, status, waiting_for: null };
+    if (status) history.status = { ...history.status, status, waiting_for: null, edit };
     for (const stream of this.#connections.openStreams) {
       if (!stream.path.includes(`/${encodeURIComponent(sid)}/`)) continue;
       stream.event("event", event);

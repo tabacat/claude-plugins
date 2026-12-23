@@ -16,6 +16,10 @@ export type Turn = (cli: FakeClaude, prompt: string) => Promise<void> | void;
 export class FakeClaude {
   options: Options = {};
   readonly prompts: string[] = [];
+  /** The ids that the user messages came with, in order. */
+  readonly uuids: (string | undefined)[] = [];
+  /** The ids of the messages of the conversation on the disk; an error is a disk that does not answer. */
+  history: string[] | Error = [];
   readonly stopped: string[] = [];
   turn: Turn = (cli) => cli.result();
   /** The agents that the CLI knows. */
@@ -64,6 +68,7 @@ export class FakeClaude {
     for await (const message of prompt) {
       const text = String(message.message.content);
       this.prompts.push(text);
+      this.uuids.push(message.uuid);
       void this.turn(this, text);
     }
   }
@@ -203,7 +208,13 @@ export function claudeRig(launch: Partial<Launch> = {}, record: Partial<SessionR
   const exits: number[] = [];
   const deps: HolderDeps = {
     startServer: async () => server,
-    adapter: (l, s, state) => new Claude(l, s, state, fake.query, { open: 500, followUp: 150, exit: 30, taken: 1 }),
+    adapter: (l, s, state) =>
+      new Claude(l, s, state, fake.query, { open: 500, followUp: 150, exit: 30, taken: 1 }, async () => {
+        if (fake.history instanceof Error) {
+          throw fake.history;
+        }
+        return fake.history;
+      }),
     channelPath: (s) =>
       process.platform === "win32"
         ? `\\\\.\\pipe\\aiflow-holder-claude-${process.pid}-${++counter}-${s}`

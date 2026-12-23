@@ -31,6 +31,11 @@ export interface SessionStatus {
   live?: boolean;
   /** The messages of the user that wait until the agent can take them. */
   queued?: QueuedMessage[];
+  /**
+   * The user has stopped the answer of the last turn and can change its message. `turn`: its number in the log. `rewind`: the agent
+   * forgets the old message; else the new text goes to it as a correction.
+   */
+  edit?: { turn: number; rewind: boolean } | null;
   /** The threshold in tokens: the one in force, the one without a choice, and the choice as text ("": none). */
   window?: number | null;
   window_default?: number | null;
@@ -114,7 +119,8 @@ export interface UsageEvent {
 }
 
 type EventBody =
-  | { kind: "turn_start"; model?: string | null; effort?: string | null; agent?: string | null }
+  /** `replaces`: the stopped turn whose message the user has changed. `rewound`: the agent forgot that turn and all after it. */
+  | { kind: "turn_start"; model?: string | null; effort?: string | null; agent?: string | null; replaces?: number; rewound?: boolean }
   | { kind: "user"; text: string; source?: string }
   | { kind: "text" | "reasoning"; text: string }
   | ToolEvent

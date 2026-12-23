@@ -53,6 +53,17 @@ export interface Sink {
 
 export type Source = "queue" | "panel" | "answer";
 
+/** An open session after `rewind`. */
+export interface Rewound {
+  /** The id of the session from now on; it can be a new one. */
+  thread: string;
+  /** False: the session is open, but the agent still knows the message; `error` says why. */
+  rewound: boolean;
+  error?: string;
+  /** Changes of `adapter_state` that must be written together with `thread`. */
+  state?: Record<string, unknown>;
+}
+
 /** One agent server, one session in it. The same interface for every harness version. */
 export interface Adapter {
   /** Opens the session `threadId`, or creates a new one; returns its id. */
@@ -80,6 +91,16 @@ export interface Adapter {
    * Absent: the agent cannot be asked to compact.
    */
   compact?(): Promise<{ after?: number }>;
+  /**
+   * The agent's id of the message that began the running turn, or the turn that has just ended; null when it is not known.
+   * `rewind` takes it. Both absent: the agent cannot forget a message.
+   */
+  turnRef?(): string | null;
+  /**
+   * Opens the session `threadId`, in place of `open`, as it was before the message `ref`. A `ref` that the conversation
+   * does not hold counts as removed already. Rejects when the session is not open and this adapter cannot be used again.
+   */
+  rewind?(threadId: string, ref: string): Promise<Rewound>;
   /** What fills the context now, told by the server or estimated (`estimated`); null when neither is possible. */
   contextUsage?(): Promise<ContextEvent | null>;
   /** Stops watching. */

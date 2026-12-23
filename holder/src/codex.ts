@@ -6,6 +6,7 @@ import {
   NoAnswer,
   num,
   type RequestTimeouts,
+  type Rewound,
   type Server,
   type Sink,
   toolTitle,
@@ -96,6 +97,8 @@ export class Codex implements Adapter {
   readonly rpc: JsonRpc;
   private thread = "";
   private turnId: string | null = null;
+  /** The turn of the last `turn/start`; null until codex has told its id. */
+  private ref: string | null = null;
   private sink: Sink | null = null;
   private readonly pending = new Map<string, Pending>();
   private askCount = 0;
@@ -163,6 +166,27 @@ export class Codex implements Adapter {
     this.sink = sink;
   }
 
+  turnRef(): string | null {
+    return this.ref;
+  }
+
+  /** Codex drops the turn of the message and all after it; the id of the thread stays, and so do the files. */
+  async rewind(threadId: string, ref: string): Promise<Rewound> {
+    const thread = await this.open(threadId);
+    try {
+      await this.rpc.request("thread/revert", { threadId: thread, beforeTurnId: ref }, this.timeouts.open);
+    } catch (e) {
+      if (e instanceof NoAnswer) {
+        throw e; // codex may still do it, under the next turn
+      }
+      const error = e instanceof Error ? e.message : String(e);
+      if (!/turn not found/i.test(error)) {
+        return { thread, rewound: false, error: `${this.version}: ${error}` };
+      }
+    }
+    return { thread, rewound: true };
+  }
+
   async send(text: string, busy: boolean): Promise<"sent"> {
     const input = [{ type: "text", text, text_elements: [] }];
     if (busy && this.turnId) {
@@ -177,10 +201,12 @@ export class Codex implements Adapter {
       }
     }
     const extras = obj(obj(this.launch.codex).turn);
+    this.ref = null;
     const result = await this.start("turn/start", { ...extras, threadId: this.thread, input });
     const id = str(obj(result.turn).id);
     if (id) {
       this.turnId = id;
+      this.ref = id;
     }
     return "sent";
   }
@@ -302,6 +328,7 @@ export class Codex implements Adapter {
     switch (method) {
       case "turn/started":
         this.turnId = str(obj(params.turn).id) || this.turnId;
+        this.ref ??= str(obj(params.turn).id) || null;
         sink.turnStarted();
         break;
       case "turn/completed": {

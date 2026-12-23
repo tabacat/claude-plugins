@@ -433,6 +433,239 @@ public sealed class HolderStartTests : IDisposable
         Assert.Contains(sid, Assert.Single(log));
     }
 
+    // a session with the turn 1, whose answer the user stopped; the holders that start from now on do not come up
+    private string Stopped(string? reference = "msg_1", params JsonObject[] log)
+    {
+        _agent.Opening = false;
+        var sid = Closed();
+        _agent.Channel.Clear();
+        _agent.Opening = true;
+        File.WriteAllText(HostedSessions.EventLog(sid), string.Concat(log.Select(l => AiflowJson.Line(l) + "\n")));
+        HostedSessions.Update(sid, r => r["edit"] = new JsonObject { ["turn"] = Math.Max(1, log.Max(l => JsonRead.Int(l["turn"])) ?? 1), ["ref"] = reference });
+        return sid;
+    }
+
+    private static JsonObject Tool(long turn, string name, params string[] paths) => new()
+    {
+        ["v"] = 1,
+        ["turn"] = turn,
+        ["kind"] = "tool",
+        ["name"] = name,
+        ["diff"] = new JsonArray([.. paths.Select(p => (JsonNode?)new JsonObject { ["path"] = p, ["added"] = 1, ["removed"] = 0 })]),
+    };
+
+    private static JsonObject TurnStart(long turn, long? replaces = null, bool rewound = false)
+    {
+        var start = new JsonObject { ["v"] = 1, ["turn"] = turn, ["kind"] = "turn_start" };
+        if (replaces is not null)
+        {
+            start["replaces"] = replaces;
+            start["rewound"] = rewound;
+        }
+
+        return start;
+    }
+
+    private static PendingMessage Edited(string sid) => HolderStart.Pending(Record(sid)).Single(m => m.Edits is not null);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_edited_message_starts_a_holder_that_rewinds_the_conversation(bool live)
+    {
+        _agent.KeepHolder = live;
+        var sid = Stopped();
+
+        Assert.Equal((sid, string.Empty), _cli.Edit(sid, 1, "new"));
+
+        Assert.Equal(live ? ["close"] : [], _agent.Channel.Select(c => JsonRead.Str(c["cmd"])));
+        Assert.All(_agent.Channel, c => Assert.True(JsonRead.Truthy(c["if_idle"])));
+        Assert.Single(_agent.Turns);
+        var message = Assert.Single(HolderStart.Pending(Record(sid)));
+        Assert.Equal(("new", "panel", new MessageEdit(1, "msg_1")), (message.Text, message.Source, message.Edits));
+        Assert.Equal(HostedSessions.Running, JsonRead.AsString(Record(sid)["status"]));
+    }
+
+    [Fact]
+    public void A_message_that_joins_the_start_of_an_edit_keeps_its_note_and_its_turn()
+    {
+        var sid = Stopped("msg_1", TurnStart(1), Tool(1, "edit", "src/a.cs"));
+        _cli.Edit(sid, 1, "new");
+        var before = Edited(sid);
+        Assert.NotNull(before.Note);
+
+        _cli.Send(sid, "more", "panel");
+
+        Assert.Equal([("new", "panel"), ("more", "panel")], Pending(sid));
+        Assert.Equal(before, Edited(sid));
+    }
+
+    [Fact]
+    public void An_edit_without_a_holder_and_without_a_rewind_is_a_correction_in_the_next_start()
+    {
+        var sid = Stopped(null, TurnStart(1), Tool(1, "edit", "src/a.cs"));
+
+        Assert.Equal((sid, string.Empty), _cli.Edit(sid, 1, "new"));
+
+        // the agent still knows the turn: it needs no list of files, and the holder adds the note of a correction
+        var message = Edited(sid);
+        Assert.Equal((null, new MessageEdit(1, null)), (message.Note, message.Edits));
+    }
+
+    [Fact]
+    public void A_correction_goes_to_the_live_holder_without_a_restart()
+    {
+        _agent.KeepHolder = true;
+        var sid = Stopped(null);
+
+        Assert.Equal((sid, string.Empty), _cli.Edit(sid, 1, "new"));
+
+        var command = Assert.Single(_agent.Channel);
+        Assert.Equal(("send", "new", "panel", 1L), (JsonRead.Str(command["cmd"]), JsonRead.Str(command["text"]),
+            JsonRead.Str(command["source"]), JsonRead.Int(command["edits"]!["turn"])));
+        Assert.Empty(Pending(sid));
+    }
+
+    [Theory]
+    [InlineData(HostedSessions.Running)]
+    [InlineData(HostedSessions.Waiting)]
+    [InlineData("old turn")]
+    [InlineData("no edit")]
+    public void An_edit_of_a_working_session_or_of_an_older_turn_is_refused(string state)
+    {
+        var sid = Stopped();
+        HostedSessions.Update(sid, r =>
+        {
+            if (state == "no edit")
+            {
+                r["edit"] = null;
+            }
+            else if (state != "old turn")
+            {
+                r["status"] = state;
+            }
+        });
+        var before = File.ReadAllText(HostedSessions.RecordPath(sid));
+
+        var (none, error) = _cli.Edit(sid, state == "old turn" ? 2 : 1, "new");
+
+        Assert.Null(none);
+        Assert.NotEmpty(error);
+        Assert.Empty(_agent.Turns);
+        Assert.Equal(before, File.ReadAllText(HostedSessions.RecordPath(sid)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_turn_that_begins_while_the_holder_closes_wins_over_the_edit(bool ended)
+    {
+        _agent.KeepHolder = true;
+        var sid = Stopped();
+        var seams = _agent.Seams with
+        {
+            Channel = (record, command) =>
+            {
+                var reply = _agent.Seams.Channel!(record, command);
+                if (ended)
+                {
+                    HostedSessions.Update(sid, r => r["edit"] = null); // its turn is over already
+                }
+                else
+                {
+                    Assert.Equal((sid, string.Empty), _cli.Send(sid, "from the queue", "queue"));
+                }
+
+                return reply;
+            },
+        };
+
+        var (none, error) = new OpencodeCli(_root, seams).Edit(sid, 1, "new");
+
+        Assert.Null(none);
+        Assert.NotEmpty(error);
+        Assert.Equal(ended ? [] : [("from the queue", "queue")], Pending(sid));
+        Assert.Equal(ended ? 0 : 1, _agent.Turns.Count);
+    }
+
+    [Fact]
+    public void An_edit_whose_start_failed_can_be_sent_again_and_is_there_once()
+    {
+        var sid = Stopped();
+        _agent.FailSpawn = true;
+        Assert.Null(_cli.Edit(sid, 1, "new").Sid);
+        Assert.Empty(Pending(sid));
+
+        _agent.FailSpawn = false;
+        Assert.Equal((sid, string.Empty), _cli.Edit(sid, 1, "newer"));
+        _agent.Die(Pid(sid), 1, "no agent"); // before the agent has taken the message
+        Assert.Equal([("newer", "panel")], Pending(sid));
+
+        Assert.Equal((sid, string.Empty), _cli.Edit(sid, 1, "newest"));
+        Assert.Equal([("newest", "panel")], Pending(sid));
+    }
+
+    private string? NoteOf(params JsonObject[] log)
+    {
+        var sid = Stopped("msg_1", log);
+        Assert.Equal((sid, string.Empty), _cli.Edit(sid, log.Max(l => JsonRead.Int(l["turn"]))!.Value, "new"));
+        return Edited(sid).Note;
+    }
+
+    private static IEnumerable<string> Listed(string? note) => (note ?? string.Empty).Split('\n').Where(l => l.StartsWith("- ", StringComparison.Ordinal));
+
+    [Fact]
+    public void The_note_of_a_rewind_names_the_files_of_the_forgotten_turn()
+    {
+        var note = NoteOf(TurnStart(1), Tool(1, "edit", "kept.cs"),
+            TurnStart(2), Tool(2, "edit", "a.cs", "b.cs"), Tool(2, "write", "a.cs"), Tool(2, "read"));
+
+        Assert.StartsWith("[aiflow] ", note, StringComparison.Ordinal);
+        Assert.Equal(["- a.cs", "- b.cs"], Listed(note));
+        Assert.DoesNotContain("commands", note, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_note_of_a_rewind_also_has_the_files_of_the_versions_that_were_forgotten_before()
+    {
+        // 2 is a correction of 1, so the agent still knows 1; 3 took the place of 2, and 4 the place of 3
+        var note = NoteOf(TurnStart(1), Tool(1, "edit", "a.cs"),
+            TurnStart(2, replaces: 1), Tool(2, "edit", "b.cs"),
+            TurnStart(3, replaces: 2, rewound: true), Tool(3, "edit", "c.cs"),
+            TurnStart(4, replaces: 3, rewound: true), Tool(4, "edit", "d.cs"));
+
+        Assert.Equal(["- b.cs", "- c.cs", "- d.cs"], Listed(note));
+        Assert.Contains("replaces the user's previous message", note, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_note_names_the_message_before_only_when_a_correction_is_forgotten()
+    {
+        var note = NoteOf(TurnStart(1), TurnStart(2, replaces: 1));
+        Assert.Contains("replaces the user's previous message", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("on disk", note, StringComparison.Ordinal);
+
+        Assert.Null(NoteOf(TurnStart(1), TurnStart(2, replaces: 1, rewound: true)));
+    }
+
+    [Fact]
+    public void The_note_of_a_rewind_names_thirty_files_and_counts_the_rest()
+    {
+        var note = NoteOf(TurnStart(1), Tool(1, "apply_patch", [.. Enumerable.Range(1, 33).Select(i => $"f{i}.cs")]));
+
+        Assert.Equal([.. Enumerable.Range(1, 30).Select(i => $"- f{i}.cs"), "- and 3 more"], Listed(note));
+    }
+
+    [Fact]
+    public void The_note_of_a_rewind_tells_of_commands_and_is_missing_when_nothing_could_change()
+    {
+        var note = NoteOf(TurnStart(1), Tool(1, "Bash"));
+        Assert.Contains("commands", note, StringComparison.Ordinal);
+        Assert.Empty(Listed(note));
+
+        Assert.Null(NoteOf(TurnStart(1), Tool(1, "read")));
+    }
+
     private long Pid(string sid) => JsonRead.Int(Record(sid)["pid"])!.Value;
 
     [Theory]
