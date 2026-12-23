@@ -20,6 +20,7 @@ public static class AgentCommands
     {
         var a = c.Args;
         var details = a.Str("details_file") is { Length: > 0 } file ? c.ReadText(file) : string.Empty;
+        DesignCommands.CheckReport(c, a.Str("id")!, a.Str("role")!, a.Str("status")!, details);
         return Send(c, a.Str("id")!, a.Str("role")!, a.Str("status")!, a.Int("pr"), a.Str("summary") ?? string.Empty,
             details, a.Str("complexity"), a.Str("model"), a.Str("effort"), a.Str("context"));
     }

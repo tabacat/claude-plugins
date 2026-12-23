@@ -72,12 +72,13 @@ public static class Deps
     /// The task waits for its dependencies only until they reach review (the planning gate): its planner or talk
     /// starts then and reads their PRs. A goal, a task without a plan, an interactive session, a task whose planner
     /// stopped for an unmerged dependency (<c>deps_wait_merge</c>) and an approved task start work, so they wait
-    /// for the merge (and the publish of a neighbour's task).
+    /// for the merge (and the publish of a neighbour's task). So does a task that begins with the interface design: the
+    /// designer writes code.
     /// </summary>
     public static bool PlansEarly(JsonObject t)
     {
         var kind = JsonRead.AsString(t["kind"]);
-        if (JsonRead.Truthy(t["deps_wait_merge"]) || JsonRead.AsString(t["state"]) == "approved")
+        if (JsonRead.Truthy(t["deps_wait_merge"]) || JsonRead.AsString(t["state"]) == "approved" || DesignStage.Pending(t))
         {
             return false;
         }

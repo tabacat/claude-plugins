@@ -4,10 +4,10 @@ import { locale, pl, plRu, T } from "../../lib/lang.svelte.ts";
 import type { ProjectFolder } from "../../lib/types.ts";
 import type { Folder, FolderRole } from "./types.ts";
 
-export const ROLES: FolderRole[] = ["planner", "worker", "reviewer"];
+export const ROLES: FolderRole[] = ["planner", "designer", "worker", "reviewer"];
 
 export const roleName = (role: FolderRole): string =>
-  ({ planner: T("планировщик", "planner"), worker: T("исполнитель", "worker"), reviewer: T("ревьюер", "reviewer") })[role];
+  ({ planner: T("планировщик", "planner"), designer: T("дизайнер", "designer"), worker: T("исполнитель", "worker"), reviewer: T("ревьюер", "reviewer") })[role];
 
 export const newFolder = (): Folder => ({ path: "", label: "", description: "", access: "read", roles: [...ROLES] });
 

@@ -152,6 +152,14 @@ describe("steps and sessions", () => {
     expect(stepCard(makeTask("a", { stage: 1, session_steps: steps(plan.slice(0, 1)) }), local).leads).toEqual([]);
   });
 
+  test("the design and the first plan are at hand while the new planner works", () => {
+    const list = [session("p1", 1, { role: "planner" }), session("d", 1, { role: "designer" }), session("p2", 1, { role: "planner" })];
+    const card = stepCard(makeTask("a", { stage: 1, session_steps: steps(list) }), local);
+    expect(card.leads.map((mark) => [mark.key, mark.label])).toEqual([["d", "design"], ["p2", "plan"]]);
+    // the designer alone: the card itself opens it
+    expect(stepCard(makeTask("a", { stage: 1, state: "designing", session_steps: steps([list[1]!]) }), local).leads).toEqual([]);
+  });
+
   test("on the server nothing opens a session", () => {
     const card = stepCard(reviewed, server);
     expect([card.session, card.leads, card.rounds.flatMap((round) => round.halves.flatMap((half) => half.key ?? []))]).toEqual([null, [], []]);

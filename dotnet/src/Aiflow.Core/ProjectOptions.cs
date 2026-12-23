@@ -80,6 +80,9 @@ public sealed record ProjectOption(string Key, OptionKind Kind)
     /// <summary>Text: a git branch name (<see cref="BranchName"/>).</summary>
     public bool Branch { get; init; }
 
+    /// <summary>Text: a folder inside the repository (<see cref="DesignStage.IsInnerDir"/>).</summary>
+    public bool InnerDir { get; init; }
+
     /// <summary>Model and effort: the key of the tool option of the same row (<c>worker_tool.trivial</c>).</summary>
     public string ToolKey { get; init; } = string.Empty;
 
@@ -391,6 +394,12 @@ public static partial class ProjectOptions
                     return Lang.L("недопустимое имя ветки git", "not a valid git branch name");
                 }
 
+                if (option.InnerDir && !DesignStage.IsInnerDir(line))
+                {
+                    return Lang.L("нужна папка внутри репозитория: путь от его корня, без «..»",
+                        "a folder inside the repository is needed: a path from its root, without \"..\"");
+                }
+
                 normalized = line;
                 return null;
 
@@ -624,6 +633,13 @@ public static partial class ProjectOptions
                 "Для любого инструмента планировщика. Дойдя до него, сессия сжимает контекст. 0 — как решит сам инструмент (у Claude Code с Sonnet и Opus это ~1 млн). Это только потолок: ход оплачивается по фактическому контексту.",
                 "For any planner tool. On reaching it the session compacts its context. 0: as the tool decides (~1M for Claude Code with Sonnet and Opus). It is only a ceiling: a turn costs its actual context.",
                 Num("planner_context", "токенов", "tokens")),
+            Role("Дизайнер интерфейса", "Interface designer",
+                "Этап «дизайн интерфейса» перед планировщиком: только когда вы его попросили и у проекта задан предпросмотр интерфейса.",
+                "The stage \"interface design\" before the planner: only when you asked for it and the project has a UI preview.", "designer"),
+            F("Окно контекста дизайнера", "Designer context window",
+                "Для любого инструмента дизайнера. Дойдя до него, сессия сжимает контекст; 0 — как решит сам инструмент.",
+                "For any designer tool. On reaching it the session compacts its context; 0: as the tool decides.",
+                Num("designer_context", "токенов", "tokens")),
             Role("Исполнитель — лёгкие задачи", "Worker — trivial tasks",
                 "trivial: механическая правка по точным указаниям, без плана.", "trivial: a mechanical edit by exact instructions, without a plan.", "worker", "trivial"),
             Role("Исполнитель — обычные задачи", "Worker — simple tasks", "simple: обычная задача.", "simple: an ordinary task.", "worker", "simple"),
@@ -790,6 +806,21 @@ public static partial class ProjectOptions
                 "Для aiflow serve без команды; {port} заменяется свободным портом. Пусто — команду называет сессия.",
                 "For aiflow serve without a command; {port} becomes a free port. Empty: the session names the command.",
                 Txt("dev_server", 520, true, "npm run dev -- --port {port} --strictPort", "npm run dev -- --port {port} --strictPort") with { LocalOnly = true })
+                with { ProjectOnly = true },
+            F("Предпросмотр интерфейса", "UI preview",
+                "Команда, которая показывает компоненты в браузере, например Storybook; {port} заменяется свободным портом. С ней доступен этап «дизайн интерфейса» перед планировщиком. Пусто — этапа нет.",
+                "The command that shows the components in the browser, for example Storybook; {port} becomes a free port. It makes the stage \"interface design\" before the planner available. Empty: no such stage.",
+                Txt("ui_preview.command", 520, true, "npm run storybook -- --port {port} --exact-port", "npm run storybook -- --port {port} --exact-port") with { LocalOnly = true })
+                with { ProjectOnly = true },
+            F("Папка предпросмотра", "UI preview folder",
+                "Где запускать команду предпросмотра: путь от корня репозитория. Пусто — корень.",
+                "Where the preview command runs: a path from the repository root. Empty: the root.",
+                Txt("ui_preview.dir", 320, true, "например: web", "for example: web") with { LocalOnly = true, InnerDir = true })
+                with { ProjectOnly = true },
+            F("Указания дизайнеру", "Notes for the designer",
+                "Одна строка в задание дизайнеру: где лежат компоненты и их истории, чем пользоваться.",
+                "One line for the designer: where the components and their stories are, what to use.",
+                Txt("ui_preview.notes", 640, false, "например: компоненты в web/src/ui, истории рядом с ними", "for example: components are in web/src/ui, their stories beside them") with { LocalOnly = true })
                 with { ProjectOnly = true },
             F("Подготовка рабочей копии", "Worktree setup",
                 "Выполняются по очереди в новой копии задачи, в фоне, сразу после старта первой сессии. Без них LSP в копии отвечает неполно, а первая сборка начинается с восстановления.",

@@ -218,7 +218,7 @@ public partial class Dispatcher
                 continue;
             }
 
-            foreach (var role in new[] { "planner", "worker" })
+            foreach (var role in TaskStates.SessionRoles)
             {
                 var entry = Cur(t, role);
                 var sid = SessionUuid(entry);

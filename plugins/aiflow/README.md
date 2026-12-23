@@ -1,8 +1,8 @@
 # aiflow
 
 A Claude Code plugin that takes a batch of tasks through the pipeline "plan → implementation →
-AI review → merge into `master`" in agent sessions. Each role (planner, worker, reviewer and the
-others) runs in the agent CLI you pick for it: Claude Code, opencode, Codex, Qwen Code or a CLI you add;
+AI review → merge into `master`" in agent sessions. Each role (designer, planner, worker, reviewer
+and the others) runs in the agent CLI you pick for it: Claude Code, opencode, Codex, Qwen Code or a CLI you add;
 Antigravity CLI and Cursor CLI work for the session roles but cannot review. You write the tasks in one
 message to the orchestrator, discuss the plans in the PR or in the planner's session, approve them,
 and the rest goes by itself. The queue, the limits, the review order and the restarts are run by the
@@ -14,6 +14,7 @@ decision through desktop notifications and the panel.
 | Component | What it does |
 | --- | --- |
 | `agents/orchestrator.md` | The interface: takes tasks, answers about the queue, reacts to events |
+| `agents/designer.md` | The interface designer: draws the interface with you as real components before the planner, only when you ask for it (section “Interface design first”) |
 | `agents/planner.md` | Opus: assesses a task, hands it to the worker or does it itself. The plan and conversation rules are built into the app (`~/.aiflow/app/<version>/prompts/`); the planner reads them only when it needs them |
 | `agents/worker.md` | The worker: implements the plan and takes the PR through review in its turn. The model follows the planner's estimate: Haiku, Sonnet or Opus |
 | `agents/session.md` | The interactive session (`kind: session`): works with you in its chat, the task text is the scenario; dev servers through `aiflow serve` |
@@ -180,6 +181,29 @@ How the session finishes is your call in the chat: a PR into the usual review an
 (`ready_for_review`), a PR left open without review (`done --pr N`), tasks for the queue, or nothing.
 An ordinary task with `"interactive": true` goes through the planner as usual; its worker then waits
 for you after the implementation instead of going to review on its own.
+
+### Interface design first
+
+For a task where the look matters you can settle the interface before the plan. Ask the orchestrator
+("draw the interface first"), tick “Interface design first” in the task form of the server panel, or say it
+to the planner while its plan is not approved. aiflow never does it on its own.
+
+A designer session (agent `aiflow:designer`) starts first. It makes real components with their states in the task
+branch, without logic and data, and you look at them in the UI preview of the project and answer in its chat. When
+you say that the design is ready, a new planner starts with a clean context, the note of the designer and the
+branch; the worker then connects these components. The task takes no `concurrency` slot in this stage.
+
+The project needs the setting `ui_preview` in `.aiflow/config.json` (in the panel: “UI preview” in the project
+settings):
+
+```json
+"ui_preview": {"command": "npm run storybook -- --port {port} --exact-port", "dir": "web", "notes": "components are in web/src/ui, their stories beside them"}
+```
+
+`command` is started with `aiflow serve <id>`, the only process that `aiflow serve` runs in this stage; `dir` is a
+folder of the repository (empty: its root); `notes` go to the designer. The command stays on the machine: the
+server panel only knows whether the project has a preview. Without `command` there is no stage: aiflow says so, and
+the task goes straight to the planner. Tasks of a goal never have it.
 
 ### External events
 
@@ -439,9 +463,9 @@ The **Usage** tab:
 The **Statistics** tab:
 
 - **Charts by day** for the last 7, 30 or 90 days, for all projects or one:
-  - cost in dollars per day, stacked by role (planner, worker, reviewer, coordinator);
+  - cost in dollars per day, stacked by role (planner, designer, worker, reviewer, coordinator);
   - tokens per day by the same roles;
-  - tokens per task: the average tokens of the tasks finished that day, by role (planner, worker, reviewer);
+  - tokens per task: the average tokens of the tasks finished that day, by role (planner, designer, worker, reviewer);
   - tasks per day: created, finished, cancelled.
 
   Above the charts are the period's totals; hovering over a day shows every series for it; “Table by
@@ -626,7 +650,7 @@ Status line in Claude Code (`~/.claude/settings.json`):
 | `aiflow notify <text> [--task/--path/--port/--branch] [--source S --key K]` | An external event to the session of the task that the hints find (section “External events”) |
 | `aiflow amend <id> <text>` / `--file F` | Amend a running task: its current session gets the change (planner or worker, even mid-work, through a hook); in the panel: “Amend”. A normal PR comment after implementation starts works the same way |
 | `aiflow attach <id> <files…> [--note T]` | Attach files to a running task: copies go to `.aiflow/<id>/files`, and the task's session gets their full paths as an amendment. In the panel: “Add files…” in the task menu. The files are deleted `files_keep_days` (30) days after the task ends |
-| `aiflow model <id> [--planner M] [--worker M] [--planner-effort E] [--worker-effort E]` | Set the model and effort of a task (`fable`, `opus`, `sonnet`, `haiku` or a full id; `default`: as in the project). The orchestrator does it itself when you name a model: "let fable make the plan" |
+| `aiflow model <id> [--planner M] [--designer M] [--worker M] [--planner-effort E] [--designer-effort E] [--worker-effort E]` | Set the model and effort of a task (`fable`, `opus`, `sonnet`, `haiku` or a full id; `default`: as in the project). The orchestrator does it itself when you name a model: "let fable make the plan" |
 | `aiflow cancel <id>… [--keep-pr]` | Cancel tasks at any stage: stop their sessions, close the PR (the branch stays); in the panel: “Cancel”. `<project>/<id>` for a task of another project |
 | `aiflow serve <id> [--name N] [--port P] [-- <command>]` / `--list` / `--stop` | A long-running process of a task (dev server): started apart from the session, kept by the service, stopped when the task is finished; `{port}` in the command is a free port |
 | `aiflow after <id> <other> [--remove]` | Start a task after another one (`<project>/<id>` for another project, in either argument) |
@@ -653,7 +677,7 @@ Status line in Claude Code (`~/.claude/settings.json`):
 ## How it works
 
 Task states: `new → planning → plan_check → plan_review → approved → in_progress → ready → in_review →
-merged`, plus `needs_human` and `cancelled` (`plan_check`: the reviewer checks the plan; `approved`:
+merged`, plus `designing` before the planner (section “Interface design first”), `needs_human` and `cancelled` (`plan_check`: the reviewer checks the plan; `approved`:
 the plan is approved and the task waits for a worker slot). Every transition is a verifiable signal: a
 session report (`aiflow report`), a PR label, the session state in the records of the holder, the PR
 status. `concurrency` limits planning and implementation sessions; review goes on top of the limit, up
@@ -849,13 +873,13 @@ The planner's estimate picks the worker's model (`worker_model` and `worker_effo
 
 The model of a single task: `aiflow model <id> --worker M`.
 
-The context window of a single task: `aiflow model <id> --worker-context 200k` (also `--planner-context`), or the
-task fields `planner_context` and `worker_context`; it wins over the project settings of the same names. The value
+The context window of a single task: `aiflow model <id> --worker-context 200k` (also `--planner-context`, `--designer-context`), or the
+task fields `planner_context`, `designer_context` and `worker_context`; it wins over the project settings of the same names. The value
 is a number of tokens from 100000 to 1000000, also with `k` or `m`. It is the size at which the session compacts its
 context, and Claude Code caps it at the model's own window: `1M` needs a model with a 1M window (for Opus 4.6 and
 Sonnet 4.6 the name with `[1m]`). opencode does not use it.
 
-Each role also has a tool key: `planner_tool`, `worker_tool`, `discuss_tool`, `ask_tool`, `coordinator_tool`,
+Each role also has a tool key: `planner_tool`, `designer_tool`, `worker_tool`, `discuss_tool`, `ask_tool`, `coordinator_tool`,
 `goal_tool` (all `claude`) and `reviewer_tool` (`opencode`), next to `<role>_model` and `<role>_effort`
 (`reviewer_effort` is new; `""` is the tool's default). The planner has two rows: `planner_tool`, `planner_model`
 and `planner_effort` are dicts `{complex, simple}`. `.complex` drives the first planner turn, `.simple` the later
@@ -863,7 +887,7 @@ turns of a task already assessed `trivial` or `simple`; an old scalar value appl
 for an unknown or not connected tool, or an effort the tool does not have. `worker_opus_effort` applies only when
 the worker's tool is `claude`.
 
-Session roles (planner, worker, session, discuss, ask, coordinator, goal) run on Claude Code, Codex, Qwen Code,
+Session roles (designer, planner, worker, session, discuss, ask, coordinator, goal) run on Claude Code, Codex, Qwen Code,
 Antigravity CLI, opencode, Cursor CLI or a CLI you added with a continuation command (an added CLI without one is
 refused for them). The home coordinator follows `coordinator_tool` of the defaults. A session remembers its
 CLI: a wake, stop, attach or removal uses that CLI even after the setting changes, so one task can mix CLIs (for

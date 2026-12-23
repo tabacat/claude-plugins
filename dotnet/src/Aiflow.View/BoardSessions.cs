@@ -165,7 +165,7 @@ internal static class BoardSessions
         var all = new List<StepItem>();
         var byId = new Dictionary<string, StepItem>(StringComparer.Ordinal);
         var self = JsonRead.AsString(t["route"]) == "self";
-        foreach (var role in (string[])["planner", "worker"])
+        foreach (var role in TaskStates.SessionRoles)
         {
             var n = 0;
             foreach (var x in Items(Obj(t["sessions"])?[role]))
@@ -191,7 +191,11 @@ internal static class BoardSessions
                 var started = Text(e["started_at"]);
                 var woken = WakeState(t, started);
                 var step = woken is not null && station.TryGetValue(woken, out var s) ? s : -1;
-                if (role == "planner")
+                if (role == DesignStage.Role)
+                {
+                    step = station[DesignStage.State]; // also when an amendment woke it at another state
+                }
+                else if (role == "planner")
                 {
                     step = step < station["planning"] ? station["planning"] : step;
                     if (self && step == station["planning"])
@@ -344,8 +348,11 @@ internal static class BoardSessions
             }
             else
             {
-                var k = perStep[i.Step] = perStep.GetValueOrDefault(i.Step) + 1;
-                label = StationName(i.Step);
+                // the designer shares the step with the planner, and its sessions are counted apart
+                var design = i.Role == DesignStage.Role;
+                var place = design ? -1 : i.Step;
+                var k = perStep[place] = perStep.GetValueOrDefault(place) + 1;
+                label = design ? Lang.L("Дизайн", "Design") : StationName(i.Step);
                 // a second session of a step, a plan review and a worker woken during the review (CI, conflict) say why
                 if (i.Purpose is not null && (k > 1 || i.Kind == "reviewer" || i.Step == station["in_review"]))
                 {
@@ -462,7 +469,7 @@ internal static class BoardSessions
         return new JsonObject
         {
             ["role"] = role,
-            ["label"] = role == "planner" ? Lang.L("планировщик", "planner") : Lang.L("исполнитель", "worker"),
+            ["label"] = Aiflow.Core.CliTools.CliCatalog.RoleName(role),
         };
     }
 

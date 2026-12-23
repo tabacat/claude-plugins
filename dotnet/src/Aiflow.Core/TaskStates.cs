@@ -18,6 +18,7 @@ public static partial class TaskStates
     {
         ["new"] = 0,
         ["planning"] = 1,
+        ["designing"] = 1,
         ["plan_check"] = 1,
         ["discussing"] = 1,
         ["answered"] = 1,
@@ -36,7 +37,10 @@ public static partial class TaskStates
     public const int HistoryKeep = 60;
 
     /// <summary>The states beside the main path.</summary>
-    public static readonly IReadOnlyList<string> SideStates = ["needs_human", "cancelled", "discussing", "answered", "approved"];
+    public static readonly IReadOnlyList<string> SideStates = ["needs_human", "cancelled", "designing", "discussing", "answered", "approved"];
+
+    /// <summary>The roles that have sessions in a task, in the order of the work.</summary>
+    public static readonly IReadOnlyList<string> SessionRoles = ["planner", DesignStage.Role, "worker"];
 
     /// <summary>A talk in the planner session; a PR only by agreement.</summary>
     public static readonly IReadOnlyList<string> TalkKinds = ["discuss", "ask"];
@@ -107,6 +111,7 @@ public static partial class TaskStates
         { "goal_working", "цель: решает, что дальше", "goal: deciding what is next" },
         { "goal_waiting", "цель: идёт круг задач", "goal: a round of tasks runs" },
         { "answered", "ответ дан", "answered" },
+        { "designing", "дизайн интерфейса", "interface design" },
         { "planning", "планирование", "planning" },
         { "plan_check", "ревью плана", "plan review" },
         { "plan_review", "обсуждение плана", "discussing the plan" },
@@ -287,6 +292,7 @@ public static partial class TaskStates
     /// <summary>The task waits for a person and holds no concurrency slot.</summary>
     public static bool HoldsNoSlot(JsonObject t) =>
         JsonRead.AsString(t["kind"]) == "session"
+        || JsonRead.AsString(t["state"]) == "designing"
         || (JsonRead.Truthy(t["interactive"]) && JsonRead.AsString(t["state"]) is "approved" or "in_progress")
         // a planner that asked the user in the card of its chat: the answer can take hours
         || (JsonRead.AsString(t["state"]) == "planning" && JsonRead.Truthy((t["waits"] as JsonObject)?["ask"]));

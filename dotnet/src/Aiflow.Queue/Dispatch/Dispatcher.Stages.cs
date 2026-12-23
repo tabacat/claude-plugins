@@ -33,6 +33,12 @@ public partial class Dispatcher
                 return;
             }
 
+            if (st == "design")
+            {
+                ToDesign(t, rep);
+                return;
+            }
+
             if (st is "self_execute" or "ready_for_review" && RefuseSelfWork(t, rep))
             {
                 return; // the planner started at the review of a dependency: the work waits for its merge
@@ -297,7 +303,7 @@ public partial class Dispatcher
                 Lost(t, role, state, Lang.L($"сессия {st}", $"session {st}"), deadReason);
             }
         }
-        else if (st == "done" && JsonRead.AsString(t["state"]) == "in_progress" && TaskStates.IsInteractive(t))
+        else if (st == "done" && (state == DesignStage.State || (state == "in_progress" && TaskStates.IsInteractive(t))))
         {
             // the end of a turn of an interactive session is its usual state: it waits for the user. Say so once
             // for a session: after that the user works in it in any case
@@ -306,9 +312,9 @@ public partial class Dispatcher
                 var id = JsonRead.Str(t["id"]);
                 var sid = JsonRead.Str(e!["id"]);
                 var srv = ServeFile.View(Store, id).Where(s => JsonRead.Truthy(s["alive"])).Select(s => JsonRead.Str(s["url"])).ToList();
-                Emit(t, "needs_input", Lang.L($"{id}: интерактивная сессия ждёт вас — откройте её (панель или "
-                        + $"{OpenHint(e)})", $"{id}: the interactive session needs "
-                        + $"you — open it (panel or {OpenHint(e)})")
+                var (ru, en) = role == DesignStage.Role ? ("сессия дизайнера", "the designer session") : ("интерактивная сессия", "the interactive session");
+                Emit(t, "needs_input", Lang.L($"{id}: {ru} ждёт вас — откройте её (панель или {OpenHint(e)})",
+                        $"{id}: {en} needs you — open it (panel or {OpenHint(e)})")
                     + (srv.Count > 0 ? " · " + string.Join(", ", srv) : string.Empty), key: $"interactive:{sid}");
             }
         }

@@ -19,6 +19,8 @@ flowchart TD
     U["You: a message to the orchestrator<br/>(or /aiflow:intake …)"] --> O["Orchestrator<br/>Sonnet, chat"]
     O -->|"aiflow enqueue"| T[".aiflow/&lt;id&gt;/task.json<br/>state = new"]
     T --> A{{"aiflow service<br/>queue, locks, limits"}}
+    A -->|"only when you asked for the design:<br/>holder session, agent aiflow:designer"| G["Designer<br/>Opus, components in the task branch"]
+    G -->|"aiflow report designed"| A
     A -->|"holder session, agent aiflow:planner"| P["Planner<br/>Opus"]
     P -->|"draft PR with the plan"| C["Plan check<br/>opencode reviewer"]
     C --> H["You: discussion,<br/>label plan-approved"]
@@ -39,6 +41,7 @@ flowchart TD
 | --- | --- | --- | --- | --- | --- |
 | Orchestrator (coordinator) | `agents/orchestrator.md` | chat in the panel, `aiflow chat` or a terminal | Sonnet | Takes tasks from your messages, answers about the queue state, relays answers to your questions | Keeps no state, does not read code, does not start agents past `aiflow`, does not approve plans |
 | aiflow | the `aiflow` app and its service | `aiflow up`, or the plugin monitor starts it | — | Queue, `depends_on`, concurrency, review locks, pauses, starting and waking sessions, token accounting, panel | Makes no decisions about content |
+| Designer | `agents/designer.md` | holder session, agent `aiflow:designer`; only when you asked for the interface design | Opus, effort `medium` | Draws the interface with you in its chat: real components and stories in the task branch, shown by the project's UI preview. Leaves a note for the planner | No logic, requests or backend, no plan, no PR; does not check if the data exists |
 | Planner | `agents/planner.md`, `prompts/planner-*.md` | holder session, agent `aiflow:planner` | Opus, effort `medium` | Gets every task first and assesses it. Complex: questions to the code and docs, draft PR with the plan, UI draft in Storybook or UI mockup, plan revisions. Simple: instructions for the worker, or does it itself | Changes product code only in a simple task it does itself and in a UI draft; sets no labels |
 | Worker | `agents/worker.md` | holder session, agent `aiflow:worker` | by the planner's estimate (below) | Implementation, tests, PR ready, the review cycle in its turn | Does not merge or approve, does not touch protected paths, does not rewrite pushed history |
 | Explorer | `agents/explorer.md` | subagent | Haiku | Answers specific questions about the code | — |
@@ -63,6 +66,9 @@ A detailed plan removes the architecture decisions, so the worker mostly execute
 stateDiagram-v2
     [*] --> new: task enqueued
     new --> planning: free slot + dependencies in review or merged
+    new --> designing: interface design asked for + dependencies merged
+    designing --> new: designed, a new planner comes next
+    planning --> new: the user asks the planner for the design
     planning --> new: blocked by an unmerged dependency; delegate before its merge
     planning --> plan_check: draft PR
     plan_check --> plan_check: reviewer findings → planner
@@ -92,6 +98,13 @@ stateDiagram-v2
     done --> [*]
 ```
 
+**Interface design (`designing`).** A stage before the planner, only when you ask for it: the field `design: true` at intake, the checkbox in the task form, or your words to the planner before its plan is approved (`aiflow report <id> --role planner --status design --details-file <what it found>`). It needs `ui_preview.command` in `.aiflow/config.json`; without it the task goes the usual way and aiflow says why. A task of a goal never has it.
+
+- The designer draws real components in the branch `ai/<id>` and you look at them in the preview. `aiflow serve <id>` without arguments runs `ui_preview.command` in `ui_preview.dir`; every other process is refused in this stage.
+- The task takes no `concurrency` slot. When the turn of the designer is over, the task is in "Waiting for you": you answer in its chat, as many times as you like.
+- You say that the design is ready. The designer commits it and reports `designed` with a note: what is decided, what is rejected, what is left to connect. `aiflow report` refuses it with uncommitted changes, on another branch or without the note.
+- Then a new planner session starts with a clean context. Its first message has the note of the designer and, when an earlier planner sent the task to the design, what that planner found. The plan goes on from the commits of the branch.
+
 Side states: `discussing` (a `kind: discuss` task), `answered` (a `kind: ask` task with an answer), `goal_working` and `goal_waiting` (a `kind: goal` task, section 12a), `needs_human`, `cancelled`.
 
 An interactive session (`kind: session`) goes from `new` straight to `in_progress`: the worker role, agent `aiflow:session`, no planner. It takes no `concurrency` slot, and a turn that ends without a report is normal there (the session waits for you; aiflow tells you once and does not nudge it). It leaves `in_progress` the way you choose in its chat: `ready_for_review` (usual review and merge) or `done`, also with an open PR. An ordinary task with `"interactive": true` behaves the same way after `approved`. A planner, question or discussion session that sees such work reports `--status session`: the task becomes `kind: session`, the planner stops, and the model named for it goes to the worker.
@@ -99,6 +112,9 @@ An interactive session (`kind: session`) goes from `new` straight to `in_progres
 | From | To | Signal | What aiflow does |
 | --- | --- | --- | --- |
 | `new` | `planning` | free slot, every `depends_on` in `ready`, `in_review`, `merged` or `done` (publish workflows of a neighbour are not checked), queue not paused. A task whose planner stopped for an unmerged dependency (`deps_wait_merge`) waits for the merge | start the planner, store the session id; the prompt gives each dependency its status (in review: its PR to read) |
+| `new` | `designing` | the user asked for the interface design, the project has `ui_preview`, every dependency merged | start the designer; the task takes no slot |
+| `designing` | `new` → `planning` | designer report `designed` with its note | end the designer session, start a new planner with the note and the branch |
+| `planning`, `discussing`, `answered`, `plan_review` | `new` → `designing` | planner report `design`, only at the user's request and before the approval | keep what the planner found, end its session, start the designer |
 | `new` | `in_progress` | task without a plan, interactive session or goal (`goal_working`): free slot, every `depends_on` merged, and published for a neighbour | start the worker (or the goal session) |
 | `planning` | `new` | planner report `blocked` while a dependency is not merged | `deps_wait_merge`: the planner starts again after the merge |
 | `planning` | `planning` | planner report `self_execute` or `ready_for_review` while a dependency is not merged (and published) | the report goes back to the planner session: write a plan or delegate |
@@ -128,7 +144,7 @@ An interactive session (`kind: session`) goes from `new` straight to `in_progres
 
 **An approval covers one commit, one diff and the input of people known at that moment** (`.aiflow/<id>/approved.json`). Before the worker of an approved PR gets new work (a CI fix, an amendment, allowed paths, a session you continued), aiflow turns GitHub auto-merge off and drops the approval. Hold, retry and a new human review turn auto-merge off too, but keep the record: the same diff needs no second review. If auto-merge cannot be turned off, the action waits, an event tells you once for each commit, and every pass tries again.
 
-`concurrency` (default 2) limits planning and implementation sessions. Review runs on top of that limit, up to `review_concurrency` PRs. A session that waits in `ready` takes no slot. A discussion takes no slot.
+`concurrency` (default 2) limits planning and implementation sessions. Review runs on top of that limit, up to `review_concurrency` PRs. A session that waits in `ready` takes no slot. A discussion and an interface design take no slot.
 
 ## 5. Intake
 
@@ -139,7 +155,7 @@ The orchestrator treats every message as tasks, unless it is a question about th
 3. If a task cannot be planned as written, 1–3 questions in one message.
 4. One task is one PR. By default one message is one task, also a list of small unrelated things: they become a numbered list in one task. Split only if you ask for separate tasks or an item is clearly a feature of its own (a new screen, a new integration, a schema change). Layers, variants and stages of one feature stay one task; if it is too large, the planner proposes a split and you decide. Ids: lowercase Latin letters, digits, hyphens. `depends_on` only when you said so, or the task describes the result of another one (`<project>/<id>` for another project).
 5. The orchestrator does not assess complexity: the planner gets every task first. A `complexity: trivial` set by hand still skips the planner.
-6. UI tasks get the field `ui`: a Claude Design artboard link or "no mockup".
+6. UI tasks get the field `ui`: a Claude Design artboard link or "no mockup". `design: true` only when you asked for the interface design first.
 7. `aiflow enqueue` with the task JSON (`--separate` for two or more tasks).
 
 Only a human sets `allowed_protected_paths` (`aiflow allow-path` or the panel button).
@@ -277,7 +293,7 @@ Trade-off: changes reach `master` before your manual check. Your acceptance happ
 | `aiflow amend <id> <text>` / `--file F` | Amend a running task: its current session gets the amendment, also mid-work through a hook |
 | `aiflow after <id> <other>` | Start a task after another one (`<project>/<id>` for another project) |
 | `aiflow serve <id> [-- <command>]` / `--list` / `--stop` | A long-running process of a task (dev server) apart from the session: a free port for `{port}`, the URL in the panel; the service restarts it and stops it when the task is finished |
-| `aiflow model <id> [--planner M] [--worker M] [--planner-effort E] [--worker-effort E]` | Model and effort of a task; `default` — the project setting |
+| `aiflow model <id> [--planner M] [--designer M] [--worker M] [--planner-effort E] [--designer-effort E] [--worker-effort E]` | Model and effort of a task; `default` — the project setting |
 | `aiflow cancel <id>… [--keep-pr]` | Cancel tasks at any stage: stop their sessions, close the PR (the branch stays) |
 | `aiflow pause [reason]` / `resume` | Pause the queue: no new sessions, running ones finish their turn |
 | `aiflow resume --red` / `fix-base` | Red base branch: continue review and merge on it / add a task that fixes it |
@@ -308,7 +324,7 @@ claude plugin install aiflow@aiflow-local
 1. `gh auth login` with your account: by default (`review_identity: self`) review and merge use it. A separate bot is needed only if GitHub must require approval: then `review_identity: bot`, a bot account with Write access and its token (Contents, Pull requests, Issues — read/write) in `~/.config/ai-review/token` or `REVIEW_BOT_TOKEN`.
 2. Settings → General: Allow squash merging (and Allow auto-merge with branch protection). Protecting `master` is optional, as in section 8.
 3. `! aiflow init` in a Claude Code session at the repository root: `.aiflow/config.json`, reviewer templates, `ci.yml`, `ARCHITECTURE.md`, permissions for the sessions, the Desktop panel entry, labels.
-4. In `.aiflow/config.json`: `base_branch` (default `master`), `reviewer_tool` (default `opencode`) and `reviewer_model` (for opencode, from `opencode models deepseek`); or pick them in the project settings of the panel.
+4. In `.aiflow/config.json`: `base_branch` (default `master`), `reviewer_tool` (default `opencode`) and `reviewer_model` (for opencode, from `opencode models deepseek`); or pick them in the project settings of the panel. For the interface design: `ui_preview.command`, for example `npm run storybook -- --port {port}`, with `ui_preview.dir` and `ui_preview.notes` when needed.
 5. Fill `ci.yml` with the real build and tests, also on `push` to `master`; make the job a required check.
 6. Add allow rules for the project's build and tests to `.claude/settings.json`, or the sessions wait for permission.
 7. Open `claude` in the repository interactively once and accept folder trust.

@@ -187,6 +187,35 @@ describe("the two modes", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  test("server: a task can start with the interface design when the project has a preview", async () => {
+    const node = { node: { id: "n1", name: "office", online: true } as Project["node"] };
+    const { sent } = await open([webshop([], { ...node, can_design: true }), makeProject({ key: "zapi", name: "zapi", ...node })], { mode: "server" });
+    await click(screen.getAllByRole("button", { name: "Give a task" })[0]!);
+    const window = dialog();
+    const design = () => window.queryByRole<HTMLInputElement>("checkbox", { name: "Interface design first" });
+    expect(design()!.disabled).toBe(false);
+    await click(design()!);
+
+    // a goal has no design stage
+    await click(window.getByRole("radio", { name: "Goal" }));
+    expect(design()).toBeNull();
+    await click(window.getByRole("radio", { name: "Task" }));
+
+    // the other project has no preview: the choice cannot be sent
+    const project = window.getByRole("combobox", { name: "Project" });
+    await fireEvent.change(project, { target: { value: "zapi" } });
+    expect(design()!.disabled).toBe(true);
+    expect(design()!.checked).toBe(false);
+    expect(window.getByText("The project has no UI preview setting")).toBeTruthy();
+    await fireEvent.change(project, { target: { value: "shop" } });
+
+    await fireEvent.input(window.getByLabelText("Title"), { target: { value: "Footer" } });
+    await fireEvent.input(window.getByLabelText("What to do"), { target: { value: "Add a footer" } });
+    await click(window.getByRole("button", { name: "Give the task" }));
+    await settle();
+    expect(sent).toEqual([{ action: "enqueue", project: "shop", value: { title: "Footer", text: "Add a footer", design: true } }]);
+  });
+
   test.each([["local", true], ["server", false]] as const)("%s: what the board offers", async (mode, local) => {
     const node = local ? {} : { node: { id: "n1", name: "office", online: true } };
     const session = { id: "s1", role: "worker", state: "idle", waiting: true };

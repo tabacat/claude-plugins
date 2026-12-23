@@ -6,7 +6,7 @@ import type { Project } from "../../lib/types.ts";
 export const PERIODS = [7, 30, 90] as const;
 export type Period = (typeof PERIODS)[number];
 
-export type Role = "planner" | "worker" | "reviewer" | "coordinator";
+export type Role = "planner" | "designer" | "worker" | "reviewer" | "coordinator";
 type ByRole = Partial<Record<Role, number>>;
 
 /** GET /api/daily?days=&project= */
@@ -137,6 +137,7 @@ export function chartShape(values: (number | null)[][], stacked: boolean, height
 // ---------- where tasks spend their time ----------
 
 const STAGES = [
+  { id: "design", states: ["designing"] },
   { id: "plan", states: ["planning", "plan_check", "plan_review", "approved"] },
   { id: "human", states: ["needs_human"] },
   { id: "work", states: ["in_progress"] },

@@ -12,7 +12,10 @@ public static partial class Models
 
     /// <summary>The model settings a task may have.</summary>
     public static readonly IReadOnlyList<string> ModelFields =
-        ["planner_model", "planner_effort", "planner_context", "worker_model", "worker_effort", "worker_context"];
+    [
+        "planner_model", "planner_effort", "planner_context", "designer_model", "designer_effort", "designer_context",
+        "worker_model", "worker_effort", "worker_context",
+    ];
 
     private const long MinContext = 100_000;
     private const long MaxContext = 1_000_000;
@@ -116,6 +119,11 @@ public static partial class Models
     public static string PlannerLevel(JsonObject t) =>
         JsonRead.Str(JsonRead.Or(t["complexity"], JsonValue.Create(string.Empty))) is "trivial" or "simple" ? "simple" : "complex";
 
+    /// <summary>The designer's model and effort: the task's, then the project's; the complexity does not matter.</summary>
+    public static (JsonNode? Model, JsonNode? Effort) DesignerChoice(JsonObject cfg, JsonObject t) =>
+        (JsonRead.Or(t["designer_model"], JsonRead.Or(cfg["designer_model"], null)),
+            JsonRead.Or(t["designer_effort"], JsonRead.Or(cfg["designer_effort"], null)));
+
     /// <summary>The worker's model and effort: the task's, then the Opus effort, then by complexity.</summary>
     public static (JsonNode? Model, JsonNode? Effort) WorkerChoice(JsonObject cfg, JsonObject t)
     {
@@ -132,32 +140,32 @@ public static partial class Models
     }
 
     /// <summary>
-    /// The CLI a new session of the role runs on: the worker by complexity (<c>worker_tool</c>), a goal, a question and
-    /// a discussion by their own row (<c>goal_tool</c>, <c>ask_tool</c>, <c>discuss_tool</c>), the planner by its level
-    /// (<c>planner_tool</c>); absent: Claude Code.
+    /// The CLI a new session of the role runs on: the worker by complexity (<c>worker_tool</c>), the designer by
+    /// <c>designer_tool</c>, a goal, a question and a discussion by their own row (<c>goal_tool</c>, <c>ask_tool</c>,
+    /// <c>discuss_tool</c>), the planner by its level (<c>planner_tool</c>); absent: Claude Code.
     /// </summary>
     public static string ToolChoice(JsonObject cfg, JsonObject t, string role)
     {
-        var value = role == "worker"
-            ? ByComplexity(cfg["worker_tool"], JsonRead.Str(JsonRead.Or(t["complexity"], JsonValue.Create("simple"))))
-            : JsonRead.AsString(t["kind"]) switch
-            {
-                "goal" => cfg["goal_tool"],
-                "ask" => cfg["ask_tool"],
-                "discuss" => cfg["discuss_tool"],
-                _ => ByComplexity(cfg["planner_tool"], PlannerLevel(t)),
-            };
+        var value = (role, JsonRead.AsString(t["kind"])) switch
+        {
+            ("worker", _) => ByComplexity(cfg["worker_tool"], JsonRead.Str(JsonRead.Or(t["complexity"], JsonValue.Create("simple")))),
+            ("designer", _) => cfg["designer_tool"],
+            (_, "goal") => cfg["goal_tool"],
+            (_, "ask") => cfg["ask_tool"],
+            (_, "discuss") => cfg["discuss_tool"],
+            _ => ByComplexity(cfg["planner_tool"], PlannerLevel(t)),
+        };
         return JsonRead.AsString(value) is { Length: > 0 } tool ? tool : CliTools.CliCatalog.Claude;
     }
 
     /// <summary>
-    /// The context window of the role's session in tokens (<c>planner_context</c>, <c>worker_context</c>): the task's,
-    /// then the project's, within 100 000..1 000 000; 0 is "do not set".
+    /// The context window of the role's session in tokens (<c>planner_context</c>, <c>designer_context</c>,
+    /// <c>worker_context</c>): the task's, then the project's, within 100 000..1 000 000; 0 is "do not set".
     /// </summary>
     public static long ContextChoice(JsonObject cfg, JsonObject t, string role)
     {
-        var project = role == "planner"
-            ? cfg["planner_context"]
+        var project = role is "planner" or "designer"
+            ? cfg[$"{role}_context"]
             : ByComplexity(cfg["worker_context"], JsonRead.Str(JsonRead.Or(t["complexity"], JsonValue.Create("simple"))));
         var value = JsonRead.Or(t[$"{role}_context"], project);
         var n = JsonRead.Int(JsonRead.Or(value, JsonValue.Create(0)));

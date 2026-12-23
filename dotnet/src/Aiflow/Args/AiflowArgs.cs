@@ -58,9 +58,9 @@ public static class AiflowArgs
         af.Add("--remove", "remove the dependency", ArgKind.StoreTrue);
         var r = ap.AddParser(sub, "report", "session report", Tasks);
         r.Add("id", "task id");
-        r.Add("--role", "the role of the reporting session", required: true, choices: ["planner", "worker"]);
+        r.Add("--role", "the role of the reporting session", required: true, choices: ["planner", "designer", "worker"]);
         r.Add("--status", "the state to report", required: true,
-            choices: ["plan_ready", "delegate", "self_execute", "started", "answered", "session", "round", "ready_for_review", "done", "approved", "limit_reached", "error", "blocked"]);
+            choices: ["plan_ready", "delegate", "self_execute", "started", "answered", "session", "design", "designed", "round", "ready_for_review", "done", "approved", "limit_reached", "error", "blocked"]);
         r.Add("--pr", "pull request number", type: ArgType.Int);
         r.Add("--complexity", "implementation estimate (planner): trivial only with delegate", choices: ["trivial", "simple", "complex"]);
         r.Add("--summary", "one or two lines for the user");
@@ -108,13 +108,16 @@ public static class AiflowArgs
         nt.Add("--source", "where the event comes from", @default: "notify");
         nt.Add("--key", "the event id in its source: a repeat with the same source and key is not delivered");
         nt.Add("--no-fallback", "do not fall back to the only interactive task when no hint matches", ArgKind.StoreTrue);
-        var md = ap.AddParser(sub, "model", "set the planner and worker model, effort and context window for a task", Tasks);
+        var md = ap.AddParser(sub, "model", "set the planner, designer and worker model, effort and context window for a task", Tasks);
         md.Add("id", "task id");
         md.Add("--planner", "planner model: fable, opus, sonnet, haiku or a full id; default: as in the project");
         md.Add("--planner-effort", "planner effort: " + string.Join(", ", Models.Efforts));
+        md.Add("--designer", "designer model (the stage \"interface design\")");
+        md.Add("--designer-effort", "designer effort");
         md.Add("--worker", "worker model");
         md.Add("--worker-effort", "worker effort");
         md.Add("--planner-context", "planner context window in tokens: 200k, 1M, or default");
+        md.Add("--designer-context", "designer context window in tokens");
         md.Add("--worker-context", "worker context window in tokens");
         var at = ap.AddParser(sub, "attach", "attach files to a task: copies in .aiflow/<id>/files, the paths go to its session", Tasks);
         at.Add("id", "task id");
