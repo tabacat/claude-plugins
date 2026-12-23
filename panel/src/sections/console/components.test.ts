@@ -353,6 +353,26 @@ describe("the chat", () => {
     expect(service.actions).toMatchObject([{}, { action: "session_interrupt" }]);
   });
 
+  test("the asterisks of bold text show only while the caret is between them", async () => {
+    await open(history([], { status: "running" }));
+    const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message to the session" });
+    await fireEvent.input(field, { target: { value: "a **b** c" } });
+    const shown = () => screen.getAllByText("**").map((mark) => mark.classList.contains("shown"));
+    const move = async (caret: number) => {
+      field.setSelectionRange(caret, caret);
+      await fireEvent(document, new Event("selectionchange"));
+    };
+    field.focus();
+    await move(5);
+    expect(shown()).toEqual([true, true]);
+    await move(8);
+    expect(shown()).toEqual([false, false]);
+    await move(5);
+    field.blur();
+    await tick();
+    expect(shown()).toEqual([false, false]);
+  });
+
   describe("a paste into the field", () => {
     const picture = () => new File(["abc"], "image.png", { type: "image/png" });
     const paste = (files: File[], text = "") =>
