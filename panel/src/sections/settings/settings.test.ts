@@ -30,7 +30,7 @@ describe("machine settings", () => {
     await fireEvent.change(field("Warn from"), { target: { value: "80" } });
     await fireEvent.click(screen.getByRole("radio", { name: /In an external terminal/ }));
     await fireEvent.click(field(/Remember open console tabs/));
-    await fireEvent.click(field(/Close the chat tab when its task is finished/));
+    await fireEvent.click(field(/Close the tab of a task/));
     await settle();
     expect(actions("set_limits_warn_percent", "set_session_open", "set_console_keep_tabs", "set_console_close_finished")).toEqual([
       { action: "set_limits_warn_percent", value: 80 },

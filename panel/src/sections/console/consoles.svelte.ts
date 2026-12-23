@@ -501,7 +501,7 @@ export class Consoles implements TabOwner {
   }
 
   /**
-   * With the option on, the tab of a task goes when the task is finished and the agent has said its last word. A tab that
+   * With the option on, the tab of a task goes when the task is finished and its session neither works nor waits for the user. A tab that
    * was opened for a task already finished stays, and so does a pinned one and one with an unsent message.
    */
   async #closeFinished(): Promise<void> {
@@ -511,7 +511,7 @@ export class Consoles implements TabOwner {
       const { taskData: task, item } = tab;
       if (!task) continue;
       if (!isClosed(task) || task.scripts_pending) tab.unfinished = true;
-      else if (tab.unfinished && !tab.busy && item?.state !== "working") finished.push(tab);
+      else if (tab.unfinished && !tab.busy && item?.state !== "working" && item?.state !== "waiting") finished.push(tab);
     }
     if (!finished.length) return;
     this.#asksOption = true;

@@ -532,7 +532,7 @@ describe("a finished task", () => {
     expect(keys()).toEqual([TASK]);
   });
 
-  test("the tab waits for the scripts after the merge and for the last word of the agent", async () => {
+  test.each(["working", "waiting"] as const)("the tab waits for the scripts after the merge and for a session that is %s", async (state) => {
     save([chat()]);
     await start();
     finish();
@@ -540,7 +540,7 @@ describe("a finished task", () => {
     await service.tick();
     expect(keys()).toEqual([TASK]);
     Object.assign(service.task(TASK), { scripts_pending: false });
-    for (const item of service.items(TASK)) item.state = "working";
+    for (const item of service.items(TASK)) item.state = state;
     await service.tick();
     expect(keys()).toEqual([TASK]);
     finish();
