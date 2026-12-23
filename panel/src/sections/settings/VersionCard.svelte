@@ -16,6 +16,10 @@
   const { info, found, outcome, busy } = $derived(release);
   const updating = $derived(busy === "update");
   const progress = $derived(release.updating);
+  /** The service answers with the progress only when it has found the files of the update on GitHub: up to two minutes. */
+  const searching = $derived(updating && !progress);
+  /** A page that opens during an update has not checked for it. */
+  const next = $derived(found?.version ?? progress?.version);
   const mb = (bytes: number) => (bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0);
   /** The time to the end of the download, by the part that came while the page was open. */
   const left = $derived.by(() => {
@@ -25,11 +29,7 @@
   });
   const channel = $derived<Channel>(settings.values?.update_channel === "prerelease" ? "prerelease" : "stable");
 
-  const word = $derived(
-    updating ? T("обновляю…", "updating…")
-    : found ? T(`есть ${found.version}`, `${found.version} available`)
-    : outcome?.kind === "checked" || outcome?.kind === "updated" ? T("актуальная", "up to date") : "",
-  );
+  const word = $derived(!next && (outcome?.kind === "checked" || outcome?.kind === "updated") ? T("актуальная", "up to date") : "");
 
   const hint = $derived.by(() => {
     if (progress?.installing)
@@ -37,7 +37,7 @@
     if (progress)
       return T(`Скачиваю ${progress.version}: ${mb((progress.size * progress.percent) / 100)} из ${mb(progress.size)} МБ`,
         `Downloading ${progress.version}: ${mb((progress.size * progress.percent) / 100)} of ${mb(progress.size)} MB`) + left;
-    if (updating) return T("Служба перезапустится сама; панель переподключится.", "The service restarts by itself; the panel reconnects.");
+    if (searching) return T("Ищу файлы обновления на GitHub: это может занять пару минут.", "Looking for the files of the update on GitHub: this can take a couple of minutes.");
     if (busy) return T("Проверяю…", "Checking…");
     if (outcome?.kind === "error") return outcome.message;
     if (outcome?.kind === "updated")
@@ -63,15 +63,20 @@
     {:else if release.failed}<span class="muted">{T("не удалось узнать", "unknown")}</span>
     {:else}<Spinner /> <span class="muted">{T("Загрузка…", "Loading…")}</span>{/if}</b>
     {#if word}<span class="muted">· {word}</span>{/if}</span>
-  {#if found}<Button variant="primary" disabled={busy !== null} onclick={() => release.update()}>{updating ? T("Обновляю…", "Updating…") : T("Обновить до ", "Update to ") + found.version}</Button>{/if}
   {#if !server && (info ? release.canUpdate : !release.failed)}
     <Button disabled={!info || busy !== null} onclick={() => release.check()}>{T("Проверить обновления", "Check for updates")}</Button>
   {/if}
-  {#if found?.url}<a class="link" href={found.url} target="_blank" rel="noopener">{T("Что нового в ", "What's new in ")}{found.version}</a>{/if}
 </div>
-{#if progress}
-  <div class={["bar", { installing: progress.installing }]} role="progressbar" aria-label={T("Обновление aiflow", "Update of aiflow")} aria-valuemin="0" aria-valuemax="100"
-    aria-valuenow={progress.installing ? undefined : progress.percent}><i style:width="{progress.installing ? 100 : progress.percent}%"></i></div>
+{#if next}
+  <div class="line">
+    <span class="version"><span class="muted">{T("Новая версия", "New version")}</span> <b>{next}</b></span>
+    <Button variant="primary" disabled={busy !== null} onclick={() => release.update()}>{updating ? T("Обновляю…", "Updating…") : T("Обновить", "Update")}</Button>
+    {#if found?.url}<a class="link" href={found.url} target="_blank" rel="noopener">{T("Что нового", "What's new")}</a>{/if}
+  </div>
+{/if}
+{#if updating}
+  <div class={["bar", { searching, installing: progress?.installing }]} role="progressbar" aria-label={T("Обновление aiflow", "Update of aiflow")} aria-valuemin="0" aria-valuemax="100"
+    aria-valuenow={progress?.installing ? undefined : progress?.percent}><i style:width={progress && `${progress.installing ? 100 : progress.percent}%`}></i></div>
 {/if}
 <span class={["hint", outcome?.kind === "error" && !busy && "error"]} role="status">
   {#if busy === "first check"}<Spinner />{T("Проверяю обновления…", "Checking for updates…")}{:else}{hint}{/if}
@@ -99,8 +104,10 @@
   .bar { height: 6px; max-width: 420px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
   .bar i { display: block; height: 100%; border-radius: 3px; background: var(--run); transition: width .4s; }
   .installing i { animation: pulse 1.2s ease-in-out infinite alternate; }
+  .searching i { width: 30%; animation: slide 1.4s ease-in-out infinite alternate; }
   @keyframes pulse { to { opacity: .35; } }
-  @media (prefers-reduced-motion: reduce) { .installing i { animation: none; } }
+  @keyframes slide { to { transform: translateX(233%); } }
+  @media (prefers-reduced-motion: reduce) { .bar i { animation: none; } }
   .error { color: var(--w-fail); }
   .channel { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
   .label { font-size: 13.5px; font-weight: 600; }

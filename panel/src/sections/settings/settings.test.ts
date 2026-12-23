@@ -321,8 +321,8 @@ describe("version", () => {
 
   test("checks by itself once, also when the tab opens again", async () => {
     const panel = await open({ check_update: () => release });
-    expect(button("Update to 2.0.0")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "What's new in 2.0.0" }).getAttribute("href")).toBe(release.latest_url);
+    expect(button("Update")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "What's new" }).getAttribute("href")).toBe(release.latest_url);
     panel.ui.tab = "tasks";
     await settle();
     panel.ui.tab = "settings";
@@ -339,27 +339,33 @@ describe("version", () => {
     expect(checks).toBe(1);
     await first.give(release);
     expect(checks).toBe(2);
-    expect(screen.queryByRole("button", { name: /Update to/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
     expect(screen.getByText("· up to date")).toBeTruthy();
   });
 
   test("an update tells the new version, a failed one keeps the button", async () => {
     let works = false;
     await open({ check_update: () => release, update_app: () => (works ? { output: "done" } : json({ error: "no rights" }, 500)) });
-    await press("Update to 2.0.0");
+    await press("Update");
     expect(within(card("Version")).getByText("no rights")).toBeTruthy();
     works = true;
-    await press("Update to 2.0.0");
+    await press("Update");
     expect(within(card("Version")).getByRole("status").textContent).toMatch(/^\s*Updated to 2\.0\.0\.[^]*done/);
-    expect(screen.queryByRole("button", { name: /Update to/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
   });
 
   test("the progress of an update shows until the new version answers", async () => {
     const info = answer("version") as { build: string };
     let version: object | null = info;
     const updating = { version: "2.0.0", percent: 0, size: 200_000_000 };
-    await open({ check_update: () => release, update_app: () => ({ updating }) }, { routes: { "GET /api/version": () => (version ? { version } : json({}, 502)), "GET /api/settings": () => json({}, 502) } });
-    await press("Update to 2.0.0");
+    const started = later<object>();
+    await open({ check_update: () => release, update_app: started.answer }, { routes: { "GET /api/version": () => (version ? { version } : json({}, 502)), "GET /api/settings": () => json({}, 502) } });
+    await press("Update");
+    // the service still looks for the files: it has not answered
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBeNull();
+    expect(card("Version").textContent).toContain("Looking for the files of the update");
+    await started.give({ updating });
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("0");
     version = { ...info, updating: { ...updating, percent: 40 } };
     await settle(1100);
     expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("40");
@@ -379,6 +385,7 @@ describe("version", () => {
     let version: object = { ...info, updating };
     await open({}, { routes: { "GET /api/version": () => ({ version }) } });
     expect(screen.getByRole("progressbar")).toBeTruthy();
+    expect(card("Version").textContent).toContain("New version 2.0.0");
     expect(actions("check_update")).toEqual([]);
     version = { ...info, updating: { ...updating, error: "no space" } };
     await settle(1100);
