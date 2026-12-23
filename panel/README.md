@@ -55,7 +55,7 @@ The dev server asks the backend for the page on each load and puts its token, mo
    page-wide.
 3. State that outlives a component or that an entry function changes: `const legend = perPanel(() => new Legend())`, then `legend(panel)`.
 4. A section changes the frame only through `panel.ui`: the tab, the selected project, `console`, `consoles`, `coordinator`, `consoleWide`,
-   `drawer`, `rail`.
+   `drawer`, `rail`, `previewShown` and `leavePreview` (only the preview section sets these two).
 5. `store.state` is replaced as a whole. Give every `{#each}` a key: then an update leaves the DOM of unchanged rows, with their
    focus, selection and scroll.
 6. Types of `/api/state`, the actions of the queue and commands are in `src/lib/types.ts`. The request and the answer of a route or an action
@@ -71,7 +71,8 @@ The dev server asks the backend for the page on each load and puts its token, mo
 | `settings` | `SettingsPage`; `SettingsWindows` for the wizard of the first run |
 | `limits` | `LimitsCard`, at the bottom of the left column; `ProviderCards`, the same limits in detail on the usage page |
 | `project-settings` | `ProjectSettingsWindow`; `openProjectSettings(panel, project)`, where `null` is the defaults for all projects |
-| `console` | `ConsoleTabs`, `ConsoleBody`, `ConsoleRail`, `ConsoleWindows`, `ConsoleWindow` for `/terminal/<id>`, `openSession`, `openProjectChat`, `openCoordinator`, `openedSession` |
+| `console` | `ConsoleTabs`, `ConsoleBody`, `ConsoleRail`, `ConsoleWindows`, `ConsoleWindow` for `/terminal/<id>`, `openSession`, `openProjectChat`, `openCoordinator`, `openedSession`, `getConsoles` |
+| `preview` | `Preview`, in the place of the board; `PreviewWindow` for `/preview?…`; `getPreviews`: the button of a tab, a link in a chat. Only without `panel.server` |
 
 Good to know:
 
@@ -86,6 +87,10 @@ Good to know:
 - `openedSession(panel, project, task)` is reactive: the `key` of the session that the tab of the task shows, or "".
 - `ui.console` has two writers: the buttons of the frame and the console section. The section follows a change of the frame: it saves it, takes
   the console off the place of the board and gives it the focus.
+- `ui.preview` is true while the preview of a task stands in the place of the board. `ui.beside` says whether the right column stands in the grid:
+  from 1440 px, and next to the preview from 861 px. Use it, not a media query. The list of projects goes below 1200 px while the preview is open.
+- The preview never opens without the user: a press on the button, the chat of the designer, a link in the chat. Its frames stay loaded while the
+  tab of their task is open. It asks `serve_ready` only while it is on screen and the process has not answered yet.
 - `actions.act({ action: "open_session", … })` opens the external terminal, not the console of the panel.
 - `Escape` closes the drawer, but not inside `data-console`: there it is a key of the session. Menus and windows of the kit keep their
   own `Escape`.

@@ -177,6 +177,13 @@ process that exits (up to 3 times) and stops all of them when the task is finish
 `dev_server` in `.aiflow/config.json` and `aiflow serve <id>` needs no command. Any session can use it,
 not only an interactive one.
 
+On the local panel the page of such a process opens next to the chat of the task: the «Preview» button in the
+header of the console tab puts it in the place of the board, and a link in the chat to the address of a running
+process opens there too (Ctrl+click opens the browser). The bar of the preview reloads the page, opens it in the
+browser, moves it to a window of its own and collapses it. After a restart of the process the page comes back by
+itself. An application that forbids to be shown inside another page (`X-Frame-Options`, `frame-ancestors`), or that
+needs its login cookie, does not work there: open it in the browser.
+
 How the session finishes is your call in the chat: a PR into the usual review and merge
 (`ready_for_review`), a PR left open without review (`done --pr N`), tasks for the queue, or nothing.
 An ordinary task with `"interactive": true` goes through the planner as usual; its worker then waits
@@ -189,7 +196,8 @@ For a task where the look matters you can settle the interface before the plan. 
 to the planner while its plan is not approved. aiflow never does it on its own.
 
 A designer session (agent `aiflow:designer`) starts first. It makes real components with their states in the task
-branch, without logic and data, and you look at them in the UI preview of the project and answer in its chat. When
+branch, without logic and data, and you look at them in the UI preview of the project and answer in its chat. On the
+local panel the running preview opens together with the chat, next to it, until you collapse it for this task. When
 you say that the design is ready, a new planner starts with a clean context, the note of the designer and the
 branch; the worker then connects these components. The task takes no `concurrency` slot in this stage.
 

@@ -21,7 +21,7 @@
   }
 </script>
 
-<aside class={{ offline: store.trouble }} aria-labelledby="projects-title" data-beside>
+<aside class={{ offline: store.trouble }} aria-labelledby="projects-title" data-beside hidden={!ui.projectsShown}>
   <div class="top">
     {#if !server}
       <Button class={["coordinator", ui.coordinator && "on"]} aria-pressed={ui.coordinator} onclick={coordinator}

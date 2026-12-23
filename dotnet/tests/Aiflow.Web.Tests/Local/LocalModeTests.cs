@@ -323,6 +323,20 @@ public sealed partial class LocalModeTests() : LocalCase("ru")
         Assert.Equal(id, WebUtility.HtmlDecode(content));
     }
 
+    [Fact]
+    public async Task Preview_window_is_the_local_page_that_may_frame_a_local_app()
+    {
+        await using var host = await LocalHost.StartAsync(new FakeSource(), new FakeTarget());
+
+        var reply = await host.GetAsync("/preview?project=p&task=t&name=preview");
+
+        Assert.Equal(HttpStatusCode.OK, reply.Status);
+        Assert.Contains($"name=\"aiflow-token\" content=\"{LocalHost.Token}\"", reply.Body, StringComparison.Ordinal);
+        Assert.Equal(string.Empty, TerminalMeta().Match(reply.Body).Groups[1].Value);
+        Assert.Contains("; frame-src http://localhost:*; ",
+            reply.Response.Headers.GetValues("Content-Security-Policy").Single(), StringComparison.Ordinal);
+    }
+
     [GeneratedRegex("<meta name=\"aiflow-terminal\" content=\"([^\"]*)\" />")]
     private static partial Regex TerminalMeta();
 
@@ -361,7 +375,7 @@ public sealed partial class LocalModeTests() : LocalCase("ru")
             Assert.Equal(
                 $"default-src 'self'; script-src 'nonce-{nonce}'; worker-src 'self'; style-src 'self' 'unsafe-inline'; "
                 + "img-src 'self' data: http://127.0.0.1:*; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; "
-                + "frame-ancestors 'none'",
+                + "frame-src http://localhost:*; frame-ancestors 'none'",
                 csp);
             var scripts = ScriptTag().Matches(reply.Body);
             Assert.NotEmpty(scripts);

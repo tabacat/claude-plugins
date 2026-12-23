@@ -2,6 +2,7 @@
   import { T } from "../../lib/lang.svelte.ts";
   import { getPanel } from "../../lib/panel.svelte.ts";
   import { goToTask } from "../board/index.ts";
+  import { getPreviews } from "../preview/index.ts";
   import type { Consoles } from "./consoles.svelte.ts";
   import Dot from "./Dot.svelte";
   import Glyph, { type GlyphName } from "./Glyph.svelte";
@@ -14,6 +15,7 @@
   let { consoles, tab, size }: { consoles: Consoles; tab: Tab; size: () => { width: number; height: number } } = $props();
   const panel = getPanel();
   const { ui } = panel;
+  const previews = panel.terminal ? null : getPreviews(panel);
   const info = $derived(tabInfo(tab));
   const role = $derived(headRole(panel, tab, info));
   const model = $derived(tabModel(tab));
@@ -72,6 +74,10 @@
       {@render button(T("Вернуть в панель", "Back to the panel"), T("Вернуть консоль во вкладку панели и закрыть это окно", "Put the console back into a panel tab and close this window"),
         () => consoles.window?.dock(), consoles.window.docking)}
     {:else}
+      {#if previews?.has(tab)}
+        <button type="button" class="text" aria-pressed={previews.isShown(tab)} title={T("Показать интерфейс задачи рядом с чатом", "Show the interface of the task next to the chat")}
+          onclick={() => previews.toggle(tab)}>{T("Предпросмотр", "Preview")}</button>
+      {/if}
       {#if tab.terminal && tab.state === "running"}
         {@render icon("tear-off", T("Вынести в окно", "Open in a window"), tearOff, T("Вынести консоль в отдельное окно", "Open the console in its own window"))}
       {/if}
@@ -98,6 +104,7 @@
   .text:not(:last-child) { margin-right: 4px; }
   .text:hover:enabled { background: var(--surface-2); border-color: var(--ctl-hover); }
   .text:disabled { opacity: .45; cursor: not-allowed; }
+  .text[aria-pressed="true"], .text[aria-pressed="true"]:hover { background: var(--ink); border-color: var(--ink); color: var(--surface); }
   .icon { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 6px; color: var(--muted); }
   .icon:hover { background: var(--surface-2); color: var(--ink); }
   /* In the desktop app the header is the title bar of the window: the window moves by it, and its own buttons are on the right. */

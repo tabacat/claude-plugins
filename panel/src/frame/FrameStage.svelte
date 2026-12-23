@@ -14,12 +14,17 @@
     prepare?: (ui: Ui) => void;
     /** The page is the window of this task, whose session runs in a terminal. */
     terminal?: string;
+    /** The chat of this task is open next to its preview. A story of this Storybook stands for the page of the task. */
+    preview?: { project: string; task: string };
   }
-  let { fixture, answers = "always", prepare, terminal }: Props = $props();
+  let { fixture, answers = "always", prepare, terminal, preview }: Props = $props();
+  const story = new URL("iframe.html?id=kit-button--variants&viewMode=story", location.href).href;
 
   function make(mode: Mode) {
     let asked = 0;
-    const service = new StoryService(() => state(fixture, mode), terminal ? { terminals: [terminalOf("analytics", terminal)] } : {});
+    const service = new StoryService(() => state(fixture, mode), {
+      ...(terminal && { terminals: [terminalOf("analytics", terminal)] }), ...(preview && { preview: { ...preview, url: story } }),
+    });
     /** What stands in the way of every answer, or nothing. */
     const trouble = (): Promise<object> | Response | undefined => {
       if (answers === "never") return new Promise<object>(() => undefined);

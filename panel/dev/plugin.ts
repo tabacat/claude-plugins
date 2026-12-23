@@ -17,7 +17,7 @@ export function backendProxy(backend: string): Record<string, ProxyOptions> {
   return Object.fromEntries(PROXIED.map((route) => [route, options]));
 }
 
-const isPage = (url: string) => /^\/(?:terminal\/[^/?]+)?(?:\?|$)/.test(url);
+const isPage = (url: string) => /^\/(?:terminal\/[^/?]+|preview)?(?:\?|$)/.test(url);
 
 interface Answer {
   status: number;

@@ -249,6 +249,7 @@ public sealed partial class PanelSignInTests() : LocalCase("en")
     [Theory]
     [InlineData("/")]
     [InlineData("/terminal/abc")]
+    [InlineData("/preview?project=p&task=t")]
     [InlineData("/signin")]
     public async Task The_sign_in_page_holds_no_token_and_no_project_and_runs_under_its_own_csp(string path)
     {
@@ -271,6 +272,19 @@ public sealed partial class PanelSignInTests() : LocalCase("en")
         Assert.NotEmpty(nonce);
         var script = Assert.Single(Regex.Matches(reply.Body, "<script[^>]*>"));
         Assert.Equal($"<script nonce=\"{nonce}\">", WebUtility.HtmlDecode(script.Value));
+    }
+
+    [Fact]
+    public async Task The_sign_in_page_of_a_preview_window_returns_to_its_address_with_the_query()
+    {
+        await using var host = await StartAsync();
+
+        var page = (await host.BrowseAsync("/preview?project=p&task=t&path=%2Fcart")).Body;
+
+        // The query is in the script only as `location.search`: the page of a signed-in browser opens it again.
+        Assert.Contains("location.pathname === \"/preview\"", page, StringComparison.Ordinal);
+        Assert.Contains("location.pathname + location.search", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("cart", page, StringComparison.Ordinal);
     }
 
     // what a browser may read before the sign-in, as the routes are mapped
@@ -296,6 +310,7 @@ public sealed partial class PanelSignInTests() : LocalCase("en")
             .Select(e => "/" + e.RoutePattern.RawText!.TrimStart('/')).Distinct(StringComparer.Ordinal).ToList();
         Assert.Contains("/api/state", routes);
         Assert.Contains("/terminal/{id}", routes);
+        Assert.Contains("/preview", routes);
 
         foreach (var route in routes)
         {
@@ -307,7 +322,7 @@ public sealed partial class PanelSignInTests() : LocalCase("en")
                 continue;
             }
 
-            if (route is "/" or "/terminal/{id}")
+            if (route is "/" or "/terminal/{id}" or "/preview")
             {
                 Assert.Equal((route, HttpStatusCode.Unauthorized), (route, anonymous.Status));
             }
@@ -337,6 +352,8 @@ public sealed partial class PanelSignInTests() : LocalCase("en")
     [InlineData("/Assets/a.js")]
     [InlineData("/assets/a/b.js")]
     [InlineData("/terminal/assets/a.js")]
+    [InlineData("/preview/x")]
+    [InlineData("/Preview")]
     [InlineData("/icon-a/b.png")]
     [InlineData("/nothing")]
     [InlineData("/API/state")]

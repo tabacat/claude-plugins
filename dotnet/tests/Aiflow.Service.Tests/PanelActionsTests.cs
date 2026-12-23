@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using System.Text.Json.Nodes;
 using Aiflow.Core;
 using Aiflow.Server.Modes;
@@ -83,6 +85,55 @@ public sealed class PanelActionsTests : PanelCase
         Assert.EndsWith("(из панели)", texts[^2], StringComparison.Ordinal);
         Assert.EndsWith("(remote: alice)", texts[^1], StringComparison.Ordinal);
         Assert.Equal("витрина", JsonRead.AsString(Store.Config()["description"]));
+    }
+
+    [Theory]
+    [InlineData("127.0.0.1")]
+    [InlineData("::1")] // node 17+ listens on ::1 only
+    public void Serve_ready_when_the_port_of_the_process_answers(string address)
+    {
+        Add("a");
+        using var listener = new TcpListener(IPAddress.Parse(address), 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        Serve(port);
+
+        Assert.True(ServeReady("preview"));
+
+        listener.Stop();
+        Assert.False(ServeReady("preview"));
+        Assert.Equal(0, Wakes); // the panel asks each second: no pass of the queue
+    }
+
+    [Fact]
+    public void Serve_ready_asks_only_the_port_of_a_live_process_of_the_task()
+    {
+        Add("a");
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+
+        Assert.False(ServeReady("preview")); // the task has no process
+        Serve(port, pid: 999_999_999);
+        Assert.False(ServeReady("preview")); // the process is gone, another program took its port
+        Serve(port: null);
+        Assert.False(ServeReady("preview", port)); // the port of the request does not count
+        Serve(port);
+        Assert.False(ServeReady("web")); // no process with this name
+        Assert.Equal(400, Run("serve_ready", new JsonObject { ["id"] = "b", ["name"] = "preview" }).Status);
+        Assert.Equal(400, Run("serve_ready", new JsonObject { ["name"] = "preview" }).Status);
+    }
+
+    private void Serve(int? port, int? pid = null) => AiflowJson.Write(ServeFile.ServePath(Store, "a"), new JsonObject
+    {
+        ["preview"] = new JsonObject { ["pid"] = pid ?? Environment.ProcessId, ["at"] = Time.Iso(), ["port"] = port },
+    });
+
+    private bool ServeReady(string name, int? port = null)
+    {
+        var (status, body) = Run("serve_ready", new JsonObject { ["id"] = "a", ["name"] = name, ["port"] = port });
+        Assert.Equal(200, status);
+        return (bool)body["ready"]!;
     }
 
     [Fact]

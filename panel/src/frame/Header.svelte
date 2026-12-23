@@ -111,9 +111,11 @@
       {/each}
     </div>
     <div class="tools">
-      <button type="button" class="steps" aria-controls="steps" aria-expanded={ui.drawer} bind:this={stepsButton} onclick={ontoggle}>
-        {T("Текущие шаги", "Current steps")}{#if store.state}{T(` · ${steps.total} · ждут вас ${steps.waiting}`, ` · ${steps.total} · waiting for you ${steps.waiting}`)}{/if}
-      </button>
+      {#if !ui.beside}
+        <button type="button" class="steps" aria-controls="steps" aria-expanded={ui.drawer} bind:this={stepsButton} onclick={ontoggle}>
+          {T("Текущие шаги", "Current steps")}{#if store.state}{T(` · ${steps.total} · ждут вас ${steps.waiting}`, ` · ${steps.total} · waiting for you ${steps.waiting}`)}{/if}
+        </button>
+      {/if}
       {#if offer}
         <Button onclick={install} title={T("Панель станет отдельным приложением: своё окно, значок на панели задач и в меню «Пуск», счётчик задач, которые ждут вас",
           "The panel becomes a separate app: its own window, an icon on the taskbar and in the Start menu, a count of tasks waiting for you")}>{T("Установить приложение", "Install app")}</Button>
@@ -141,12 +143,11 @@
   .tabs button :global(.count) { min-width: 30px; height: 18px; line-height: 18px; }
   .tools { margin-left: auto; display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
   .steps {
-    display: none; align-items: center; gap: 8px; min-height: 34px; padding: 0 14px; border: 0; border-radius: 8px; background: var(--wait-fill);
+    display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 14px; border: 0; border-radius: 8px; background: var(--wait-fill);
     color: var(--wait-text); box-shadow: inset 0 0 0 1px var(--wait-ring); font: inherit; font-size: 13px; font-weight: 500; line-height: 1; cursor: pointer;
   }
   .steps:hover { filter: brightness(.97); }
   .steps::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--wait-ring); }
-  @media (max-width: 1439px) { .steps { display: inline-flex; } }
   @media (max-width: 860px) { .tools { margin-left: 0; } }
 
   /* In the desktop app the header is the title bar: the user drags the window by it, and the window buttons lie over its right end. */

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isHexColor, isPanel, isTerminalWindow, outside } from "./nav";
+import { isHexColor, isPanel, isPreviewWindow, isTerminalWindow, outside } from "./nav";
 
 const ORIGIN = "http://127.0.0.1:8765";
 
@@ -31,6 +31,18 @@ test("only /terminal/<id> of the panel opens a console window", () => {
   assert.equal(isTerminalWindow("http://127.0.0.1:8765/", ORIGIN), false);
   assert.equal(isTerminalWindow("file:///terminal/x", ORIGIN), false);
   assert.equal(isTerminalWindow("javascript:alert(1)", ORIGIN), false);
+});
+
+test("only /preview of the panel opens a window of the preview", () => {
+  assert.equal(isPreviewWindow("http://127.0.0.1:8765/preview?project=p&task=t&path=%2Fcart", ORIGIN), true);
+  assert.equal(isPreviewWindow("http://127.0.0.1:8765/preview", ORIGIN), true);
+  assert.equal(isPreviewWindow("http://127.0.0.1:8765/preview/", ORIGIN), false);
+  assert.equal(isPreviewWindow("http://127.0.0.1:8765/preview/x", ORIGIN), false);
+  assert.equal(isPreviewWindow("http://127.0.0.1:8765/?preview", ORIGIN), false);
+  // the page in the frame of the preview is on localhost: its own /preview is not the panel
+  assert.equal(isPreviewWindow("http://localhost:5173/preview", ORIGIN), false);
+  assert.equal(isPreviewWindow("https://github.com/preview", ORIGIN), false);
+  assert.equal(isPreviewWindow("garbage", ORIGIN), false);
 });
 
 test("http and https go to the browser, the rest is dropped", () => {

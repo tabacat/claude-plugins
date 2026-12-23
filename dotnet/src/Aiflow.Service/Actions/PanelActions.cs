@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Aiflow.Core;
+using Aiflow.Queue.Dispatch;
 using Aiflow.Server.Modes;
 using Aiflow.Service.Node;
 using Aiflow.Tools;
@@ -39,6 +40,7 @@ public sealed partial class PanelActions
             ["undo"] = (s, b, _) => Undo(s!, b),
             ["rerun_ci"] = (s, b, _) => a.RerunCi(s!, b),
             ["rerun_script"] = (s, b, _) => a.RerunScript(s!, b),
+            ["serve_ready"] = (s, b, _) => ServeReady(s!, b),
             ["cancel"] = (s, b, o) => a.Cancel(s!, b, o),
             ["cancel_preview"] = (s, b, _) => CancelPreview(s!, b),
             ["hold"] = (s, b, o) => a.Hold(s!, b, o),
@@ -112,6 +114,24 @@ public sealed partial class PanelActions
 
     private (int, JsonObject) OpenUrl(JsonObject body) =>
         _c.Opener.OpenUrl(Value(body)) ? Ok() : Error(400, L("ссылку не открыть", "cannot open the link"));
+
+    /// <summary>
+    /// <c>{ready}</c>: the process <c>name</c> of <c>aiflow serve</c> of the task answers on its port. The port is the
+    /// one of <c>serve.json</c>, never of the request. The panel asks once a second while the preview waits: no change
+    /// of the queue and no pass.
+    /// </summary>
+    private static (int, JsonObject) ServeReady(Store store, JsonObject body)
+    {
+        var tid = Id(body);
+        if (tid is null || store.Task(tid) is null)
+        {
+            return Unknown();
+        }
+
+        var ready = ServeFile.Entries(store, tid)[JsonRead.Str(body["name"])] is JsonObject entry && ServeFile.Alive(entry)
+            && JsonRead.Int(entry["port"]) is > 0 and <= 65535 and var port && ServeProcesses.PortOpen((int)port);
+        return (200, new JsonObject { ["ready"] = ready });
+    }
 
     // the language of the interface: one for the whole service, not per project
     private (int, JsonObject) SetLang(JsonObject body)

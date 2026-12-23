@@ -1,10 +1,9 @@
 <script lang="ts">
-  import { innerWidth } from "svelte/reactivity/window";
   import Button from "../kit/Button.svelte";
   import Icon from "../kit/Icon.svelte";
   import { T } from "../lib/lang.svelte.ts";
   import { getPanel } from "../lib/panel.svelte.ts";
-  import { clampColumn, WIDE } from "../lib/ui.svelte.ts";
+  import { clampColumn } from "../lib/ui.svelte.ts";
   import { CurrentSteps, stepCounts } from "../sections/board/index.ts";
   import { ConsoleBody, ConsoleTabs } from "../sections/console/index.ts";
 
@@ -14,19 +13,18 @@
   const panel = getPanel();
   const { store, ui, server } = panel;
   let column = $state<HTMLElement>();
-  let dragging = $state(false);
 
   function startDrag(event: PointerEvent & { currentTarget: HTMLElement }): void {
     if (event.button !== 0) return;
     event.currentTarget.setPointerCapture(event.pointerId);
-    dragging = true;
+    ui.resizing = true;
   }
   function drag(event: PointerEvent): void {
-    if (dragging) ui.setWidth(ui.columnKind, clampColumn(column!.getBoundingClientRect().right - event.clientX, innerWidth.current ?? WIDE));
+    if (ui.resizing) ui.setWidth(ui.columnKind, clampColumn(column!.getBoundingClientRect().right - event.clientX, ui.width, ui.columnKind));
   }
   function endDrag(): void {
-    if (dragging) ui.saveWidths();
-    dragging = false;
+    if (ui.resizing) ui.saveWidths();
+    ui.resizing = false;
   }
   function resetWidth(): void {
     ui.setWidth(ui.columnKind, null);
@@ -34,9 +32,9 @@
   }
 </script>
 
-<aside id="steps" class={{ open: ui.drawer, rail: ui.rail, console: ui.columnKind === "con", wide: ui.console && ui.consoleWide, offline: store.trouble }}
+<aside id="steps" class={{ beside: ui.beside, open: ui.drawer, rail: ui.rail,console: ui.columnKind === "con", wide: ui.console && ui.consoleWide, offline: store.trouble }}
   aria-label={T("Текущие шаги и консоли", "Current steps and consoles")} bind:this={column}>
-  <div class={["grip", dragging && "dragging"]} role="separator" aria-orientation="vertical" aria-label={T("Ширина панели", "Panel width")}
+  <div class={["grip", ui.resizing && "dragging"]} role="separator" aria-orientation="vertical" aria-label={T("Ширина панели", "Panel width")}
     title={T("Потяните, чтобы изменить ширину; двойной щелчок — по умолчанию", "Drag to change the width; double-click to reset")}
     onpointerdown={startDrag} onpointermove={drag} onlostpointercapture={endDrag} ondblclick={resetWidth}></div>
   <div class="top">
@@ -85,14 +83,10 @@
   .choice span { margin-left: 12px; opacity: .7; font-variant-numeric: tabular-nums; }
   .steps { flex: 1; min-height: 0; overflow-y: auto; }
   .consoles { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  @media (min-width: 1440px) {
-    .rail { display: none; }
-    aside :global(.close) { display: none; }
-  }
-  @media (max-width: 1439px) {
-    aside { position: fixed; z-index: 31; inset: 0 0 0 auto; height: auto; width: min(var(--steps-w, 400px), 100vw); border-left: 0; box-shadow: var(--sh-dialog); }
-    .console { width: min(var(--con-w, 760px), 100vw); }
-    .wide { left: 0; width: auto; }
-    aside:not(.open), aside :global(.collapse) { display: none; }
-  }
+  .beside.rail, .beside :global(.close) { display: none; }
+  /* It slides over the page. */
+  aside:not(.beside) { position: fixed; z-index: 31; inset: 0 0 0 auto; height: auto; width: min(var(--steps-w, 400px), 100vw); border-left: 0; box-shadow: var(--sh-dialog); }
+  .console:not(.beside) { width: min(var(--con-w, 760px), 100vw); }
+  .wide:not(.beside) { left: 0; width: auto; }
+  aside:not(.beside, .open), aside:not(.beside) :global(.collapse) { display: none; }
 </style>

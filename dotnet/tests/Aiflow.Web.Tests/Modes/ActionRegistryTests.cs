@@ -21,6 +21,7 @@ public sealed class ActionRegistryTests
         ("undo", Remote, ActionNeed.Init),
         ("rerun_ci", Remote, ActionNeed.Init),
         ("rerun_script", LocalOnly, ActionNeed.Init),
+        ("serve_ready", LocalOnly, ActionNeed.Init),
         ("cancel", Remote, ActionNeed.Init),
         ("cancel_preview", Remote, ActionNeed.Init),
         ("hold", Remote, ActionNeed.Init),
@@ -92,7 +93,7 @@ public sealed class ActionRegistryTests
     [Fact]
     public void Registry_has_every_action_in_order_with_its_rights_and_needs()
     {
-        Assert.Equal(76, ActionRegistry.All.Count);
+        Assert.Equal(77, ActionRegistry.All.Count);
         Assert.Equal(Expected, ActionRegistry.All.Select(a => (a.Name, a.RemoteOk, a.Need)));
         Assert.Equal(21, ActionRegistry.All.Count(a => a.RemoteOk));
     }

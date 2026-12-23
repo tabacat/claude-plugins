@@ -1,13 +1,16 @@
 <script lang="ts">
   import { parseMarkdown, type Inline } from "./markdown.ts";
 
-  /** `onlink` opens a link: a task of this panel in the panel, any other address in the browser of the system. */
-  let { text, onlink }: { text: string; onlink: (href: string) => void } = $props();
+  /**
+   * `onlink` opens a link: a task of this panel in the panel, an address of a process of the task in its preview, any other one in the
+   * browser of the system. `outside`: the user pressed it with Ctrl and wants the browser.
+   */
+  let { text, onlink }: { text: string; onlink: (href: string, outside: boolean) => void } = $props();
   const blocks = $derived(parseMarkdown(text));
 </script>
 
 {#snippet inline(parts: Inline[])}
-  {#each parts as part, i (i)}{#if part.kind === "code"}<code>{part.text}</code>{:else if part.kind === "bold"}<b>{@render inline(part.parts)}</b>{:else if part.kind === "link"}<a href={part.href} rel="noopener noreferrer" onclick={(event) => { event.preventDefault(); onlink(part.href); }}>{@render inline(part.parts)}</a>{:else}{part.text}{/if}{/each}
+  {#each parts as part, i (i)}{#if part.kind === "code"}<code>{part.text}</code>{:else if part.kind === "bold"}<b>{@render inline(part.parts)}</b>{:else if part.kind === "link"}<a href={part.href} rel="noopener noreferrer" onclick={(event) => { event.preventDefault(); onlink(part.href, event.ctrlKey || event.metaKey); }}>{@render inline(part.parts)}</a>{:else}{part.text}{/if}{/each}
 {/snippet}
 {#snippet items(list: Inline[][])}
   {#each list as item, i (i)}<li>{@render inline(item)}</li>{/each}

@@ -9,9 +9,10 @@ const meta = (name: string): string => document.querySelector<HTMLMetaElement>(`
 
 const mode = meta("mode") === "server" ? "server" : "local";
 setLang(toLang(meta("lang")));
+const preview = location.pathname === "/preview" ? location.search : null;
 mount(Frame, {
   target: document.getElementById("app")!,
-  props: { panel: new Panel({ mode, token: meta("token"), terminal: meta("terminal"), desktop: window.aiflowDesktop, hash: location.hash }) },
+  props: { panel: new Panel({ mode, token: meta("token"), terminal: meta("terminal"), preview, desktop: window.aiflowDesktop, hash: location.hash }) },
 });
 
 // The worker shows the page "the service is not running". The server needs none, and in development it would serve old files.

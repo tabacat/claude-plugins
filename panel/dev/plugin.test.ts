@@ -75,6 +75,13 @@ test("the query and the cookie go to the backend, its CSP and cookies come back"
   expect(answer.headers.getSetCookie()).toEqual(["a=1; Path=/", "b=2"]);
 });
 
+test("the window of the preview is a page of the backend too, and a path below it is not", async () => {
+  await (await fetch(`${url}/preview?project=p&task=t`)).text();
+  expect(asked).toEqual([{ url: "/preview?project=p&task=t", cookie: undefined }]);
+  await (await fetch(`${url}/preview/x`)).text();
+  expect(asked.some((one) => one.url === "/preview/x")).toBe(false);
+});
+
 test("a sign-in page and a redirect pass through as they are", async () => {
   respond = (_, res) => res.writeHead(401, { "content-type": "text/html", "content-security-policy": "sandbox" }).end("<p>sign in</p>");
   const signIn = await fetch(`${url}/`);

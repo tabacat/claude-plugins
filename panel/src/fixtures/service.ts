@@ -1,6 +1,7 @@
 // The whole service for a story of a page: every tab has its data, and the sessions open as chats, as in the real service. A story of one
 // section gives only its own routes.
 import type { ConsoleKind, PanelState, Task } from "../lib/types.ts";
+import { tabKey } from "../sections/console/session.ts";
 import type { TerminalInfo } from "../sections/console/tab.svelte.ts";
 import { StoryChats } from "./chats.ts";
 import { FakeConnections } from "./connections.ts";
@@ -43,6 +44,8 @@ interface Options {
   output?: string;
   /** The connection to these terminals breaks. */
   broken?: string[];
+  /** The task of the designer whose chat is on screen, with the preview of this address open. */
+  preview?: { project: string; task: string; url: string };
 }
 
 export class StoryService {
@@ -54,8 +57,8 @@ export class StoryService {
   #terminals: TerminalInfo[];
   #coordinators = 0;
 
-  constructor(state: () => PanelState, { terminals, output = OUTPUT, broken = [] }: Options = {}) {
-    this.#state = () => ownSessions(state());
+  constructor(state: () => PanelState, { terminals, output = OUTPUT, broken = [], preview }: Options = {}) {
+    this.#state = () => withPreview(ownSessions(state()), preview);
     this.#output = output;
     this.#broken = broken;
     this.#terminals = terminals ?? [];
@@ -66,8 +69,11 @@ export class StoryService {
       return opened;
     };
     // The tabs of an earlier story are in localStorage.
-    localStorage.setItem("aiflow.consoles", JSON.stringify({ tabs: terminals ? [] : openChats(this.#state()), active: null, wide: false, mode: "steps" }));
+    localStorage.setItem("aiflow.consoles", JSON.stringify({
+      tabs: terminals ? [] : openChats(this.#state(), preview), active: preview ? tabKey(preview.project, preview.task) : null, wide: false, mode: preview ? "tabs" : "steps",
+    }));
     localStorage.removeItem("aiflow.consoles.out");
+    localStorage.setItem("aiflow.preview", JSON.stringify(preview ? [{ project: preview.project, task: preview.task, open: true }] : []));
   }
 
   /** The program has already drawn when the page connects. */
@@ -110,6 +116,7 @@ export class StoryService {
         const request = body as Record<string, unknown>;
         const action = String(request.action);
         if (["open_session", "open_reviewer", "open_orchestrator"].includes(action)) return this.#open(request);
+        if (action === "serve_ready") return { ok: true, ready: true };
         return actions[action]?.(request) ?? { ok: true };
       },
     };
@@ -146,16 +153,27 @@ function ownSessions(state: PanelState): PanelState {
   return state;
 }
 
+/** The task is with the designer, and its `aiflow serve` runs at the address. */
+function withPreview(state: PanelState, preview: Options["preview"]): PanelState {
+  const task = preview && state.projects.find((one) => one.key === preview.project)?.tasks?.find((one) => one.id === preview.task);
+  if (!task) return state;
+  task.serve = [{ name: "preview", port: Number(new URL(preview.url).port), url: preview.url, alive: true, status: "running", at: "2026-01-01T10:00:00Z" }];
+  if (task.session) task.session.role = "designer";
+  return state;
+}
+
 const sidsOf = (task: Task): (string | null | undefined)[] => [task.session?.id, ...(task.session_steps?.items ?? []).map((item) => item.sid)];
 const currentSid = (task: Task): string | null => task.session?.id ?? task.session_steps?.items.at(-1)?.sid ?? null;
 const roleOf = (task: Task, sid: string): string | null =>
   task.session_steps?.items.findLast((item) => item.sid === sid)?.role ?? (task.session?.id === sid ? task.session.role : null);
 
-/** The tabs that the page finds from the last time: the coordinator and the first tasks with a live session. */
-function openChats({ projects }: PanelState): object[] {
+/** The tabs that the page finds from the last time: the coordinator, the task with the preview and the first tasks with a live session. */
+function openChats({ projects }: PanelState, preview: Options["preview"]): object[] {
   const tab = (project: string, task: string | null, sid: string, role: string | null) =>
     ({ project, task, sid, role, kind: "chat" satisfies ConsoleKind, terminal: null, live: false, pinned: false });
-  const live = projects.flatMap(({ key, tasks }) => (tasks ?? []).flatMap((task) =>
-    task.session?.id && ["working", "waiting"].includes(task.session.state ?? "") ? [tab(key, task.id, task.session.id, task.session.role ?? null)] : []));
-  return projects.length ? [tab(HOME, null, coordinatorSid(HOME), "coordinator"), ...live.slice(0, OPEN_TASKS)] : [];
+  const shown = (project: string, task: Task) => preview?.project === project && preview.task === task.id;
+  const live = projects.flatMap(({ key, tasks }) => (tasks ?? []).filter((task) => shown(key, task) || ["working", "waiting"].includes(task.session?.state ?? ""))
+    .flatMap((task) => (task.session?.id ? [{ first: shown(key, task), tab: tab(key, task.id, task.session.id, task.session.role ?? null) }] : [])));
+  live.sort((a, b) => Number(b.first) - Number(a.first));
+  return projects.length ? [tab(HOME, null, coordinatorSid(HOME), "coordinator"), ...live.slice(0, OPEN_TASKS).map((one) => one.tab)] : [];
 }
