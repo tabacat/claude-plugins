@@ -14,8 +14,8 @@
   const step = $derived(stepOf(ask, draft));
   const question = $derived(questions[step]!);
   const ready = $derived(isReady(draft, step));
-  const options = $derived(ask.ask_kind === "permission" ? PERMISSIONS.map(({ reply, label }) => ({ value: reply, label: label() }))
-    : (question.options ?? []).map((option) => ({ value: option, label: option })));
+  const options = $derived(ask.ask_kind === "permission" ? PERMISSIONS.map(({ reply, label }) => ({ value: reply, label: label(), about: "" }))
+    : (question.options ?? []).map((option, i) => ({ value: option, label: option, about: question.descriptions?.[i] ?? "" })));
 </script>
 
 <div class={["card", { done: !waits }]}>
@@ -29,11 +29,11 @@
     {/if}
     <div class="question" id="{uid}-q">{question.text || question.header}</div>
     <div class="options" role="group" aria-labelledby="{uid}-q">
-      {#each options as { value, label } (`${step}:${value}`)}
-        <label>
+      {#each options as { value, label, about } (`${step}:${value}`)}
+        <label class={{ explained: about }}>
           <input type={question.multiple ? "checkbox" : "radio"} name="{uid}-{step}" checked={draft.picked[step]?.includes(value) ?? false}
             onchange={(event) => chat.pick(ask, value, event.currentTarget.checked)} />
-          {label}
+          <span>{label}{#if about}<span class="about">{about}</span>{/if}</span>
         </label>
       {/each}
       {#if question.custom}
@@ -64,6 +64,9 @@
   .question { font-weight: 600; }
   .options { display: flex; flex-direction: column; gap: 4px; }
   label { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+  .explained { align-items: flex-start; padding: 2px 0; }
+  .explained input { flex: none; margin-top: 3px; }
+  .about { display: block; color: var(--muted); font-size: 12.5px; }
   input[type="text"] { min-height: 30px; padding: 0 8px; border-radius: 6px; font-size: 13px; }
   .buttons { display: flex; justify-content: flex-end; gap: 6px; }
   .answer { color: var(--ink-2); }
