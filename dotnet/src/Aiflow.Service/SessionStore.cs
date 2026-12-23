@@ -10,7 +10,7 @@ namespace Aiflow.Service;
 /// The computed numbers of the Claude sessions in <c>&lt;home&gt;/aiflow.db</c> (SQLite, WAL), table
 /// <c>session_meter</c>: a restarted service shows the context, cost and tokens at once instead of parsing every
 /// transcript again. Cost and context share are not stored: they are derived from the usage per model at read time.
-/// Only the service opens the database. A corrupt file is moved aside (<c>aiflow.db.bad</c>) and created again; a
+/// Only the service writes the database; <c>aiflow status</c> reads it (<see cref="SeedFrom"/>). A corrupt file is moved aside (<c>aiflow.db.bad</c>) and created again; a
 /// database of a newer schema is left alone and the store is not used.
 /// </summary>
 public sealed class SessionStore : IDisposable
@@ -139,6 +139,37 @@ public sealed class SessionStore : IDisposable
             cmd.Parameters.AddWithValue("$tokens", row.Totals?.Tokens ?? 0);
             cmd.Parameters.AddWithValue("$at", Time.Iso(clock));
             cmd.ExecuteNonQuery();
+        }
+    }
+
+    /// <summary>
+    /// <see cref="SeedMeter"/> for a command beside the running service: the database of <paramref name="home"/> is opened
+    /// read only and never created or repaired. Without it (no file, a newer schema, an error) nothing is seeded, and the
+    /// command parses the transcripts itself.
+    /// </summary>
+    public static int SeedFrom(string home)
+    {
+        var path = PathIn(home);
+        if (!File.Exists(path))
+        {
+            return 0;
+        }
+
+        try
+        {
+            var db = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = path,
+                Mode = SqliteOpenMode.ReadOnly,
+                Pooling = false,
+            }.ToString());
+            using var store = new SessionStore(db);
+            db.Open();
+            return Convert.ToInt64(Scalar(db, "PRAGMA user_version;"), CultureInfo.InvariantCulture) == SchemaVersion ? store.SeedMeter() : 0;
+        }
+        catch (Exception e) when (e is SqliteException or IOException or UnauthorizedAccessException)
+        {
+            return 0;
         }
     }
 

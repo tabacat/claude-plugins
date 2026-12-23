@@ -20,7 +20,7 @@ public static class Coordinator
     /// at the next "Give a task"; so is a chat of an older plugin version, because Claude Code reads the plugin once
     /// when the process starts.
     /// </summary>
-    public const int Rev = 7;
+    public const int Rev = 8;
 
     /// <summary>
     /// The rules of the chat. They go into the system prompt, not into the first message: a first message is a model
@@ -34,12 +34,18 @@ public static class Coordinator
         + "(these are the rules of /aiflow:intake; the user's message is the task text). You are the coordinator "
         + "(orchestrator) of this project; do not write to other sessions or to the chat aiflow-home, it is the user's.";
 
+    /// <summary>A new session was asked for while the coordinator is in a turn.</summary>
+    public sealed class BusyError() : AiflowError(Lang.L("координатор сейчас работает: дождитесь конца хода",
+        "the coordinator is working now: wait until its turn ends"));
+
     /// <summary>
     /// The coordinator chat of the project, ready to take tasks: the one already started from here or a new one, on the
     /// CLI of <c>coordinator_tool</c> (a chat of another CLI is replaced like a chat of another model). The chat is
     /// known by the mark <c>orchestrator_chat.json</c>. Returns the short id and whether a new chat was started.
+    /// <paramref name="fresh"/>: a new chat in any case (<see cref="BusyError"/> during a turn of the current one); the
+    /// old one stops only after the new one has started.
     /// </summary>
-    public static (string Sid, bool Started) Open(Store store, SessionClis clis)
+    public static (string Sid, bool Started) Open(Store store, SessionClis clis, bool fresh = false)
     {
         var sessions = clis.Sessions();
         var markPath = Path.Combine(store.Runs, "orchestrator_chat.json");
@@ -55,7 +61,12 @@ public static class Coordinator
         var markTool = JsonRead.AsString(JsonRead.Or(mark["tool"], null)) ?? CliCatalog.Claude;
         // the model of the chat comes from the project setting, not from the agent: a setting changed, the open
         // chat is replaced by a new one
-        if (mine is not null && JsonRead.Int(mark["rev"]) == Rev && JsonRead.AsString(mark["version"]) == BuildInfo.Version
+        if (fresh && mine is not null && JsonRead.AsString(sessions[mine]["state"]) == "working")
+        {
+            throw new BusyError();
+        }
+
+        if (!fresh && mine is not null && JsonRead.Int(mark["rev"]) == Rev && JsonRead.AsString(mark["version"]) == BuildInfo.Version
             && JsonRead.AsString(mark["model"]) == model && JsonRead.AsString(mark["effort"]) == effort && markTool == tool)
         {
             Usage.TrackCoordinator(store, clis.Of(mine).SessionId(mine), mine);
@@ -86,8 +97,10 @@ public static class Coordinator
             stale.Add(markSid);
         }
 
-        // the old chats stop while the new one starts
-        var stops = stale.Select(x => Task.Run(() => clis.Of(x).Stop(x))).ToArray();
+        // the old chats stop while the new one starts; a new session on request waits for the start first, so the old
+        // one goes on when the new one does not start
+        Task[] StopStale() => [.. stale.Select(x => Task.Run(() => clis.Of(x).Stop(x)))];
+        var stops = fresh ? null : StopStale();
         string? newSid;
         string output;
         try
@@ -107,20 +120,15 @@ public static class Coordinator
             (newSid, output) = (null, e.Message);
         }
 
-        try
-        {
-            Task.WaitAll(stops, TimeSpan.FromSeconds(60));
-        }
-        catch (AggregateException)
-        {
-            // a chat that could not be stopped stays as it is
-        }
-
+        Wait(stops);
         if (string.IsNullOrEmpty(newSid))
         {
             throw new AiflowError(Lang.L("не удалось запустить сессию координатора: ", "could not start the coordinator session: ")
                 + Dispatcher.Tail(output, 200));
         }
+
+        Link(newSid, markSid, null);
+        Wait(stops is null ? StopStale() : null);
 
         var sessionId = clis.Of(newSid).SessionId(newSid);
         var written = new JsonObject
@@ -141,6 +149,44 @@ public static class Coordinator
         AiflowJson.Write(markPath, written);
         Usage.TrackCoordinator(store, sessionId, newSid);
         return (newSid, true);
+    }
+
+    /// <summary>
+    /// Writes <c>previous</c> into the record of the new chat: the chat that it replaces, so the panel can show those
+    /// messages above its own. Only a chat of the panel is linked. A replaced one without a message of the user is
+    /// skipped: the new one takes over its <c>previous</c>.
+    /// </summary>
+    internal static void Link(string sid, string? replaced, string? home)
+    {
+        if (replaced is null || replaced == sid || !HostedSessions.Chat(replaced, home))
+        {
+            return;
+        }
+
+        var previous = HostedSessions.Events(replaced, home).Any(e => JsonRead.AsString(e["kind"]) == "user")
+            ? replaced
+            : JsonRead.AsString(HostedSessions.Read(replaced, home)?["previous"]);
+        if (previous is not null)
+        {
+            HostedSessions.TryUpdate(sid, r => r["previous"] = previous, home);
+        }
+    }
+
+    private static void Wait(Task[]? stops)
+    {
+        if (stops is null)
+        {
+            return;
+        }
+
+        try
+        {
+            Task.WaitAll(stops, TimeSpan.FromSeconds(60));
+        }
+        catch (AggregateException)
+        {
+            // a chat that could not be stopped stays as it is
+        }
     }
 
     // the setting without the white space at both ends; null when it is not set or blank

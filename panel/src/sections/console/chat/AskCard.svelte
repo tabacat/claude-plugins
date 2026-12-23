@@ -5,17 +5,29 @@
   import type { Chat } from "./chat.svelte.ts";
   import type { AnswerEvent, AskEvent } from "./types.ts";
 
-  /** A question of the session: open while the session waits for it, then with the answer. */
-  let { chat, ask, answer }: { chat: Chat; ask: AskEvent; answer: AnswerEvent | undefined } = $props();
+  /** A question of the session: open while the session waits for it, then with the answer. `past`: of an earlier session, it takes none. */
+  let { chat, ask, answer, past = false }: { chat: Chat; ask: AskEvent; answer: AnswerEvent | undefined; past?: boolean | undefined } = $props();
   const uid = $props.id();
   const questions = $derived(questionsOf(ask));
-  const waits = $derived(!answer && chat.pending?.id === ask.id);
+  const waits = $derived(!past && !answer && chat.pending?.id === ask.id);
   const draft = $derived(chat.draftOf(ask));
   const step = $derived(stepOf(ask, draft));
   const question = $derived(questions[step]!);
   const ready = $derived(isReady(draft, step));
-  const options = $derived(ask.ask_kind === "permission" ? PERMISSIONS.map(({ reply, label }) => ({ value: reply, label: label() }))
-    : (question.options ?? []).map((option) => ({ value: option, label: option })));
+  const options = $derived(ask.ask_kind === "permission" ? PERMISSIONS.map(({ reply, label }) => ({ value: reply, label: label(), about: "" }))
+    : (question.options ?? []).map((option, i) => ({ value: option, label: option, about: question.descriptions?.[i] ?? "" })));
+
+  /** The next part, and after the last one the answer goes. */
+  function goOn() {
+    if (!ready) return;
+    if (step < questions.length - 1) chat.move(ask, 1);
+    else if (!chat.sending) void chat.answer(ask);
+  }
+  function keydown(event: KeyboardEvent) {
+    if (event.key !== "Enter" || event.isComposing) return;
+    event.preventDefault();
+    if (!event.repeat) goOn(); // a held key does not run through the parts
+  }
 </script>
 
 <div class={["card", { done: !waits }]}>
@@ -29,24 +41,24 @@
     {/if}
     <div class="question" id="{uid}-q">{question.text || question.header}</div>
     <div class="options" role="group" aria-labelledby="{uid}-q">
-      {#each options as { value, label } (`${step}:${value}`)}
-        <label>
+      {#each options as { value, label, about } (`${step}:${value}`)}
+        <label class={{ explained: about }}>
           <input type={question.multiple ? "checkbox" : "radio"} name="{uid}-{step}" checked={draft.picked[step]?.includes(value) ?? false}
             onchange={(event) => chat.pick(ask, value, event.currentTarget.checked)} />
-          {label}
+          <span>{label}{#if about}<span class="about">{about}</span>{/if}</span>
         </label>
       {/each}
       {#if question.custom}
         <input type="text" placeholder={T("Свой вариант", "Your own answer")} aria-label={T("Свой вариант", "Your own answer")} value={draft.own[step] ?? ""}
-          oninput={(event) => chat.writeOwn(ask, event.currentTarget.value)} />
+          oninput={(event) => chat.writeOwn(ask, event.currentTarget.value)} onkeydown={keydown} />
       {/if}
     </div>
     <div class="buttons">
       {#if step > 0}<Button size="s" onclick={() => chat.move(ask, -1)}>{T("Назад", "Back")}</Button>{/if}
       {#if step === questions.length - 1}
-        <Button size="s" disabled={!ready || chat.sending} onclick={() => void chat.answer(ask)}>{T("Ответить", "Answer")}</Button>
+        <Button size="s" disabled={!ready || chat.sending} onclick={goOn}>{T("Ответить", "Answer")}</Button>
       {:else}
-        <Button size="s" disabled={!ready} onclick={() => chat.move(ask, 1)}>{T("Далее", "Next")}</Button>
+        <Button size="s" disabled={!ready} onclick={goOn}>{T("Далее", "Next")}</Button>
       {/if}
     </div>
   {/if}
@@ -64,6 +76,9 @@
   .question { font-weight: 600; }
   .options { display: flex; flex-direction: column; gap: 4px; }
   label { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+  .explained { align-items: flex-start; padding: 2px 0; }
+  .explained input { flex: none; margin-top: 3px; }
+  .about { display: block; color: var(--muted); font-size: 12.5px; }
   input[type="text"] { min-height: 30px; padding: 0 8px; border-radius: 6px; font-size: 13px; }
   .buttons { display: flex; justify-content: flex-end; gap: 6px; }
   .answer { color: var(--ink-2); }

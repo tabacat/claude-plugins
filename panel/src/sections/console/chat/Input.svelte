@@ -92,14 +92,15 @@
 {/if}
 
 <style>
+  /* The frame is round, the text field in it is not: the padding keeps the field out of the corners, so they cut no text. */
   .box {
-    margin: 0 14px 6px; background: var(--surface); box-shadow: 0 0 0 1px var(--line-strong); padding: 8px 10px 6px; display: flex;
+    margin: 0 14px 6px; background: var(--surface); border-radius: 16px; box-shadow: 0 0 0 1px var(--line-strong); padding: 10px 8px 8px; display: flex;
     flex-direction: column; gap: 4px;
   }
-  .ended { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; font-size: 13px; color: var(--muted); }
+  .ended { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; font-size: 13px; color: var(--muted); }
   textarea {
     flex: none; border: 0; border-radius: 0; outline: 0; resize: none; font-size: 13.5px; line-height: 1.5; background: transparent; min-height: 2lh; max-height: 10lh;
-    padding: 0;
+    padding: 0 6px;
   }
   textarea:disabled { color: var(--muted); }
   .row { display: flex; align-items: center; gap: 6px; }
@@ -114,5 +115,5 @@
   .stop { border: 1px solid var(--line-strong); background: var(--surface); }
   .stop:hover { background: var(--surface-2); }
   .stop i { width: 10px; height: 10px; border-radius: 2px; background: var(--ink); }
-  .files { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; max-height: 170px; overflow-y: auto; padding: 1px; }
+  .files { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; max-height: 170px; overflow-y: auto; padding: 1px 6px; }
 </style>

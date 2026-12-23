@@ -269,7 +269,7 @@ Trade-off: changes reach `master` before your manual check. Your acceptance happ
 | Command | Purpose |
 | --- | --- |
 | `aiflow init` / `doctor` | Prepare the repository / check the environment |
-| `aiflow status [--json]` | Queue state |
+| `aiflow status [--active] [--json]` | Queue state; `--active`: only the unfinished tasks, with their links |
 | `aiflow stats [--days N] [--json]` | Needs-human causes, review rounds, time by stage, cost |
 | `aiflow approve <id>` | Approve the plan |
 | `aiflow retry <id>` | Retry a task in `needs_human` |
@@ -366,7 +366,7 @@ aiflow does not read or pass on subscription tokens and does not call the API di
 | Caveat | What it means |
 | --- | --- |
 | The Claude Agent SDK is made for one version of Claude Code | An older Claude Code is refused (`aiflow doctor` shows it); all of it is in `holder/src/claude.ts` and `dotnet/src/Aiflow.Tools/Sessions/ClaudeHolderCli.cs` |
-| Plugin monitors run only in a chat in a terminal | The chats of the panel and of `aiflow chat` get no monitor lines: the coordinator reads `aiflow status` on every message. A chat continued with `claude --resume` does not start the monitor again |
+| Plugin monitors run only in a chat in a terminal | The chats of the panel and of `aiflow chat` get no monitor lines: the coordinator reads `aiflow status --active` on every message. A chat continued with `claude --resume` does not start the monitor again |
 | Sessions are local | Shutdown stops them; the service resumes stopped and lost sessions (`auto_resume`, once in a row by default) |
 | The service is an ordinary user process | Shutdown stops it: with `aiflow up --autostart` it starts at login, otherwise `aiflow up` or `/aiflow:resume`; all state is in `.aiflow/`, so it continues where it stopped |
 | Each monitor line costs orchestrator tokens | By default only answers to questions are relayed; the rest goes to notifications and the panel |

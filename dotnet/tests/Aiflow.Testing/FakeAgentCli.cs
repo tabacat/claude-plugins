@@ -1,3 +1,5 @@
+using System.Collections;
+using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 using Aiflow.Core;
 using Aiflow.Core.CliTools;
@@ -11,6 +13,7 @@ namespace Aiflow.Testing;
 /// the turn at once in this process (<see cref="HostedTurn.Run"/>): the CLI the user added prints plain lines, one of
 /// them with the session id when <see cref="PrintSession"/>. The sessions of the other CLIs run in a fake holder
 /// instead: its start writes the unified event log of the turn and the record as the holder does.
+/// The seams can be called from several threads: a coordinator stops its old chat while it starts the new one.
 /// </summary>
 public sealed class FakeAgentCli
 {
@@ -18,9 +21,13 @@ public sealed class FakeAgentCli
     public static readonly CustomCli MyCli = new("custom-mycli", "MyCli", "mycli --model {model} --message-file {prompt}", null, true,
         "mycli --resume {session} --message-file {prompt}", @"session: ([0-9a-f]+)");
 
-    private long _nextPid = 8000;
+    /// <summary>The wait for a busy record in a test that keeps the record busy: the caller gives up soon.</summary>
+    public const double ShortLockWait = 1;
 
-    public FakeAgentCli(string tool, string root, string? home = null, bool runTurns = true, CustomCli? custom = null)
+    private long _lastPid = 7999;
+
+    public FakeAgentCli(string tool, string root, string? home = null, bool runTurns = true, CustomCli? custom = null,
+        double lockWait = HostedSessions.LockWaitSeconds)
     {
         Tool = tool;
         Root = root;
@@ -87,6 +94,7 @@ public sealed class FakeAgentCli
             PanelRegistry = Path.Combine(home ?? AiflowPaths.Home(), "panel-attaches-test.json"),
             Holder = _ => Installed ? (HolderExe, null) : (null, "no holder"),
             Channel = HolderCommand,
+            LockWaitSeconds = lockWait,
         };
         Cli = tool switch
         {
@@ -150,7 +158,7 @@ public sealed class FakeAgentCli
     /// <summary>The questions of the asks (<see cref="AskNext"/>), as the holder logs them; null: none.</summary>
     public JsonArray? AskQuestions { get; set; }
 
-    private readonly Dictionary<string, int> _asking = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, int> _asking = new(StringComparer.Ordinal);
 
     /// <summary>A turn ends with a failed result and a non-zero code.</summary>
     public bool FailTurn { get; set; }
@@ -162,20 +170,20 @@ public sealed class FakeAgentCli
     public string? GitDir { get; set; }
 
     /// <summary>Every turn started: sid, argv of the CLI, prompt, environment, folder.</summary>
-    public List<JsonObject> Turns { get; } = [];
+    public Recorded<JsonObject> Turns { get; } = [];
 
     /// <summary>The short commands (<c>git worktree add</c>, <c>git ls-files</c>).</summary>
-    public List<List<string>> Commands { get; } = [];
+    public Recorded<List<string>> Commands { get; } = [];
 
-    public HashSet<long> Live { get; } = [];
+    public Recorded<long> Live { get; } = [];
 
     /// <summary>The lines for the log of the process that started the sessions.</summary>
-    public List<string> Log { get; } = [];
+    public Recorded<string> Log { get; } = [];
 
     /// <summary>The project roots of the sessions whose process died.</summary>
-    public List<string> Crashed { get; } = [];
+    public Recorded<string> Crashed { get; } = [];
 
-    private readonly Dictionary<long, ProcessWatch> _watches = [];
+    private readonly ConcurrentDictionary<long, ProcessWatch> _watches = new();
 
     /// <summary>The process <paramref name="pid"/> writes <paramref name="lines"/> and ends with <paramref name="code"/>.</summary>
     public void Die(long pid, int code, params string[] lines)
@@ -189,7 +197,7 @@ public sealed class FakeAgentCli
         _watches[pid].Ended(pid, code);
     }
 
-    public List<long> Killed { get; } = [];
+    public Recorded<long> Killed { get; } = [];
 
     /// <summary>The program of the session holder this fake "installs".</summary>
     public const string HolderExe = "/fake/bin/aiflow-holder";
@@ -201,7 +209,7 @@ public sealed class FakeAgentCli
     public bool KeepHolder { get; set; }
 
     /// <summary>The commands the holders of opencode sessions got over their channel.</summary>
-    public List<JsonObject> Channel { get; } = [];
+    public Recorded<JsonObject> Channel { get; } = [];
 
     /// <summary>A started holder does not come up (its agent is still opening) until <see cref="Finish"/>.</summary>
     public bool Opening { get; set; }
@@ -213,7 +221,7 @@ public sealed class FakeAgentCli
     public Action<string>? Spawning { get; set; }
 
     // the messages that a holder has accepted, whose turn runs until Finish
-    private readonly Dictionary<string, (string? Text, string Source)> _accepted = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, (string? Text, string Source)> _accepted = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Runs the pending turn of <paramref name="sid"/> (after a start with <see cref="RunTurns"/> false or
@@ -223,12 +231,12 @@ public sealed class FakeAgentCli
     {
         if (Cli is not HolderCli)
         {
-            return HostedTurn.Run(sid, Seams.Home, Exec);
+            return HostedTurn.Run(sid, Seams.Home, Exec, waitSeconds: Seams.LockWaitSeconds);
         }
 
-        if (!_accepted.Remove(sid, out var message))
+        if (!_accepted.TryRemove(sid, out var message))
         {
-            message = Publish(sid, JsonRead.Int(HostedSessions.Read(sid, Seams.Home)?["pid"]) ?? _nextPid++);
+            message = Publish(sid, JsonRead.Int(HostedSessions.Read(sid, Seams.Home)?["pid"]) ?? NextPid());
         }
 
         var record = HostedSessions.Read(sid, Seams.Home);
@@ -241,6 +249,8 @@ public sealed class FakeAgentCli
         return HostedSessions.Read(sid, Seams.Home);
     }
 
+    private long NextPid() => Interlocked.Increment(ref _lastPid);
+
     // the holder is up: the agent has accepted the messages of the record, the claim of the start is done
     private (string? Text, string Source) Publish(string sid, long pid)
     {
@@ -251,7 +261,7 @@ public sealed class FakeAgentCli
             HolderStart.Clear(r);
             r["pid"] = pid;
             r["holder"] = new JsonObject { ["pid"] = pid, ["channel"] = "fake-" + sid, ["protocol"] = 1, ["exe"] = HolderExe, ["token"] = "t" };
-        }, Seams.Home);
+        }, Seams.Home, Seams.LockWaitSeconds);
         return Joined(messages);
     }
 
@@ -281,7 +291,7 @@ public sealed class FakeAgentCli
             ["env"] = launch?["env"]?.DeepClone(),
             ["cwd"] = cwd,
         });
-        var pid = _nextPid++;
+        var pid = NextPid();
         Live.Add(pid);
         _watches[pid] = watch;
         if (Opening)
@@ -312,7 +322,7 @@ public sealed class FakeAgentCli
             Live.Remove(p);
         }
 
-        HostedSessions.Update(sid, r => r["holder"] = null, Seams.Home);
+        HostedSessions.Update(sid, r => r["holder"] = null, Seams.Home, Seams.LockWaitSeconds);
     }
 
     // a command over the channel of a live holder: a message runs a turn at once, an answer ends the waiting turn
@@ -331,7 +341,7 @@ public sealed class FakeAgentCli
                 }
 
                 break;
-            case "answer" when _asking.Remove(sid, out var turn):
+            case "answer" when _asking.TryRemove(sid, out var turn):
                 var lines = new List<JsonObject>
                 {
                     new()
@@ -397,7 +407,7 @@ public sealed class FakeAgentCli
             {
                 r["status"] = HostedSessions.Waiting;
                 r["thread_id"] ??= "ses_" + sid;
-            }, Seams.Home);
+            }, Seams.Home, Seams.LockWaitSeconds);
             return false;
         }
         else
@@ -464,7 +474,7 @@ public sealed class FakeAgentCli
             r["thread_id"] ??= "ses_" + sid;
             r["turn_at"] = at;
             r["ended_at"] = at;
-        }, Seams.Home);
+        }, Seams.Home, Seams.LockWaitSeconds);
     }
 
     private static JsonObject Usage(string id, long input, long cacheRead, long output, long reasoning) => new()
@@ -497,12 +507,12 @@ public sealed class FakeAgentCli
             ["env"] = turn?["env"]?.DeepClone(),
             ["cwd"] = cwd,
         });
-        var pid = _nextPid++;
+        var pid = NextPid();
         Live.Add(pid);
         _watches[pid] = watch;
         if (RunTurns)
         {
-            HostedTurn.Run(sid, Seams.Home, Exec);
+            HostedTurn.Run(sid, Seams.Home, Exec, waitSeconds: Seams.LockWaitSeconds);
             Live.Remove(pid);
         }
 
@@ -538,4 +548,74 @@ public sealed class FakeAgentCli
         line(Reply);
         return 0;
     }
+}
+
+/// <summary>What a fake was called with: a list for calls from several threads. A loop over it goes over a copy.</summary>
+public sealed class Recorded<T> : IReadOnlyList<T>
+{
+    private readonly List<T> _items = [];
+
+    public int Count
+    {
+        get
+        {
+            lock (_items)
+            {
+                return _items.Count;
+            }
+        }
+    }
+
+    public T this[int index]
+    {
+        get
+        {
+            lock (_items)
+            {
+                return _items[index];
+            }
+        }
+    }
+
+    public void Add(T item)
+    {
+        lock (_items)
+        {
+            _items.Add(item);
+        }
+    }
+
+    public bool Remove(T item)
+    {
+        lock (_items)
+        {
+            return _items.Remove(item);
+        }
+    }
+
+    public bool Contains(T item)
+    {
+        lock (_items)
+        {
+            return _items.Contains(item);
+        }
+    }
+
+    public void Clear()
+    {
+        lock (_items)
+        {
+            _items.Clear();
+        }
+    }
+
+    public IEnumerator<T> GetEnumerator()
+    {
+        lock (_items)
+        {
+            return ((IEnumerable<T>)[.. _items]).GetEnumerator();
+        }
+    }
+
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 }

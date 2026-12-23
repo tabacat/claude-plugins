@@ -19,7 +19,8 @@ public static partial class Prompts
         var goalId = JsonRead.Str(t["goal"]);
         var goal = store.Task(goalId) ?? [];
         var head = $"This task is a step of the goal {goalId} ({StrOr(goal["title"])}), round {JsonRead.Str(JsonRead.Or(t["goal_round"], 1))}. "
-            + "The goal runs unattended: nobody answers questions until the morning, so do not wait for a human. ";
+            + "The goal runs unattended: nobody answers questions until the morning, so do not wait for a human and do not "
+            + "use the question tool of your CLI. ";
         if (role == "planner")
         {
             var auto = !cfg.TryGetPropertyValue("goal_auto_approve", out var value) || JsonRead.Truthy(value);
@@ -48,7 +49,7 @@ public static partial class Prompts
             + "You lead this goal to its result over several rounds, unattended: the user is away (for example overnight) "
             + "and looks at the result later. You do not write the code yourself: you decide the work, and aiflow plans, "
             + "implements, reviews and merges it. Plans of the goal's tasks are approved automatically. After each round "
-            + "aiflow wakes you here with its result.\n"
+            + "aiflow wakes you here with its result. Nobody answers you: do not use the question tool of your CLI.\n"
             + "Each round:\n"
             + "1. Look at the current state of the project: git fetch origin, then git switch --detach "
             + $"origin/{bb} in your working directory (do not commit there). Read the code, the docs, "

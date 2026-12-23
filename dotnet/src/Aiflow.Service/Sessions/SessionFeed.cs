@@ -31,7 +31,7 @@ public sealed class SessionFeed(string? home = null) : ISessionFeed
         }
 
         var status = new JsonObject();
-        foreach (var key in (string[])["status", "waiting_for", "model", "effort", "mode", "thread_id", "turn_at", "ended_at", "error"])
+        foreach (var key in (string[])["status", "waiting_for", "model", "effort", "mode", "thread_id", "turn_at", "ended_at", "error", "started_at", "previous"])
         {
             status[key] = record[key]?.DeepClone();
         }

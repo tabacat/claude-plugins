@@ -1,0 +1,85 @@
+// The chats of StoryService: a history for each session, and what the user sends stays in it.
+import type { Task } from "../lib/types.ts";
+import type { History, SessionEvent } from "../sections/console/chat/types.ts";
+import type { FakeConnections } from "./connections.ts";
+import { chatFixture } from "./index.ts";
+
+type Request = Record<string, unknown>;
+
+/** The status of a chat for the state of a session in the list of its task. */
+const STATUS: Record<string, string> = { working: "running", waiting: "waiting", idle: "idle", failed: "failed" };
+
+function coordinatorHistory(sid: string): History {
+  const { status, events } = chatFixture();
+  const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  return {
+    sid,
+    status: { ...status, status: "idle", waiting_for: null, model: "claude-sonnet-5-6", effort: "medium", turn_at: at(12) },
+    events: [
+      { v: 1, seq: 1, at: at(12), turn: 1, kind: "turn_start", model: "claude-sonnet-5-6", effort: "medium" },
+      { v: 1, seq: 2, at: at(12), turn: 1, kind: "user", id: "u1", text: "Добавь в корзину кэш итогов и посмотри, что ждёт меня." },
+      { v: 1, seq: 3, at: at(12), turn: 1, kind: "tool", id: "t1", name: "Bash", title: "aiflow status --active", input: { command: "aiflow status --active" }, status: "done", output: "cache-cart-totals  in_progress" },
+      { v: 1, seq: 4, at: at(11), turn: 1, kind: "text", id: "x1", text: "Поставил задачу `cache-cart-totals`.\n\nЖдут вас:\n\n- **push-settings** — вопрос планировщика" },
+      { v: 1, seq: 5, at: at(11), turn: 1, kind: "turn_end", reason: "stop" },
+      ...events.filter((event) => event.kind === "context").map((event) => ({ ...event, seq: 6, at: at(11) })),
+    ],
+  };
+}
+
+/** The captured chat, as the session `sid` of this task. Only a session that waits has the question. */
+function taskHistory(sid: string, task: Task): History {
+  const { status, events } = chatFixture();
+  const state = task.session?.id === sid ? task.session.state : task.session_steps?.items.findLast((item) => item.sid === sid)?.state;
+  const now = STATUS[state ?? ""] ?? "stopped";
+  return {
+    sid,
+    status: { ...status, status: now, ...(now !== "waiting" && { waiting_for: null }) },
+    events: events.filter((event) => event.kind !== "ask" || now === "waiting")
+      .map((event) => (event.kind === "user" ? { ...event, text: `Задача ${task.id}: ${task.title ?? ""}` } : event)),
+  };
+}
+
+export class StoryChats {
+  readonly #connections: FakeConnections;
+  readonly #histories = new Map<string, History>();
+
+  constructor(connections: FakeConnections) {
+    this.#connections = connections;
+  }
+
+  /** Without a task it is the chat of a coordinator. */
+  history(sid: string, task?: Task): History {
+    let history = this.#histories.get(sid);
+    if (!history) this.#histories.set(sid, (history = task ? taskHistory(sid, task) : coordinatorHistory(sid)));
+    return history;
+  }
+
+  /** What the user sends or answers comes back as an event. No agent goes on with it. */
+  readonly actions: Record<string, (request: Request) => object> = {
+    session_send: ({ value }) => {
+      const { sid, text } = value as { sid: string; text: string };
+      return this.#add(sid, { kind: "user", text });
+    },
+    session_answer: ({ value }) => {
+      const { sid, ...answer } = value as { sid: string; ask_id: string; reply: string | string[]; text?: string };
+      return this.#add(sid, { kind: "answer", ...answer }, "running");
+    },
+    session_interrupt: ({ value }) => this.#add((value as { sid: string }).sid, { kind: "turn_end", reason: "interrupted" }, "idle"),
+    session_continue: ({ value }) => this.#add((value as { sid: string }).sid, { kind: "turn_start" }, "running"),
+  };
+
+  #add(sid: string, body: object, status?: string): object {
+    const history = this.#histories.get(sid);
+    if (!history) return { ok: true };
+    const last = history.events.at(-1);
+    const event = { v: 1, seq: (last?.seq ?? 0) + 1, at: new Date().toISOString(), turn: last?.turn ?? 1, ...body } as SessionEvent;
+    history.events.push(event);
+    if (status) history.status = { ...history.status, status, waiting_for: null };
+    for (const stream of this.#connections.openStreams) {
+      if (!stream.path.includes(`/${encodeURIComponent(sid)}/`)) continue;
+      stream.event("event", event);
+      stream.event("session", history.status);
+    }
+    return { ok: true };
+  }
+}

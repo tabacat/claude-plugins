@@ -272,7 +272,7 @@ user's registry (`HKCU\Software\Classes\aiflow`); `aiflow app --remove` removes 
 
 By default the monitor writes to the orchestrator (and so wakes it, which costs tokens) only the answer
 to your question (`kind: ask`). The orchestrator tells you about the rest when you write to it: on any
-message it first looks at `aiflow status`. The `notify` setting in `.aiflow/config.json`: `answers`
+message it first looks at `aiflow status --active`. The `notify` setting in `.aiflow/config.json`: `answers`
 (default); `important`: everything that waits for you, and cancelled tasks; `all`: every event;
 `none`: nothing.
 
@@ -618,7 +618,7 @@ Status line in Claude Code (`~/.claude/settings.json`):
 | Command | Purpose |
 | --- | --- |
 | `aiflow init` / `doctor` | Prepare the repository / check the environment; `doctor` also names settings left at defaults of earlier versions |
-| `aiflow status [--json]` | Queue state |
+| `aiflow status [--active] [--json]` | Queue state; `--active`: only the unfinished tasks, with their links |
 | `aiflow stats [--days N] [--json]` | Statistics: why tasks went to a human, review rounds, time by stage, price |
 | `aiflow approve <id>` | Approve a plan |
 | `aiflow retry <id>` | Retry a task in `needs_human` |
@@ -1001,9 +1001,9 @@ dotnet test
 ```
 
 The tests run the queue (`Dispatcher`) and the review round on fakes of `claude` and `gh`: no network and no models
-are needed. The repository CI (`.github/workflows/dotnet.yml`) runs the format check, the build and the tests on
-Windows and Linux, installs the app with `Setup.exe` and `install.sh` and checks what the install leaves; on
-`master` it publishes the release `<version>`.
+are needed. The repository CI (`.github/workflows/dotnet.yml`) runs the format check on Linux and the build
+and the tests on Windows and Linux; on `master` it also installs the app with `Setup.exe` and `install.sh`, checks what
+the install leaves and publishes the release `<version>`.
 
 ## Updating
 

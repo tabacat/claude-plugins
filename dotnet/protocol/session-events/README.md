@@ -17,11 +17,13 @@ Rules for a reader:
 - `usage.context` is how full the context is after the step. `usage.window` is the context window of the model, only when
   the agent reports it; a reader takes the window of the last `usage` that has one.
 - `context` (always with the id `context`) is a snapshot of what fills the context, written after a turn, and at most once a
-  minute during it, by an adapter whose agent tells it. It is not a usage line: it changes neither tokens nor cost. Its categories are only those that the
-  agent reports; `autocompact_buffer` and `free_space` are the reserve of the agent's own compaction and the free part, not
-  content. Keys: `system_prompt`, `system_tools`, `mcp_tools`, `mcp_instructions`, `memory_files`, `skills`,
-  `custom_agents`, `messages`, `autocompact_buffer`, `free_space`, and `opencode:<bucket id>`; a reader shows an unknown
-  key by its name.
+  minute during it, by an adapter whose agent tells it or can estimate it. It is not a usage line: it changes neither
+  tokens nor cost. Its categories are those that the agent reports. With `estimated: true` the agent told only the total
+  (`used`), and the adapter estimated the split from the texts of the context (opencode without a usage route).
+  `autocompact_buffer` and `free_space` are the reserve of the agent's own compaction and the free part, not content.
+  Keys: `system_prompt`, `system_tools`, `mcp_tools`, `mcp_instructions`, `memory_files`, `skills`, `custom_agents`,
+  `messages`, `autocompact_buffer`, `free_space`, and `opencode:<bucket id>`; a reader shows an unknown key by its
+  name.
 - `system` with the code `compacted` or `compact_failed` is the result of a compaction between turns; no `turn_start` and
   `turn_end` belong to it.
 - A field that the reader does not know is ignored. A change that a reader of version 1 cannot ignore is version 2.
@@ -145,6 +147,9 @@ How the claude adapter writes its events:
 - A permission request is `ask` `permission` (`once`, `always` when the CLI suggests a rule, `reject`); `AskUserQuestion`
   is `ask` `question`. A finished plan (`ExitPlanMode`) is a `plan` line and a permission with the plan as its text.
   Several at once are asked one after another. With the mode `dontAsk` the CLI refuses by itself and nothing is asked.
+- A question of any harness may have `descriptions`, the explanations of its options in their order. A message of the
+  queue (`send` with the source `queue`) never answers a question: it ends with the `answer` `cancel`, the agent is told
+  that a message came, and the message goes into the turn.
 - The compaction of the holder is the command `/compact`. A compaction that the CLI starts by itself is a `system` line
   `context_compaction`.
 - The usage windows of the subscription are in `adapter_state.rate_limits`: `{"<window>": {"percent", "resets_at"}}` with

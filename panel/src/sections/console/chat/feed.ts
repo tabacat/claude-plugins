@@ -8,8 +8,22 @@ export interface ToolItem {
   tool: ToolEvent;
 }
 
-/** `key` stays with the row: a new event draws only its own row. `fold`: the row shows only while the fold with this key is open. */
-export type Row = { key: string; fold?: string } & (
+/** A session that the one of the chat has replaced. It is only shown. */
+export interface EarlierSession {
+  sid: string;
+  events: SessionEvent[];
+  /** The session that this one replaced. */
+  previous: string | null;
+  startedAt: string | null;
+  /** When the session after this one started. */
+  until: string;
+}
+
+/**
+ * `key` stays with the row: a new event draws only its own row. `fold`: the row shows only while the fold with this key is open.
+ * `past`: of an earlier session.
+ */
+export type Row = { key: string; fold?: string; past?: boolean } & (
   | { kind: "head"; model: string | null; effort: string | null }
   | { kind: "user"; text: string; own: boolean }
   | { kind: "text"; text: string }
@@ -19,6 +33,8 @@ export type Row = { key: string; fold?: string } & (
   | { kind: "fold"; ms: number }
   | { kind: "ask"; ask: AskEvent; answer: AnswerEvent | undefined }
   | { kind: "pill"; text: string; tone: "" | "system" | "error" }
+  /** The line between two sessions. `at`: when the one below it started. */
+  | { kind: "break"; at: string }
 );
 
 /** The key under which a run of calls is open or closed: that of its first call, so it stays when the run grows. */
@@ -63,8 +79,8 @@ function folded({ rows, start, end, waited }: Stretch): Row[] {
   return out.toSpliced(first, 0, { key, kind: "fold", ms: Math.max(0, end - start - waited) || 0 });
 }
 
-/** `active`: the last turn still runs, so its call without a result runs too. */
-export function feedRows(events: SessionEvent[], active = false): Row[] {
+/** `active`: the last turn still runs, so its call without a result runs too. `prefix`: keeps the keys of two sessions apart. */
+export function feedRows(events: SessionEvent[], active = false, prefix = ""): Row[] {
   const answers = answersOf(events);
   const asked = new Map<string, number>();
   const stretches: Stretch[] = [];
@@ -76,7 +92,7 @@ export function feedRows(events: SessionEvent[], active = false): Row[] {
   // The name of the role stands before the first row of the model, after a message of the user and after a change of the model.
   let needsHead = true;
   for (const event of events) {
-    const key = eventKey(event);
+    const key = prefix + eventKey(event);
     const at = Date.parse(event.at);
     if (event.kind === "turn_start") {
       for (const one of stretches) one.settled = true;
@@ -135,6 +151,17 @@ export function feedRows(events: SessionEvent[], active = false): Row[] {
   return stretches.flatMap((one) => (one.settled ? folded(one) : one.rows));
 }
 
+/** A call that an earlier session has left without a result does not run any more. */
+const over = (event: SessionEvent): SessionEvent => (event.kind === "tool" && event.status === "running" ? { ...event, status: "interrupted" } : event);
+
+/** The rows of the earlier sessions, each with the line under it. One without messages leaves no line. */
+export function pastRows(sessions: EarlierSession[]): Row[] {
+  return sessions.flatMap(({ sid, events, until }) => {
+    const rows = feedRows(events.map(over), false, `${sid}/`).map((row): Row => ({ ...row, past: true }));
+    return rows.length ? [...rows, { key: `${sid}/break`, kind: "break" as const, at: until }] : [];
+  });
+}
+
 /** What the turn does now. */
 export function currentWork(events: SessionEvent[], status: SessionStatus | null): string {
   if (status?.compacting) return T("Сжимаю контекст", "Compacting the context");
@@ -144,8 +171,14 @@ export function currentWork(events: SessionEvent[], status: SessionStatus | null
 
 const finite = (value: unknown): number => (Number.isFinite(value) ? (value as number) : 0);
 
-/** The model of the session and what it has spent. */
-export function totals(events: SessionEvent[], status: SessionStatus | null): { model: string; cost: number; tokens: number } {
+/** The model of the session and its effort. */
+export function modelOf(events: SessionEvent[], status: SessionStatus | null): string {
+  const turn = events.findLast((event) => event.kind === "turn_start");
+  return [status?.model || turn?.model, status?.effort || turn?.effort].filter(Boolean).join(" · ");
+}
+
+/** What the session has spent. */
+export function totals(events: SessionEvent[]): { cost: number; tokens: number } {
   let cost = 0;
   let tokens = 0;
   for (const event of events) {
@@ -153,8 +186,7 @@ export function totals(events: SessionEvent[], status: SessionStatus | null): { 
     cost += finite(event.cost);
     tokens += finite(event.input) + finite(event.output);
   }
-  const turn = events.findLast((event) => event.kind === "turn_start");
-  return { model: [status?.model || turn?.model, status?.effort || turn?.effort].filter(Boolean).join(" · "), cost, tokens };
+  return { cost, tokens };
 }
 
 /** The input of a tool in one line. */

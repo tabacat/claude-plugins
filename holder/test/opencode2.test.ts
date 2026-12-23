@@ -77,7 +77,7 @@ describe("opencode 2", () => {
     expect(lines[3]).toMatchObject({ id: "call_1", name: "shell", title: "echo hi", status: "running" });
     expect(lines[4]).toMatchObject({ id: "call_1", status: "done", output: "hi\n", input: { command: "echo hi" } });
     expect(lines[5]).toMatchObject({ id: `${m}:t0`, text: "done" });
-    expect(lines[6]).toMatchObject({ input: 100, output: 10, reasoning: 5, cache_read: 50, cost: 0.01, context: 100 });
+    expect(lines[6]).toMatchObject({ input: 150, output: 10, reasoning: 5, cache_read: 50, cost: 0.01, context: 150 });
     expect(lines[7]).toMatchObject({ reason: "stop" });
     await until(() => r.record().status === "idle");
   });
@@ -149,7 +149,7 @@ describe("opencode 2", () => {
           description: "Which color?",
           type: "string",
           options: [
-            { value: "Red", label: "Red" },
+            { value: "Red", label: "Red", description: "warm" },
             { value: "Blue", label: "Blue" },
           ],
           custom: true,
@@ -161,7 +161,7 @@ describe("opencode 2", () => {
     expect(r.record().waiting_for).toEqual({ id: "frm_1", kind: "question", text: "Which color?", options: ["Red", "Blue"] });
     const ask = r.lines().at(-1);
     expect(ask).toMatchObject({ kind: "ask", ask_kind: "question", options: ["Red", "Blue"] });
-    expect((ask?.questions as unknown[])[0]).toMatchObject({ key: "q0", header: "Color", multiple: false });
+    expect((ask?.questions as unknown[])[0]).toMatchObject({ key: "q0", header: "Color", multiple: false, descriptions: ["warm", ""] });
 
     await r.holder.command({ cmd: "answer", ask_id: "frm_1", reply: ["Blue"] });
     expect(r.fake.calls("POST", `/api/session/${S}/form/frm_1/reply`)[0].body).toEqual({ answer: { q0: "Blue" } });

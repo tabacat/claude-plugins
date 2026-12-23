@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { InlinePrompt } from "../src/acp-cursor";
+import { Withdrawn } from "../src/adapter";
 import { type AcpRig, acpRig, type Turn } from "./fake-acp";
 import { until } from "./fake";
 
@@ -67,6 +68,27 @@ test("several choices of one question", async () => {
   await r.holder.answer(String(r.of("ask")[0].id), ["Postgres", "MySQL"]);
   await ended(r);
   expect(answer).toEqual({ outcome: { outcome: "answered", answers: [{ questionId: "db", selectedOptionIds: ["pg", "my"] }] } });
+});
+
+test("a message of the queue skips the open and the queued question and reaches the agent", async () => {
+  const answers: unknown[] = [];
+  const r = await play(async (agent, prompt) => {
+    if (prompt === "do it") {
+      const asked = [agent.request("cursor/ask_question", question), agent.request("cursor/ask_question", question)];
+      answers.push(...(await Promise.all(asked)).map((a) => a.result));
+    }
+    return "end_turn";
+  });
+  await waiting(r);
+
+  await r.holder.send("the user amended the task", "queue");
+  await until(() => r.fake.prompts().includes("the user amended the task"));
+  const skipped = { outcome: { outcome: "skipped", reason: Withdrawn } };
+  expect(answers).toEqual([skipped, skipped]);
+  expect(r.of("ask")).toHaveLength(1);
+  expect(r.of("answer")).toMatchObject([{ reply: "cancel" }]);
+  expect(r.of("answer")[0].text).toBeUndefined();
+  expect(r.of("user").map((u) => u.source)).not.toContain("answer");
 });
 
 test.each([

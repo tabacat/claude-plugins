@@ -18,6 +18,9 @@ export interface SessionStatus {
   effort?: string | null;
   /** When the current turn started. */
   turn_at?: string | null;
+  started_at?: string | null;
+  /** A coordinator: the session that this one replaces. */
+  previous?: string | null;
   /** The session compacts its context by itself at a threshold. */
   compact?: boolean;
   /** It does this now. */
@@ -43,6 +46,8 @@ export interface AskQuestion {
   header?: string;
   text: string;
   options: string[];
+  /** What each option means, in the order of `options`; an empty string: nothing to say. */
+  descriptions?: string[];
   multiple?: boolean;
   /** An answer in the user's own words is possible. */
   custom?: boolean;
@@ -79,6 +84,8 @@ export interface ContextEvent {
   used: number;
   window?: number | null;
   threshold?: number | null;
+  /** The parts are an estimate: the CLI told only the total size. */
+  estimated?: boolean | null;
   categories: { key: string; tokens: number }[];
   groups?: Record<string, ContextGroupRow[]>;
 }

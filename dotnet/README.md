@@ -57,9 +57,12 @@ and the update feed. Linux: `aiflow-<rid>.tar.gz` with the binary alone at its r
 --silent`), check what the install leaves (PATH, the `Run` value, `aiflow://`, the Start menu item) and, on Windows,
 uninstall and check that it is gone and `~/.aiflow` stays.
 
-The job `release` runs after every check of the workflow is green and publishes all of it with
-[`install.sh`](install.sh) and `SHA256SUMS` (`sha256sum` format). Every file gets a build attestation of GitHub (keyless,
-the identity of the workflow run); check a downloaded file with
+The job `upload-release` puts all of it with [`install.sh`](install.sh) and `SHA256SUMS` (`sha256sum` format) into a
+draft release, which users do not see, while the checks and the install tests still run. The job `release` makes the
+draft public after every check of the workflow is green; when one is red, the draft stays a draft. A published
+pre-release deletes the left-over pre-release drafts of older commits (its ancestors); the draft of a newer commit and
+the draft of a stable version stay (the rules are in `.github/scripts/publish-release.sh`). Every file gets a build
+attestation of GitHub (keyless, the identity of the workflow run); check a downloaded file with
 `gh attestation verify <file> --repo tabacat/claude-plugins`. The files have no Authenticode signature.
 - a push to `master`: the one GitHub pre-release with the version as its tag and title (`<next stable>-<n>.g<sha7>`, so
   it is listed with the versions on the releases page); it replaces every previous pre-release (deleted with its tag
@@ -288,32 +291,30 @@ build inputs. Its entrypoint is `dotnet aiflow.dll up --foreground --hub`:
 docker build -f dotnet/Dockerfile .
 ```
 
-CI: [`.github/workflows/dotnet.yml`](../.github/workflows/dotnet.yml) runs format, build and tests on Ubuntu and
-Windows, the app packages and their install tests, `docker build` and the end-to-end test on every PR and push to
-`master` (GitHub-hosted runners); a push to `master` also publishes the release `<version>`.
+CI: [`.github/workflows/dotnet.yml`](../.github/workflows/dotnet.yml) runs on every PR and push to `master`
+(GitHub-hosted runners): the format check on Ubuntu, the build and the tests on Ubuntu and Windows, the tests of the
+panel, the session holder, the window shell and the release scripts, and the end-to-end test, which also builds the
+server image from `Dockerfile`. A PR also checks that the Windows publish keeps the ConPTY files (job `conpty`), and a
+new push to it cancels its older run. A push to `master` builds the app packages, tests their install and publishes the
+release `<version>`; its run is never cancelled.
 [`.github/workflows/hub-image.yml`](../.github/workflows/hub-image.yml) publishes `ghcr.io/tabacat/aiflow` on a push to
 `master` (tags `edge` and `sha-<short>`) and on `v*` tags (`<version>`, `<major>.<minor>`, `latest`).
 
 ## End-to-end test
 
 `e2e/` runs the whole chain in docker compose: the server image behind nginx with TLS, and a real aiflow node
-with a stub project. The node is one of two (`E2E_NODE_ENGINE`): `dotnet` (default), the .NET build of `src/Aiflow`
-of the working tree on `PATH`, as the installed app, in an image without Python; or
-`python-legacy`, an old node with the Python engine: `plugins/aiflow/` of the last commit that had it, which `run.py`
-takes with `git archive` (it needs the full git history). It checks that the current server still serves nodes of
-earlier plugin versions.
+with a stub project. The node is the build of `src/Aiflow` of the working tree on `PATH`, as the installed app, in an
+image without Python.
 The scenario: `aiflow node join` → approve through `/api/nodes/<id>/approve` → the snapshot in `/api/state` →
 `pause` through `/api/action` and the node's queue is paused → `enqueue` and the task is in the snapshot → stop the
 server, the node keeps making queue passes → start the server, the node reconnects → revoke the node, it reports
-`revoked` and makes no more requests (checked in the nginx access log for 30 s). CI job `e2e` runs it on every PR,
-once with each node.
+`revoked` and makes no more requests (checked in the nginx access log for 30 s). CI job `e2e` runs it on every PR.
 
-Prerequisites: Docker with compose v2, `git`, and Python 3.10+ for the driver script only (standard library only).
+Prerequisites: Docker with compose v2 and Python 3.10+ for the driver script only (standard library only).
 Run from the repository root:
 
 ```
 python3 dotnet/e2e/run.py
-E2E_NODE_ENGINE=python-legacy python3 dotnet/e2e/run.py
 ```
 
 It builds the images (both from the repository root context), runs every step with a deadline (a failure names the

@@ -1,5 +1,6 @@
-// What fills the context of a session. Only what the CLI reports is shown. The share is of the compaction threshold and not
-// of the window of the model: the session compacts at the threshold.
+// What fills the context of a session, as the CLI reports it; for a CLI that tells only the total size, the parts are the
+// holder's estimate (`estimated`). The share is of the compaction threshold and not of the window of the model: the session
+// compacts at the threshold.
 import { plRu, T } from "../../../lib/lang.svelte.ts";
 import type { ContextEvent, ContextGroupRow, SessionEvent, SessionStatus, UsageEvent } from "./types.ts";
 
@@ -29,6 +30,7 @@ const CATEGORIES: Record<string, [Colour, string, string]> = {
   "opencode:agents": ["tools", "Инструменты: агенты", "Tools: agents"],
   "opencode:codemode": ["tools", "Инструменты: код", "Tools: code mode"],
   "opencode:cm_catalog": ["other", "Каталог инструментов", "Tool catalogue"],
+  "opencode:other_tools": ["tools", "Инструменты: прочие", "Tools: other"],
   "opencode:mcp": ["mcp", "Инструменты MCP", "MCP tools"],
   "opencode:media": ["other", "Изображения и файлы", "Images and files"],
   "opencode:compaction": ["other", "Сводка сжатия", "Compaction summary"],
@@ -56,6 +58,8 @@ export interface ContextInfo {
   /** 100 %: the threshold, or the window; 0 without a window. */
   base: number;
   percent: number | null;
+  /** How many times the session has compacted: by the threshold of the holder, or by the CLI itself. */
+  compactions: number;
   /** What the CLI has told about the parts. */
   snapshot: ContextEvent | null;
 }
@@ -69,13 +73,18 @@ export function contextInfo(events: SessionEvent[], status: SessionStatus | null
   let sized: (SessionEvent & UsageEvent) | null = null;
   let snapshot: (SessionEvent & ContextEvent) | null = null;
   let compacted = 0;
+  let compactions = 0;
   for (const event of events) {
     if (event.kind === "usage") {
       if (event.context != null && event.seq > (usage?.seq ?? 0)) usage = event;
       if (event.window && event.seq > (sized?.seq ?? 0)) sized = event;
     } else if (event.kind === "context") {
       if (event.seq > (snapshot?.seq ?? 0)) snapshot = event;
-    } else if (event.kind === "system" && event.code === "compacted") compacted = Math.max(compacted, event.seq);
+    } else if (event.kind === "system" && (event.code === "compacted" || event.code === "context_compaction")) {
+      compactions++;
+      // After its own compaction the CLI tells the new size within the same turn.
+      if (event.code === "compacted") compacted = Math.max(compacted, event.seq);
+    }
   }
   if (!usage) return null;
   if (snapshot && snapshot.seq < compacted) snapshot = null;
@@ -84,7 +93,7 @@ export function contextInfo(events: SessionEvent[], status: SessionStatus | null
   const own = snapshot?.threshold || 0;
   const threshold = (status?.compact ? want || status.window : own) || window;
   const base = window ? threshold : 0;
-  return { used, window, own, base, percent: base && used !== null ? Math.round((used / base) * 100) : null, snapshot };
+  return { used, window, own, base, percent: base && used !== null ? Math.round((used / base) * 100) : null, compactions, snapshot };
 }
 
 export interface Part {

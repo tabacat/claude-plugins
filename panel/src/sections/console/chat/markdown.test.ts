@@ -11,7 +11,38 @@ test("the parts of a text", () => {
       [text("next line")],
     ] },
     { kind: "list", ordered: false, items: [[text("first")], [text("second")]] },
-    { kind: "list", ordered: true, items: [[text("one")], [text("two")]] },
+    { kind: "list", ordered: true, start: 1, items: [[text("one")], [text("two")]] },
+  ]);
+});
+
+test("a table: the sides of its columns, marks inside of cells, short and long rows", () => {
+  const table = "| Name | Size | |\n|:--|--:|:-:|\n| `a\\|b` | **1** |\n| x | 2 | y | z |";
+  expect(parseMarkdown(`Before:\n${table}\nafter`)).toEqual([
+    { kind: "paragraph", lines: [[text("Before:")]] },
+    {
+      kind: "table", aligns: ["left", "right", "center"], head: [[text("Name")], [text("Size")], []],
+      rows: [
+        [[{ kind: "code", text: "a|b" }], [{ kind: "bold", parts: [text("1")] }], []],
+        [[text("x")], [text("2")], [text("y")]],
+      ],
+    },
+    { kind: "paragraph", lines: [[text("after")]] },
+  ]);
+  expect(parseMarkdown("a | b\r\n--- | ---\r\n1 | 2")).toMatchObject([{ kind: "table", rows: [[[text("1")], [text("2")]]] }]);
+});
+
+test("a pipe alone does not make a table", () => {
+  for (const source of ["a | b\nc | d", "a | b\n---", "| a | b |\n|---|"]) expect(parseMarkdown(source)).toMatchObject([{ kind: "paragraph" }]);
+});
+
+test("blocks stand under each other without an empty line, and a list keeps its numbers", () => {
+  expect(parseMarkdown("## Do\nRun:\n```\na\nb\n```\n2. two\n   more\n- x\n\n3. three")).toEqual([
+    { kind: "heading", line: [text("Do")] },
+    { kind: "paragraph", lines: [[text("Run:")]] },
+    { kind: "code", text: "a\nb" },
+    { kind: "list", ordered: true, start: 2, items: [[text("two"), text(" "), text("more")]] },
+    { kind: "list", ordered: false, items: [[text("x")]] },
+    { kind: "list", ordered: true, start: 3, items: [[text("three")]] },
   ]);
 });
 

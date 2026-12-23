@@ -2,6 +2,7 @@
   import type { Snippet } from "svelte";
   import { stage } from "../../../../.storybook/stage.svelte.ts";
   import { fakePanel, fixture as captured, type FixtureName, type Routes } from "../../../fixtures/index.ts";
+  import { StoryService } from "../../../fixtures/service.ts";
   import Frame from "../../../frame/Frame.svelte";
   import { lang } from "../../../lib/lang.svelte.ts";
   import type { Panel } from "../../../lib/panel.svelte.ts";
@@ -14,7 +15,7 @@
   interface Props {
     /** A captured state, or projects made for the story. */
     data: FixtureName | (() => Project[]);
-    /** The backend behind the windows. */
+    /** What the backend answers in its own way: by default every page and console works. */
     routes?: Routes;
     /** After the first state: what is open. `key` gives the key of a project by its name (on the server it has the node in it). */
     prepare?: (board: BoardState, key: (name: string) => string, panel: Panel) => unknown;
@@ -23,10 +24,8 @@
   let { data, routes = {}, prepare, children }: Props = $props();
 
   function make(mode: Mode): Panel {
-    const panel = fakePanel(
-      { "GET /api/state": () => (typeof data === "string" ? captured(data, mode) : { ...makeState(data()), lang: lang() }), "POST /api/action": () => ({ ok: true }), ...routes },
-      { mode },
-    );
+    const service = new StoryService(() => (typeof data === "string" ? captured(data, mode) : { ...makeState(data()), lang: lang() }));
+    const panel = fakePanel({ ...service.routes, ...routes }, { mode, connections: service.connections });
     // The choices of an earlier story are in localStorage.
     Object.assign(panel.ui, { tab: "tasks", rail: false, project: "", group: "" });
     return panel;

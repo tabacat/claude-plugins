@@ -50,7 +50,10 @@ export type Event =
     }
   | ContextEvent;
 
-/** What fills the context now; a later line replaces the earlier one. Only what the agent reports. */
+/**
+ * What fills the context now; a later line replaces the earlier one. What the agent reports, or, with `estimated`, a split
+ * that the holder estimated: the size is the agent's, the parts are not.
+ */
 export interface ContextEvent {
   kind: "context";
   id: "context";
@@ -58,6 +61,7 @@ export interface ContextEvent {
   window: number;
   /** The size at which the agent compacts by itself. */
   threshold?: number;
+  estimated?: boolean;
   categories: { key: string; tokens: number }[];
   groups?: {
     mcp_tools?: { server: string; tools: number; tokens: number }[];
@@ -79,8 +83,19 @@ export interface Question {
   header: string;
   text: string;
   options: string[];
+  /** The explanations of the options, in their order, `""` for one without; absent when no option has one. */
+  descriptions?: string[];
   multiple: boolean;
   custom: boolean;
+}
+
+/** The `descriptions` of a question from what the CLI says about its options. */
+export function explained(options: unknown[]): { descriptions?: string[] } {
+  const descriptions = options.map((o) => {
+    const description = (o as { description?: unknown } | null)?.description;
+    return typeof description === "string" ? description : "";
+  });
+  return descriptions.some(Boolean) ? { descriptions } : {};
 }
 
 /**

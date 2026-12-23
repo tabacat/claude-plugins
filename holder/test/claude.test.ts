@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Withdrawn } from "../src/adapter";
 import { claudeEnv, claudeServer } from "../src/claude";
 import type { Launch, SessionRecord } from "../src/record";
 import { until } from "./fake";
@@ -624,6 +625,46 @@ test("questions go back as answers by the text of the question", async () => {
   await asked(r, 2);
   await r.holder.send("green", "panel");
   expect(await own).toMatchObject({ updatedInput: { answers: { "Which color?": "green" } } });
+});
+
+test("a message of the queue withdraws a question, also the next one, and reaches the agent; it is no answer", async () => {
+  const r = await play((cli) => cli.init());
+  const questions = [{ question: "Which color?", header: "Color", options: [{ label: "Red" }, { label: "Blue" }], multiSelect: false }];
+  const first = r.fake.ask("AskUserQuestion", { questions });
+  const second = r.fake.ask("AskUserQuestion", { questions });
+  await asked(r);
+
+  await r.holder.send("the user amended the task", "queue");
+  const denied = { behavior: "deny", message: Withdrawn };
+  expect(await first).toEqual(denied);
+  expect(await second).toEqual(denied);
+  await until(() => r.fake.prompts.includes("the user amended the task"));
+  expect(r.of("ask")).toHaveLength(1);
+  expect(r.of("answer")[0]).toMatchObject({ reply: "cancel" });
+  expect(r.of("answer")[0].text).toBeUndefined();
+  expect(r.of("user").map((u) => u.source)).not.toContain("answer");
+  expect(r.record()).toMatchObject({ status: "running", waiting_for: null });
+});
+
+test("a permission is still refused with a message of the queue", async () => {
+  const r = await play((cli) => cli.init());
+  const refused = r.fake.ask("Bash", { command: "rm -rf dist" });
+  await asked(r);
+  await r.holder.send("stop that", "queue");
+  expect(await refused).toEqual({ behavior: "deny", message: "stop that" });
+});
+
+test("the explanations of options go into the question; without any there is no field", async () => {
+  const r = await play((cli) => cli.init());
+  const options = [{ label: "Red", description: "recommended: warm" }, { label: "Blue" }];
+  void r.fake.ask("AskUserQuestion", { questions: [{ question: "Which color?", options }] });
+  await asked(r);
+  expect((r.of("ask")[0].questions as Record<string, unknown>[])[0].descriptions).toEqual(["recommended: warm", ""]);
+  await answer(r, ["Red"]);
+
+  void r.fake.ask("AskUserQuestion", { questions: [{ question: "Which size?", options: [{ label: "S" }, { label: "L" }] }] });
+  await asked(r, 2);
+  expect((r.of("ask")[1].questions as Record<string, unknown>[])[0]).not.toHaveProperty("descriptions");
 });
 
 test("a plan waits for its approval, with the plan as the text", async () => {

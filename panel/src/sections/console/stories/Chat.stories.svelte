@@ -19,16 +19,37 @@
     };
   };
   const QUESTION: AskEvent = { kind: "ask", id: "q2", ask_kind: "question", text: "Which index do I take?", options: ["The new one", "The old one"] };
+  const EXPLAINED: AskEvent = {
+    kind: "ask", id: "q3", ask_kind: "question", text: "When is the search index too old?",
+    questions: [{
+      key: "When is the search index too old?", header: "Old index", text: "When is the search index too old?",
+      options: ["An hour without an update and 50 rows or more", "An hour without an update", "Also without a pause, when the index is large"],
+      descriptions: [
+        "My advice: a small index is rebuilt in a moment, and a warning would only be in the way.",
+        "Simpler to explain, but the warning also comes for an index of three rows.",
+        "",
+      ],
+      multiple: false, custom: true,
+    }],
+  };
   const LONG = Array.from({ length: 600 }, (_, i) => `test ${i + 1} passed`).join("\n");
   const MARKDOWN = "## What I did\n\nThe suggestions are in `search/suggest.py`, **sorted by popularity**.\n\n- two letters or more\n- at most eight rows\n\n```python\n"
     + "def suggest(prefix, limit=8):\n    return rank(index.prefix(prefix))[:limit]\n```\n\n1. tests\n2. docs, see [the guide](https://example.com)\n\n<b>Markup stays text</b>";
-  const picture = (width: number, height: number, color: string) =>
+  const TABLE = "| Query | Rows | Time | Note |\n|---|--:|:-:|---|\n| `te` | 8 | 12 ms | from the index |\n| **tea** | 3 | 9 ms | [the guide](https://example.com) |\n| a long query with many words | 0 | 31 ms | falls back to `search/index.py` |";
+  const picture =(width: number, height: number, color: string) =>
     new File([`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="${color}"/></svg>`],
       "image.svg", { type: "image/svg+xml" });
 </script>
 
 <Story name="Question of two parts" />
+<Story name="Question with explained options" args={{ history: after([{ kind: "text", text: "I know how the index works. One decision is yours." }, EXPLAINED], { status: "waiting" }) }} />
+<Story name="Question with explained options, narrow" args={{
+  width: 340, history: after([{ kind: "text", text: "I know how the index works. One decision is yours." }, EXPLAINED], { status: "waiting" }),
+}} />
 <Story name="Messages" args={{ history: after([{ kind: "user", text: "Show me the result" }, { kind: "text", text: MARKDOWN }, { kind: "turn_end", reason: "stop" }]) }} />
+<Story name="Tables and a message of the coordinator" args={{ history: after([
+  { kind: "user", text: `${MARKDOWN}\n\n${TABLE}`, source: "queue" }, { kind: "text", text: `The numbers:\n${TABLE}\n\nAll is measured.` }, { kind: "turn_end", reason: "stop" },
+]) }} />
 <Story name="Agent at work" args={{
   history: after([
     { kind: "tool", id: "a1", name: "bash", title: "npm test", status: "done", output: LONG },
@@ -40,6 +61,10 @@
 <Story name="Attached pictures and a file" args={{
   history: after([]),
   prepare: (chat) => (chat.files = [picture(320, 200, "teal"), picture(90, 300, "peru"), picture(1600, 200, "slateblue"), new File(["abc"], "server.log")]),
+}} />
+<Story name="Long message in the field" args={{
+  history: after([]),
+  prepare: (chat) => (chat.text = Array.from({ length: 14 }, (_, i) => `${i + 1}. The text reaches both edges of the field and the corners of the frame do not cut it. `.repeat(3)).join("\n")),
 }} />
 <Story name="Calls in a row" args={{
   history: after([

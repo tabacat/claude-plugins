@@ -350,6 +350,8 @@ export interface ActionRequest {
   external?: boolean;
   /** `open_orchestrator`: the shared coordinator, not one of a project. */
   home?: boolean;
+  /** `open_orchestrator`: a new coordinator session in place of the current one. */
+  fresh?: boolean;
   /** `project_groups`: what to do and with which project. */
   op?: "join" | "leave" | "rename" | "collapse";
   key?: string;

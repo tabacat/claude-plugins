@@ -120,8 +120,8 @@ its own part.
    ]
    JSON
    ```
-8. Tell the user in one or two lines how many tasks are in the queue. The planner decides what
-   happens to them (a plan for discussion, or work immediately). If you put several things into
+8. Tell the user in one or two lines what is in the queue. Do not describe what happens next or
+   what may be needed later, and give no news of other tasks. If you put several things into
    one task, say so. If there are two or more tasks, say in one sentence why you split them. If the user disagrees, `aiflow cancel <id>…`
    cancels tasks that have not started; then put them in again as one task.
    `aiflow enqueue` prints a line `  <id>: <link> (<session state>)` for each task. Write every task id

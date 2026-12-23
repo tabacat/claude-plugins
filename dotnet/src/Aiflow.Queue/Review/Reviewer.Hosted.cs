@@ -228,7 +228,7 @@ public static partial class Reviewer
                     record["launch_fixed"] = true;
                     record["model"] = model.Length > 0 ? model : null;
                     record["effort"] = effort.Length > 0 ? effort : null;
-                }, home);
+                }, home, cli.Seams.LockWaitSeconds);
             }
             catch (AiflowError e)
             {

@@ -5,6 +5,9 @@ The planner reads this file when the first message starts with `aiflow question`
 becomes a plan. When it becomes a plan, obey the plan rules (the first message gives their path).
 Reply to the user in the language of the task text.
 
+In both modes, when the user must choose between 2 to 4 clear options, ask with the question tool
+of your CLI (section "Decisions of the user" of your agent instructions), not as plain text.
+
 ## Questions
 
 The first message starts with `aiflow question`. The user asks about the code
@@ -27,7 +30,8 @@ first. This is a conversation in your session, not a plan.
   message tells you how to search the code; if it tells you nothing, obey the project's
   CLAUDE.md. Read the decisive files yourself.
 - Tell the user: how you understand the task, the options with their advantages and
-  disadvantages, your recommendation, your questions. Then end your turn and wait for the reply.
+  disadvantages, your recommendation, your questions. A choice between options: that text first,
+  then the question tool. An open question: end your turn and wait for the reply.
 - Do not create a branch, a PR or files until the user clearly says that you agree.
 - Finish in one of the ways from the first message:
   - a plan, then `--status plan_ready --complexity simple|complex`;

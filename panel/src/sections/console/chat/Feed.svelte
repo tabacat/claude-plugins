@@ -1,11 +1,14 @@
 <script lang="ts">
+  import { tick } from "svelte";
+  import Button from "../../../kit/Button.svelte";
   import { T } from "../../../lib/lang.svelte.ts";
   import { ROLES, senderOf } from "./roles.ts";
   import AskCard from "./AskCard.svelte";
   import type { Chat } from "./chat.svelte.ts";
   import Dots from "./Dots.svelte";
-  import { feedRows, runKey, toolArgument, type ToolItem } from "./feed.ts";
+  import { feedRows, pastRows, runKey, toolArgument, type ToolItem } from "./feed.ts";
   import Markdown from "./Markdown.svelte";
+  import SessionBreak from "./SessionBreak.svelte";
   import ToolCard from "./ToolCard.svelte";
   import type { ToolEvent } from "./types.ts";
   import { workSummary, workTime } from "./work.ts";
@@ -15,7 +18,9 @@
   let { chat, role, note }: { chat: Chat; role: string; note: string } = $props();
   const NEAR = 40;
   const all = $derived(feedRows(chat.events, chat.status?.status === "running" || chat.status?.status === "waiting"));
-  const rows = $derived(all.filter((row) => !row.fold || chat.open.has(row.fold)));
+  const past = $derived(pastRows(chat.earlier));
+  const rows = $derived([...past, ...all].filter((row) => !row.fold || chat.open.has(row.fold)));
+  const older = $derived(chat.earlier[0]?.previous);
   const who = $derived(ROLES[role] ? role : "worker");
   const name = $derived(ROLES[who]!());
   let atEnd = true;
@@ -37,6 +42,16 @@
     const fold = all.findLast((row) => row.kind === "fold")?.key;
     if (fold && fold !== lastFold && !atEnd) chat.open.add(fold);
     lastFold = fold;
+  });
+
+  /** Earlier messages come above what the user reads: that stays where it is. */
+  let box: HTMLElement | undefined;
+  $effect.pre(() => {
+    void chat.earlier;
+    if (!box || atEnd) return;
+    const feed = box;
+    const fromEnd = feed.scrollHeight - feed.scrollTop;
+    void tick().then(() => (feed.scrollTop = feed.scrollHeight - fromEnd));
   });
 
   const lines = (tools: ToolItem[], key: "added" | "removed") =>
@@ -76,9 +91,10 @@
     {#if chat.open.has(key)}<div class="row nested">{@render cards(tools)}</div>{/if}
   {/if}
 {/snippet}
+{#snippet markdown(text: string)}<Markdown {text} onlink={(href) => chat.openLink(href)} />{/snippet}
 {#snippet pill(text: string, tone: string)}<div class={["pill", tone]}><span>{text}</span></div>{/snippet}
 
-<div class="feed" role="log" aria-live="polite" {@attach followEnd}
+<div class="feed" role="log" aria-live="polite" {@attach followEnd} bind:this={box}
   onscroll={({ currentTarget: feed }) => (atEnd = feed.scrollHeight - feed.scrollTop - feed.clientHeight < NEAR)}>
   <div class="rows">
     {#if chat.phase === "none"}
@@ -88,6 +104,13 @@
     {:else if chat.phase === "gone"}
       <div class="empty">{T("Сессии нет: её запись удалена или не найдена.", "No session: its record is deleted or not found.")}</div>
     {:else}
+      {#if older}
+        <div class="earlier">
+          <Button size="s" variant="quiet" disabled={chat.loadingEarlier} onclick={() => void chat.showEarlier()}>
+            {T("Показать более ранние сообщения", "Show earlier messages")}
+          </Button>
+        </div>
+      {/if}
       {#each rows as row (row.key)}
         <div class={["row", { nested: row.fold }]}>
           {#if row.kind === "head"}
@@ -98,10 +121,10 @@
           {:else if row.kind === "user"}
             <div class={["user", { own: row.own }]}>
               {#if !row.own}<span class="from">{senderOf(role)}</span>{/if}
-              <div>{row.text}</div>
+              <div>{#if row.own}{row.text}{:else}{@render markdown(row.text)}{/if}</div>
             </div>
           {:else if row.kind === "text"}
-            <Markdown text={row.text} onlink={(href) => chat.openLink(href)} />
+            <div class="said">{@render markdown(row.text)}</div>
           {:else if row.kind === "fold"}
             <WorkRow open={chat.open.has(row.key)} ruled ontoggle={() => toggle(chat.open, row.key)}>
               <span>{T("Работал", "Worked for")} {workTime(row.ms)}</span>
@@ -109,7 +132,9 @@
           {:else if row.kind === "tools"}
             {@render run(row.key, row.tools, row.live, row.only)}
           {:else if row.kind === "ask"}
-            <AskCard {chat} ask={row.ask} answer={row.answer} />
+            <AskCard {chat} ask={row.ask} answer={row.answer} past={row.past} />
+          {:else if row.kind === "break"}
+            <SessionBreak at={row.at} />
           {:else}
             {@render pill(row.text, row.tone)}
           {/if}
@@ -124,16 +149,19 @@
   .feed { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 18px 32px; font-size: 13.5px; line-height: 1.55; }
   .rows, .row { display: flex; flex-direction: column; gap: 10px; }
   .rows { min-height: 100%; }
+  .earlier { display: flex; justify-content: center; }
   /* Work inside of a fold or of a run: one step to the right for each level. */
   .nested { margin-left: 20px; }
   .empty { margin: auto; color: var(--muted); font-size: 13px; }
   .user { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
   .from { font-size: 11.5px; font-weight: 600; color: var(--muted); }
   .user div {
-    max-width: 82%; background: var(--tip-bg); color: var(--tip-ink); border-radius: 14px 14px 4px 14px; padding: 8px 12px; white-space: pre-wrap;
-    overflow-wrap: anywhere;
+    max-width: 82%; background: var(--tip-bg); color: var(--tip-ink); border-radius: 14px 14px 4px 14px; padding: 8px 12px;
+    overflow-wrap: anywhere; --md-fill: color-mix(in srgb, var(--tip-ink) 14%, transparent); --md-line: color-mix(in srgb, var(--tip-ink) 35%, transparent);
   }
-  .user.own div { background: color-mix(in srgb, var(--ink) 11%, transparent); color: var(--ink); }
+  /* What the user typed stays as typed. */
+  .user.own div { background: color-mix(in srgb, var(--ink) 11%, transparent); color: var(--ink); white-space: pre-wrap; }
+  .said { padding: 0 0 6px 30px; }
   .role { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12.5px; }
   .avatar { flex: none; width: 22px; height: 22px; border-radius: 50%; font-size: 11.5px; font-weight: 650; display: inline-flex; align-items: center; justify-content: center; }
   .planner { background: var(--goal); color: var(--on-goal); }

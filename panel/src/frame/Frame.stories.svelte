@@ -13,5 +13,5 @@
 <Story name="No projects" args={{ fixture: "noprojects" }} />
 <Story name="Collapsed column" args={{ fixture: "board", prepare: (ui) => (ui.rail = true) }} />
 <Story name="Open drawer (below 1440 px)" args={{ fixture: "board", prepare: (ui) => (ui.drawer = true) }} />
-<Story name="Consoles" args={{ fixture: "board", prepare: (ui) => Object.assign(ui, { consoles: 2, console: true }) }} />
-<Story name="Console window" args={{ fixture: "board", terminal: "1" }} />
+<Story name="Consoles" args={{ fixture: "board", prepare: (ui) => (ui.console = true) }} />
+<Story name="Console window" args={{ fixture: "board", terminal: "weekly-report" }} />

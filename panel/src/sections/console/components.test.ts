@@ -85,6 +85,16 @@ describe("the console on the page", () => {
     expect(service.connections.openSockets).toHaveLength(2);
   });
 
+  test("the header names the model: that of the task's session for a terminal, that of the chat for a chat", async () => {
+    await open();
+    expect(screen.getByTitle("The model of the session").textContent).toBe("claude-sonnet-5-5");
+    service.histories.s1 = history([], { model: "opus", effort: "high" });
+    service.action = () => ({ kind: "chat", sid: "s1" });
+    openProjectChat(service.panel, "shop-api");
+    await settle();
+    expect(screen.getByTitle("The model of the session").textContent).toBe("opus · high");
+  });
+
   test("“Interrupt” sends Escape to the program", async () => {
     await open();
     await fireEvent.click(screen.getByRole("button", { name: "Interrupt" }));
@@ -261,8 +271,20 @@ describe("the chat", () => {
   test("a message that the user has not typed says who it is from", async () => {
     await open(history([event({ kind: "user", text: "the task", source: "queue" }), event({ kind: "user", text: "my words", source: "panel" })]));
     expect(screen.getAllByText("Coordinator · the aiflow queue")).toHaveLength(1);
-    expect(screen.getByText("the task").parentElement!.textContent).toContain("Coordinator");
-    expect(screen.getByText("my words").parentElement!.textContent).not.toContain("Coordinator");
+    expect(screen.getByText("the task").closest(".row")!.textContent).toContain("Coordinator");
+    expect(screen.getByText("my words").closest(".row")!.textContent).not.toContain("Coordinator");
+  });
+
+  test("a message of the coordinator is Markdown with its tables, the words of the user stay as typed", async () => {
+    const source = "**Amounts**\n\n| Item | Count |\n|---|--:|\n| [tea](https://example.com/tea) | 7 |";
+    await open(history([event({ kind: "user", text: source, source: "queue" }), event({ kind: "user", text: source, source: "panel" })]));
+    const table = within(screen.getByRole("table"));
+    expect(table.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["Item", "Count"]);
+    expect(table.getByRole("cell", { name: "7" }).style.textAlign).toBe("right");
+    await fireEvent.click(table.getByRole("link", { name: "tea" }));
+    await settle();
+    expect(service.actions).toEqual([{ action: "open_url", value: "https://example.com/tea" }]);
+    expect(screen.getByRole("log").textContent).toContain(source);
   });
 
   test("a card named by the description of a command shows the command when it opens", async () => {
@@ -285,6 +307,34 @@ describe("the chat", () => {
     await come(event({ kind: "answer", ask_id: "que_1", reply: ["По алфавиту", "Товары, Бренды"], seq: 1000 }));
     expect(screen.queryByRole("button", { name: "Answer" })).toBeNull();
     expect(screen.getByText("Answer: По алфавиту, Товары, Бренды")).toBeTruthy();
+  });
+
+  test("the options of a question show their explanations, and the answer is still the label", async () => {
+    const question = { key: "q", header: "Color", text: "Which color?", options: ["Red", "Blue"], descriptions: ["advised: warm", ""], multiple: false, custom: true };
+    await open(history([event({ kind: "ask", id: "que_2", ask_kind: "question", text: question.text, options: question.options, questions: [question] })],
+      { status: "waiting" }));
+    expect(screen.getByText("advised: warm")).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Blue" })).toBeTruthy(); // nothing under an option without one
+    await fireEvent.click(screen.getByRole("radio", { name: /^Red/ }));
+    await fireEvent.click(screen.getByRole("button", { name: "Answer" }));
+    await settle();
+    expect(service.actions[0]).toMatchObject({ action: "session_answer", value: { reply: ["Red"] } });
+  });
+
+  test("Enter in the field of an own answer goes to the next part, and on the last one sends the answer", async () => {
+    const part = (key: string) => ({ key, text: `${key}?`, options: ["A", "B"], multiple: false, custom: true });
+    await open(history([event({ kind: "ask", id: "que_3", ask_kind: "question", text: "first?", questions: [part("first"), part("second")] })], { status: "waiting" }));
+    const field = () => screen.getByRole("textbox", { name: "Your own answer" });
+    await fireEvent.keyDown(field(), { key: "Enter" }); // nothing to send yet
+    expect(screen.getByText("first?")).toBeTruthy();
+    await fireEvent.input(field(), { target: { value: "one" } });
+    await fireEvent.keyDown(field(), { key: "Enter" });
+    expect(screen.getByText("second?")).toBeTruthy();
+    expect(service.actions).toEqual([]);
+    await fireEvent.input(field(), { target: { value: "two" } });
+    await fireEvent.keyDown(field(), { key: "Enter" });
+    await settle();
+    expect(service.actions).toMatchObject([{ action: "session_answer", value: { ask_id: "que_3", reply: ["one", "two"] } }]);
   });
 
   test("Enter sends, Shift+Enter does not", async () => {
@@ -344,14 +394,26 @@ describe("the chat", () => {
   test("the text of a model and of a tool never becomes markup", async () => {
     const evil = "<img src=x onerror=alert(1)><b>b</b>";
     await open(history([
-      event({ kind: "user", text: evil }), event({ kind: "text", text: `**${evil}**\n\n\`\`\`\n${evil}\n\`\`\`` }),
+      event({ kind: "user", text: evil }), event({ kind: "user", text: `| a |\n|---|\n| ${evil} |`, source: "queue" }), event({ kind: "text", text: `**${evil}**\n\n\`\`\`\n${evil}\n\`\`\`` }),
       event({ kind: "tool", id: "t", name: evil, status: "done", output: evil }),
       event({ kind: "turn_end", reason: "error", error: evil }),
     ]));
     await fireEvent.click(document.querySelector("button[aria-expanded]")!);
     const log = screen.getByRole("log");
     expect(log.querySelector("img, b b, script")).toBeNull();
-    expect(log.textContent!.split(evil).length - 1).toBeGreaterThanOrEqual(6);
+    expect(log.textContent!.split(evil).length - 1).toBeGreaterThanOrEqual(7);
+  });
+
+  test("estimated parts of the context are named as an estimate", async () => {
+    await open();
+    const parts = (estimated: boolean) => event({ kind: "context", seq: estimated ? 1001 : 1000, used: 50_000, window: 1_000_000, estimated, categories: [{ key: "opencode:other_tools", tokens: 5000 }] });
+    await come(parts(false));
+    await fireEvent.click(screen.getByRole("button", { name: /context \d+%/ }));
+    const dialog = screen.getByRole("dialog", { name: "Context of the session" });
+    expect(within(dialog).getByText("Tools: other")).toBeTruthy();
+    expect(within(dialog).queryByText(/are an estimate/)).toBeNull();
+    await come(parts(true));
+    expect(within(dialog).getByText("The parts are an estimate: opencode tells only the total size.")).toBeTruthy();
   });
 
   test("the window of the context: a threshold, and the focus goes back", async () => {

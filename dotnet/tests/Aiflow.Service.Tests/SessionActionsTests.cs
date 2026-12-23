@@ -3,6 +3,7 @@ using Aiflow.Core;
 using Aiflow.Server.Modes;
 using Aiflow.Service.Actions;
 using Aiflow.Service.Sessions;
+using Aiflow.Tools;
 using Aiflow.Tools.Sessions;
 
 namespace Aiflow.Service.Tests;
@@ -128,6 +129,46 @@ public sealed class SessionActionsTests : PanelCase
 
         Assert.Equal("why is it blocking?", JsonRead.Str(Assert.Single(_channel)["text"]));
         Assert.Equal(HostedSessions.Idle, JsonRead.Str(new SessionFeed().Status(claude)!["status"]));
+    }
+
+    [Fact]
+    public void A_message_to_a_session_in_a_worktree_needs_the_trust_of_the_main_checkout_only()
+    {
+        const string claude = "claude-0000abcd";
+        var worktree = Directory.CreateDirectory(Path.Combine(Root, ".claude", "worktrees", "a")).FullName;
+        Session(HostedSessions.Idle, live: false);
+        var record = HostedSessions.Read(Sid)!;
+        record["sid"] = claude;
+        record["tool"] = "claude";
+        record["root"] = Root;
+        record["cwd"] = worktree;
+        HostedSessions.Write(record);
+        var exe = Path.Combine(worktree, "claude.exe");
+        File.WriteAllText(exe, string.Empty);
+        var handlers = PanelActions.Handlers(new PanelContext(Seams, new LocalProjects(() => [Root], Clock))
+        {
+            HostedSeams = new HostedSeams
+            {
+                Aiflow = () => null, // the check after the trust: no process starts here
+                Which = name => name == "claude" ? exe : null,
+                Run = (cmd, _, _, _) => new ProcessResult(cmd, 0, "2.1.354 (Claude Code)", string.Empty),
+            },
+        });
+        string Refusal()
+        {
+            var value = new JsonObject { ["sid"] = claude, ["text"] = "go on" };
+            var (status, body) = handlers["session_send"](null, new JsonObject { ["action"] = "session_send", ["value"] = value }, "local");
+            Assert.Equal(409, status);
+            return body.ToJsonString();
+        }
+
+        var untrusted = Refusal();
+        Assert.Contains("workspace not trusted", untrusted, StringComparison.Ordinal);
+        Assert.DoesNotContain("worktrees", untrusted, StringComparison.Ordinal);
+
+        File.WriteAllText(Path.Combine(ClaudeTrust.ProfileDirectory!, ".claude.json"),
+            new JsonObject { ["projects"] = new JsonObject { [Root] = new JsonObject { ["hasTrustDialogAccepted"] = true } } }.ToJsonString());
+        Assert.DoesNotContain("workspace not trusted", Refusal(), StringComparison.Ordinal);
     }
 
     [Fact]

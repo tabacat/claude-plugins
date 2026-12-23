@@ -140,7 +140,9 @@ public sealed partial class PanelActions
             return Error(409, L("сессию ревьюера ведёт очередь: здесь только просмотр", "the queue leads the reviewer session: it is view only"));
         }
 
-        var root = store?.Root ?? JsonRead.AsString(record["cwd"]) ?? seams?.Home ?? AiflowPaths.Home();
+        // the project of the session, not its folder: a task session works in a worktree, and the trust of the user is
+        // for the main checkout
+        var root = store?.Root ?? JsonRead.AsString(record["root"]) ?? JsonRead.AsString(record["cwd"]) ?? seams?.Home ?? AiflowPaths.Home();
         if (SessionClis.OwnerOf(sid, root, seams) is not HolderCli cli)
         {
             return Error(400, L("эта сессия не работает в держателе", "this session does not run in a holder"));

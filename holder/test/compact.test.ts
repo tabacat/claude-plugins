@@ -313,19 +313,83 @@ describe("opencode 2", () => {
     });
   });
 
-  test("a server without the route gives no event and is asked once", async () => {
-    const r = make(2);
+  const models = () => ({ data: [{ id: "model-x", providerID: "prov", limit: { context: 200_000 } }] });
+  const messages = () => ({
+    data: [
+      { type: "system", text: "s".repeat(400), metadata: { instructionSources: ["core/codemode"] } },
+      { type: "user", text: "u".repeat(400) },
+      {
+        type: "assistant",
+        tokens: { input: 1000, cache: { read: 0, write: 0 } },
+        content: [{ type: "tool", name: "bash", state: { input: {}, content: [{ type: "text", text: "o".repeat(398) }] } }],
+      },
+      { type: "compaction", status: "failed", summary: "no" },
+      { type: "assistant", tokens: { input: 100, cache: { read: 1100, write: 0 } }, content: [{ type: "text", text: "done" }] },
+    ],
+  });
+
+  test("a server without the route is asked once; the breakdown then comes from the messages", async () => {
+    const r = make(2, { model: null });
     r.fake.on("GET", path, () => new Response("not found", { status: 404 }));
+    r.fake.on("GET", "/api/model", models);
+    r.fake.on("GET", `/api/session/${S}/context`, messages);
     await started(r);
     for (const n of [1, 2]) {
       await r.holder.send("go", "queue");
+      r.fake.push(two("session.step.started", { assistantMessageID: "m", model: { id: "model-x", providerID: "prov" } }));
       r.fake.push(two("session.execution.succeeded"));
       await until(() => kinds(r.lines()).filter((k) => k === "turn_end").length === n);
-      await Bun.sleep(50);
+      await until(() => kinds(r.lines()).includes("context"));
     }
     expect(r.fake.calls("GET", path)).toHaveLength(1);
+    const context = r.lines().find((l) => l.kind === "context")!;
+    expect(context).toMatchObject({ used: 1200, window: 200_000, estimated: true });
+    expect((context.categories as { key: string }[]).map((c) => c.key)).toEqual([
+      "opencode:baseline",
+      "opencode:cm_catalog",
+      "opencode:chat",
+      "opencode:shell",
+    ]);
+  });
+
+  test("without both routes there is no event", async () => {
+    const r = make(2);
+    r.fake.on("GET", path, () => new Response("not found", { status: 404 }));
+    r.fake.on("GET", `/api/session/${S}/context`, () => new Response("not found", { status: 404 }));
+    await started(r);
+    await r.holder.send("go", "queue");
+    r.fake.push(two("session.execution.succeeded"));
+    await until(() => r.fake.calls("GET", `/api/session/${S}/context`).length === 1);
+    await Bun.sleep(50);
     expect(kinds(r.lines())).not.toContain("context");
     expect(systems(r)).toEqual([]);
+  });
+
+  test("opencode 1 estimates it from the summary of the last compaction on; a pruned output is not counted", async () => {
+    const r = make(1);
+    const step = (input: number) => ({ type: "step-finish", tokens: { input, cache: { read: 0, write: 0 } } });
+    r.fake.on("GET", "/config/providers", () => ({ providers: [{ id: "prov", models: { "model-x": { limit: { context: 400_000 } } } }] }));
+    r.fake.on("GET", `/session/${S}/message`, () => [
+      { info: { role: "user" }, parts: [{ type: "text", text: "old ".repeat(1000) }] },
+      { info: { role: "assistant", summary: true }, parts: [{ type: "text", text: "s".repeat(400) }, step(90_000)] },
+      {
+        info: { role: "assistant" },
+        parts: [
+          { type: "text", synthetic: true, text: "n".repeat(400) },
+          { type: "tool", tool: "read", state: { input: { filePath: "p".repeat(400) }, output: "o".repeat(4000), time: { compacted: 1 } } },
+          step(1000),
+        ],
+      },
+      { info: { role: "assistant" }, parts: [step(1200)] },
+    ]);
+    await started(r);
+    await turn(r, 1200);
+    await until(() => kinds(r.lines()).includes("context"));
+    const context = r.lines().find((l) => l.kind === "context")!;
+    expect(context).toMatchObject({ used: 1200, window: 400_000, estimated: true });
+    const tokens = Object.fromEntries((context.categories as { key: string; tokens: number }[]).map((c) => [c.key, c.tokens]));
+    expect(Object.keys(tokens)).toEqual(["opencode:baseline", "opencode:compaction", "opencode:notices", "opencode:files"]);
+    expect(tokens["opencode:files"]).toBeLessThan(200); // the input only
   });
 
   test("an answer of another shape gives no event", () => {
