@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, type Snippet } from "svelte";
   import Button from "../../../kit/Button.svelte";
   import { T } from "../../../lib/lang.svelte.ts";
   import { ROLES, senderOf } from "./roles.ts";
@@ -10,12 +10,13 @@
   import Markdown from "./Markdown.svelte";
   import SessionBreak from "./SessionBreak.svelte";
   import ToolCard from "./ToolCard.svelte";
+  import Typed from "./Typed.svelte";
   import type { ToolEvent } from "./types.ts";
   import { workSummary, workTime } from "./work.ts";
   import WorkRow from "./WorkRow.svelte";
 
-  /** What was said and done in the session. It follows its end while the user has not scrolled up. */
-  let { chat, role, note }: { chat: Chat; role: string; note: string } = $props();
+  /** What was said and done in the session, then `children`. It follows its end while the user has not scrolled up. */
+  let { chat, role, note, children }: { chat: Chat; role: string; note: string; children?: Snippet } = $props();
   const NEAR = 40;
   const all = $derived(feedRows(chat.events, chat.status?.status === "running" || chat.status?.status === "waiting"));
   const past = $derived(pastRows(chat.earlier));
@@ -24,14 +25,23 @@
   const who = $derived(ROLES[role] ? role : "worker");
   const name = $derived(ROLES[who]!());
   let atEnd = true;
+  /** The next change of the size comes from a click on a row: the feed does not follow it, so the row stays under the pointer. */
+  let held = false;
+  const nearEnd = (feed: HTMLElement) => feed.scrollHeight - feed.scrollTop - feed.clientHeight < NEAR;
 
-  function toggle(set: Set<string>, key: string) {
-    if (!set.delete(key)) set.add(key);
+  function toggle(key: string) {
+    if (!chat.open.delete(key)) chat.open.add(key);
+    held = true;
+    void tick().then(() => {
+      if (!box) return;
+      atEnd = nearEnd(box);
+      if (box.scrollHeight <= box.clientHeight) held = false; // all is in view: the size of the rows does not change
+    });
   }
 
   /** The only call of a run: when the next one joins it, the open card stays in view. */
   function toggleOnly(key: string) {
-    toggle(chat.open, key);
+    toggle(key);
     if (chat.open.has(key)) chat.open.add(runKey(key));
     else chat.open.delete(runKey(key));
   }
@@ -57,9 +67,12 @@
   const lines = (tools: ToolItem[], key: "added" | "removed") =>
     tools.reduce((sum, { tool }) => sum + (tool.diff ?? []).reduce((own, file) => own + (file[key] || 0), 0), 0);
 
-  /** New rows, an opened card and another size of the window all move the end. */
+  /** New rows and another size of the window move the end. */
   function followEnd(feed: HTMLElement) {
-    const observer = new ResizeObserver(() => { if (atEnd) feed.scrollTop = feed.scrollHeight; });
+    const observer = new ResizeObserver(() => {
+      if (atEnd && !held) feed.scrollTop = feed.scrollHeight;
+      held = false;
+    });
     observer.observe(feed);
     observer.observe(feed.firstElementChild!);
     return () => observer.disconnect();
@@ -73,7 +86,7 @@
   {#if added || removed}<span class="lines"><span class="plus">+{added}</span>{" "}<span class="minus">−{removed}</span></span>{/if}
 {/snippet}
 {#snippet cards(tools: ToolItem[])}
-  {#each tools as item (item.key)}{@render card(item, () => toggle(chat.open, item.key))}{/each}
+  {#each tools as item (item.key)}{@render card(item, () => toggle(item.key))}{/each}
 {/snippet}
 {#snippet run(key: string, tools: ToolItem[], live: ToolEvent | null, only = false)}
   {#if tools.length === 1}
@@ -81,7 +94,7 @@
   {:else if only}
     {@render cards(tools)}
   {:else}
-    <WorkRow open={chat.open.has(key)} failed={tools.at(-1)!.tool.status === "error"} ontoggle={() => toggle(chat.open, key)}>
+    <WorkRow open={chat.open.has(key)} failed={tools.at(-1)!.tool.status === "error"} ontoggle={() => toggle(key)}>
       {#if live}
         <span class="tool">{live.name}</span><code>{toolArgument(live)}</code><Dots label={T("идёт", "running")} />
       {:else}
@@ -94,8 +107,7 @@
 {#snippet markdown(text: string)}<Markdown {text} onlink={(href) => chat.openLink(href)} />{/snippet}
 {#snippet pill(text: string, tone: string)}<div class={["pill", tone]}><span>{text}</span></div>{/snippet}
 
-<div class="feed" role="log" aria-live="polite" {@attach followEnd} bind:this={box}
-  onscroll={({ currentTarget: feed }) => (atEnd = feed.scrollHeight - feed.scrollTop - feed.clientHeight < NEAR)}>
+<div class="feed" role="log" aria-live="polite" {@attach followEnd} bind:this={box} onscroll={({ currentTarget: feed }) => (atEnd = nearEnd(feed))}>
   <div class="rows">
     {#if chat.phase === "none"}
       {#if note}{@render pill(note, "system")}{/if}
@@ -121,12 +133,12 @@
           {:else if row.kind === "user"}
             <div class={["user", { own: row.own }]}>
               {#if !row.own}<span class="from">{senderOf(role)}</span>{/if}
-              <div>{#if row.own}{row.text}{:else}{@render markdown(row.text)}{/if}</div>
+              <div>{#if row.own}<Typed text={row.text} />{:else}{@render markdown(row.text)}{/if}</div>
             </div>
           {:else if row.kind === "text"}
             <div class="said">{@render markdown(row.text)}</div>
           {:else if row.kind === "fold"}
-            <WorkRow open={chat.open.has(row.key)} ruled ontoggle={() => toggle(chat.open, row.key)}>
+            <WorkRow open={chat.open.has(row.key)} ruled ontoggle={() => toggle(row.key)}>
               <span>{T("Работал", "Worked for")} {workTime(row.ms)}</span>
             </WorkRow>
           {:else if row.kind === "tools"}
@@ -141,6 +153,7 @@
         </div>
       {/each}
       {#if chat.phase === "error"}{@render pill(T("Нет связи со службой — переподключаюсь…", "No connection to the service — reconnecting…"), "error")}{/if}
+      {@render children?.()}
     {/if}
   </div>
 </div>
@@ -159,8 +172,10 @@
     max-width: 82%; background: var(--tip-bg); color: var(--tip-ink); border-radius: 14px 14px 4px 14px; padding: 8px 12px;
     overflow-wrap: anywhere; --md-fill: color-mix(in srgb, var(--tip-ink) 14%, transparent); --md-line: color-mix(in srgb, var(--tip-ink) 35%, transparent);
   }
-  /* What the user typed stays as typed. */
-  .user.own div { background: color-mix(in srgb, var(--ink) 11%, transparent); color: var(--ink); white-space: pre-wrap; }
+  .user.own div {
+    background: color-mix(in srgb, var(--ink) 11%, transparent); color: var(--ink); --md-fill: color-mix(in srgb, var(--ink) 9%, transparent);
+    --md-line: color-mix(in srgb, var(--ink) 35%, transparent);
+  }
   .said { padding: 0 0 6px 30px; }
   .role { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12.5px; }
   .avatar { flex: none; width: 22px; height: 22px; border-radius: 50%; font-size: 11.5px; font-weight: 650; display: inline-flex; align-items: center; justify-content: center; }

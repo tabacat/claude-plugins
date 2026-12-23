@@ -19,8 +19,9 @@
 </button>
 
 <style>
+  /* The chevron stands at the left edge of the text; the background of the hover goes past it. */
   button {
-    display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 28px; margin-left: 30px; padding: 0 10px; border: 0; border-radius: 8px;
+    display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 28px; margin-left: 20px; padding: 0 10px; border: 0; border-radius: 8px;
     background: transparent; font: inherit; font-size: 12.5px; line-height: normal; text-align: left; color: var(--ink-2); cursor: pointer;
   }
   button:hover { background: var(--soft-hover); color: var(--ink); }

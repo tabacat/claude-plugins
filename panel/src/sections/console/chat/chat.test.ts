@@ -142,12 +142,14 @@ describe("questions", () => {
   ];
   const sent = () => service.actions.at(-1)!.value;
 
-  test("one choice moves to the next part, many stay; all parts go in one request", async () => {
+  test("a choice stays on its part and can change; all parts go in one request", async () => {
     const q = ask({ questions: parts });
     await start([q], { status: "waiting" });
     expect(chat.pending?.id).toBe("q1");
+    chat.pick(q, "A", true);
     chat.pick(q, "B", true);
-    expect(chat.draftOf(q).step).toBe(1);
+    expect(chat.draftOf(q).step).toBe(0);
+    chat.move(q, 1);
     chat.pick(q, "Z", true);
     chat.pick(q, "X", true);
     chat.pick(q, "Y", true);
