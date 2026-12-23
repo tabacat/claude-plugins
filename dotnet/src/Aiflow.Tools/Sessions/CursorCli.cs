@@ -121,7 +121,7 @@ public sealed class CursorCli(string root, HostedSeams? seams = null) : HolderCl
         if (!JsonRead.Truthy(record[RulesWritten]))
         {
             record[RulesWritten] = true;
-            HostedSessions.Update(JsonRead.Str(record["sid"]), r => r[RulesWritten] = true, Home);
+            HostedSessions.Update(JsonRead.Str(record["sid"]), r => r[RulesWritten] = true, Home, Seams.LockWaitSeconds);
         }
     }
 

@@ -266,7 +266,7 @@ public sealed class ReviewerTests : RussianTests
     [Fact]
     public void BusyRecordOfTheLastRoundGivesANewSessionWithTheFullBrief()
     {
-        var fake = Fake();
+        var fake = Fake(FakeAgentCli.ShortLockWait);
         Hosted(fake, 1, "m/x", "full brief");
         var first = JsonRead.Str(fake.Turns[0]["sid"]);
         var gate = new FileLock(HostedSessions.RecordPath(first, _p.Home) + ".lock");
@@ -804,7 +804,8 @@ public sealed class ReviewerTests : RussianTests
     private static FixedClock Clock() => new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
 
     // the opencode reviewer in a fake holder: each turn replies with the verdict unless the test says otherwise
-    private FakeAgentCli Fake() => new(CliCatalog.Opencode, _p.Root, home: _p.Home) { Reply = Verdict };
+    private FakeAgentCli Fake(double lockWait = HostedSessions.LockWaitSeconds) =>
+        new(CliCatalog.Opencode, _p.Root, home: _p.Home, lockWait: lockWait) { Reply = Verdict };
 
     // one call of the reviewer; a pause between two reads of the event log moves the clock a minute on
     private JsonObject Hosted(FakeAgentCli fake, long rnd, string model, string brief, (string, string)? resume = null,
