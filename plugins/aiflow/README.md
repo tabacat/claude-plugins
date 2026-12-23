@@ -1001,9 +1001,9 @@ dotnet test
 ```
 
 The tests run the queue (`Dispatcher`) and the review round on fakes of `claude` and `gh`: no network and no models
-are needed. The repository CI (`.github/workflows/dotnet.yml`) runs the format check, the build and the tests on
-Windows and Linux, installs the app with `Setup.exe` and `install.sh` and checks what the install leaves; on
-`master` it publishes the release `<version>`.
+are needed. The repository CI (`.github/workflows/dotnet.yml`) runs the format check on Linux and the build
+and the tests on Windows and Linux; on `master` it also installs the app with `Setup.exe` and `install.sh`, checks what
+the install leaves and publishes the release `<version>`.
 
 ## Updating
 

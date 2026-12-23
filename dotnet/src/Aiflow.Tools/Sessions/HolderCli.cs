@@ -103,7 +103,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
     {
         try
         {
-            if (HostedSessions.Update(sessionId, r => Apply(r, spec), Home) is null)
+            if (HostedSessions.Update(sessionId, r => Apply(r, spec), Home, Seams.LockWaitSeconds) is null)
             {
                 return (null, Lang.L($"нет сессии {sessionId}", $"there is no session {sessionId}"));
             }
@@ -153,7 +153,8 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
         PendingMessage? message = null;
         try
         {
-            HostedSessions.UpdateIf(sid, r => !Live(r) && (message = HolderStart.Remove(r, id)) is not null, Home);
+            HostedSessions.UpdateIf(sid, r => !Live(r) && (message = HolderStart.Remove(r, id)) is not null, Home,
+                Seams.LockWaitSeconds);
         }
         catch (AiflowError e)
         {
@@ -206,7 +207,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
             {
                 r["window"] = tokens;
                 r["window_source"] = "session";
-            }, Home);
+            }, Home, Seams.LockWaitSeconds);
         }
         catch (AiflowError e)
         {
@@ -252,7 +253,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
             r["holder"] = null;
             r["server_pid"] = null;
             r["waiting_for"] = null;
-        }, Home) is not null;
+        }, Home, Seams.LockWaitSeconds) is not null;
         foreach (var pid in pids.OfType<long>().Distinct())
         {
             if (Seams.Alive(pid))
@@ -311,7 +312,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
                     }
 
                     return true;
-                }, Home);
+                }, Home, Seams.LockWaitSeconds);
             }
             catch (AiflowError e)
             {
@@ -496,7 +497,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
             {
                 r["pid"] = pid; // the holder writes its own pid when it is up
             }
-        }, Home);
+        }, Home, Seams.LockWaitSeconds);
         if (pid is null)
         {
             return (null, error);

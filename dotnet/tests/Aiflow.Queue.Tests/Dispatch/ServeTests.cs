@@ -98,7 +98,8 @@ public sealed class ServeTests : ProjectCase
         var events = Tick();
         Assert.Contains(events, e => JsonRead.Str(e["text"]).Contains("перезапущен", StringComparison.Ordinal));
         Assert.Equal(1, JsonRead.Int(Recorded()["restarts"]));
-        Assert.NotEqual(pid, JsonRead.Int(Recorded()["pid"]));
+        // not by the pid: Windows can give the new process the pid of the dead one
+        Assert.True(WaitPort(port, open: true), "the restarted server did not open its port");
         Patch(Tid, new JsonObject { ["state"] = "cancelled" });
         Tick();
         Assert.Empty(ServeFile.Entries(Store, Tid));
