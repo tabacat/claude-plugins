@@ -1,18 +1,10 @@
 <script module lang="ts">
   import { defineMeta } from "@storybook/svelte-vite";
+  import { OUTPUT } from "../../../fixtures/service.ts";
   import ConsoleStage from "./ConsoleStage.svelte";
 
   const { Story } = defineMeta({ title: "Console/Tabs and terminal", component: ConsoleStage, parameters: { layout: "fullscreen" } });
 
-  const OUTPUT = `\x1b[1mclaude\x1b[0m \x1b[90m· worker\x1b[0m
-
-\x1b[94m●\x1b[0m I read the plan and the code of the cart: the totals are in cart/totals.py.
-  \x1b[90m└ Read cart/totals.py (212 lines)\x1b[0m
-\x1b[94m●\x1b[0m I add totals_cache.py with a cache for each cart.
-  \x1b[90m└ Edit cart/totals_cache.py\x1b[0m
-\x1b[92m●\x1b[0m Tests: \x1b[32m14 passed\x1b[0m, \x1b[31m1 failed\x1b[0m
-\x1b[7m ▐▛███▜▌ \x1b[0m █▓▒░ ─┼─ Кириллица
-> `;
   const TASKS = [{ task: "cache-cart-totals", pinned: true }, { task: "search-suggest", kind: "chat" as const }, { task: "csv-export" }, { task: null }];
 </script>
 

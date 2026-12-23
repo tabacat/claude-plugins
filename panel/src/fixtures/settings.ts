@@ -6,11 +6,13 @@ type Handlers = Parameters<typeof fakeActions>[0];
 
 export const settingsRoutes = (handlers: Handlers = {}, sent?: Record<string, unknown>[]): Routes => ({
   "GET /api/version": () => ({ version: answer("version") }),
-  ...fakeActions({ ...saves(), ...handlers }, sent),
+  // the server has no /api/version: there a project gives it
+  "GET /api/settings": () => ({ version: answer("version") }),
+  ...fakeActions({ ...settingsActions(), ...handlers }, sent),
 });
 
 /** Every change is accepted and shown in the next answer. */
-function saves(): Handlers {
+export function settingsActions(): Handlers {
   const machine: Record<string, unknown> = { ...answer("machine") };
   const set = (key: string) => ({ value }: Record<string, unknown>) => ((machine[key] = value), { ok: true });
   let tools = answer("tools") as ToolsAnswer;
@@ -29,7 +31,10 @@ function saves(): Handlers {
     check_tool: () => tools,
     refresh_tool_models: () => tools,
     set_tool: ({ id, enabled }) => change(id, { enabled, state: enabled ? "ok" : "off" }),
-    remove_tool: ({ id }) => (tools = { ...tools, tools: tools.tools.filter((tool) => tool.id !== id) }),
+    add_tool: ({ name, run }) => (tools = { ...tools, tools: [...tools.tools, {
+      id: String(name), name: String(name), abbr: String(name).slice(0, 2), custom: true, enabled: true, state: "ok", why: "", run: String(run), models: [], session: false, used_by: [],
+    }] }),
+    remove_tool:({ id }) => (tools = { ...tools, tools: tools.tools.filter((tool) => tool.id !== id) }),
     tool_login: () => ({ ok: true }),
     install_plugin: () => ({ output: "" }),
     update_plugin: () => ({ output: "" }),
