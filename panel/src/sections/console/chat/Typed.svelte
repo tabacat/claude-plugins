@@ -2,9 +2,10 @@
   import { isInside, typedBlocks, type Range } from "./typed.ts";
 
   /**
-   * A text as the user has typed it, with its quotes, code and bold words marked. Without `selection` it is a message that stands: its marks
-   * take no room. Field.svelte lays it under the text that is being typed and gives the selection there, null without the focus. The marks
-   * then must not move a letter: a hidden one keeps its room, and there is no other font, weight or padding inside of a line.
+   * A text as the user has typed it, with its quotes and code marked. Without `selection` it is a sent message: every character shows.
+   * Field.svelte lays it under the text that is being typed and gives the selection there, null without the focus. Then bold words are marked
+   * too, and the `>` and the asterisks hide. That must not move a letter: a hidden one keeps its room, and there is no other font, weight or
+   * padding inside of a line.
    */
   let { text, selection }: { text: string; selection?: Range | null } = $props();
   const blocks = $derived(typedBlocks(text));
@@ -19,15 +20,14 @@
 
 <style>
   div { --bar: var(--md-line, var(--line-strong)); white-space: pre-wrap; overflow-wrap: anywhere; }
-  div.quote { color: var(--muted); }
-  div.quote:not(.typing) { padding-left: 12px; box-shadow: inset 3px 0 0 var(--bar); }
-  div.code { margin: 0 -6px; padding: 0 6px; background: var(--md-fill, var(--surface-2)); border-radius: 6px; }
+  div.code, .quote:not(.typing) { margin: 0 -6px; padding: 0 6px; }
+  .quote:not(.typing) { box-shadow: inset 3px 0 0 var(--bar); }
+  div.code { background: var(--md-fill, var(--surface-2)); border-radius: 6px; }
   span.code { background: var(--md-fill, var(--surface-2)); border-radius: 3px; box-shadow: 0 0 0 1px var(--md-fill, var(--surface-2)); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
-  .bold { font-weight: 650; }
-  .mark { display: none; }
 
-  .typing .bold { font-weight: inherit; -webkit-text-stroke: .04em currentColor; }
-  .typing .mark { display: inline; color: transparent; }
+  .typing.quote { color: var(--muted); }
+  .typing .bold { -webkit-text-stroke: .04em currentColor; }
+  .typing .mark { color: transparent; }
   .typing .mark.shown { color: var(--muted); }
   /* The bar stands in the place of the ">". The next lines of a long quote begin at the edge, so it has the height of one line. */
   .typing .mark:not(.bold) { position: relative; }
