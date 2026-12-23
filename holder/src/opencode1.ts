@@ -13,8 +13,9 @@ import {
   toolTitle,
   usageOf,
 } from "./adapter";
-import type { Question } from "./events";
+import type { ContextEvent, Question } from "./events";
 import { diffOf, errorText, perQuestion, splitModel } from "./opencode2";
+import { type ContextEntry, type ContextPart, estimatedContext, promptSize, toolPart } from "./opencodeContext";
 import type { Launch } from "./record";
 
 type Obj = Record<string, unknown>;
@@ -26,7 +27,8 @@ const str = (v: unknown): string => (typeof v === "string" ? v : v == null ? "" 
  * opencode 1 (verified on 1.19.5): the classic surface of `opencode serve`. Parts come from `message.part.updated`
  * (a part is complete when its time has an end, a tool when its state is completed or error), turns from
  * `session.status`/`session.idle`/`session.error`, asks from `permission.asked` and `question.asked`. A compaction
- * is an assistant message with `summary: true`: it is not a reply, so its parts are not reported.
+ * is an assistant message with `summary: true`: it is not a reply, so its parts are not reported. It has no route for
+ * what fills the context: that is estimated from the messages.
  */
 export class Opencode1 implements Adapter {
   readonly http: Http;
@@ -92,6 +94,22 @@ export class Opencode1 implements Adapter {
       return {};
     } finally {
       this.compaction = null;
+    }
+  }
+
+  /** Estimated from the messages of the session, from the summary of the last compaction on. */
+  async contextUsage(): Promise<ContextEvent | null> {
+    try {
+      const list = await this.http.call("GET", `/session/${this.session}/message${this.q()}`);
+      await this.loadLimits();
+      const all = (Array.isArray(list) ? list : []).map(obj);
+      const summary = all.map((m) => obj(m.info).summary === true && obj(m.info).role === "assistant").lastIndexOf(true);
+      const messages = all.slice(Math.max(summary, 0));
+      const last = messages.map((m) => obj(m.info)).reverse().find((i) => i.role === "assistant" && i.summary !== true) ?? {};
+      const model = this.model ?? `${str(last.providerID)}/${str(last.modelID)}`;
+      return estimatedContext(messages.flatMap(entriesOf), this.limits.get(model));
+    } catch {
+      return null;
     }
   }
 
@@ -332,6 +350,32 @@ export class Opencode1 implements Adapter {
       sink.turnEnded("stop", undefined, lastDone);
     }
   }
+}
+
+/** A message of the session as parts of the context, cut at the end of each step: a step's tokens are of its prompt. */
+function entriesOf(message: Obj): ContextEntry[] {
+  const info = obj(message.info);
+  const summary = info.role === "assistant" && info.summary === true;
+  const entries: ContextEntry[] = [];
+  let parts: ContextPart[] = [];
+  for (const p of (Array.isArray(message.parts) ? message.parts : []).map(obj)) {
+    const state = obj(p.state);
+    if (p.type === "step-finish" && !summary) {
+      // the tokens of a summary are of the compaction's own request
+      entries.push({ parts, total: promptSize(p.tokens) });
+      parts = [];
+    } else if (p.type === "text") {
+      const key = summary ? "compaction" : p.synthetic ? "notices" : "chat";
+      parts.push({ key: `opencode:${key}`, text: str(p.text) });
+    } else if (p.type === "reasoning" && !summary) {
+      parts.push({ key: "opencode:reasoning", text: str(p.text) });
+    } else if (p.type === "tool") {
+      // the output of an old call is pruned from the context
+      const output = obj(state.time).compacted ? "" : str(state.output) + str(state.error);
+      parts.push(toolPart(str(p.tool), state.input, output));
+    }
+  }
+  return [...entries, { parts }];
 }
 
 function permissionAsk(p: Obj): Ask {

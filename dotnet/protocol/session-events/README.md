@@ -17,11 +17,13 @@ Rules for a reader:
 - `usage.context` is how full the context is after the step. `usage.window` is the context window of the model, only when
   the agent reports it; a reader takes the window of the last `usage` that has one.
 - `context` (always with the id `context`) is a snapshot of what fills the context, written after a turn, and at most once a
-  minute during it, by an adapter whose agent tells it. It is not a usage line: it changes neither tokens nor cost. Its categories are only those that the
-  agent reports; `autocompact_buffer` and `free_space` are the reserve of the agent's own compaction and the free part, not
-  content. Keys: `system_prompt`, `system_tools`, `mcp_tools`, `mcp_instructions`, `memory_files`, `skills`,
-  `custom_agents`, `messages`, `autocompact_buffer`, `free_space`, and `opencode:<bucket id>`; a reader shows an unknown
-  key by its name.
+  minute during it, by an adapter whose agent tells it or can estimate it. It is not a usage line: it changes neither
+  tokens nor cost. Its categories are those that the agent reports. With `estimated: true` the agent told only the total
+  (`used`), and the adapter estimated the split from the texts of the context (opencode without a usage route).
+  `autocompact_buffer` and `free_space` are the reserve of the agent's own compaction and the free part, not content.
+  Keys: `system_prompt`, `system_tools`, `mcp_tools`, `mcp_instructions`, `memory_files`, `skills`, `custom_agents`,
+  `messages`, `autocompact_buffer`, `free_space`, and `opencode:<bucket id>`; a reader shows an unknown key by its
+  name.
 - `system` with the code `compacted` or `compact_failed` is the result of a compaction between turns; no `turn_start` and
   `turn_end` belong to it.
 - A field that the reader does not know is ignored. A change that a reader of version 1 cannot ignore is version 2.

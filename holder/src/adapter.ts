@@ -72,7 +72,7 @@ export interface Adapter {
    * Absent: the agent cannot be asked to compact.
    */
   compact?(): Promise<{ after?: number }>;
-  /** What fills the context now; null when this server does not tell. */
+  /** What fills the context now, told by the server or estimated (`estimated`); null when neither is possible. */
   contextUsage?(): Promise<ContextEvent | null>;
   /** Stops watching. */
   close(): Promise<void>;
@@ -299,16 +299,17 @@ export function num(value: unknown): number {
 }
 
 /**
- * A usage event from token counts in the shape `{input, output, reasoning, cache: {read, write}}`. opencode's input
- * already holds the cached tokens, so the context is input + cache write; the reader of the log counts
- * input - cache read as the fresh input. `window` is the model's context window, when known.
+ * A usage event from opencode's token counts `{input, output, reasoning, cache: {read, write}}`. opencode's input does
+ * not hold the cached tokens, the log's does: its input is input + cache read (the reader of the log counts
+ * input - cache read as the fresh input), and the context is that + cache write. `window` is the model's context window,
+ * when known.
  */
 export function usageOf(tokens: unknown, cost: unknown, id?: string, window?: number): Event {
   const t = (tokens ?? {}) as Record<string, unknown>;
   const cache = (t.cache ?? {}) as Record<string, unknown>;
-  const input = num(t.input);
   const cacheRead = num(cache.read);
   const cacheWrite = num(cache.write);
+  const input = num(t.input) + cacheRead;
   return {
     kind: "usage",
     ...(id ? { id } : {}),
@@ -318,7 +319,7 @@ export function usageOf(tokens: unknown, cost: unknown, id?: string, window?: nu
     cache_read: cacheRead,
     cache_write: cacheWrite,
     cost: num(cost),
-    context: Math.max(input, cacheRead) + cacheWrite,
+    context: input + cacheWrite,
     ...(window ? { window } : {}),
   };
 }
