@@ -45,9 +45,11 @@ public static class HomeCoordinator
     /// The coordinator chat, ready for the user: the running chat of the mark, the stopped one resumed, or a new one.
     /// Writes the skill <c>aiflow-home</c> into the home folder first. The CLI is <c>coordinator_tool</c> of the defaults:
     /// the chat of the mark keeps its CLI while that setting stays; another CLI starts a new chat. Returns the short id
-    /// and whether a session was started (a resume or a launch).
+    /// and whether a session was started (a resume or a launch). <paramref name="fresh"/>: a new chat in any case
+    /// (<see cref="Coordinator.BusyError"/> during a turn of the current one); the old one stops after the new one has
+    /// started.
     /// </summary>
-    public static (string Sid, bool Started) Open(string home, SessionClis clis)
+    public static (string Sid, bool Started) Open(string home, SessionClis clis, bool fresh = false)
     {
         var skill = AppFiles.HomeSkillPath(home);
         var gate = new FileLock(Path.Combine(home, "coordinator_chat.lock"));
@@ -59,7 +61,7 @@ public static class HomeCoordinator
 
         try
         {
-            return OpenLocked(home, skill, clis);
+            return OpenLocked(home, skill, clis, fresh);
         }
         finally
         {
@@ -67,7 +69,7 @@ public static class HomeCoordinator
         }
     }
 
-    private static (string Sid, bool Started) OpenLocked(string home, string skill, SessionClis clis)
+    private static (string Sid, bool Started) OpenLocked(string home, string skill, SessionClis clis, bool fresh)
     {
         var markPath = Path.Combine(home, MarkFile);
         var mark = AiflowJson.Read(markPath) as JsonObject ?? [];
@@ -79,7 +81,13 @@ public static class HomeCoordinator
         var markTool = HostedSessions.ToolOf(markSid) ?? HostedSessions.ToolOf(markSession) ?? CliCatalog.Claude;
         // Claude Code finds the skill by itself; the other CLIs get its text in the instructions
         var system = tool == CliCatalog.Claude ? Prompt(skill) : Prompt(skill) + "\n\n" + AppFiles.Text(AppFiles.HomeSkill);
-        if (markSession is not null && markTool == tool)
+        if (fresh && markSid is not null && clis.Sessions().TryGetValue(markSid, out var current)
+            && JsonRead.AsString(current["state"]) == "working")
+        {
+            throw new Coordinator.BusyError();
+        }
+
+        if (!fresh && markSession is not null && markTool == tool)
         {
             if (markSid is not null && clis.Sessions().TryGetValue(markSid, out var live) && JsonRead.AsString(live["state"]) != "stopped")
             {
@@ -122,6 +130,19 @@ public static class HomeCoordinator
         }
 
         Write(markPath, sid, clis.Of(sid).SessionId(sid));
+        Coordinator.Link(sid, markSid, home);
+        if (fresh && markSid is not null && markSid != sid)
+        {
+            try
+            {
+                clis.Of(markSid).Stop(markSid);
+            }
+            catch (AiflowError)
+            {
+                // a chat that could not be stopped stays as it is
+            }
+        }
+
         return (sid, true);
     }
 

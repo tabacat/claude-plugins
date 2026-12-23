@@ -2,6 +2,7 @@
   import { T } from "../../lib/lang.svelte.ts";
   import { getPanel } from "../../lib/panel.svelte.ts";
   import ChatView from "./chat/ChatView.svelte";
+  import { getConsoles } from "./consoles.svelte.ts";
   import { tabNote } from "./info.ts";
   import type { Tab } from "./tab.svelte.ts";
   import type { Screen } from "./terminal/screen.ts";
@@ -9,6 +10,8 @@
   /** The terminal or the chat of a tab. A hidden one stays on the page: its terminal keeps the picture and its feed the place. */
   let { tab, shown }: { tab: Tab; shown: boolean } = $props();
   const panel = getPanel();
+  const consoles = getConsoles(panel);
+  const fresh = $derived(tab.task ? undefined : { busy: tab.busy, start: () => consoles.startFresh(tab) });
   const note = $derived(tabNote(tab));
   const isChat = $derived(tab.kind === "chat");
 
@@ -22,7 +25,7 @@
 </script>
 
 {#if tab.chat}
-  <ChatView chat={tab.chat} role={tab.role ?? "worker"} note={tab.state === "none" ? (note?.text ?? "") : ""} shown={shown && isChat} />
+  <ChatView chat={tab.chat} role={tab.role ?? "worker"} note={tab.state === "none" ? (note?.text ?? "") : ""} shown={shown && isChat} {fresh} />
 {/if}
 <!-- Under the terminal: it shows while the terminal has not opened. -->
 {#if note && shown && !isChat}

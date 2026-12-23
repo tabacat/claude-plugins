@@ -13,7 +13,7 @@ import { readUrl } from "../read-url.ts";
 import { HOME } from "../session.ts";
 import { answerValue, emptyDraft, pick, questionsOf, stepOf, writeOwn, type Draft } from "./answers.ts";
 import { contextInfo } from "./context.ts";
-import { eventKey, pendingAsk } from "./feed.ts";
+import { eventKey, pendingAsk, type EarlierSession } from "./feed.ts";
 import type { AskEvent, History, QueuedMessage, SessionEvent, SessionStatus } from "./types.ts";
 
 const HISTORY_RETRY_MS = 3000;
@@ -31,6 +31,11 @@ export class Chat {
   status = $state.raw<SessionStatus | null>(null);
   /** In the order of their first arrival; a later event with the same key replaces the earlier one. */
   events = $state.raw<SessionEvent[]>([]);
+  /** The sessions that this one has replaced, the oldest first. Nothing of them counts for the chat. */
+  earlier = $state.raw<EarlierSession[]>([]);
+  loadingEarlier = $state(false);
+  /** The end of the turn after which the user has hidden the warning about the stale context. */
+  staleClosed = $state<number | null>(null);
   text = $state("");
   files = $state.raw<File[]>([]);
   sending = $state(false);
@@ -56,6 +61,8 @@ export class Chat {
   #shown = false;
   /** Grows with each connection: the history that an older one asked for is of no use. */
   #run = 0;
+  /** Grows with each `bind` to a session: the earlier one that an older binding asked for is of no use. */
+  #bound = 0;
   #stream: Connection | null = null;
   #retry: ReturnType<typeof setTimeout> | undefined;
 
@@ -73,17 +80,24 @@ export class Chat {
     return this.phase === "ready" && (this.status?.status === "stopped" || this.status?.status === "failed");
   }
 
-  /** Another session, or the same one after `stop`, starts from its history. What the user has written is for one session. */
+  /**
+   * Another session, or the same one after `stop`, starts from its history. What the user has written is for one session;
+   * a coordinator (no task) takes it along into its new session.
+   */
   bind(sid: string | null): void {
     if (this.sid === sid && this.phase !== "gone" && this.phase !== "stopped" && (sid || this.phase === "none")) return;
     this.#cut();
     if (this.sid !== sid) {
-      this.text = "";
-      this.files = [];
+      if (this.#task !== null || !sid) {
+        this.text = "";
+        this.files = [];
+      }
       this.sending = false;
       this.unsending = null;
     }
-    Object.assign(this, { sid, events: [], status: null, contextOpen: false, wantedWindow: null, phase: sid ? "loading" : "none" });
+    this.#bound++;
+    Object.assign(this, { earlier: [], loadingEarlier: false, staleClosed: null });
+    Object.assign(this, { sid, events: [],status: null, contextOpen: false, wantedWindow: null, phase: sid ? "loading" : "none" });
     this.#at.clear();
     this.#seq = 0;
     this.#drafts = {};
@@ -147,6 +161,23 @@ export class Chat {
     if (history.status) this.status = history.status;
     this.phase = "ready";
     if (this.#shown) this.#follow();
+    if (!this.earlier.length) void this.showEarlier();
+  }
+
+  /** Loads the session before the oldest one on screen. Without its history the chat works as before. */
+  async showEarlier(): Promise<void> {
+    const oldest = this.earlier[0];
+    const sid = oldest ? oldest.previous : this.status?.previous;
+    if (!sid || this.loadingEarlier) return;
+    const until = (oldest ? oldest.startedAt : this.status?.started_at) ?? "";
+    const bound = this.#bound;
+    this.loadingEarlier = true;
+    const history = await this.#panel.api.get<History>(`/api/session/${encodeURIComponent(sid)}/history`).catch(() => null);
+    if (this.#bound !== bound) return;
+    this.loadingEarlier = false;
+    if (!history) return;
+    const { previous = null, started_at: startedAt = null } = history.status ?? {};
+    this.earlier = [{ sid, events: history.events ?? [], previous, startedAt, until }, ...this.earlier];
   }
 
   #follow(): void {
