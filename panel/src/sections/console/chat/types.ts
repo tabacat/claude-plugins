@@ -79,6 +79,8 @@ export interface ContextEvent {
   used: number;
   window?: number | null;
   threshold?: number | null;
+  /** The parts are an estimate: the CLI told only the total size. */
+  estimated?: boolean | null;
   categories: { key: string; tokens: number }[];
   groups?: Record<string, ContextGroupRow[]>;
 }

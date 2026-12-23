@@ -50,7 +50,10 @@ export type Event =
     }
   | ContextEvent;
 
-/** What fills the context now; a later line replaces the earlier one. Only what the agent reports. */
+/**
+ * What fills the context now; a later line replaces the earlier one. What the agent reports, or, with `estimated`, a split
+ * that the holder estimated: the size is the agent's, the parts are not.
+ */
 export interface ContextEvent {
   kind: "context";
   id: "context";
@@ -58,6 +61,7 @@ export interface ContextEvent {
   window: number;
   /** The size at which the agent compacts by itself. */
   threshold?: number;
+  estimated?: boolean;
   categories: { key: string; tokens: number }[];
   groups?: {
     mcp_tools?: { server: string; tools: number; tokens: number }[];

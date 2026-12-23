@@ -13,6 +13,7 @@ import {
   usageOf,
 } from "./adapter";
 import type { ContextEvent, Diff, Question } from "./events";
+import { type ContextEntry, estimatedContext, promptSize, toolPart } from "./opencodeContext";
 import type { Launch } from "./record";
 
 type Obj = Record<string, unknown>;
@@ -25,7 +26,8 @@ const str = (v: unknown): string => (typeof v === "string" ? v : v == null ? "" 
  * `session.execution.*`, complete parts from `session.text.ended`, `session.reasoning.ended`, `session.tool.*`,
  * usage from `session.step.ended`, asks from `permission.asked` and `form.created`. After a stream drop the session's
  * messages are read again. A compaction is asked with `/compact` and ends with `session.compaction.ended` or
- * `session.compaction.failed`.
+ * `session.compaction.failed`. What fills the context comes from the experimental usage route; 2.2.0 has none, so it is
+ * estimated from the messages of the context.
  */
 export class Opencode2 implements Adapter {
   readonly http: Http;
@@ -87,26 +89,43 @@ export class Opencode2 implements Adapter {
   }
 
   /**
-   * The breakdown from the experimental route. Its shape can change between versions: whatever does not match gives
-   * no event.
+   * The breakdown from the experimental route. Its shape can change between versions: without the route, or with an
+   * answer that does not match, it is estimated.
    */
   async contextUsage(): Promise<ContextEvent | null> {
-    if (!this.tellsContext) {
-      return null;
-    }
-    let answer: unknown;
-    try {
-      answer = await this.http.call(
-        "GET",
-        `/api/experimental/session/${this.session}/context/usage?topItems=50&includeText=false`,
-      );
-    } catch (e) {
-      if (/ HTTP 40[45]\b/.test(String(e))) {
+    if (this.tellsContext) {
+      try {
+        const answer = await this.http.call(
+          "GET",
+          `/api/experimental/session/${this.session}/context/usage?topItems=50&includeText=false`,
+        );
+        const told = contextOf(obj(answer).data);
+        if (told) {
+          return told;
+        }
+      } catch (e) {
+        if (!/ HTTP 40[45]\b/.test(String(e))) {
+          return null;
+        }
         this.tellsContext = false;
       }
+    }
+    return this.estimateContext();
+  }
+
+  /** From the messages of the context: the server gives them oldest first, from the last compaction on. */
+  private async estimateContext(): Promise<ContextEvent | null> {
+    try {
+      const answer = obj(await this.http.call("GET", `/api/session/${this.session}/context`));
+      await this.loadLimits();
+      const messages = (Array.isArray(answer.data) ? answer.data : []).map(obj);
+      const measured = obj([...messages].reverse().find((m) => m.type === "assistant" && promptSize(m.tokens) > 0)?.model);
+      // a resumed session without a model in the launch: no step has told its model yet
+      const model = this.stepModel ?? `${str(measured.providerID)}/${str(measured.id)}`;
+      return estimatedContext(messages.map(entryOf), this.limits.get(model));
+    } catch {
       return null;
     }
-    return contextOf(obj(answer).data);
   }
 
   async open(threadId: string | null): Promise<string> {
@@ -433,6 +452,43 @@ export function contextOf(answer: unknown): ContextEvent | null {
 
 function num(v: unknown): number {
   return typeof v === "number" ? v : 0;
+}
+
+/** A message of `/api/session/{id}/context` as a part of the context. */
+function entryOf(m: Obj): ContextEntry {
+  const one = (key: string, text: string): ContextEntry => ({ parts: [{ key: `opencode:${key}`, text }] });
+  switch (m.type) {
+    case "user":
+      return one("chat", str(m.text));
+    case "assistant":
+      return {
+        total: promptSize(m.tokens),
+        parts: (Array.isArray(m.content) ? m.content : []).map(obj).flatMap((p) => {
+          if (p.type === "tool") {
+            const state = obj(p.state);
+            return [toolPart(str(p.name), state.input, contentText(state.content) + str(obj(state.error).message))];
+          }
+          if (p.type === "text" || p.type === "reasoning") {
+            return [{ key: p.type === "text" ? "opencode:chat" : "opencode:reasoning", text: str(p.text) }];
+          }
+          return [];
+        }),
+      };
+    case "system": {
+      const sources = obj(m.metadata).instructionSources;
+      return one(Array.isArray(sources) && sources.includes("core/codemode") ? "cm_catalog" : "notices", str(m.text));
+    }
+    case "synthetic":
+      return one("notices", str(m.text));
+    case "skill":
+      return one("skills", str(m.text));
+    case "shell":
+      return one("shell", str(m.command) + str(obj(m.output).output));
+    case "compaction":
+      return m.status === "completed" ? one("compaction", str(m.summary)) : { parts: [] };
+    default:
+      return { parts: [] };
+  }
 }
 
 export function splitModel(model: string | null | undefined): { provider: string; id: string } | null {
