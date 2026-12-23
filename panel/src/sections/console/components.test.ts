@@ -261,8 +261,20 @@ describe("the chat", () => {
   test("a message that the user has not typed says who it is from", async () => {
     await open(history([event({ kind: "user", text: "the task", source: "queue" }), event({ kind: "user", text: "my words", source: "panel" })]));
     expect(screen.getAllByText("Coordinator · the aiflow queue")).toHaveLength(1);
-    expect(screen.getByText("the task").parentElement!.textContent).toContain("Coordinator");
-    expect(screen.getByText("my words").parentElement!.textContent).not.toContain("Coordinator");
+    expect(screen.getByText("the task").closest(".row")!.textContent).toContain("Coordinator");
+    expect(screen.getByText("my words").closest(".row")!.textContent).not.toContain("Coordinator");
+  });
+
+  test("a message of the coordinator is Markdown with its tables, the words of the user stay as typed", async () => {
+    const source = "**Amounts**\n\n| Item | Count |\n|---|--:|\n| [tea](https://example.com/tea) | 7 |";
+    await open(history([event({ kind: "user", text: source, source: "queue" }), event({ kind: "user", text: source, source: "panel" })]));
+    const table = within(screen.getByRole("table"));
+    expect(table.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["Item", "Count"]);
+    expect(table.getByRole("cell", { name: "7" }).style.textAlign).toBe("right");
+    await fireEvent.click(table.getByRole("link", { name: "tea" }));
+    await settle();
+    expect(service.actions).toEqual([{ action: "open_url", value: "https://example.com/tea" }]);
+    expect(screen.getByRole("log").textContent).toContain(source);
   });
 
   test("a card named by the description of a command shows the command when it opens", async () => {
@@ -344,14 +356,14 @@ describe("the chat", () => {
   test("the text of a model and of a tool never becomes markup", async () => {
     const evil = "<img src=x onerror=alert(1)><b>b</b>";
     await open(history([
-      event({ kind: "user", text: evil }), event({ kind: "text", text: `**${evil}**\n\n\`\`\`\n${evil}\n\`\`\`` }),
+      event({ kind: "user", text: evil }), event({ kind: "user", text: `| a |\n|---|\n| ${evil} |`, source: "queue" }), event({ kind: "text", text: `**${evil}**\n\n\`\`\`\n${evil}\n\`\`\`` }),
       event({ kind: "tool", id: "t", name: evil, status: "done", output: evil }),
       event({ kind: "turn_end", reason: "error", error: evil }),
     ]));
     await fireEvent.click(document.querySelector("button[aria-expanded]")!);
     const log = screen.getByRole("log");
     expect(log.querySelector("img, b b, script")).toBeNull();
-    expect(log.textContent!.split(evil).length - 1).toBeGreaterThanOrEqual(6);
+    expect(log.textContent!.split(evil).length - 1).toBeGreaterThanOrEqual(7);
   });
 
   test("the window of the context: a threshold, and the focus goes back", async () => {

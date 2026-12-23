@@ -22,13 +22,17 @@
   const LONG = Array.from({ length: 600 }, (_, i) => `test ${i + 1} passed`).join("\n");
   const MARKDOWN = "## What I did\n\nThe suggestions are in `search/suggest.py`, **sorted by popularity**.\n\n- two letters or more\n- at most eight rows\n\n```python\n"
     + "def suggest(prefix, limit=8):\n    return rank(index.prefix(prefix))[:limit]\n```\n\n1. tests\n2. docs, see [the guide](https://example.com)\n\n<b>Markup stays text</b>";
-  const picture = (width: number, height: number, color: string) =>
+  const TABLE = "| Query | Rows | Time | Note |\n|---|--:|:-:|---|\n| `te` | 8 | 12 ms | from the index |\n| **tea** | 3 | 9 ms | [the guide](https://example.com) |\n| a long query with many words | 0 | 31 ms | falls back to `search/index.py` |";
+  const picture =(width: number, height: number, color: string) =>
     new File([`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="${color}"/></svg>`],
       "image.svg", { type: "image/svg+xml" });
 </script>
 
 <Story name="Question of two parts" />
 <Story name="Messages" args={{ history: after([{ kind: "user", text: "Show me the result" }, { kind: "text", text: MARKDOWN }, { kind: "turn_end", reason: "stop" }]) }} />
+<Story name="Tables and a message of the coordinator" args={{ history: after([
+  { kind: "user", text: `${MARKDOWN}\n\n${TABLE}`, source: "queue" }, { kind: "text", text: `The numbers:\n${TABLE}\n\nAll is measured.` }, { kind: "turn_end", reason: "stop" },
+]) }} />
 <Story name="Agent at work" args={{
   history: after([
     { kind: "tool", id: "a1", name: "bash", title: "npm test", status: "done", output: LONG },
