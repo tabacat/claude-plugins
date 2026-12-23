@@ -82,8 +82,9 @@
   iframe { flex: 1; min-height: 0; width: 100%; border: 0; background: #FFFFFF; }
   .still { pointer-events: none; }
   .place { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+  /* The colour of the page: the window buttons have it too, see `paintTitleBar`. */
   .titlebar {
-    -webkit-app-region: drag; min-height: env(titlebar-area-height, 40px);
+    background: var(--surface); -webkit-app-region: drag; min-height: env(titlebar-area-height, 40px);
     padding-right: max(12px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px))));
   }
   .titlebar :global(:is(button, a, [role="radiogroup"])) { -webkit-app-region: no-drag; }

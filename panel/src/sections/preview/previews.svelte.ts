@@ -1,6 +1,6 @@
 // The preview in the place of the board, next to the chat: when it opens and closes, what it shows, and which tasks have it in a window
 // of their own. It never opens without the user: a press, the chat of the designer or a link in the chat.
-import { SvelteSet } from "svelte/reactivity";
+import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import { toast } from "../../kit/toast.svelte.ts";
 import type { Channel } from "../../lib/connections.ts";
 import { T } from "../../lib/lang.svelte.ts";
@@ -32,6 +32,12 @@ interface Place {
   path?: string | undefined;
 }
 
+interface Question {
+  here: Promise<boolean>;
+  end: (here: boolean) => void;
+  timer?: ReturnType<typeof setTimeout>;
+}
+
 function readChoices(): Choice[] {
   const saved = readJson(KEY);
   if (!Array.isArray(saved)) return [];
@@ -46,13 +52,14 @@ export class Previews {
   readonly view: PreviewView;
   readonly #consoles: Consoles;
   #choices = $state<Choice[]>(readChoices());
-  /** The process with which the preview of a task opened without a choice of the user: when it ends, another one must not take its place. */
-  readonly #first = new Map<string, string>();
+  /** The process that the open preview of a task shows: when it ends or goes from the task, another one must not take its place. */
+  readonly #current = new SvelteMap<string, string>();
   /** The tasks whose preview is in a window of its own. */
   readonly #out = new SvelteSet<string>();
   /** The windows that this page opened: the browser lets only their opener bring them to the front. */
   readonly #opened = new Map<string, Window>();
-  readonly #waiting = new Map<string, () => void>();
+  /** The questions to these windows without an answer yet: one for each task, however many times the user pressed. */
+  readonly #waiting = new Map<string, Question>();
   #channel: Channel | null = null;
   #known = false;
 
@@ -78,7 +85,7 @@ export class Previews {
     this.#consoles = getConsoles(panel);
     this.view = new PreviewView(panel, () => {
       const { shown } = this;
-      return shown && { ...shown, name: shown.name ?? this.#first.get(keyOf(shown.project, shown.task)) };
+      return shown && { ...shown, name: this.#current.get(keyOf(shown.project, shown.task)) ?? shown.name };
     });
     panel.ui.previewShown = () => this.shown !== null;
     panel.ui.leavePreview = () => this.leave();
@@ -130,7 +137,12 @@ export class Previews {
     if (this.#known) return;
     this.#known = true;
     // A preview that was open comes back only while its process runs: a "stopped" page is no news after a load.
-    for (const { project, task, open } of kept) if (open && !this.#runs(project, task)) this.#choose(project, task, { open: undefined });
+    for (const { project, task, open, name } of kept) {
+      if (!open) continue;
+      const process = pick(this.view.processesOf(project, task), name);
+      if (process?.alive && (!name || process.name === name)) this.#current.set(keyOf(project, task), process.name);
+      else this.#choose(project, task, { open: undefined });
+    }
     for (const project of state.projects) {
       for (const task of project.tasks ?? []) if (!isClosed(task)) this.#channel?.post({ type: "ping", project: project.key, task: task.id });
     }
@@ -159,7 +171,8 @@ export class Previews {
     if (!tab.task || this.panel.server) return;
     const open = this.#choiceOf(tab.project, tab.task)?.open;
     const offers = (tab.item?.role ?? tab.role) === "designer" && open === undefined && !this.#out.has(keyOf(tab.project, tab.task)) && this.#runs(tab.project, tab.task);
-    if (open || offers) this.#open(tab.project, tab.task, {});
+    if (open && this.#current.has(keyOf(tab.project, tab.task))) this.panel.ui.consoleWide = false; // with the process that it had
+    else if (open || offers) this.#open(tab.project, tab.task, {});
   }
 
   /** Opens the preview, or tells its own window to show this. */
@@ -173,13 +186,17 @@ export class Previews {
   #open(project: string, task: string, { name, path }: Place): void {
     const process = pick(this.view.processesOf(project, task), name ?? this.#choiceOf(project, task)?.name);
     this.panel.ui.consoleWide = false;
-    if (process) this.#first.set(keyOf(project, task), process.name);
+    if (process) this.#current.set(keyOf(project, task), process.name);
+    else this.#current.delete(keyOf(project, task));
     this.#choose(project, task, { open: true, ...(name && { name }) });
     if (process && path !== undefined) this.view.load(this.view.pageOf(project, task, process.name), path);
   }
 
   pickProcess(name: string): void {
-    if (this.shown) this.#choose(this.shown.project, this.shown.task, { name });
+    if (!this.shown) return;
+    const { project, task } = this.shown;
+    this.#current.set(keyOf(project, task), name);
+    this.#choose(project, task, { name });
   }
 
   /** The user does not want it: the chat of the designer does not open it again. */
@@ -219,17 +236,32 @@ export class Previews {
     const key = keyOf(project, task);
     if (!this.#out.has(key)) return false;
     this.#opened.get(key)?.focus();
-    const answer = new Promise<boolean>((resolve) => {
-      const timer = setTimeout(resolve, ANSWER_MS, false);
-      this.#waiting.set(key, () => {
-        clearTimeout(timer);
-        resolve(true);
-      });
-    });
+    const { here } = this.#ask(key);
     this.#channel?.post({ type: "show", project, task, ...(name && { name }), ...(path !== undefined && { path }) });
-    const here = await answer;
-    if (!here) this.#out.delete(key);
     return here;
+  }
+
+  /** A second press before the answer waits together with the first one, and the window gets the whole time again. */
+  #ask(key: string): Question {
+    let question = this.#waiting.get(key);
+    if (!question) {
+      let end: Question["end"] = () => undefined;
+      const here = new Promise<boolean>((resolve) => (end = resolve));
+      this.#waiting.set(key, (question = { here, end }));
+    }
+    clearTimeout(question.timer);
+    question.timer = setTimeout(() => {
+      this.#out.delete(key);
+      this.#answer(key, false);
+    }, ANSWER_MS);
+    return question;
+  }
+
+  #answer(key: string, here: boolean): void {
+    const question = this.#waiting.get(key);
+    clearTimeout(question?.timer);
+    this.#waiting.delete(key);
+    question?.end(here);
   }
 
   #receive({ type, project, task }: Message): void {
@@ -239,8 +271,7 @@ export class Previews {
       this.#opened.delete(key);
     } else if (type === "here") {
       this.#out.add(key);
-      this.#waiting.get(key)?.();
-      this.#waiting.delete(key);
+      this.#answer(key, true);
     }
   }
 }

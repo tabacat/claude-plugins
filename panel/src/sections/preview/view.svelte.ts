@@ -11,7 +11,7 @@ const ASK_MS = 1000;
 export interface Target {
   project: string;
   task: string;
-  /** The process that the user chose. */
+  /** The process on screen. It stays also when it is gone from the task; without a name the best one of the task shows. */
   name?: string | undefined;
 }
 
@@ -59,7 +59,7 @@ export class PreviewView {
   /** The page on screen. */
   readonly page = $derived.by((): Page | null => {
     const target = this.#target();
-    const name = target && (pick(this.processes, target.name)?.name ?? target.name);
+    const name = target && (target.name ?? pick(this.processes, undefined)?.name);
     return target && name ? this.pageOf(target.project, target.task, name) : null;
   });
   readonly #process = $derived(this.processes.find((one) => one.name === this.page?.name));
@@ -71,8 +71,12 @@ export class PreviewView {
   });
   /** For the bar and its link: the address that a press on "Reload" loads. */
   readonly address = $derived(this.page ? (this.#process ? addressOf(this.#process, this.page.path) : this.page.src) : "");
-  /** What the switch of the processes offers. */
-  readonly names = $derived(this.processes.filter((one) => one.alive || one.name === this.page?.name).map((one) => one.name));
+  /** What the switch of the processes offers: those that run, and the one on screen in any case. */
+  readonly names = $derived.by((): string[] => {
+    const shown = this.page?.name;
+    const names = this.processes.filter((one) => one.alive || one.name === shown).map((one) => one.name);
+    return shown && !names.includes(shown) ? [shown, ...names] : names;
+  });
 
   /** `path`: the address of the first page, for a window that opens at it. */
   constructor(panel: Panel, target: () => Target | null, path = "") {

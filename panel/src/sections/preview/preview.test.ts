@@ -226,11 +226,10 @@ describe("the processes", () => {
     await settle(20);
     expect(shownFrame()).toBe("http://localhost:4000/");
     expect(frames()[0]).toBe(first); // the page of the other process goes on
-    await reload(() => undefined);
-    two();
-    await service.tick();
-    await settle(20);
+    await reload(two);
     expect(shownFrame()).toBe("http://localhost:4000/");
+    await reload(); // the chosen process is gone: another one does not open by itself
+    expect(pane()).toBeNull();
   });
 
   test("a process that does not answer yet is asked once a second, only while its preview is on screen", async () => {
@@ -274,14 +273,69 @@ describe("the processes", () => {
     expect(frames()[0]).not.toBe(frame);
   });
 
-  test("another process does not take the place of the one that ended", async () => {
-    service.task(WORKER).serve = [process("web", 3000), process("docs", 4000)];
+  describe.each([
+    ["ended", [process("web", 3000, { alive: false }), process("docs", 4000)]],
+    ["was stopped and is gone from the task", [process("docs", 4000)]],
+  ])("another process does not take the place of the one that %s", (_, left) => {
+    const both = () => { service.task(WORKER).serve = [process("web", 3000), process("docs", 4000)]; };
+    const stop = async () => {
+      service.task(WORKER).serve = left;
+      await service.tick();
+      expect(screen.getByText("The preview is stopped")).toBeTruthy();
+      expect(shownFrame()).toBeNull();
+      expect(choice()).toEqual([["web", "true"], ["docs", "false"]]);
+    };
+
+    test("when it opened without a choice, also after another tab", async () => {
+      both();
+      await open();
+      await press("Preview");
+      await stop();
+      await goTo(PLAIN);
+      await goTo(WORKER);
+      expect(screen.getByText("The preview is stopped")).toBeTruthy();
+      await fireEvent.click(screen.getByRole("radio", { name: "docs" }));
+      await settle(20);
+      expect(shownFrame()).toBe("http://localhost:4000/");
+    });
+
+    test("when the user chose it", async () => {
+      both();
+      await open();
+      await press("Preview");
+      await fireEvent.click(screen.getByRole("radio", { name: "docs" }));
+      await fireEvent.click(screen.getByRole("radio", { name: "web" }));
+      await stop();
+    });
+
+    test("when it came back with a load of the page", async () => {
+      both();
+      await open();
+      await press("Preview");
+      await reload(both);
+      expect(shownFrame()).toBe("http://localhost:3000/");
+      await stop();
+    });
+
+    test("in the own window", async () => {
+      service = make({ preview: `?project=${SHOP}&task=${WORKER}` });
+      both();
+      render(Frame, { panel: service.panel });
+      await settle(20);
+      await stop();
+    });
+  });
+
+  test("after the chosen process is gone a new press opens the one that runs", async () => {
+    two();
     await open();
     await press("Preview");
-    service.task(WORKER).serve = [process("web", 3000, { alive: false }), process("docs", 4000)];
+    await fireEvent.click(screen.getByRole("radio", { name: "api-docs" }));
+    await press("Collapse the preview");
+    service.task(WORKER).serve = [process("web", 3000)];
     await service.tick();
-    expect(screen.getByText("The preview is stopped")).toBeTruthy();
-    expect(choice()).toEqual([["web", "true"], ["docs", "false"]]);
+    await press("Preview");
+    expect(shownFrame()).toBe("http://localhost:3000/");
   });
 });
 
@@ -479,7 +533,21 @@ describe("the own window", () => {
     expect(pane()).not.toBeNull();
   });
 
-  test("after a reload the panel asks for the windows, and the chat of the designer leaves its preview there", async () => {
+  test("two presses before the window answers both go to it, and it stays known", async () => {
+    await open();
+    await receive({ type: "here", ...shop });
+    await press("Preview");
+    await settle(400);
+    await press("Preview");
+    await settle(400); // a slow window: the first press alone would have given up by now
+    await receive({ type: "here", ...shop });
+    await settle(1000);
+    expect(pane()).toBeNull();
+    await press("Preview");
+    expect(posted("show")).toHaveLength(3);
+  });
+
+  test("after a reload the panel asks for the windows,and the chat of the designer leaves its preview there", async () => {
     service.connections.onpost = ({ type, project, task }) => void (type === "ping" && task === DESIGNER && service.connections.receive({ type: "here", project, task }));
     await open();
     expect(posted("ping")).toContainEqual({ type: "ping", ...shop });

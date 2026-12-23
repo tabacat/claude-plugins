@@ -42,7 +42,9 @@ export class PreviewWindow {
     const stops = [view.start(), $effect.root(() => {
       // A reload of the window shows the same.
       $effect(() => {
-        if (view.page) history.replaceState(null, "", windowAddress(view.page));
+        if (!view.page) return;
+        this.#name ??= view.page.name; // an address without a name: when this process ends, another one must not take its place
+        history.replaceState(null, "", windowAddress(view.page));
       });
     })];
     return () => {
