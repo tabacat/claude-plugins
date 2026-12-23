@@ -41,6 +41,10 @@
   history: after([]),
   prepare: (chat) => (chat.files = [picture(320, 200, "teal"), picture(90, 300, "peru"), picture(1600, 200, "slateblue"), new File(["abc"], "server.log")]),
 }} />
+<Story name="Long message in the field" args={{
+  history: after([]),
+  prepare: (chat) => (chat.text = Array.from({ length: 14 }, (_, i) => `${i + 1}. The text reaches both edges of the field and the corners of the frame do not cut it. `.repeat(3)).join("\n")),
+}} />
 <Story name="Calls in a row" args={{
   history: after([
     { kind: "tool", id: "a1", name: "Read", title: "search/index.py", input: { file_path: "search/index.py" }, status: "done", output: "def index():" },
