@@ -9,7 +9,7 @@
 
   /** The model and the effort of this chat only. The project settings stay as they are. */
   interface Props {
-    /** The name of the CLI of the session. */
+    /** The name of the CLI of the session; empty: not known before the lists come. */
     tool: string;
     /** In force now; an empty string is the default of the CLI. */
     model: string;
@@ -74,7 +74,7 @@
     <span>{T("Модель этого чата", "The model of this chat")}</span>
     <Button variant="icon" bind:element={cross} aria-label={T("Закрыть", "Close")} title={T("Закрыть", "Close")} onclick={() => onclose(true)}><Icon name="close" size={12} /></Button>
   </div>
-  <p class="note">{T(`${tool}. Настройки проекта не меняются.`, `${tool}. The project settings do not change.`)}</p>
+  <p class="note">{tool ? `${tool}. ` : ""}{T("Настройки проекта не меняются.", "The project settings do not change.")}</p>
 
   {#if error}
     <div class="error" role="alert">

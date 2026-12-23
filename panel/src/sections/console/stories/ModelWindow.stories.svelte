@@ -32,8 +32,8 @@
 <Story name="Saving" args={{ saving: true }}>{#snippet template(args)}{@render stage(args, "Sonnet")}{/snippet}</Story>
 <Story name="Many models" args={{ tool: "opencode", model: "beta/large-4", effort: "", models: MANY, efforts: ["low", "medium", "high"] }}>{#snippet template(args)}{@render stage(args)}{/snippet}</Story>
 <Story name="No list of models, no effort" args={{ tool: "Qwen Code", model: "", effort: "", models: [], efforts: null }}>{#snippet template(args)}{@render stage(args)}{/snippet}</Story>
-<Story name="Loading" args={{ models: null }}>{#snippet template(args)}{@render stage(args)}{/snippet}</Story>
-<Story name="Lists not loaded" args={{ models: null, error: "HTTP 500" }}>{#snippet template(args)}{@render stage(args)}{/snippet}</Story>
+<Story name="Loading" args={{ tool: "", models: null }}>{#snippet template(args)}{@render stage(args)}{/snippet}</Story>
+<Story name="Lists not loaded" args={{ tool: "", models: null, error: "HTTP 500" }}>{#snippet template(args)}{@render stage(args)}{/snippet}</Story>
 
 <style>
   .column { position: relative; width: 760px; max-width: 100%; height: 560px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); }

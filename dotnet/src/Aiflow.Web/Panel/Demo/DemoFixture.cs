@@ -618,19 +618,38 @@ public static class DemoFixture
     /// <summary>The compaction threshold of <see cref="ChatSid"/> until another one is chosen.</summary>
     public const long ChatWindow = 200_000;
 
+    /// <summary>The model of <see cref="ChatSid"/> until another one is chosen.</summary>
+    private const string ChatModel = "deepseek/deepseek-v4";
+
+    /// <summary>A model and an effort chosen in the page; empty: the default of the CLI.</summary>
+    public sealed record ChatChoice(string Model, string Effort);
+
+    /// <summary>What the action <c>session_models</c> answers for <see cref="ChatSid"/>.</summary>
+    public static JsonObject ChatModels() => new()
+    {
+        ["ok"] = true,
+        ["tool"] = "opencode",
+        ["name"] = "opencode",
+        ["models"] = new JsonArray([.. ((string[])[ChatModel, "deepseek/deepseek-v4-lite", "openai/gpt-5"])
+            .Select(m => (JsonNode?)new JsonObject { ["value"] = m, ["label"] = m })]),
+        ["efforts"] = new JsonArray("low", "medium", "high"),
+    };
+
     /// <summary>The task whose worker runs in the holder.</summary>
     public const string ChatTask = "search-suggest";
 
     /// <summary>
     /// The status of <see cref="ChatSid"/> as <c>/api/session/{sid}/history</c> and the <c>session</c> event give it: the
-    /// session waits for the answer to its question. <paramref name="window"/>: its compaction threshold, chosen in the page.
+    /// session waits for the answer to its question. <paramref name="window"/>: its compaction threshold,
+    /// <paramref name="model"/>: its model and effort, both as chosen in the page.
     /// </summary>
-    public static JsonObject ChatStatus(DateTimeOffset now, long window = ChatWindow) => new()
+    public static JsonObject ChatStatus(DateTimeOffset now, long window = ChatWindow, ChatChoice? model = null) => new()
     {
         ["status"] = "waiting",
         ["waiting_for"] = new JsonObject { ["id"] = "que_1", ["text"] = Lang.L("Как сортировать подсказки?", "How to sort the suggestions?") },
-        ["model"] = "deepseek-v4",
-        ["effort"] = "high",
+        ["model"] = model?.Model ?? ChatModel,
+        ["effort"] = model?.Effort ?? "high",
+        ["model_source"] = model is null ? "project" : "session",
         ["mode"] = null,
         ["thread_id"] = "ses_demo",
         ["turn_at"] = Ago(now, 3),
@@ -686,7 +705,7 @@ public static class DemoFixture
             + "+    return rank(rows)[:limit]\n";
         return
         [
-            E("turn_start", null, 12, new JsonObject { ["model"] = "deepseek-v4", ["effort"] = "high", ["agent"] = "build" }),
+            E("turn_start", null, 12, new JsonObject { ["model"] = ChatModel, ["effort"] = "high", ["agent"] = "build" }),
             E("user", "msg_u1", 12, new JsonObject
             {
                 ["text"] = Lang.L("Задача search-suggest: подсказки в поиске товаров. План — в PR #61.", "Task search-suggest: suggestions in the product search. The plan is in PR #61."),

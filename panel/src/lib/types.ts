@@ -397,7 +397,22 @@ export type SessionRequest = { project?: string } & (
   | { action: "session_interrupt" | "session_continue"; value: { sid: string } }
   | { action: "session_answer"; value: { sid: string; ask_id: string; reply: string | string[]; text?: string } }
   | { action: "session_window"; value: { sid: string; tokens: number } }
+  | { action: "session_models"; value: { sid: string } }
+  | { action: "session_model"; value: { sid: string; model: string; effort: string } }
 );
+
+/** The answer to `session_models`: what the CLI of the session offers. */
+export interface SessionModels {
+  tool: string;
+  /** The name of the CLI. */
+  name: string;
+  /** Empty: the CLI does not list its models. */
+  models: { value: string; label: string }[];
+  /** Null: the CLI has no effort setting. */
+  efforts: string[] | null;
+  /** Why a list could not be made. */
+  error?: string;
+}
 
 /** What a console shows: a chat, no session yet, or a terminal with one of the ways to join a session. */
 export type ConsoleKind = "chat" | "none" | "attach" | "resume" | "reviewer" | "coordinator" | "trust";

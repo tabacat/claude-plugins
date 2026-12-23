@@ -7,7 +7,7 @@ import type { Connection } from "../../../lib/connections.ts";
 import { T } from "../../../lib/lang.svelte.ts";
 import type { Panel } from "../../../lib/panel.svelte.ts";
 import { parseJson } from "../../../lib/storage.ts";
-import type { SessionFile, SessionRequest } from "../../../lib/types.ts";
+import type { SessionFile, SessionModels, SessionRequest } from "../../../lib/types.ts";
 import { getPreviews } from "../../preview/index.ts";
 import { openLink } from "../links.ts";
 import { readUrl } from "../read-url.ts";
@@ -49,6 +49,12 @@ export class Chat {
   readonly contextGroups = new SvelteSet<string>();
   /** The threshold that the user has picked and the service has not confirmed. */
   wantedWindow = $state<number | null>(null);
+  /** The window of the model. Of this one and that of the context only one is open. */
+  modelOpen = $state(false);
+  /** What the CLI of the session offers; null: not here yet, or `modelsError` says why not. */
+  models = $state.raw<SessionModels | null>(null);
+  modelsError = $state("");
+  modelSaving = $state(false);
 
   #drafts = $state<Record<string, Draft>>({});
   readonly pending = $derived(this.phase === "ready" || this.phase === "error" ? pendingAsk(this.events, this.status) : null);
@@ -81,6 +87,16 @@ export class Chat {
     return this.phase === "ready" && (this.status?.status === "stopped" || this.status?.status === "failed");
   }
 
+  /** A turn runs, a question waits or the context is compacted: the model changes only between turns. */
+  get atWork(): boolean {
+    return this.status?.status === "running" || this.status?.status === "waiting" || !!this.status?.compacting || !!this.pending;
+  }
+
+  /** A loaded chat that the user can write to. */
+  get ownsModel(): boolean {
+    return !this.readOnly && !!this.status && (this.phase === "ready" || this.phase === "error");
+  }
+
   /**
    * Another session, or the same one after `stop`, starts from its history. What the user has written is for one session;
    * a coordinator (no task) takes it along into its new session.
@@ -98,7 +114,8 @@ export class Chat {
     }
     this.#bound++;
     Object.assign(this, { earlier: [], loadingEarlier: false, staleClosed: null });
-    Object.assign(this, { sid, events: [],status: null, contextOpen: false, wantedWindow: null, phase: sid ? "loading" : "none" });
+    Object.assign(this, { modelOpen: false, models: null, modelsError: "", modelSaving: false });
+    Object.assign(this, { sid, events: [], status: null, contextOpen: false, wantedWindow: null, phase: sid ? "loading" : "none" });
     this.#at.clear();
     this.#seq = 0;
     this.#drafts = {};
@@ -111,6 +128,7 @@ export class Chat {
   stop(): void {
     this.#cut();
     this.contextOpen = false;
+    this.modelOpen = false;
     this.phase = "stopped";
   }
 
@@ -316,6 +334,48 @@ export class Chat {
     this.wantedWindow = null;
   }
 
+  toggleContext(): void {
+    this.modelOpen = false;
+    this.contextOpen = !this.contextOpen;
+  }
+
+  toggleModel(): void {
+    this.contextOpen = false;
+    this.modelOpen = !this.modelOpen;
+    if (this.modelOpen) void this.loadModels();
+  }
+
+  async loadModels(): Promise<void> {
+    const { sid } = this;
+    if (!sid) return;
+    const bound = this.#bound;
+    this.models = null;
+    this.modelsError = "";
+    try {
+      const answer = await this.#panel.api.action<SessionModels>(this.#addressed({ action: "session_models", value: { sid } }));
+      if (this.#bound !== bound) return;
+      if (answer.error && !answer.models.length) this.modelsError = answer.error;
+      else this.models = answer;
+    } catch (error) {
+      if (this.#bound === bound) this.modelsError = (error as Error).message;
+    }
+  }
+
+  /** From the next turn on, for this chat only. When the service refuses it, the window stays open with what is picked. */
+  async setModel(model: string, effort: string): Promise<boolean> {
+    const { sid } = this;
+    if (this.modelSaving || !sid) return false;
+    const bound = this.#bound;
+    this.modelSaving = true;
+    const done = await this.#post({ action: "session_model", value: { sid, model, effort } }, T("Модель не изменена: ", "The model was not changed: "));
+    if (this.#bound !== bound) return false;
+    this.modelSaving = false;
+    if (!done) return false;
+    if (this.status) this.status = { ...this.status, model, effort, model_source: "session" };
+    this.modelOpen = false;
+    return true;
+  }
+
   async #act(request: SessionRequest, failure: string): Promise<boolean> {
     const { sid } = this;
     this.sending = true;
@@ -327,11 +387,15 @@ export class Chat {
   async #post(request: SessionRequest, failure: string): Promise<boolean> {
     if (this.readOnly) return false;
     try {
-      await this.#panel.api.action({ ...request, ...(this.#project === HOME ? {} : { project: this.#project }) });
+      await this.#panel.api.action(this.#addressed(request));
       return true;
     } catch (error) {
       if (!isSilent(error)) toastError(failure + (error as Error).message);
       return false;
     }
+  }
+
+  #addressed(request: SessionRequest): SessionRequest {
+    return this.#project === HOME ? request : { ...request, project: this.#project };
   }
 }

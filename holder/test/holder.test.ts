@@ -7,7 +7,7 @@ import { EventLog } from "../src/events";
 import { adapterFor } from "../src/holder";
 import { acquire } from "../src/lock";
 import { startServer } from "../src/server";
-import { rig, started } from "./fake";
+import { type Rig, rig, started, until } from "./fake";
 
 function client(path: string) {
   const socket = net.connect(path);
@@ -104,6 +104,48 @@ describe("channel", () => {
     c.end();
     await Bun.sleep(100);
     expect(r.exits).toEqual([0]);
+    r.fake.stop();
+  });
+});
+
+describe("close", () => {
+  const ends = (r: Rig) => r.lines().filter((l) => l.code === "holder_end").map((l) => l.text);
+
+  test("without conditions it ends the holder, also in a turn", async () => {
+    const r = rig(2);
+    await started(r);
+    await r.holder.send("go", "queue");
+    expect(await r.holder.command({ cmd: "close" })).toEqual({ ok: true });
+    await until(() => r.exits.length > 0);
+    expect(ends(r)).toEqual(["closed"]);
+    r.fake.stop();
+  });
+
+  test("between turns it ends with the text of why, and takes no more messages", async () => {
+    const r = rig(2);
+    await started(r);
+    expect(await r.holder.command({ cmd: "close", if_idle: true, why: "the model was changed: acme/one" })).toEqual({ ok: true });
+    const refused = await r.holder.command({ cmd: "send", text: "one more" });
+    expect(refused.ok).toBe(false);
+    await until(() => r.exits.length > 0);
+    expect(r.exits).toEqual([0]);
+    expect(ends(r)).toEqual(["the model was changed: acme/one"]);
+    expect(r.fake.calls("POST", "/api/session/ses_new/prompt")).toHaveLength(0);
+    r.fake.stop();
+  });
+
+  test("in a turn or with an open question it is refused, and the turn goes on", async () => {
+    const r = rig(2);
+    await started(r);
+    await r.holder.send("go", "queue");
+    expect(await r.holder.command({ cmd: "close", if_idle: true })).toMatchObject({ ok: false, busy: true });
+    r.fake.push({ id: "e1", type: "permission.asked", data: { sessionID: "ses_new", id: "per_1", action: "shell", resources: ["ls"], save: [] } });
+    await until(() => r.record().status === "waiting");
+    expect(await r.holder.command({ cmd: "close", if_idle: true })).toMatchObject({ ok: false, busy: true });
+    await Bun.sleep(50);
+    expect(r.exits).toEqual([]);
+    expect(await r.holder.command({ cmd: "send", text: "and this" })).toEqual({ ok: true });
+    await r.holder.end("test end");
     r.fake.stop();
   });
 });

@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/sve
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { chatFixture } from "../../fixtures/index.ts";
+import { toasts } from "../../kit/toast.svelte.ts";
 import { setLang } from "../../lib/lang.svelte.ts";
 import Frame from "../../frame/Frame.svelte";
 import { Chat } from "./chat/chat.svelte.ts";
@@ -593,6 +594,111 @@ describe("the chat", () => {
     await fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(button);
+  });
+
+  describe("the model of the chat", () => {
+    const LISTS = { tool: "claude", name: "Claude Code", models: [{ value: "opus", label: "Opus" }, { value: "sonnet", label: "Sonnet" }], efforts: ["low", "high"] };
+    const footer = (name: RegExp) => screen.getByRole("button", { name });
+    const dialog = () => screen.getByRole("dialog", { name: "The model of this chat" });
+    const radio = (group: string, name: string) => within(within(dialog()).getByRole("radiogroup", { name: group })).getByRole("radio", { name });
+    const change = () => within(dialog()).getByRole<HTMLButtonElement>("button", { name: "Change" });
+    const context = () => event({ kind: "usage", id: "u1", context: 128_000, window: 200_000 });
+
+    /** An idle chat on `opus · high` with its window open. */
+    async function openWindow(status = {}, answer: (body: Record<string, unknown>) => object = () => LISTS) {
+      await open(history([event({ kind: "turn_start", model: "opus", effort: "high" }), event({ kind: "turn_end", reason: "stop" }), context()], { model: "opus", effort: "high", ...status }));
+      service.action = answer;
+      await fireEvent.click(footer(/^opus · high$/));
+      await settle();
+    }
+
+    test("the button opens the window, the warning comes with a pick, and both values are sent", async () => {
+      await openWindow();
+      expect(within(dialog()).getByText(/^Claude Code\./)).toBeTruthy();
+      expect(radio("Model", "Opus").getAttribute("aria-checked")).toBe("true");
+      expect(radio("effort", "high").getAttribute("aria-checked")).toBe("true");
+      expect(change().disabled).toBe(true);
+      expect(within(dialog()).queryByText(/cache of the context/)).toBeNull();
+
+      await fireEvent.click(radio("Model", "Sonnet"));
+      expect(within(dialog()).getByText(/cache of the context will be lost/).parentElement!.textContent).toContain("128K tokens");
+      await fireEvent.click(change());
+      await settle();
+      expect(service.actions.at(-1)).toMatchObject({ action: "session_model", project: "shop-api", value: { sid: "s1", model: "sonnet", effort: "high" } });
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(document.activeElement).toBe(footer(/^sonnet · high$/));
+    });
+
+    test("the default of the CLI hides the model of the last turn, and the way back stays", async () => {
+      await openWindow();
+      await fireEvent.click(radio("Model", "default"));
+      await fireEvent.click(radio("effort", "default"));
+      await fireEvent.click(change());
+      await settle();
+      expect(service.actions.at(-1)).toMatchObject({ value: { model: "", effort: "" } });
+      await fireEvent.click(footer(/^default model$/));
+      await settle();
+      expect(radio("Model", "default").getAttribute("aria-checked")).toBe("true");
+    });
+
+    test("a refusal keeps the window with what is picked and says why", async () => {
+      await openWindow({}, ({ action }) => (action === "session_models" ? LISTS : new Response(JSON.stringify({ error: "the agent is at work" }), { status: 409 })));
+      await fireEvent.click(radio("effort", "low"));
+      await fireEvent.click(change());
+      await settle();
+      expect(toasts.text).toContain("the agent is at work");
+      expect(radio("effort", "low").getAttribute("aria-checked")).toBe("true");
+      expect(change().disabled).toBe(false);
+      expect(footer(/^opus · high$/)).toBeTruthy();
+    });
+
+    test("a turn that starts takes the button away, not the pick", async () => {
+      await openWindow();
+      await fireEvent.click(radio("Model", "Sonnet"));
+      chat.status = { ...chat.status!, status: "running" };
+      await tick();
+      expect(change().disabled).toBe(true);
+      expect(within(dialog()).getByText(/The agent is working now/)).toBeTruthy();
+      chat.status = { ...chat.status, status: "idle" };
+      await tick();
+      expect(radio("Model", "Sonnet").getAttribute("aria-checked")).toBe("true");
+      expect(change().disabled).toBe(false);
+    });
+
+    test("only one window is open, and another session closes it", async () => {
+      await openWindow();
+      await fireEvent.click(footer(/context \d+%/));
+      expect(screen.getAllByRole("dialog").map((one) => one.getAttribute("aria-label"))).toEqual(["Context of the session"]);
+      await fireEvent.click(footer(/^opus · high$/));
+      await settle();
+      expect(screen.getAllByRole("dialog")).toEqual([dialog()]);
+      service.histories.s2 = history([]);
+      chat.bind("s2");
+      await settle();
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    test("lists that do not come can be asked for again", async () => {
+      let fails = true;
+      await openWindow({}, () => (fails ? { ...LISTS, models: [], error: "opencode is not found" } : LISTS));
+      expect(within(dialog()).getByRole("alert").textContent).toContain("opencode is not found");
+      fails = false;
+      await fireEvent.click(within(dialog()).getByRole("button", { name: "Try again" }));
+      await settle();
+      expect(radio("Model", "Opus")).toBeTruthy();
+    });
+
+    test("a chat that never had a model has the button; a read-only one shows only the text", async () => {
+      await open(history([]));
+      expect(footer(/^default model$/)).toBeTruthy();
+      chat.readOnly = true;
+      await tick();
+      expect(screen.queryByText("default model")).toBeNull();
+      chat.status = { ...chat.status!, model: "opus" };
+      await tick();
+      expect(screen.getByText("opus")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /opus/ })).toBeNull();
+    });
   });
 });
 

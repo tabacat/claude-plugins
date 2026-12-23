@@ -16,6 +16,8 @@ export interface SessionStatus {
   status: "running" | "waiting" | "idle" | "stopped" | "failed" | (string & {});
   model?: string | null;
   effort?: string | null;
+  /** Who set the model and the effort: `session` is the user, for this chat only. */
+  model_source?: "project" | "session" | null;
   /** When the current turn started. */
   turn_at?: string | null;
   started_at?: string | null;

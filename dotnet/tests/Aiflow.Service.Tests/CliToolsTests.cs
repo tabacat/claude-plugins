@@ -140,6 +140,36 @@ public sealed class CliToolsTests : PanelCase
     }
 
     [Fact]
+    public void The_row_of_one_cli_probes_only_this_cli_and_only_when_it_is_old()
+    {
+        Programs.UnionWith(["claude", "codex"]);
+        Answer("opencode models", "deepseek/deepseek-chat\n");
+        Answer("opencode run --help", "  --variant   the reasoning variant\n");
+        var opencode = CliCatalog.Find("opencode")!;
+        var detector = new CliDetector(Seams);
+        detector.Tools();
+        _calls.Clear();
+
+        var row = detector.Row(opencode, models: true);
+        Assert.Equal(["deepseek/deepseek-chat"], row["models"]!.AsArray().Select(m => (string)m!));
+        Assert.Empty(_calls); // the detection is fresh
+
+        Clock.Now += CliDetector.CacheFor;
+        Assert.NotNull(detector.Row(opencode, models: false)["efforts"]);
+        Assert.NotEmpty(_calls);
+        Assert.All(_calls, call => Assert.StartsWith("opencode ", call));
+        Assert.Equal(0, Calls("opencode models")); // nobody asked for them
+        detector.Row(opencode, models: true);
+        Assert.Equal((1, 1), (Calls("opencode models"), Calls("opencode --version")));
+
+        // the others are as old as before: the settings window does not take them, the next detection probes them
+        Assert.Empty(detector.Cached());
+        detector.Tools();
+        Assert.Equal((1, 1), (Calls("claude --version"), Calls("opencode --version")));
+        Assert.NotEmpty(detector.Cached());
+    }
+
+    [Fact]
     public void The_models_are_read_again_on_request_and_after_a_minute()
     {
         Answer("opencode models", "deepseek/deepseek-chat\n");

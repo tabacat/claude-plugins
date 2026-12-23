@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Aiflow.Core;
@@ -216,6 +217,97 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
 
         return (true, null);
     }
+
+    /// <summary>
+    /// The model and the effort of this session from its next turn on (empty: the default of the CLI), whatever the
+    /// project settings say later. Only between turns: during a turn, a question, a compaction or a start it is refused
+    /// and nothing is interrupted. A CLI takes its model at the start, so an idle holder is closed first; none is started
+    /// here, the next message starts it on the same thread. <paramref name="why"/>: what the feed says about that close.
+    /// </summary>
+    public (bool Ok, string? Error) Model(string sid, string model, string effort, string why)
+    {
+        if (HostedSessions.Read(sid, Home) is not { } record)
+        {
+            return (false, NoSession(sid));
+        }
+
+        if (AtWork(record))
+        {
+            return (false, AtWorkError());
+        }
+
+        if ((JsonRead.AsString(record["model"]) ?? string.Empty) == model && (JsonRead.AsString(record["effort"]) ?? string.Empty) == effort)
+        {
+            return (true, null);
+        }
+
+        if (Live(record))
+        {
+            var reply = Call(record, new JsonObject { ["cmd"] = "close", ["if_idle"] = true, ["why"] = why });
+            if (!Ok(reply))
+            {
+                return (false, JsonRead.Truthy(reply["busy"]) ? AtWorkError() : ErrorOf(reply));
+            }
+
+            // the reply comes before the end: the holder still stops the agent and then leaves the record
+            var waited = Stopwatch.StartNew();
+            while (HostedSessions.Read(sid, Home) is { } closing && Live(closing))
+            {
+                if (waited.Elapsed.TotalSeconds >= Seams.CloseWaitSeconds)
+                {
+                    return (false, Lang.L("сессия ещё закрывается, повторите", "the session is still closing, try again"));
+                }
+
+                Thread.Sleep(50);
+            }
+        }
+
+        var written = false;
+        try
+        {
+            // a message may have started a new holder since: it already runs with the old model
+            record = HostedSessions.UpdateIf(sid, r =>
+            {
+                if (Live(r) || AtWork(r))
+                {
+                    return false;
+                }
+
+                Set(r, "model", model);
+                Set(r, "effort", effort);
+                r["model_source"] = "session";
+                return written = true;
+            }, Home, Seams.LockWaitSeconds);
+        }
+        catch (AiflowError e)
+        {
+            return (false, e.Message);
+        }
+
+        return written ? (true, null) : (false, record is null ? NoSession(sid) : AtWorkError());
+
+        static void Set(JsonObject r, string key, string value)
+        {
+            if (value.Length > 0)
+            {
+                r[key] = value;
+            }
+            else
+            {
+                r.Remove(key);
+            }
+        }
+    }
+
+    // a turn, a question, a compaction or a start of the holder is in progress
+    private bool AtWork(JsonObject record) =>
+        JsonRead.AsString(record["status"]) is HostedSessions.Running or HostedSessions.Waiting
+        || (Live(record) && JsonRead.Truthy(record["compacting"])) || Starting(record);
+
+    private static string AtWorkError() => Lang.L("агент сейчас работает: модель меняется только между ходами",
+        "the agent is at work: the model changes only between turns");
+
+    private static string NoSession(string sid) => Lang.L($"нет сессии {sid}", $"there is no session {sid}");
 
     /// <summary>
     /// Opens a closed, stopped or failed session again: a holder on the same thread, status idle, or a turn with the

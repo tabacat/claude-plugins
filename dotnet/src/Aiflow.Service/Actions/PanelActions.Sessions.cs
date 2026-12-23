@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Aiflow.Core;
+using Aiflow.Core.CliTools;
 using Aiflow.Queue;
 using Aiflow.Server.Modes;
 using Aiflow.Tools.Sessions;
@@ -10,7 +11,8 @@ namespace Aiflow.Service.Actions;
 
 /// <summary>
 /// The actions on a session in a holder: <c>session_send</c>, <c>session_unsend</c>, <c>session_answer</c>, <c>session_interrupt</c>,
-/// <c>session_continue</c>, <c>session_window</c> (the compaction threshold of this session). The body is
+/// <c>session_continue</c>, <c>session_window</c> (the compaction threshold of this session), <c>session_model</c> (its model
+/// and effort from the next turn on) and <c>session_models</c> (what its CLI offers for that). The body is
 /// <c>{action, project, value:{sid, ...}}</c>; the session is found by its sid among the hosted sessions, so a session of
 /// the home folder (<c>~home</c>) works as well.
 /// </summary>
@@ -101,6 +103,95 @@ public sealed partial class PanelActions
             var (ok, error) = cli.Window(sid, tokens);
             return ok ? Ok(new JsonObject { ["sid"] = sid, ["window"] = tokens }) : Error(409, error ?? string.Empty);
         });
+        handlers["session_models"] = (s, b, _) => SessionAction(s, b, (cli, sid, _) => Ok(SessionModels(cli, SpecOf(sid))));
+        handlers["session_model"] = (s, b, _) => SessionAction(s, b, (cli, sid, v) =>
+        {
+            var spec = SpecOf(sid);
+            if (SessionModelError(cli, spec, v, out var model, out var effort) is { } wrong)
+            {
+                return Error(400, wrong);
+            }
+
+            var shown = (model.Length > 0 ? model : L("модель по умолчанию", "default model")) + (effort.Length > 0 ? " · " + effort : string.Empty);
+            var (ok, error) = cli.Model(sid, model, effort, L($"Модель чата изменена: {shown}", $"The model of the chat was changed: {shown}"));
+            return ok ? Ok(new JsonObject { ["sid"] = sid, ["model"] = model, ["effort"] = effort }) : Error(409, error ?? string.Empty);
+        });
+    }
+
+    // the CLI of a session in a holder: only the CLIs of the catalogue have one
+    private static CliToolSpec SpecOf(string sid) => CliCatalog.Find(HostedSessions.ToolOf(sid)!)!;
+
+    // what the chat can choose from: {tool, name, models: [{value, label}], efforts: [..] | null, error?}. `efforts` null:
+    // the CLI has no effort setting; `error`: why a list could not be made
+    private JsonObject SessionModels(HolderCli cli, CliToolSpec spec)
+    {
+        IEnumerable<(string Id, string Label)> models;
+        JsonNode? efforts;
+        string? error = null;
+        if (spec.Id == CliCatalog.Claude)
+        {
+            models = ProjectOptions.ClaudeModels;
+            efforts = new JsonArray([.. Models.Efforts.Select(e => (JsonNode?)e)]);
+        }
+        else
+        {
+            // opencode has its models from its own list, kept longer than a detection
+            var opencode = spec.Id == CliCatalog.Opencode;
+            var row = _c.ToolsDetector.Row(spec, models: !opencode);
+            IEnumerable<string> ids;
+            if (opencode)
+            {
+                (ids, error) = _c.Models(cli.Root).Get();
+            }
+            else
+            {
+                ids = (row["models"] as JsonArray ?? []).Select(JsonRead.Str);
+                error = JsonRead.AsString(row["models_error"]) ?? JsonRead.AsString(row["error"])
+                    ?? (JsonRead.AsString(row["state"]) == CliStates.Missing ? JsonRead.AsString(row["why"]) : null);
+            }
+
+            models = ids.Select(m => (m, m));
+            efforts = row["efforts"]?.DeepClone();
+        }
+
+        var answer = new JsonObject
+        {
+            ["tool"] = spec.Id,
+            ["name"] = spec.Name,
+            ["models"] = new JsonArray([.. models.Select(m => (JsonNode?)new JsonObject { ["value"] = m.Id, ["label"] = m.Label })]),
+            ["efforts"] = efforts,
+        };
+        if (error is { Length: > 0 })
+        {
+            answer["error"] = error;
+        }
+
+        return answer;
+    }
+
+    // the checks of a role of the project settings, with the CLI of the session as its tool
+    private string? SessionModelError(HolderCli cli, CliToolSpec spec, JsonObject value, out string model, out string effort)
+    {
+        model = effort = string.Empty;
+        var modelError = ProjectOptions.Check(new ProjectOption("model", OptionKind.Model), value["model"], out var checkedModel, spec.Id);
+        var effortError = ProjectOptions.Check(new ProjectOption("effort", OptionKind.Effort), value["effort"], out var checkedEffort, spec.Id);
+        if ((modelError ?? effortError) is { } error)
+        {
+            return error;
+        }
+
+        model = JsonRead.Str(checkedModel);
+        effort = JsonRead.Str(checkedEffort);
+        if (spec.Id != CliCatalog.Opencode)
+        {
+            return null;
+        }
+
+        // the levels of the catalogue hold only when the installed opencode has --variant
+        return effort.Length > 0 && _c.ToolsDetector.Row(spec, models: false)["efforts"] is null
+            ? L($"effort у {spec.Name} не настраивается: установленная версия его не принимает",
+                $"{spec.Name} has no effort setting: the installed version does not take it")
+            : ReviewerModelError(_c.Models(cli.Root), model);
     }
 
     // where the files of a message go: the files folder of the task (the one of add_files) when the session is one of

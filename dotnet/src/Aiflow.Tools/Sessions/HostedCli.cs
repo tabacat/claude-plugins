@@ -57,6 +57,9 @@ public sealed record HostedSeams
 
     /// <summary>How long a change waits for a busy session record; only the tests of a busy record wait less.</summary>
     public double LockWaitSeconds { get; init; } = HostedSessions.LockWaitSeconds;
+
+    /// <summary>How long a change of the model waits for the end of the holder that has agreed to close; the tests wait less.</summary>
+    public double CloseWaitSeconds { get; init; } = 15;
 }
 
 /// <summary>
@@ -393,18 +396,24 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
     /// </summary>
     protected virtual bool Runs(string model) => !Models.IsClaudeModel(model);
 
-    // the settings of the turns: a resume may change the model, the effort, the window, the folders and the mode. A
-    // window that the user chose for the session stays, only its default follows the settings.
+    // the settings of the turns: a resume may change the model, the effort, the window, the folders and the mode. The
+    // model with its effort and the window that the user chose for the session stay; of the window only its default
+    // follows the settings.
     protected void Apply(JsonObject record, LaunchSpec spec)
     {
-        if (spec.Model is { Length: > 0 } && Runs(spec.Model))
+        if (JsonRead.AsString(record["model_source"]) != "session")
         {
-            record["model"] = spec.Model;
-        }
+            if (spec.Model is { Length: > 0 } && Runs(spec.Model))
+            {
+                record["model"] = spec.Model;
+            }
 
-        if (spec.Effort is { Length: > 0 })
-        {
-            record["effort"] = spec.Effort;
+            if (spec.Effort is { Length: > 0 })
+            {
+                record["effort"] = spec.Effort;
+            }
+
+            record["model_source"] = "project";
         }
 
         if (spec.Mode is { Length: > 0 })

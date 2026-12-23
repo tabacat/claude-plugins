@@ -57,7 +57,8 @@ test("the messages stand first, then the bigger parts; the reserve is a part of 
 });
 
 test("the thresholds to pick fit the window, with the default and the one in force", () => {
-  expect(thresholds("abc", 400_000, status({ window_default: 250_000 }), 120_000)).toEqual([120_000, 200_000, 250_000, 300_000]);
+  expect(thresholds("abc", 400_000, status({ window_default: 250_000 }), 120_000)).toEqual([120_000, 200_000, 250_000, 300_000, 400_000]);
+  expect(thresholds("abc", 0, status(), 200_000)).toEqual([200_000, 300_000, 400_000, 500_000, 700_000, 1_000_000]);
   expect(thresholds("opencode-1", 0, status(), 200_000)).toEqual([100_000, 150_000, 200_000]);
 });
 

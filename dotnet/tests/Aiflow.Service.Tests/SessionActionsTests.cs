@@ -16,15 +16,30 @@ public sealed class SessionActionsTests : PanelCase
 
     private readonly List<JsonObject> _channel = [];
 
+    // what the holder does with `close`: by default it agrees and has left the record at once
+    private Func<JsonObject> _onClose = () =>
+    {
+        HostedSessions.Update(Sid, r => r["holder"] = null);
+        return new JsonObject { ["ok"] = true };
+    };
+
+    private double _closeWait = 15;
+
     private IReadOnlyDictionary<string, ActionHandler> Handlers() =>
         PanelActions.Handlers(new PanelContext(Seams, new LocalProjects(() => [Root], Clock))
         {
             HostedSeams = new HostedSeams
             {
                 Alive = pid => pid == HolderPid,
+                CloseWaitSeconds = _closeWait,
                 Channel = (_, command) =>
                 {
                     _channel.Add(command);
+                    if (JsonRead.AsString(command["cmd"]) == "close")
+                    {
+                        return _onClose();
+                    }
+
                     return new JsonObject { ["ok"] = JsonRead.AsString(command["cmd"]) != "answer" || JsonRead.AsString(command["ask_id"]) == "per_1" };
                 },
             },
@@ -202,6 +217,7 @@ public sealed class SessionActionsTests : PanelCase
             ("session_continue", []),
             ("session_window", new() { ["tokens"] = 150_000 }),
             ("session_unsend", new() { ["id"] = "m1" }),
+            ("session_model", new() { ["model"] = "openai/gpt-5", ["effort"] = "" }),
         })
         {
             value["sid"] = Sid;
@@ -263,6 +279,223 @@ public sealed class SessionActionsTests : PanelCase
         });
         status = feed.Status(Sid)!;
         Assert.Equal((150_000L, 200_000L, true), (JsonRead.Int(status["window"]), JsonRead.Int(status["window_default"]), (bool)status["compacting"]!));
+    }
+
+    // a session with a model of the project settings
+    private static void Modelled(string status, bool live = true)
+    {
+        Session(status, live);
+        HostedSessions.Update(Sid, r =>
+        {
+            r["model"] = "deepseek/deepseek-chat";
+            r["effort"] = "high";
+            r["model_source"] = "project";
+        });
+    }
+
+    private static (string? Model, string? Effort, string? Source) Chosen()
+    {
+        var record = HostedSessions.Read(Sid)!;
+        return (JsonRead.AsString(record["model"]), JsonRead.AsString(record["effort"]), JsonRead.AsString(record["model_source"]));
+    }
+
+    private static readonly (string?, string?, string?) Before = ("deepseek/deepseek-chat", "high", "project");
+
+    // the installed opencode takes --variant, so it has effort levels
+    private void WithVariant() => Seams = Seams with
+    {
+        Run = (cmd, _, _, _) => new ProcessResult(cmd, 0, cmd.Contains("--help") ? "  --variant  the variant" : ModelsOutput, string.Empty),
+    };
+
+    private (int Status, JsonObject Body) Change(string model = "openai/gpt-5", string effort = "low") =>
+        Call("session_model", new JsonObject { ["sid"] = Sid, ["model"] = model, ["effort"] = effort });
+
+    [Fact]
+    public void A_change_of_the_model_closes_the_idle_holder_and_goes_into_the_record()
+    {
+        WithVariant();
+        Modelled(HostedSessions.Idle);
+
+        var (code, body) = Change();
+
+        Assert.Equal((200, Sid, "openai/gpt-5", "low"), (code, JsonRead.Str(body["sid"]), JsonRead.Str(body["model"]), JsonRead.Str(body["effort"])));
+        var command = Assert.Single(_channel);
+        Assert.Equal(("close", true), (JsonRead.Str(command["cmd"]), (bool)command["if_idle"]!));
+        Assert.Contains("openai/gpt-5 · low", JsonRead.Str(command["why"]), StringComparison.Ordinal);
+        Assert.Equal(("openai/gpt-5", "low", "session"), Chosen());
+        var status = new SessionFeed().Status(Sid)!;
+        Assert.Equal(("openai/gpt-5", "session"), (JsonRead.Str(status["model"]), JsonRead.Str(status["model_source"])));
+
+        // the same choice again changes nothing; the default of the CLI is no model and no effort in the record
+        Session(HostedSessions.Idle);
+        HostedSessions.Update(Sid, r => r["model"] = "openai/gpt-5");
+        Assert.Equal(200, Change(effort: "").Status);
+        Assert.Single(_channel);
+        Assert.Equal(200, Change(model: "", effort: "").Status);
+        Assert.Equal((null, null, "session"), Chosen());
+    }
+
+    [Fact]
+    public void Without_a_holder_a_change_of_the_model_starts_none()
+    {
+        WithVariant();
+        foreach (var status in new[] { HostedSessions.Idle, HostedSessions.Stopped, HostedSessions.Failed })
+        {
+            Modelled(status, live: false);
+            Assert.Equal(200, Change().Status);
+            Assert.Equal(("openai/gpt-5", "low", "session"), Chosen());
+            var record = HostedSessions.Read(Sid)!;
+            Assert.Equal((status, true, true), (JsonRead.Str(record["status"]), record["holder"] is null, record["starting"] is null));
+        }
+
+        Assert.Empty(_channel);
+    }
+
+    [Fact]
+    public void During_a_turn_a_question_a_compaction_or_a_start_the_model_stays()
+    {
+        WithVariant();
+        Modelled(HostedSessions.Running);
+        Assert.Equal(409, Change().Status);
+        Modelled(HostedSessions.Waiting);
+        Assert.Equal(409, Change().Status);
+        Modelled(HostedSessions.Idle);
+        HostedSessions.Update(Sid, r => r["compacting"] = true);
+        Assert.Equal(409, Change().Status);
+
+        // a start without a holder yet: its claim and its message stay as they are
+        Modelled(HostedSessions.Idle, live: false);
+        HostedSessions.Update(Sid, r =>
+        {
+            HolderStart.Claim(r, "c1");
+            r["pending"] = new JsonArray(Message("m1"));
+        });
+        Assert.Equal(409, Change().Status);
+
+        var record = HostedSessions.Read(Sid)!;
+        Assert.True(HolderStart.Is(record, "c1"));
+        Assert.Equal(["m1"], HolderStart.Pending(record).Select(m => m.Id));
+        Assert.Equal(Before, Chosen());
+        Assert.Empty(_channel);
+    }
+
+    [Fact]
+    public void A_holder_that_refuses_to_close_keeps_its_model()
+    {
+        WithVariant();
+        Modelled(HostedSessions.Idle);
+        _onClose = () => new JsonObject { ["ok"] = false, ["busy"] = true, ["error"] = "the agent is working" };
+
+        Assert.Equal(409, Change().Status);
+
+        Assert.Equal(Before, Chosen());
+    }
+
+    [Fact]
+    public async Task The_change_waits_until_the_holder_has_left_the_record()
+    {
+        WithVariant();
+        Modelled(HostedSessions.Idle);
+        Task? leaves = null;
+        _onClose = () =>
+        {
+            leaves = Task.Run(async () =>
+            {
+                await Task.Delay(300);
+                HostedSessions.Update(Sid, r => r["holder"] = null);
+            });
+            return new JsonObject { ["ok"] = true };
+        };
+
+        Assert.Equal(200, Change().Status);
+        await leaves!;
+        Assert.Equal(("openai/gpt-5", "low", "session"), Chosen());
+
+        // one that never leaves
+        Modelled(HostedSessions.Idle);
+        _onClose = () => new JsonObject { ["ok"] = true };
+        _closeWait = 0.2;
+        Assert.Equal(409, Change().Status);
+        Assert.Equal(Before, Chosen());
+    }
+
+    [Fact]
+    public void A_message_that_starts_a_new_holder_in_between_wins_over_the_change()
+    {
+        WithVariant();
+        Modelled(HostedSessions.Idle);
+        _onClose = () =>
+        {
+            HostedSessions.Update(Sid, r =>
+            {
+                r["holder"] = null;
+                HolderStart.Claim(r, "c1");
+            });
+            return new JsonObject { ["ok"] = true };
+        };
+
+        Assert.Equal(409, Change().Status);
+
+        Assert.Equal(Before, Chosen());
+        Assert.True(HolderStart.Is(HostedSessions.Read(Sid)!, "c1"));
+    }
+
+    [Fact]
+    public void A_model_or_an_effort_that_the_cli_cannot_have_is_refused()
+    {
+        WithVariant();
+        Modelled(HostedSessions.Idle);
+        Assert.Equal(400, Change(model: "gpt-5").Status); // not provider/model
+        Assert.Equal(400, Change(effort: "max").Status); // a level of another CLI
+        Assert.Equal(400, Call("session_model", new JsonObject { ["sid"] = Sid, ["model"] = "openai/gpt-5" }).Status);
+        Assert.Equal(400, Call("session_model", new JsonObject { ["sid"] = Sid, ["effort"] = "low" }).Status);
+
+        // an opencode without --variant has no effort setting
+        Seams = Seams with { Run = (cmd, _, _, _) => new ProcessResult(cmd, 0, ModelsOutput, string.Empty) };
+        Assert.Equal(400, Change().Status);
+
+        Assert.Equal(Before, Chosen());
+        Assert.Empty(_channel);
+        Assert.Equal(200, Change(effort: "").Status);
+    }
+
+    private JsonObject Offered(string sid)
+    {
+        HostedSessions.Write(new JsonObject { ["sid"] = sid, ["tool"] = HostedSessions.ToolOf(sid), ["runner"] = HolderCli.Runner, ["status"] = HostedSessions.Idle });
+        var (status, body) = Call("session_models", new JsonObject { ["sid"] = sid });
+        Assert.Equal(200, status);
+        return body;
+    }
+
+    private static IEnumerable<string> Values(JsonObject body) => ((JsonArray)body["models"]!).Select(m => JsonRead.Str(m!["value"]));
+
+    private static IEnumerable<string>? Efforts(JsonObject body) => (body["efforts"] as JsonArray)?.Select(e => JsonRead.Str(e));
+
+    [Fact]
+    public void The_chat_is_offered_what_its_own_cli_has()
+    {
+        // the sessions belong to no project: the actions run for ~home, the chat of the shared coordinator
+        var claude = Offered("claude-0000abcd");
+        Assert.Equal(("claude", "Claude Code"), (JsonRead.Str(claude["tool"]), JsonRead.Str(claude["name"])));
+        Assert.Equal(ProjectOptions.ClaudeModels.Select(m => m.Id), Values(claude));
+        Assert.Equal(Models.Efforts, Efforts(claude));
+        Assert.Equal(0, ModelRuns); // its lists need no program
+
+        // the opencode of this case has no --variant
+        var opencode = Offered(Sid);
+        Assert.Equal(["deepseek/deepseek-chat", "openai/gpt-5"], Values(opencode));
+        Assert.Null(opencode["efforts"]);
+        Assert.False(opencode.ContainsKey("error"));
+        WithVariant();
+        Assert.Equal(["low", "medium", "high"], Efforts(Offered(Sid)));
+
+        // a CLI that lists no models and has no effort, and is not installed
+        var qwen = Offered("qwen-0000abcd");
+        Assert.Empty(Values(qwen));
+        Assert.Null(qwen["efforts"]);
+        Assert.NotEmpty(JsonRead.Str(qwen["error"]));
+        Programs.Add("qwen");
+        Assert.False(Offered("qwen-0000abcd").ContainsKey("error"));
     }
 
     [Fact]

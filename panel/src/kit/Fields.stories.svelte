@@ -77,6 +77,7 @@
       note={T("Свою модель можно вписать", "You can enter a model of your own")}
       search={T("Найти или вписать модель", "Find or enter a model")} empty={T("Ничего не найдено", "Nothing found")} />
     <ListBox label={T("Модель", "Model")} value="retired-1" options={MODELS} onchange={(value) => (model = value)} warn />
+    <div class="low"><ListBox up label={T("Модель", "Model")} value={model} options={MODELS} onchange={(value) => (model = value)} /></div>
   </div>
 </Story>
 
@@ -84,4 +85,5 @@
   .stack { display: flex; flex-direction: column; gap: 10px; max-width: 320px; }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
   .tall { align-items: flex-start; min-height: 340px; }
+  .low { align-self: flex-end; }
 </style>

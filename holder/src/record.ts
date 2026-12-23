@@ -91,6 +91,8 @@ export interface SessionRecord {
   /** Who set `window`: the project settings at the launch, or the user for this session. */
   window_source?: "project" | "session";
   window_default?: number;
+  /** Who set `model` and `effort` of the record: the project settings at the launch, or the user for this session. */
+  model_source?: "project" | "session";
   /** The holder can compact this session: its adapter has `compact` and the agent has the route for it. */
   compact?: boolean;
   /** The version of the agent that answered that it has no route for a compaction (`agentVersion`). */
