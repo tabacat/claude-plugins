@@ -131,6 +131,64 @@ public sealed class CoordinatorTests : ProjectCase
     }
 
     [Fact]
+    public void FreshReplacesALiveChatAndIsRefusedDuringATurn()
+    {
+        var (sid, _) = Open();
+        Assert.Throws<Coordinator.BusyError>(() => Coordinator.Open(Store, Clis, fresh: true)); // a launched chat is in a turn
+        Claude.FinishTurn(sid, "blocked"); // an open question does not block
+        var (next, started) = Coordinator.Open(Store, Clis, fresh: true);
+        Assert.True(started);
+        Assert.NotEqual(sid, next);
+        Assert.Equal("stopped", JsonRead.Str(Claude.Sessions[sid]["state"]));
+        Assert.Equal((next, false), Open());
+    }
+
+    [Fact]
+    public void AFreshChatThatDoesNotStartLeavesTheOldOne()
+    {
+        var (sid, _) = Open();
+        Claude.FinishTurn(sid);
+        Claude.FailLaunch = true;
+        Assert.Throws<AiflowError>(() => Coordinator.Open(Store, Clis, fresh: true));
+        Assert.Equal("done", JsonRead.Str(Claude.Sessions[sid]["state"]));
+        Assert.Equal((sid, false), Open());
+    }
+
+    [Fact]
+    public void ANewChatIsLinkedToTheOneThatTheUserHasWrittenTo()
+    {
+        SetConfig(new JsonObject { ["coordinator_tool"] = "codex" });
+        var codex = new FakeCodex(Store.Root);
+        var clis = new Aiflow.Tools.Sessions.SessionClis([Claude, codex.Cli]);
+        string? Previous(string sid) => JsonRead.AsString(Aiflow.Tools.Sessions.HostedSessions.Read(sid)!["previous"]);
+        // a coordinator starts without a prompt, the fake writes a turn into its log all the same
+        string Silent(string sid)
+        {
+            File.Delete(Aiflow.Tools.Sessions.HostedSessions.EventLog(sid));
+            return sid;
+        }
+
+        string Fresh() => Silent(Coordinator.Open(Store, clis, fresh: true).Sid);
+
+        var first = Silent(Coordinator.Open(Store, clis).Sid);
+        var second = Fresh();
+        Assert.Null(Previous(second)); // nothing was said in the first one
+
+        Aiflow.Tools.Sessions.HostedSessions.Append(second, """{"kind":"user","id":"u1","text":"a task"}""");
+        var third = Fresh();
+        Assert.Equal(second, Previous(third));
+        var latest = Fresh();
+        Assert.Equal(second, Previous(latest)); // presses in a row leave one link
+        Assert.NotEqual(first, third);
+
+        Aiflow.Tools.Sessions.HostedSessions.Append(latest, """{"kind":"user","id":"u2","text":"another"}""");
+        SetConfig(new JsonObject { ["coordinator_tool"] = "codex", ["coordinator_model"] = "gpt-5.2" });
+        var (changed, started) = Coordinator.Open(Store, clis); // aiflow itself replaces the chat
+        Assert.True(started);
+        Assert.Equal(latest, Previous(changed));
+    }
+
+    [Fact]
     public void LaunchThatFailsSaysSo()
     {
         Claude.FailLaunch = true;

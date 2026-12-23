@@ -237,7 +237,11 @@ public sealed partial class PanelActions
         bool started;
         try
         {
-            (sid, started) = HomeCoordinator.Open(home, _c.Seams.Sessions(home));
+            (sid, started) = HomeCoordinator.Open(home, _c.Seams.Sessions(home), JsonRead.Truthy(body["fresh"]));
+        }
+        catch (Coordinator.BusyError e)
+        {
+            return Error(409, e.Message);
         }
         catch (HomeCoordinator.NotTrustedError)
         {
@@ -285,7 +289,17 @@ public sealed partial class PanelActions
     // the coordinator chat of the project: the tab is named after the project
     private (int, JsonObject) OpenOrchestrator(Store store, JsonObject body)
     {
-        var (sid, started) = Coordinator.Open(store, _c.Seams.Sessions(store.Root));
+        string sid;
+        bool started;
+        try
+        {
+            (sid, started) = Coordinator.Open(store, _c.Seams.Sessions(store.Root), JsonRead.Truthy(body["fresh"]));
+        }
+        catch (Coordinator.BusyError e)
+        {
+            return Error(409, e.Message);
+        }
+
         if (InPanel(body) && HostedSessions.Chat(sid, _c.HostedSeams?.Home))
         {
             return Ok(new JsonObject { ["kind"] = "chat", ["sid"] = sid, ["role"] = "coordinator", ["started"] = started });
