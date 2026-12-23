@@ -20,9 +20,10 @@ public partial class Dispatcher
     public const int ApiRetryMax = 5;
 
     /// <summary>
-    /// The session hit the usage limit, then the queue pauses. The sign is a text at the end of the log, so the same
-    /// session without progress pauses the queue at most <see cref="Comments.LimitHitsMax"/> times in a row: after that
-    /// these are most likely words of the task itself, and the session is handled as usual.
+    /// The CLI ended the turn with a usage-limit error, then the queue pauses. Only the error of the session counts: its
+    /// messages, questions and tool lines can speak about the limits of any other service. The error of a CLI the user
+    /// added can be the last lines of its output, so the same session without progress pauses the queue at most
+    /// <see cref="Comments.LimitHitsMax"/> times in a row; after that it is handled as usual.
     /// </summary>
     internal bool CheckLimit(JsonObject? entry, JsonObject? t = null)
     {
@@ -31,10 +32,7 @@ public partial class Dispatcher
             return false;
         }
 
-        var id = JsonRead.Str(entry["id"]);
-        var text = Tail(Clis.Of(id).Logs(id), Comments.LimitLogTail);
-        var s = Sess(entry) ?? [];
-        if (!(Comments.LimitRegex().IsMatch(text) || Comments.LimitRegex().IsMatch(AiflowJson.Line(s))))
+        if (!Comments.LimitRegex().IsMatch(JsonRead.AsString(Sess(entry)?["error"]) ?? string.Empty))
         {
             return false;
         }
@@ -228,7 +226,7 @@ public partial class Dispatcher
 
             t.Remove("limit_stopped");
 
-            // limit_hits stay: if the "limit" was words of the task itself, the session stops with them again, and
+            // limit_hits stay: if the "limit" was other words in the error, the session stops with them again, and
             // after LimitHitsMax times it is no longer a limit (only a new report resets them)
             var state = JsonRead.AsString(t["state"]) ?? "in_progress";
             if (TryResume(t, role, state, Lang.L("лимит использования восстановился", "the usage limit was reset"),

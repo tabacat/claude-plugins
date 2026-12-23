@@ -85,10 +85,7 @@ public static partial class Comments
         return new JsonObject { ["id"] = id, ["login"] = login, ["url"] = url, ["kind"] = kind };
     }
 
-    /// <summary>How many last characters of a session log are searched for a usage limit.</summary>
-    public const int LimitLogTail = 2000;
-
-    /// <summary>How many times in a row one session may pause the queue by such a text.</summary>
+    /// <summary>How many times in a row one session may pause the queue by the text of its error (<see cref="LimitRegex"/>).</summary>
     public const int LimitHitsMax = 3;
 
     /// <summary>A comment a person wrote: not empty, no marker of aiflow or of the review, not of a bot.</summary>
@@ -103,7 +100,7 @@ public static partial class Comments
             && !BotLogins.Contains(login);
     }
 
-    /// <summary>A usage or rate limit in a session's text. A bare 429 (a port, a table) is not one.</summary>
+    /// <summary>A usage or rate limit in the error of a session. A bare 429 (a port, a table) is not one.</summary>
     [GeneratedRegex(@"(usage|rate)[ -]?limit|limit (reached|exceeded)|out of (usage|credits)|hit your (\w+ )?limit|"
         + @"resets? (at|in) |too many requests|(error|status|http)\W{0,3}429\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]

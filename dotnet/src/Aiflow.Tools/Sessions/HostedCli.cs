@@ -567,17 +567,6 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
         return prompt is null ? (sid, string.Empty) : Turn(sid, prompt);
     }
 
-    public string Logs(string sid)
-    {
-        var lines = HostedSessions.Shown(sid, Home).TakeLast(60).ToList();
-        if (JsonRead.AsString(HostedSessions.Read(sid, Home)?["error"]) is { Length: > 0 } error)
-        {
-            lines.Add("! " + error);
-        }
-
-        return string.Join("\n", lines);
-    }
-
     /// <summary>Kills the processes of the session and marks it stopped; false without a record, or when it stayed busy.</summary>
     public virtual bool Stop(string sid)
     {
