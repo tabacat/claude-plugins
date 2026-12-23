@@ -1,0 +1,161 @@
+// The whole service for a story of a page: every tab has its data, and the sessions open as chats, as in the real service. A story of one
+// section gives only its own routes.
+import type { ConsoleKind, PanelState, Task } from "../lib/types.ts";
+import type { TerminalInfo } from "../sections/console/tab.svelte.ts";
+import { StoryChats } from "./chats.ts";
+import { FakeConnections } from "./connections.ts";
+import { answer, json, type Routes } from "./index.ts";
+import { audit, nodes } from "./server.ts";
+import { settingsActions, settingsRoutes } from "./settings.ts";
+
+/** The project of the shared coordinator. */
+const HOME = "~home";
+const OPEN_TASKS = 3;
+
+/** What a program has drawn into its terminal. */
+export const OUTPUT = `\x1b[1mclaude\x1b[0m \x1b[90m· worker\x1b[0m
+
+\x1b[94m●\x1b[0m I read the plan and the code of the cart: the totals are in cart/totals.py.
+  \x1b[90m└ Read cart/totals.py (212 lines)\x1b[0m
+\x1b[94m●\x1b[0m I add totals_cache.py with a cache for each cart.
+  \x1b[90m└ Edit cart/totals_cache.py\x1b[0m
+\x1b[92m●\x1b[0m Tests: \x1b[32m14 passed\x1b[0m, \x1b[31m1 failed\x1b[0m
+\x1b[7m ▐▛███▜▌ \x1b[0m █▓▒░ ─┼─ Кириллица
+> `;
+
+/** The days of the example repeat for a longer period. */
+export function daily(url: string) {
+  const count = Number(new URL(url, "http://panel").searchParams.get("days"));
+  const { rows, ...rest } = answer("daily");
+  const now = Date.now();
+  return { ...rest, days: count, rows: Array.from({ length: count }, (_, index) => ({ ...rows[index % rows.length]!, date: new Date(now - (count - 1 - index) * 864e5).toLocaleDateString("sv") })) };
+}
+
+export const terminalId = (task: string | null, project = HOME): string => `t-${task ?? (project === HOME ? "home" : project)}`;
+
+export const terminal = (project: string, task: string | null, more: Partial<TerminalInfo> = {}): TerminalInfo => ({
+  id: terminalId(task, project), kind: task ? "attach" : "coordinator", project, task, sid: task && `c-${task}-work`, state: "running", exitCode: null, ...more,
+});
+
+interface Options {
+  /** The sessions that run in a terminal. All the others are chats; without this option some of them are open already. */
+  terminals?: TerminalInfo[];
+  output?: string;
+  /** The connection to these terminals breaks. */
+  broken?: string[];
+}
+
+export class StoryService {
+  readonly connections = new FakeConnections();
+  readonly #chats = new StoryChats(this.connections);
+  readonly #state: () => PanelState;
+  readonly #output: string;
+  readonly #broken: string[];
+  #terminals: TerminalInfo[];
+  #coordinators = 0;
+
+  constructor(state: () => PanelState, { terminals, output = OUTPUT, broken = [] }: Options = {}) {
+    this.#state = () => ownSessions(state());
+    this.#output = output;
+    this.#broken = broken;
+    this.#terminals = terminals ?? [];
+    const { socket } = this.connections;
+    this.connections.socket = (path, listener) => {
+      const opened = socket(path, listener);
+      this.#draw(path);
+      return opened;
+    };
+    // The tabs of an earlier story are in localStorage.
+    localStorage.setItem("aiflow.consoles", JSON.stringify({ tabs: terminals ? [] : openChats(this.#state()), active: null, wide: false, mode: "steps" }));
+    localStorage.removeItem("aiflow.consoles.out");
+  }
+
+  /** The program has already drawn when the page connects. */
+  #draw(path: string): void {
+    const fake = this.connections.sockets.at(-1)!;
+    const id = decodeURIComponent(path.split("/")[3]!);
+    setTimeout(() => {
+      if (!fake.open) return;
+      fake.accept();
+      fake.message(this.#output.replaceAll("\n", "\r\n"));
+      if (this.#broken.includes(id) || this.#terminals.find((one) => one.id === id)?.state === "exited") fake.drop();
+    });
+  }
+
+  get routes(): Routes {
+    const actions = { ...settingsActions(), ...this.#chats.actions };
+    return {
+      ...settingsRoutes(),
+      "GET /api/state": () => this.#state(),
+      "GET /api/usage": () => (this.#state().projects.length ? answer("usage") : { ...answer("usage"), rows: [], unpriced: [], totals: {} }),
+      "GET /api/daily": ({ url }) => (this.#state().projects.length ? daily(url) : { ...daily(url), rows: [] }),
+      "GET /api/script_log": () => ({ text: "> build\n> vite build\n\nbuilt in 1.2 s\n", truncated: false }),
+      "GET /api/nodes": nodes,
+      "POST /api/nodes/*": () => ({}),
+      "GET /api/audit": ({ url }) => audit(new URL(url, "http://panel").searchParams.get("before")),
+      "GET /api/terminals": () => ({ terminals: this.#terminals }),
+      "DELETE /api/terminal/*": ({ url }) => {
+        const id = decodeURIComponent(url.split("/").at(-1)!);
+        this.#terminals = this.#terminals.filter((one) => one.id !== id);
+        return {};
+      },
+      "GET /api/session/*": ({ url }) => {
+        const sid = decodeURIComponent(url.split("/")[3]!);
+        const task = this.#state().projects.flatMap((project) => project.tasks ?? []).find((one) => sidsOf(one).includes(sid));
+        return task || sid.startsWith(COORDINATOR) ? this.#chats.history(sid, task) : json({ error: "no session" }, 404);
+      },
+      "POST /api/panel-log": () => ({}),
+      "POST /api/logout": () => ({}),
+      "POST /api/action": ({ body }) => {
+        const request = body as Record<string, unknown>;
+        const action = String(request.action);
+        if (["open_session", "open_reviewer", "open_orchestrator"].includes(action)) return this.#open(request);
+        return actions[action]?.(request) ?? { ok: true };
+      },
+    };
+  }
+
+  /** As the service answers: a chat, a terminal, or nothing for a task without a session. */
+  #open(request: Record<string, unknown>): object {
+    if (request.target !== "panel") return { ok: true, where: "Windows Terminal" };
+    const id = request.id ? String(request.id) : null;
+    const project = request.home || !request.project ? HOME : String(request.project);
+    const running = this.#terminals.find((one) => one.id === terminalId(id, project));
+    if (running) {
+      Object.assign(running, { state: "running", exitCode: null });
+      return { ok: true, terminal: running.id, kind: running.kind, sid: running.sid };
+    }
+    if (!id) return { ok: true, kind: "chat", sid: coordinatorSid(project) + (request.fresh ? `-${++this.#coordinators}` : ""), role: "coordinator" };
+    const task = this.#state().projects.find((one) => one.key === project)?.tasks?.find((one) => one.id === id);
+    const sid = request.sid ? String(request.sid) : task && currentSid(task);
+    if (!task || !sid) return { ok: true, terminal: null, kind: "none" };
+    return { ok: true, kind: "chat", sid, role: roleOf(task, sid) };
+  }
+}
+
+const COORDINATOR = "claude-coordinator-";
+const coordinatorSid = (project: string): string => COORDINATOR + (project === HOME ? "home" : project);
+
+/** The demo gives the same session to several tasks: here each task has its own, or their chats would be one. */
+function ownSessions(state: PanelState): PanelState {
+  for (const task of state.projects.flatMap((project) => project.tasks ?? [])) {
+    const own = <S extends string | null | undefined>(sid: S) => (sid?.startsWith("demo-") && !sid.endsWith(`-${task.id}`) ? `${sid}-${task.id}` : sid);
+    if (task.session) task.session.id = own(task.session.id);
+    for (const item of task.session_steps?.items ?? []) Object.assign(item, { sid: own(item.sid), continues: own(item.continues) });
+  }
+  return state;
+}
+
+const sidsOf = (task: Task): (string | null | undefined)[] => [task.session?.id, ...(task.session_steps?.items ?? []).map((item) => item.sid)];
+const currentSid = (task: Task): string | null => task.session?.id ?? task.session_steps?.items.at(-1)?.sid ?? null;
+const roleOf = (task: Task, sid: string): string | null =>
+  task.session_steps?.items.findLast((item) => item.sid === sid)?.role ?? (task.session?.id === sid ? task.session.role : null);
+
+/** The tabs that the page finds from the last time: the coordinator and the first tasks with a live session. */
+function openChats({ projects }: PanelState): object[] {
+  const tab = (project: string, task: string | null, sid: string, role: string | null) =>
+    ({ project, task, sid, role, kind: "chat" satisfies ConsoleKind, terminal: null, live: false, pinned: false });
+  const live = projects.flatMap(({ key, tasks }) => (tasks ?? []).flatMap((task) =>
+    task.session?.id && ["working", "waiting"].includes(task.session.state ?? "") ? [tab(key, task.id, task.session.id, task.session.role ?? null)] : []));
+  return projects.length ? [tab(HOME, null, coordinatorSid(HOME), "coordinator"), ...live.slice(0, OPEN_TASKS)] : [];
+}
