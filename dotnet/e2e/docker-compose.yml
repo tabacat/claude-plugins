@@ -1,6 +1,5 @@
 # End-to-end test: the server behind nginx with TLS, and a real aiflow node (see node/Dockerfile).
-# Run it through dotnet/e2e/run.py (it sets the variables below and cleans up). Both images build from the repository root;
-# with E2E_SERVER_IMAGE, run.py adds docker-compose.server-image.yml and the server runs that prebuilt image instead.
+# Run it through dotnet/e2e/run.py (it sets the variables below and cleans up). Both images build from the repository root.
 name: aiflow-e2e
 
 networks:
@@ -67,12 +66,7 @@ services:
     build:
       context: ../..
       dockerfile: dotnet/e2e/node/Dockerfile
-      # The node: dotnet (default) or python-legacy, from E2E_NODE_ENGINE of run.py.
-      target: ${E2E_NODE_ENGINE:-dotnet}
-      additional_contexts:
-        # plugins/aiflow/ of the last commit with the Python engine, unpacked by run.py (empty for a dotnet node).
-        legacy: ${E2E_LEGACY_CONTEXT:?run the test through e2e/run.py}
-    # Named after the compose project and the engine (the certs service reuses it); run.py removes it after the test.
+    # Named after the compose project (the certs service reuses it); run.py removes it after the test.
     image: ${E2E_NODE_IMAGE:?run the test through e2e/run.py}
     depends_on:
       certs:

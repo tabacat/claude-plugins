@@ -54,6 +54,9 @@ public sealed record HostedSeams
 
     /// <summary>Sends a command to the holder of a record; null: <see cref="Holder.HolderChannel.Call"/>.</summary>
     public Func<JsonObject, JsonObject, JsonObject>? Channel { get; init; }
+
+    /// <summary>How long a change waits for a busy session record; only the tests of a busy record wait less.</summary>
+    public double LockWaitSeconds { get; init; } = HostedSessions.LockWaitSeconds;
 }
 
 /// <summary>
@@ -325,7 +328,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
                     }
 
                     return found != Left.Done;
-                }, Home);
+                }, Home, Seams.LockWaitSeconds);
             }
             catch (AiflowError e)
             {
@@ -471,7 +474,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
                 r["error"] = null;
                 r["turn_at"] = Time.Iso();
                 r["pid"] = null;
-            }, Home);
+            }, Home, Seams.LockWaitSeconds);
         }
         catch (AiflowError e)
         {
@@ -500,7 +503,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
             {
                 r["pid"] = pid; // the host may have written its own pid already
             }
-        }, Home);
+        }, Home, Seams.LockWaitSeconds);
         return pid is null ? (null, Lang.L("процесс хода не запустился", "the turn process did not start")) : (sid, string.Empty);
     }
 
@@ -532,7 +535,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
                 r["status"] = HostedSessions.Failed;
                 r["error"] = Lang.L("у сессии нет разговора CLI: следующий запуск начнёт новую",
                     "the session has no conversation of the CLI: the next launch starts a new one");
-            }, Home);
+            }, Home, Seams.LockWaitSeconds);
             return (null, Lang.L("у сессии нет разговора CLI", "the session has no conversation of the CLI"));
         }
 
@@ -545,7 +548,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
                 {
                     r["status"] = HostedSessions.Idle; // brought back without a turn: the console opens the conversation
                 }
-            }, Home);
+            }, Home, Seams.LockWaitSeconds);
         }
         catch (AiflowError e)
         {
@@ -576,7 +579,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
         }
 
         // first the record: the end of the process is then not a crash
-        var stopped = HostedSessions.TryUpdate(sid, r => r["status"] = HostedSessions.Stopped, Home) is not null;
+        var stopped = HostedSessions.TryUpdate(sid, r => r["status"] = HostedSessions.Stopped, Home, Seams.LockWaitSeconds) is not null;
         if (JsonRead.AsString(record["status"]) == HostedSessions.Running && JsonRead.Int(record["pid"]) is { } pid && Seams.Alive(pid))
         {
             Seams.Kill(pid);

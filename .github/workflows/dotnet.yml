@@ -18,11 +18,18 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the older run of the same pull request: its result is not needed any more. A run of
+# master (a push or a manual run) has a group of its own and is never cancelled.
+concurrency:
+  group: dotnet-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # Actions are pinned to a commit (the tag in the comment); the Bun version is in holder/.bun-version.
 jobs:
-  # A pull request runs only the checks: build-test, scripts, holder, desktop, panel, docker-build and e2e. The release chain
-  # (version, publish, install-linux, install-windows, release, hub-image) runs only on master (a push or a manual run):
-  # each job of it has the same `if`.
+  # A pull request runs only the checks: build-test, conpty, scripts, holder, desktop, panel and e2e. The release chain
+  # (version, publish, install-linux, install-windows, upload-release, release, hub-image) runs only on master (a push or a
+  # manual run): each job of it has the same `if`. `conpty` runs only on a pull request (on master `publish` checks the
+  # same), so no job may need it: a skipped job skips the jobs that need it.
 
   # The app version (.github/scripts/app-version.sh): a push to master builds the pre-release
   # <next stable>-<commits>.g<sha7>; a manual run with `stable` builds the stable MAJOR.MINOR.PATCH (the previous stable
@@ -49,7 +56,7 @@ jobs:
           echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
           echo "aiflow $version ($CHANNEL)" >> "$GITHUB_STEP_SUMMARY"
 
-  # The shell scripts of the release: the version, install.sh and the pre-release, each in a temporary folder.
+  # The shell scripts of the release: the version, install.sh and the GitHub release, each in a temporary folder.
   scripts:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -62,8 +69,8 @@ jobs:
       - name: install.sh
         run: bash .github/scripts/tests/install-sh.sh
 
-      - name: publish-prerelease.sh
-        run: bash .github/scripts/tests/publish-prerelease.sh
+      - name: publish-release.sh
+        run: bash .github/scripts/tests/publish-release.sh
 
       - name: package-deltas.sh
         run: bash .github/scripts/tests/package-deltas.sh
@@ -94,10 +101,21 @@ jobs:
           cache: npm
           cache-dependency-path: panel/package-lock.json
 
+      # Only on Windows: with a filled cache this step and Restore took 19-27 s together there, Restore alone 32-39 s. On
+      # Ubuntu Restore alone took 8-14 s.
+      - name: NuGet cache
+        if: matrix.os == 'windows-latest'
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('dotnet/Directory.Packages.props', 'dotnet/global.json', 'dotnet/**/*.csproj') }}
+
       - name: Restore
         run: dotnet restore
 
+      # The format does not depend on the system: one run is enough.
       - name: Format check
+        if: matrix.os == 'ubuntu-latest'
         run: dotnet format --verify-no-changes --no-restore
 
       - name: Build
@@ -106,14 +124,38 @@ jobs:
       - name: Test
         run: dotnet test --no-build --configuration Release --verbosity normal
 
-      # The out-of-band ConPTY must stay files next to aiflow.exe (KeepConPtyOutOfBundle in Aiflow.csproj); a regression
-      # silently gives the terminals the inbox conhost.
+  # The out-of-band ConPTY must stay files next to aiflow.exe (KeepConPtyOutOfBundle in Aiflow.csproj); a regression
+  # silently gives the terminals the inbox conhost. The publish for Windows works on Linux; without ReadyToRun it is
+  # faster and has the same files. On master the job `publish` checks the real package.
+  conpty:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+    defaults:
+      run:
+        working-directory: dotnet
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          global-json-file: dotnet/global.json
+
+      # The build of the app builds panel/.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: panel/package-lock.json
+
       - name: ConPTY files in the publish output
-        if: matrix.os == 'windows-latest'
-        shell: bash
         run: |
           set -euo pipefail
-          dotnet publish src/Aiflow --configuration Release --runtime win-x64 --output "$RUNNER_TEMP/conpty-check"
+          dotnet publish src/Aiflow --configuration Release --runtime win-x64 -p:PublishReadyToRun=false \
+            --output "$RUNNER_TEMP/conpty-check"
           for f in conpty.dll x64/OpenConsole.exe arm64/OpenConsole.exe; do test -f "$RUNNER_TEMP/conpty-check/$f"; done
 
   # The session holder in holder/ (TypeScript on Bun): its tests with fake agents, then the single-file
@@ -204,7 +246,7 @@ jobs:
   # The executable `aiflow` for Windows and Linux: self-contained single-file ReadyToRun (settings in
   # src/Aiflow/Aiflow.csproj), built on a native runner and run once. Windows: the Velopack package (Setup.exe, the full
   # package and the update feed); Linux: the release archive, packed here (workflow artifacts drop the exec bit).
-  # The job `release` publishes them on master. The step summary has the start time.
+  # The jobs `upload-release` and `release` publish them. The step summary has the start time.
   publish:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     needs: version
@@ -371,6 +413,7 @@ jobs:
           name: aiflow-${{ matrix.rid }}
           path: dotnet/out/*
           if-no-files-found: error
+          compression-level: 0 # the packages and the archives are compressed already
 
   # install.sh from a local copy of the release: the binary lands on PATH and prints the version of this build.
   install-linux:
@@ -490,25 +533,23 @@ jobs:
               }
           }
 
-  # The GitHub release with the Velopack files of Windows, the Linux archives, install.sh and SHA256SUMS.
+  # The GitHub release with the Velopack files of Windows, the Linux archives, install.sh and SHA256SUMS, in two jobs:
+  # `upload-release` puts the files into a draft, which users do not see, while the checks and the install tests still run;
+  # `release` makes the draft public after all of them are green.
   # - A push to master: the one pre-release with the tag and the title <version>; it replaces the previous ones
   #   (deleted with their tags after it is published) and is never marked latest. install.sh of the channel is taken
   #   from master (raw) and finds the tag of the pre-release through the GitHub API.
   # - A manual run with `stable`: the release <version> (tag and title), marked latest (install.sh is taken from
   #   releases/latest), then the hub image of that version.
-  # The build-* releases of the earlier delivery are deleted with their tags. One release job at a time: a later push
-  # waits instead of cancelling, and an older build never replaces the pre-release of a newer commit.
-  release:
+  # The rules (an older build never replaces a newer one, the drafts that failed runs left) are in publish-release.sh.
+  upload-release:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
-    # Every check of this workflow: a red one publishes nothing.
-    needs: [version, build-test, scripts, holder, desktop, panel, docker-build, e2e, publish, install-linux, install-windows]
+    needs: [version, publish]
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    concurrency:
-      group: release-${{ github.repository }}
-      cancel-in-progress: false
     permissions:
       contents: write
+      # The release notes read the pull requests.
       pull-requests: read
       # The attestations of the release files.
       id-token: write
@@ -570,25 +611,36 @@ jobs:
         with:
           subject-path: release/*
 
-      # The new pre-release first, then the previous ones are deleted (the rules are in the script).
-      - name: Publish the pre-release
-        if: env.CHANNEL == 'prerelease'
-        run: bash .github/scripts/publish-prerelease.sh "$VERSION" release notes.md
+      - name: Upload the files into a draft
+        run: bash .github/scripts/publish-release.sh draft "$VERSION" "$CHANNEL" release notes.md
 
-      # The stable release: the tag and the title are the bare version (2.3.0), the same as the hub image tag.
-      - name: Publish the stable release
-        if: env.CHANNEL == 'stable'
-        run: |
-          set -euo pipefail
-          tag="$VERSION"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            # A re-run of the workflow: replace the assets and the notes.
-            gh release upload "$tag" release/* --clobber
-            gh release edit "$tag" --notes-file notes.md
-          else
-            gh release create "$tag" release/* --target "$GITHUB_SHA" --title "$VERSION" --latest \
-              --notes-file notes.md
-          fi
+  # One release job at a time: a later push waits instead of cancelling. The build-* releases of the earlier delivery are
+  # deleted with their tags.
+  release:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    # Every check of this workflow: a red one publishes nothing.
+    needs: [version, build-test, scripts, holder, desktop, panel, e2e, publish, install-linux, install-windows, upload-release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: release-${{ github.repository }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.version.outputs.version }}
+      CHANNEL: ${{ needs.version.outputs.channel }}
+    steps:
+      # The full history: the script compares the commits of the releases.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Publish the release
+        run: bash .github/scripts/publish-release.sh publish "$VERSION" "$CHANNEL"
 
       - name: Delete the build-* releases
         run: |
@@ -611,43 +663,14 @@ jobs:
     with:
       version: ${{ needs.version.outputs.version }}
 
-  docker-build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-
-      # Build only: no push, no registry login. The context is the repository root (panel/ and the texts of plugins/aiflow/).
-      - name: Docker build
-        run: docker build -f dotnet/Dockerfile .
-
-  # End-to-end: the server behind nginx with TLS and a real aiflow node. One server image, two runs: a node of this
-  # commit (.NET, no Python in its image), then an old node with the Python engine from plugins/aiflow/ of the last
-  # commit that had it (the full history: run.py takes it with `git archive`).
+  # End-to-end: the server behind nginx with TLS and a real aiflow node, both of this commit. It is also the check that
+  # dotnet/Dockerfile builds: compose builds the server image from it, together with the image of the node.
   # On failure the driver prints `docker compose logs` of all services itself and always runs `down -v`.
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      E2E_SERVER_IMAGE: aiflow-e2e-hub:${{ github.run_id }}-${{ github.run_attempt }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          fetch-depth: 0
 
-      - name: Build the server image
-        run: docker build -f dotnet/Dockerfile -t "$E2E_SERVER_IMAGE" .
-
-      - name: End-to-end scenario, .NET node
-        env:
-          E2E_NODE_ENGINE: dotnet
+      - name: End-to-end scenario
         run: python3 dotnet/e2e/run.py
-
-      - name: End-to-end scenario, old Python node
-        if: ${{ !cancelled() }}
-        env:
-          E2E_NODE_ENGINE: python-legacy
-        run: python3 dotnet/e2e/run.py
-
-      - name: Remove the server image
-        if: always()
-        run: docker image rm -f "$E2E_SERVER_IMAGE" || true

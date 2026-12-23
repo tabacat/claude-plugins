@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Aiflow.Core;
 using Aiflow.Core.CliTools;
@@ -11,8 +12,8 @@ public sealed class HolderStartTests : IDisposable
 {
     private readonly TempEnv _env = new();
     private readonly string _root;
-    private readonly FakeAgentCli _agent;
-    private readonly HolderCli _cli;
+    private FakeAgentCli _agent;
+    private HolderCli _cli;
 
     public HolderStartTests()
     {
@@ -20,6 +21,13 @@ public sealed class HolderStartTests : IDisposable
         Directory.CreateDirectory(_root);
         Opencode.ForgetMajors();
         _agent = new FakeAgentCli(CliCatalog.Opencode, _root);
+        _cli = (HolderCli)_agent.Cli;
+    }
+
+    // the first line of a test that keeps a record busy: its calls give up soon
+    private void WaitShortly()
+    {
+        _agent = new FakeAgentCli(CliCatalog.Opencode, _root, lockWait: FakeAgentCli.ShortLockWait);
         _cli = (HolderCli)_agent.Cli;
     }
 
@@ -48,6 +56,24 @@ public sealed class HolderStartTests : IDisposable
         var sid = _cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" }).Sid!;
         _agent.Turns.Clear();
         return sid;
+    }
+
+    [Fact]
+    public void The_fake_keeps_every_call_of_parallel_threads()
+    {
+        const int calls = 5000;
+        Parallel.For(0, calls, i =>
+        {
+            _agent.Seams.Run(["tool", $"{i}"], _root, 1, null);
+            _agent.Seams.Log($"{i}");
+            _agent.Seams.Kill(i);
+            _agent.Seams.Alive(i);
+        });
+
+        var all = Enumerable.Range(0, calls).ToList();
+        Assert.Equal(all, _agent.Commands.Select(c => int.Parse(c[1], CultureInfo.InvariantCulture)).Order());
+        Assert.Equal(all, _agent.Log.Select(l => int.Parse(l, CultureInfo.InvariantCulture)).Order());
+        Assert.Equal(all, _agent.Killed.Select(p => (int)p).Order());
     }
 
     [Fact]
@@ -225,9 +251,10 @@ public sealed class HolderStartTests : IDisposable
     [Fact]
     public async Task A_busy_record_stays_as_it_is_and_every_caller_says_so()
     {
+        WaitShortly();
         var sid = Closed();
         HostedSessions.Update(sid, r => r["compact"] = true);
-        var custom = new FakeAgentCli(FakeAgentCli.MyCli.Id, _root, custom: FakeAgentCli.MyCli);
+        var custom = new FakeAgentCli(FakeAgentCli.MyCli.Id, _root, custom: FakeAgentCli.MyCli, lockWait: FakeAgentCli.ShortLockWait);
         var other = custom.Cli.Launch(new LaunchSpec { Name = "y", Prompt = "go" }).Sid!;
         var crashed = Closed();
         HostedSessions.Update(crashed, r =>
@@ -267,6 +294,7 @@ public sealed class HolderStartTests : IDisposable
     [Fact]
     public void A_record_that_is_busy_only_after_the_spawn_does_not_fail_the_start()
     {
+        WaitShortly();
         var sid = Closed();
         _agent.Opening = true;
         var gate = new FileLock(HostedSessions.RecordPath(sid) + ".lock");
@@ -347,6 +375,7 @@ public sealed class HolderStartTests : IDisposable
         },
         Alive = _ => false,
         PanelRegistry = Path.Combine(root, "panel-attaches-test.json"),
+        LockWaitSeconds = FakeAgentCli.ShortLockWait,
     })
     {
         public Action? Preparing { get; set; }
