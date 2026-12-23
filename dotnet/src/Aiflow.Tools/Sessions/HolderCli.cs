@@ -287,7 +287,8 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
     /// The user changed the message of the stopped turn number <paramref name="turn"/>: <paramref name="text"/> takes its
     /// place. When the agent can forget the old message, a new holder opens the conversation before it (an idle holder is
     /// closed first), with a note of the files that the old turn changed. Else the text goes as a correction, to a live
-    /// holder at once. Refused, and nothing is sent, when the agent is at work or another turn has begun since.
+    /// holder at once. Refused, and nothing is sent, when the agent is at work, another turn has begun since or another
+    /// message waits for the next turn.
     /// </summary>
     public (string? Sid, string Output) Edit(string sid, long turn, string text)
     {
@@ -342,8 +343,9 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
 
                 var edits = HolderStart.Edit(r)!;
                 message = new PendingMessage(HolderStart.NewId(), text, "panel", edits.Ref is null ? null : note, edits);
-                // an earlier edit of this turn whose start has failed
-                HolderStart.SetPending(r, HolderStart.Pending(r).Where(m => m.Edits?.Turn != turn));
+                // only earlier edits of this turn wait here (`EditError`), left by a start or a holder that has failed
+                r["queued"] = new JsonArray();
+                HolderStart.SetPending(r, []);
                 Claim(r, ready, claim, message);
                 return true;
             }, Home, Seams.LockWaitSeconds);
@@ -366,6 +368,9 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
         : HolderStart.Edit(record)?.Turn != turn
             ? Lang.L("это сообщение уже нельзя изменить: после него в разговоре был другой ход",
                 "this message cannot be changed any more: another turn came after it")
+        : HolderStart.AnotherWaits(record, turn)
+            ? Lang.L("после этого сообщения уже ждёт отправки другое: отзовите его или продолжите сессию",
+                "another message already waits to be sent after this one: take it back or continue the session")
         : null;
 
     private static string EditAtWorkError() => Lang.L("агент сейчас работает: сообщение можно изменить после остановки ответа",

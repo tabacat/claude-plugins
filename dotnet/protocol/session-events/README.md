@@ -47,6 +47,8 @@ The user can change their message after they stopped its answer.
   the turn has a message with the source `panel`. `turn` is the number of that turn, `ref` the agent's own id of the message
   that began it. `ref` is null when the agent cannot forget the message, or when the turn also has a message of the queue.
   The start of any turn clears `edit`; the end of the holder does not.
+- While `queued` or `pending` has another message, the turn cannot be changed: that message comes first. Only an earlier edit
+  of the same turn does not count; the new edit takes its place.
 - A message of `pending` can have `edits` (`{ turn, ref }`): the turn whose place it takes. With a `ref` it is a **rewind**:
   the holder opens the conversation as it was before that message and then sends the new one. Without it, it is a
   **correction**: the agent keeps the old message, and the new one goes after it.

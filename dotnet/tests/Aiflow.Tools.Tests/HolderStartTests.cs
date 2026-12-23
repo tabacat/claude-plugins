@@ -605,6 +605,74 @@ public sealed class HolderStartTests : IDisposable
         Assert.Equal([("newest", "panel")], Pending(sid));
     }
 
+    [Theory]
+    [InlineData("msg_1", "panel")]
+    [InlineData("msg_1", "queue")]
+    [InlineData(null, "panel")]
+    public void An_edit_never_goes_after_a_message_whose_start_has_failed(string? reference, string source)
+    {
+        var sid = Stopped(reference);
+        _cli.Send(sid, "in between", source);
+        _agent.Die(Pid(sid), 1, "no agent"); // before the agent has taken the message
+        Assert.NotNull(HolderStart.Edit(Record(sid)));
+        _agent.Turns.Clear();
+        var before = File.ReadAllText(HostedSessions.RecordPath(sid));
+
+        var (none, error) = _cli.Edit(sid, 1, "new");
+
+        Assert.Null(none);
+        Assert.NotEmpty(error);
+        Assert.Empty(_agent.Turns);
+        Assert.Equal(before, File.ReadAllText(HostedSessions.RecordPath(sid)));
+
+        // without that message the turn is the last one again
+        HostedSessions.Update(sid, r => HolderStart.SetPending(r, []));
+        Assert.Equal((sid, string.Empty), _cli.Edit(sid, 1, "new"));
+        Assert.Equal([("new", "panel")], Pending(sid));
+    }
+
+    [Fact]
+    public void What_a_killed_holder_left_in_its_queue_counts_too()
+    {
+        var sid = Stopped();
+        void Queue(PendingMessage message) => HostedSessions.Update(sid, r =>
+        {
+            HolderStart.SetPending(r, [message]);
+            r["queued"] = r["pending"]!.DeepClone();
+            HolderStart.SetPending(r, []);
+        });
+
+        Queue(new PendingMessage("m1", "in between", "panel"));
+        Assert.Null(_cli.Edit(sid, 1, "new").Sid);
+        Assert.Empty(_agent.Turns);
+
+        Queue(new PendingMessage("m2", "newer", "panel", Edits: new MessageEdit(1, null)));
+        Assert.Equal(sid, _cli.Edit(sid, 1, "newest").Sid);
+        Assert.Empty((JsonArray)Record(sid)["queued"]!);
+        Assert.Equal([("newest", "panel")], Pending(sid));
+    }
+
+    [Fact]
+    public void A_message_that_is_left_behind_while_the_holder_closes_wins_over_the_edit()
+    {
+        _agent.KeepHolder = true;
+        var sid = Stopped();
+        var seams = _agent.Seams with
+        {
+            Channel = (record, command) =>
+            {
+                var reply = _agent.Seams.Channel!(record, command);
+                HostedSessions.Update(sid, r => HolderStart.SetPending(r, [new PendingMessage("m1", "in between", "queue")]));
+                return reply;
+            },
+        };
+
+        Assert.Null(new OpencodeCli(_root, seams).Edit(sid, 1, "new").Sid);
+
+        Assert.Equal([("in between", "queue")], Pending(sid));
+        Assert.Empty(_agent.Turns);
+    }
+
     private string? NoteOf(params JsonObject[] log)
     {
         var sid = Stopped("msg_1", log);

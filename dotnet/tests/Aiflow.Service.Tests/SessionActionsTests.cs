@@ -307,6 +307,12 @@ public sealed class SessionActionsTests : PanelCase
         Stopped(null);
         Assert.False((bool)feed.Status(Sid)!["edit"]!["rewind"]!);
 
+        // another message waits for the next start: it comes first. An earlier edit of this turn does not count
+        HostedSessions.Update(Sid, r => HolderStart.SetPending(r, [new PendingMessage("m1", "newer", "panel", Edits: new MessageEdit(3, null))]));
+        Assert.NotNull(feed.Status(Sid)!["edit"]);
+        HostedSessions.Update(Sid, r => HolderStart.SetPending(r, [new PendingMessage("m2", "in between", "panel")]));
+        Assert.Null(feed.Status(Sid)!["edit"]);
+
         // the start of another holder has begun: its turn is on the way
         Stopped("msg_7", HostedSessions.Running);
         Assert.Null(feed.Status(Sid)!["edit"]);

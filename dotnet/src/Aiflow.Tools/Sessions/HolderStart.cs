@@ -87,6 +87,13 @@ public static class HolderStart
     /// <summary>The last turn, when the user stopped it and can change its message; null: there is nothing to change.</summary>
     public static MessageEdit? Edit(JsonObject record) => MessageEdit.From(record["edit"]);
 
+    /// <summary>
+    /// A message waits for the next turn that is not itself an edit of the turn number <paramref name="turn"/>. That turn
+    /// cannot be changed then: the next holder would send both as one message in the place of the old one.
+    /// </summary>
+    public static bool AnotherWaits(JsonObject record, long turn) =>
+        Messages(record["queued"]).Concat(Pending(record)).Any(m => m.Edits?.Turn != turn);
+
     /// <summary>The messages the agent has not accepted, the oldest first.</summary>
     public static List<PendingMessage> Pending(JsonObject record)
     {
