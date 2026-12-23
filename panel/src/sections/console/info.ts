@@ -63,7 +63,7 @@ export function tabModel({ kind, chat, sid, taskData }: Tab): string {
   return own || (sid && taskData?.sessions?.find((session) => session.id === sid)?.model) || "";
 }
 
-export type DotTone= Tone | "coordinator";
+export type DotTone = Tone | "coordinator";
 
 /** The coordinator has a colour of its own while it runs. */
 export const tabDot = (tab: Tab, { tone }: TabInfo): DotTone => (tab.kind === "coordinator" && tone === "run" ? "coordinator" : tone);

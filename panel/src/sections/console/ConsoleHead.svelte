@@ -17,7 +17,7 @@
   const info = $derived(tabInfo(tab));
   const role = $derived(headRole(panel, tab, info));
   const model = $derived(tabModel(tab));
-  const isTerminal =$derived(tab.kind !== "chat");
+  const isTerminal = $derived(tab.kind !== "chat");
 
   function goToBoard() {
     ui.consoleWide = false;
