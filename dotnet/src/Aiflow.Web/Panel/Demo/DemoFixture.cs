@@ -191,7 +191,7 @@ public static class DemoFixture
         {
             Row("claude", "Claude Code", "CC", "ok", "2.1.4", @"C:\Users\…\.local\bin\claude.exe", Lang.L("выполнен", "signed in"),
                 "npm install -g @anthropic-ai/claude-code", null, ["opus", "sonnet", "haiku", "fable"],
-                ["planner", "worker", "discuss", "ask", "coordinator", "goal"], new JsonObject { ["installed"] = true, ["version"] = "3f9c2e1" }),
+                ["planner", "designer", "worker", "discuss", "ask", "coordinator", "goal"], new JsonObject { ["installed"] = true, ["version"] = "3f9c2e1" }),
             Row("opencode", "opencode", "oc", "ok", "1.4.2", @"C:\Users\…\AppData\Roaming\npm\opencode.cmd",
                 Lang.L("ключ opencode Go", "opencode Go key"), "npm i -g opencode-ai@latest", null,
                 ["opencode-go/deepseek-v4.1-flash", "opencode-go/kimi-k2.5", "opencode-go/glm-5", "openrouter/qwen3-coder"], ["reviewer"]),
@@ -1482,6 +1482,7 @@ public static class DemoFixture
         p["review_hold"] = null;
         p["review_lock"] = false;
         p["concurrency"] = concurrency;
+        p["can_design"] = name != "shop-api"; // a server without an interface has no preview
         p["monitor_pid"] = 4242;
         p["tick_error"] = null;
         p["usage"] = new JsonObject();
@@ -1853,9 +1854,10 @@ public static class DemoFixture
         double Money(double v) => Math.Round(v * share, 4);
         var created = Part(2 + (k % 5));
         var finished = Part(1 + ((k + 2) % 5));
-        JsonObject Roles(double planner, double worker, double reviewer, double coordinator) => new()
+        JsonObject Roles(double planner, double designer, double worker, double reviewer, double coordinator) => new()
         {
             ["planner"] = planner,
+            ["designer"] = designer,
             ["worker"] = worker,
             ["reviewer"] = reviewer,
             ["coordinator"] = coordinator,
@@ -1867,11 +1869,12 @@ public static class DemoFixture
             ["created"] = created,
             ["finished"] = finished,
             ["cancelled"] = k == 4 && share >= 0.2 ? 1 : 0,
-            ["cost"] = Roles(Money(0.4 + (k * 0.05)), Money(1.2 + (k * 0.15)), Money(0.3 + (k * 0.04)), Money(0.1)),
-            ["tokens"] = Roles(PartL(40_000 + (k * 3_000)), PartL(160_000 + (k * 12_000)), PartL(30_000 + (k * 2_500)), PartL(8_000)),
+            ["cost"] = Roles(Money(0.4 + (k * 0.05)), Money(k * 0.03), Money(1.2 + (k * 0.15)), Money(0.3 + (k * 0.04)), Money(0.1)),
+            ["tokens"] = Roles(PartL(40_000 + (k * 3_000)), PartL(k * 4_000), PartL(160_000 + (k * 12_000)), PartL(30_000 + (k * 2_500)), PartL(8_000)),
             ["finished_tokens"] = new JsonObject
             {
                 ["planner"] = 35_000 * finished,
+                ["designer"] = 12_000 * finished,
                 ["worker"] = 140_000 * finished,
                 ["reviewer"] = 25_000 * finished,
             },

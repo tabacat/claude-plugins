@@ -37,12 +37,13 @@
   const claude = $derived<Series>({ key: "cache_claude", name: "Claude", color: "var(--role-planner)" });
   const ROLES = $derived<(Series & { key: Role })[]>([
     { key: "planner", name: T("Планировщик", "Planner"), color: "var(--role-planner)" },
+    { key: "designer", name: T("Дизайнер", "Designer"), color: "var(--role-designer)" },
     { key: "worker", name: T("Исполнитель", "Worker"), color: "var(--role-worker)" },
     { key: "reviewer", name: T("Ревьюер", "Reviewer"), color: "var(--role-reviewer)" },
     { key: "coordinator", name: T("Координатор", "Coordinator"), color: "var(--role-coordinator)" },
   ]);
   /** The coordinator belongs to no task. */
-  const taskRoles = $derived(ROLES.slice(0, 3));
+  const taskRoles = $derived(ROLES.filter(({ key }) => key !== "coordinator"));
   const TASKS = $derived<Series[]>([
     { key: "created", name: T("Поставлено", "Given"), color: "var(--role-planner)" },
     { key: "finished", name: T("Закончено", "Finished"), color: "var(--hook-ok)" },

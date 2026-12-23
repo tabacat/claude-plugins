@@ -98,6 +98,8 @@ export interface Project {
   review_hold?: ReviewHold | null;
   review_lock?: boolean;
   concurrency?: number;
+  /** The project has a UI preview: a task can start with the interface design. */
+  can_design?: boolean;
   monitor_pid?: number | null;
   tick_error?: { text: string; count?: number; since?: string } | null;
   usage?: UsageByModel;
@@ -168,7 +170,7 @@ export interface ProjectFolder {
 }
 
 export type TaskState =
-  | "new" | "planning" | "plan_check" | "plan_review" | "discussing" | "approved" | "in_progress" | "ready" | "in_review"
+  | "new" | "designing" | "planning" | "plan_check" | "plan_review" | "discussing" | "approved" | "in_progress" | "ready" | "in_review"
   | "goal_working" | "goal_waiting" | "needs_human" | "merged" | "done" | "answered" | "cancelled";
 
 export interface Task {

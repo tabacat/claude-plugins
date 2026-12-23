@@ -116,7 +116,7 @@ public static class RootlessCommands
         var tasks = store.Tasks();
         var q = store.Queue();
         var states = tasks.Select(t => JsonRead.Str(t["state"])).ToList();
-        var working = states.Count(s => s is "planning" or "plan_check" or "in_progress" or "in_review");
+        var working = states.Count(s => s is "planning" or "designing" or "plan_check" or "in_progress" or "in_review");
         var waiting = tasks.Count(t => JsonRead.Str(t["state"]) == "needs_human"
             || (JsonRead.Str(t["state"]) == "plan_review" && !TaskApproval.Of(t).Plan));
         var queued = states.Count(s => s is "new" or "approved" or "ready");

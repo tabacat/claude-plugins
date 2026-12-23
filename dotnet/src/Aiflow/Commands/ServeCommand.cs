@@ -6,7 +6,8 @@ namespace Aiflow.Commands;
 
 /// <summary>
 /// <c>aiflow serve</c>: a long-running process of a task (a dev server) that the service keeps.
-/// <c>--stop</c> and <c>--list</c> work for any task; a finished task starts nothing.
+/// <c>--stop</c> and <c>--list</c> work for any task; a finished task starts nothing, and a task at the stage
+/// "interface design" only the preview of the project (<see cref="DesignCommands.Preview"/>).
 /// </summary>
 public static class ServeCommand
 {
@@ -57,7 +58,8 @@ public static class ServeCommand
         }
 
         var command = (parts.Count == 1 ? parts[0] : ServeProcesses.JoinCommand(parts)).Trim();
-        if (command.Length == 0)
+        var stage = DesignCommands.ServeTask(store, task, c.Seams.CurrentDirectory());
+        if (stage is null && command.Length == 0)
         {
             var dev = store.Config()["dev_server"];
             command = JsonRead.Truthy(dev) ? JsonRead.Str(dev).Trim() : string.Empty;
@@ -65,11 +67,19 @@ public static class ServeCommand
 
         var dir = c.Args.Str("dir");
         var cwd = string.IsNullOrEmpty(dir) ? c.Seams.CurrentDirectory() : Path.GetFullPath(c.FilePath(dir));
+        var name = c.Args.Str("name") ?? "dev";
+        if (stage is not null)
+        {
+            (command, cwd) = DesignCommands.Preview(c, store, stage, tid, command.Length > 0);
+            name = DesignStage.PreviewName;
+        }
+
         var port = c.Args.Int("port") is { } p ? (int)p : (int?)null;
-        var entry = ServeProcesses.Start(store, tid, c.Args.Str("name") ?? "dev", command, cwd, port);
+        var entry = ServeProcesses.Start(store, tid, name, command, cwd, port);
         var wait = c.Args.Float("wait") ?? 60.0;
         var result = ServeProcesses.WaitReady(entry, wait);
-        var (name, url, log) = (JsonRead.Str(entry["name"]), JsonRead.Str(entry["url"]), JsonRead.Str(entry["log"]));
+        name = JsonRead.Str(entry["name"]);
+        var (url, log) = (JsonRead.Str(entry["url"]), JsonRead.Str(entry["log"]));
         var portText = JsonRead.Str(entry["port"]);
         if (result == "exited")
         {

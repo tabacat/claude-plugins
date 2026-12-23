@@ -8,7 +8,8 @@
 
   let { project, task: id, onclose }: { project: string; task: string; onclose: () => void } = $props();
   const { store, actions } = getPanel();
-  const planned = untrack(() => ["new", "planning", "plan_check", "plan_review"].includes(findTask(store.state, project, id)?.state ?? ""));
+  const stage = untrack(() => findTask(store.state, project, id)?.state ?? "");
+  const planned = ["new", "planning", "plan_check", "plan_review"].includes(stage);
   let text = $state("");
 
   function submit(): string | void {
@@ -19,7 +20,9 @@
 
 <Dialog title={T(`Дополнить ${id}`, `Amend ${id}`)} submit={T("Отправить правку", "Send the amendment")} {onclose} onsubmit={submit}>
   <p class="hint">
-    {planned
+    {stage === "designing"
+      ? T("Правка уйдёт дизайнеру: он учтёт её в интерфейсе.", "The amendment goes to the designer: it takes it into the interface.")
+      : planned
       ? T("Правка уйдёт планировщику: он учтёт её в плане.", "The amendment goes to the planner: it takes it into the plan.")
       : T("Правка уйдёт в сессию задачи: исполнитель получит её сразу после текущего шага.", "The amendment goes to the task session: the worker gets it right after the current step.")}
   </p>

@@ -217,7 +217,7 @@ public partial class Dispatcher
             return false; // they go into the launch prompt of the session
         }
 
-        var role = TaskStates.WorkerStages.Contains(st ?? string.Empty) ? "worker" : "planner";
+        var role = TaskStates.WorkerStages.Contains(st ?? string.Empty) ? "worker" : st == DesignStage.State ? DesignStage.Role : "planner";
         var e = Cur(t, role);
         var s = SState(e);
         var (inbox, _) = AiflowPaths.InboxDirs();
@@ -294,15 +294,15 @@ public partial class Dispatcher
                 SetState(t, "discussing", Lang.L("продолжение вопроса", "the question goes on"));
             }
         }
-        else
+        else if (role == "worker")
         {
             ReleaseLock(t);
             SetState(t, "in_progress", Lang.L("дополнение пользователя", "addition from the user"));
         }
 
         t["state_at"] = Iso(); // "ended the turn without a report" counts again: the session was just woken
-        Emit(t, "amend_delivered", Lang.L($"{id}: дополнение передано {(role == "planner" ? "планировщику" : "исполнителю")}",
-                $"{id}: addition passed to the {(role == "planner" ? "planner" : "worker")}"),
+        var whom = role switch { "planner" => "планировщику", DesignStage.Role => "дизайнеру", _ => "исполнителю" };
+        Emit(t, "amend_delivered", Lang.L($"{id}: дополнение передано {whom}", $"{id}: addition passed to the {role}"),
             key: $"amend_delivered:{JsonRead.Str(pending[^1]["n"])}");
         return true;
     }

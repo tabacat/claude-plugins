@@ -92,6 +92,28 @@ public sealed class ModelsAndStatesTests
     }
 
     [Fact]
+    public void TheDesignerHasItsOwnModelToolAndContext()
+    {
+        var cfg = Settings.DefaultConfig();
+        cfg["designer_model"] = "sonnet";
+        cfg["designer_effort"] = "high";
+        cfg["designer_tool"] = "codex";
+        cfg["designer_context"] = 300000;
+        cfg["worker_model"] = "haiku";
+
+        // the complexity does not matter: nobody assessed the task yet
+        Assert.Equal(("sonnet", "high"), Strings(Models.DesignerChoice(cfg, new JsonObject { ["complexity"] = "complex" })));
+        Assert.Equal("codex", Models.ToolChoice(cfg, [], "designer"));
+        Assert.Equal("claude", Models.ToolChoice(cfg, [], "planner"));
+        Assert.Equal(300000, Models.ContextChoice(cfg, [], "designer"));
+
+        var own = new JsonObject { ["designer_model"] = "fable", ["designer_effort"] = "max", ["designer_context"] = "150000" };
+        Assert.Equal(("fable", "max"), Strings(Models.DesignerChoice(cfg, own)));
+        Assert.Equal(150000, Models.ContextChoice(cfg, own, "designer"));
+        Assert.Contains("designer_effort", Assert.Throws<AiflowError>(() => Models.CheckModelField("designer_effort", "huge")).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void PlannerTakesTheSimpleRowOnlyForATaskAssessedSimple()
     {
         var cfg = Settings.DefaultConfig();
@@ -146,7 +168,7 @@ public sealed class ModelsAndStatesTests
         var keys = b.Select(p => p.Key).ToList();
         Assert.Equal("concurrency", keys[0]);
         Assert.Equal("protected_paths", keys[^1]);
-        Assert.Equal(75, keys.Count); // ui_port and tick_seconds are service settings
+        Assert.Equal(80, keys.Count); // ui_port and tick_seconds are service settings
         Assert.Equal(30, (int)b["session_idle_minutes"]!);
     }
 

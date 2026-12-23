@@ -304,6 +304,27 @@ public sealed class PanelActionsTests : PanelCase
     }
 
     [Fact]
+    public void Enqueue_with_the_design_first_needs_the_ui_preview()
+    {
+        (int Status, JsonObject Body) Enqueue(string title, string kind = "task") => Run("enqueue", new JsonObject
+        {
+            ["value"] = new JsonObject { ["title"] = title, ["text"] = "сделать", ["kind"] = kind, ["design"] = true },
+        });
+
+        var (status, body) = Enqueue("No preview");
+        Assert.Equal((400, DesignStage.NoPreviewText()), (status, JsonRead.AsString(body["error"])));
+        Assert.Null(Store.Task("no-preview"));
+
+        Store.SetConfig("ui_preview", new JsonObject { ["command"] = "npm run storybook" });
+        Assert.Equal(200, Enqueue("With preview").Status);
+        Assert.True(DesignStage.Pending(Store.Task("with-preview")!));
+
+        // a goal has no design stage
+        Assert.Equal(200, Enqueue("A goal", "goal").Status);
+        Assert.False(Store.Task("a-goal")!.ContainsKey("design"));
+    }
+
+    [Fact]
     public void Goal_rounds_queue_a_command_for_an_unfinished_goal()
     {
         Add("g", new JsonObject { ["kind"] = "goal", ["state"] = "needs_human" });

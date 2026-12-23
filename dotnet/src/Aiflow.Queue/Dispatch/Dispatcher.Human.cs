@@ -261,6 +261,7 @@ public partial class Dispatcher
         {
             "planning" or "discussing" => "planner",
             "in_progress" => "worker",
+            DesignStage.State => DesignStage.Role,
             _ => null,
         };
         if (role is not null && TryResume(t, role, prev!, why, auto: false))
@@ -272,13 +273,17 @@ public partial class Dispatcher
         // the session cannot come back: a new one. Without a PR the task starts over; with a PR and a plan that is
         // approved or not needed a new worker goes on in the same branch; otherwise the plan waits for its approval
         t["retry_pending"] = true;
-        if (!JsonRead.Truthy(t["pr"]))
+        var self = JsonRead.AsString(t["route"]) == "self";
+        // the plan of the PR is older than the design: a new designer goes on in the branch, or a new planner after it
+        var designFirst = DesignStage.Pending(t)
+            || (DesignStage.Done(t) && !t.ContainsKey("plan_at") && !TaskStates.IsDirect(t) && !self);
+        if (!JsonRead.Truthy(t["pr"]) || designFirst)
         {
             SetState(t, "new", Lang.L("повтор", "retry"));
         }
-        else if (TaskApproval.Of(t).Plan || TaskStates.IsDirect(t) || JsonRead.AsString(t["route"]) == "self")
+        else if (TaskApproval.Of(t).Plan || TaskStates.IsDirect(t) || self)
         {
-            if (JsonRead.AsString(t["route"]) == "self")
+            if (self)
             {
                 t["direct"] = true; // the planner did it itself and already opened the PR: a new worker goes on in it
             }

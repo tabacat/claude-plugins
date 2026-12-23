@@ -5,7 +5,7 @@ using Aiflow.Tools;
 namespace Aiflow.View;
 
 /// <summary>
-/// The token usage of a period for the panel page «Расход»: one row per task and model, per reviewer model of a task and
+/// The token usage of a period for the panel page «Расход»: one row per task and model, per designer and per reviewer model of a task and
 /// per coordinator model of a project, with the totals of the tiles. A Claude message counts by its own time, so a task
 /// that ran across the start of the period counts only its part inside it. The values are raw: the page formats them.
 /// </summary>
@@ -97,15 +97,24 @@ public static class UsageReport
         {
             var id = JsonRead.Str(t["id"]);
             var own = new Dictionary<string, Acc>(StringComparer.Ordinal);
-            foreach (var (_, list) in JsonRead.Or(t["sessions"], null) as JsonObject ?? [])
+            var design = new Dictionary<string, Acc>(StringComparer.Ordinal);
+            foreach (var (role, list) in JsonRead.Or(t["sessions"], null) as JsonObject ?? [])
             {
                 foreach (var e in (list as JsonArray ?? []).OfType<JsonObject>())
                 {
-                    Session(own, JsonRead.AsString(e["session_id"]), m => new Acc(id, id, "task", m));
+                    if (role == DesignStage.Role)
+                    {
+                        Session(design, JsonRead.AsString(e["session_id"]), m => new Acc(id, Lang.L($"{id} · дизайн", $"{id} · design"), role, m));
+                    }
+                    else
+                    {
+                        Session(own, JsonRead.AsString(e["session_id"]), m => new Acc(id, id, "task", m));
+                    }
                 }
             }
 
             rows.AddRange(own.Values);
+            rows.AddRange(design.Values);
 
             var review = new Dictionary<string, Acc>(StringComparer.Ordinal);
             foreach (var run in Usage.ReviewerRuns(store, id))

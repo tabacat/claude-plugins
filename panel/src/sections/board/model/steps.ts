@@ -9,6 +9,7 @@ import { describe, type TaskLook } from "./look.ts";
 const PLAN = 1;
 const DISCUSSION = 2;
 const CODING = 3;
+const DESIGNER = "designer";
 export const AWAITING_REVIEW = 4;
 export const REVIEW = 5;
 
@@ -45,6 +46,7 @@ export function terminalSession(task: Task, access: Access): string {
 
 export function roleName(role: string): string {
   if (role === "planner") return T("планировщик", "planner");
+  if (role === DESIGNER) return T("дизайнер", "designer");
   if (role === "worker") return T("исполнитель", "worker");
   return role === "reviewer" ? T("ревьюер opencode", "opencode reviewer") : role || "";
 }
@@ -108,7 +110,8 @@ function halves(round: ReviewRound, access: Access): Mark[] {
 const SESSION_TONE: Record<string, MarkTone> = { working: "run", waiting: "wait", failed: "fail", idle: "idle" };
 
 /** Sessions of earlier steps that the user needs on this one: the code during the review, the plan and its reviews during
- *  the discussion. On the step "Plan" the card itself opens the plan, so they are there only when it was reviewed. */
+ *  the discussion. On the step "Plan" the card itself opens the last session, so they are there only when the plan was
+ *  reviewed or the interface was designed beside it. */
 function leads(task: Task, step: number, access: Access): Mark[] {
   const found: [SessionStep, string][] = [];
   if (step === REVIEW) {
@@ -116,9 +119,11 @@ function leads(task: Task, step: number, access: Access): Mark[] {
     if (coding) found.push([coding, T("разработка", "development")]);
   } else if (step === PLAN || step === DISCUSSION) {
     const onPlan = sessionsOn(task, PLAN, access);
-    const plan = onPlan.findLast((one) => one.kind === "claude");
+    const plan = onPlan.findLast((one) => one.kind === "claude" && one.role !== DESIGNER);
+    const design = onPlan.findLast((one) => one.role === DESIGNER);
     const reviews = onPlan.filter((one) => one.kind === "reviewer");
-    if (plan && (step === DISCUSSION || reviews.length)) {
+    if (plan && (step === DISCUSSION || reviews.length || design)) {
+      if (design) found.push([design, T("дизайн", "design")]);
       found.push([plan, T("план", "plan")]);
       reviews.forEach((one, index) => found.push([one, T("ревью плана", "plan review") + (reviews.length > 1 ? ` ${index + 1}` : "")]));
     }
@@ -136,6 +141,7 @@ const minutesOn = (task: Task, step: number): number => task.steps?.find((one) =
 
 function cycleRole(role: string): string {
   if (role === "planner") return T("планировщик", "planner");
+  if (role === DESIGNER) return T("дизайнер", "designer");
   if (role === "worker") return T("исполнитель", "worker");
   if (role === "reviewer") return T("ревьюер", "reviewer");
   return role === "subagents" ? T("сабагенты", "subagents") : role;

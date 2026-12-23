@@ -20,10 +20,13 @@ public sealed partial class SessionTabs(ServiceSeams seams)
     private static readonly (string Name, string Arg)[] LinuxTerminals =
         [("x-terminal-emulator", "-e"), ("gnome-terminal", "--"), ("konsole", "-e"), ("xterm", "-e")];
 
-    /// <summary>The last session of the task: the worker once there was one, else the planner.</summary>
+    /// <summary>
+    /// The last session of the task: the designer while the interface is designed, else the worker once there was one,
+    /// the planner, the designer.
+    /// </summary>
     public static string? TaskSession(JsonObject t)
     {
-        foreach (var role in (string[])["worker", "planner"])
+        foreach (var role in DesignStage.CurrentRoles(t))
         {
             var list = (t["sessions"] as JsonObject)?[role] as JsonArray;
             if (list is { Count: > 0 } && list[^1] is JsonObject last && JsonRead.Truthy(last["id"]))

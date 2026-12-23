@@ -84,7 +84,7 @@ public static class CliCatalog
     public const string CustomPrefix = "custom-";
 
     /// <summary>The session roles of a project (they run in a session of a CLI with <see cref="CliToolSpec.Session"/>).</summary>
-    public static readonly IReadOnlyList<string> SessionRoles = ["planner", "worker", "discuss", "ask", "coordinator", "goal"];
+    public static readonly IReadOnlyList<string> SessionRoles = ["planner", "designer", "worker", "discuss", "ask", "coordinator", "goal"];
 
     /// <summary>The reviewer role: one non-interactive run of any CLI.</summary>
     public const string Reviewer = "reviewer";
@@ -142,6 +142,7 @@ public static class CliCatalog
     public static string RoleName(string role) => role switch
     {
         "planner" => Lang.L("планировщик", "planner"),
+        "designer" => Lang.L("дизайнер", "designer"),
         "worker" => Lang.L("исполнитель", "worker"),
         "discuss" => Lang.L("обсуждение идеи", "idea discussion"),
         "ask" => Lang.L("вопрос о коде", "question about the code"),

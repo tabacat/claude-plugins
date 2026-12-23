@@ -11,7 +11,7 @@ namespace Aiflow.View;
 /// </summary>
 public static class Daily
 {
-    public static IReadOnlyList<string> Roles { get; } = ["planner", "worker", "reviewer", "coordinator"];
+    public static IReadOnlyList<string> Roles { get; } = ["planner", "designer", "worker", "reviewer", "coordinator"];
 
     /// <summary>The token sums for the cache hit share: all, the Claude sessions, the reviewer.</summary>
     public static IReadOnlyList<string> Cache { get; } = ["cache", "cache_claude", "cache_reviewer"];
@@ -32,7 +32,7 @@ public static class Daily
 
     /// <summary>
     /// The statistics by day for the last <paramref name="days"/> days: tasks (created, finished, cancelled), the price
-    /// and the tokens by role (planner, worker, reviewer, coordinator). The price is by the API prices as in the token
+    /// and the tokens by role (planner, designer, worker, reviewer, coordinator). The price is by the API prices as in the token
     /// usage; the tokens are input + output + cache write, as on the board.
     /// </summary>
     public static JsonObject Build(Store store, int days = 30, IReadOnlyList<JsonObject>? tasks = null,
@@ -137,7 +137,7 @@ public static class Daily
             {
                 foreach (var e in (list as JsonArray ?? []).OfType<JsonObject>())
                 {
-                    SpendSession(role == "planner" ? "planner" : "worker", JsonRead.AsString(e["session_id"]));
+                    SpendSession(role is "planner" or DesignStage.Role ? role : "worker", JsonRead.AsString(e["session_id"]));
                 }
             }
 
@@ -200,11 +200,11 @@ public static class Daily
 
         public long Cancelled { get; set; }
 
-        public double[] Cost { get; } = new double[4];
+        public double[] Cost { get; } = new double[Roles.Count];
 
-        public long[] Tokens { get; } = new long[4];
+        public long[] Tokens { get; } = new long[Roles.Count];
 
-        public Dictionary<string, long> FinishedTokens { get; } = new() { ["planner"] = 0, ["worker"] = 0, ["reviewer"] = 0 };
+        public Dictionary<string, long> FinishedTokens { get; } = new() { ["planner"] = 0, ["designer"] = 0, ["worker"] = 0, ["reviewer"] = 0 };
 
         public Dictionary<string, long[]> Caches { get; } = Daily.Cache.ToDictionary(c => c, _ => new long[3]);
 

@@ -145,10 +145,12 @@
   --sh-knob: 0 1px 2px light-dark(rgba(0, 0, 0, .25), rgba(0, 0, 0, .5));
   /* Statistics: the roles, a good result under a tile, the stages of a task */
   --role-planner: light-dark(#257DE0, #338CED);
+  --role-designer: light-dark(#B04FB8, #B95FC4);
   --role-worker: light-dark(#F47230, #E76624);
   --role-reviewer: light-dark(#00B894, #00A888);
   --role-coordinator: light-dark(#F2A600, #D28E05);
   --stat-good: light-dark(#2F6B3F, #5FB87A);
+  --stage-design: light-dark(#B04FB8, #D08AD8);
   --stage-plan: light-dark(#8B6FD6, #A58EF0);
   --stage-human: light-dark(#C98A1F, #E3A23A);
   --stage-work: light-dark(#4F7FD6, #7FA6EE);

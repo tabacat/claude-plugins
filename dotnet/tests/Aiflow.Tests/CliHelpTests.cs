@@ -106,7 +106,7 @@ public sealed class CliHelpTests() : CliCase("en")
     {
         var (code, stdout, _) = Run("report", "-h");
         Assert.Equal(0, code);
-        Assert.StartsWith("Usage: aiflow report <id> --role {planner,worker} --status STATUS [options]\n\nsession report\n\nArguments:\n", stdout);
+        Assert.StartsWith("Usage: aiflow report <id> --role {planner,designer,worker} --status STATUS\n       [options]\n\nsession report\n\nArguments:\n", stdout);
         Assert.Matches(@"\n  id +task id\n", stdout);
         Assert.Contains("\n  --details-file DETAILS_FILE", stdout);
         Assert.Contains("--complexity {trivial,simple,complex}", stdout);

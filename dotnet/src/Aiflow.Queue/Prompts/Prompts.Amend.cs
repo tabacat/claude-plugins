@@ -48,7 +48,7 @@ public static partial class Prompts
                 + "discuss and end your turn.";
         }
 
-        if (role == "worker" && state == "in_progress" && TaskStates.IsInteractive(t))
+        if (role == DesignStage.Role || (role == "worker" && state == "in_progress" && TaskStates.IsInteractive(t)))
         {
             return head + "Do it as the next step of the session: tell the user what you changed and where to look, then "
                 + "end your turn and wait for the user, as in your first message.";
