@@ -85,6 +85,16 @@ describe("the console on the page", () => {
     expect(service.connections.openSockets).toHaveLength(2);
   });
 
+  test("the header names the model: that of the task's session for a terminal, that of the chat for a chat", async () => {
+    await open();
+    expect(screen.getByTitle("The model of the session").textContent).toBe("claude-sonnet-5-5");
+    service.histories.s1 = history([], { model: "opus", effort: "high" });
+    service.action = () => ({ kind: "chat", sid: "s1" });
+    openProjectChat(service.panel, "shop-api");
+    await settle();
+    expect(screen.getByTitle("The model of the session").textContent).toBe("opus · high");
+  });
+
   test("“Interrupt” sends Escape to the program", async () => {
     await open();
     await fireEvent.click(screen.getByRole("button", { name: "Interrupt" }));
@@ -309,6 +319,22 @@ describe("the chat", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Answer" }));
     await settle();
     expect(service.actions[0]).toMatchObject({ action: "session_answer", value: { reply: ["Red"] } });
+  });
+
+  test("Enter in the field of an own answer goes to the next part, and on the last one sends the answer", async () => {
+    const part = (key: string) => ({ key, text: `${key}?`, options: ["A", "B"], multiple: false, custom: true });
+    await open(history([event({ kind: "ask", id: "que_3", ask_kind: "question", text: "first?", questions: [part("first"), part("second")] })], { status: "waiting" }));
+    const field = () => screen.getByRole("textbox", { name: "Your own answer" });
+    await fireEvent.keyDown(field(), { key: "Enter" }); // nothing to send yet
+    expect(screen.getByText("first?")).toBeTruthy();
+    await fireEvent.input(field(), { target: { value: "one" } });
+    await fireEvent.keyDown(field(), { key: "Enter" });
+    expect(screen.getByText("second?")).toBeTruthy();
+    expect(service.actions).toEqual([]);
+    await fireEvent.input(field(), { target: { value: "two" } });
+    await fireEvent.keyDown(field(), { key: "Enter" });
+    await settle();
+    expect(service.actions).toMatchObject([{ action: "session_answer", value: { ask_id: "que_3", reply: ["one", "two"] } }]);
   });
 
   test("Enter sends, Shift+Enter does not", async () => {

@@ -2,11 +2,12 @@
   import { T } from "../../../lib/lang.svelte.ts";
   import type { Chat } from "./chat.svelte.ts";
   import { kilo, WARN } from "./context.ts";
-  import { totals } from "./feed.ts";
+  import { modelOf, totals } from "./feed.ts";
 
   /** The model, the context, the cost and the id of the session. `contextButton`: the focus returns to it. */
   let { chat, contextButton = $bindable() }: { chat: Chat; contextButton: HTMLButtonElement | undefined } = $props();
-  const sums = $derived(totals(chat.events, chat.status));
+  const model = $derived(modelOf(chat.events, chat.status));
+  const sums = $derived(totals(chat.events));
   const spent = $derived([
     sums.cost ? `$${sums.cost.toFixed(sums.cost < 1 ? 3 : 2)}` : "",
     sums.tokens ? `${kilo(sums.tokens)} ${T("токенов", "tokens")}` : "",
@@ -15,15 +16,18 @@
   const percent = $derived(context?.percent ?? null);
 </script>
 
-{#if sums.model || context || spent || chat.sid}
+{#if model || context || spent || chat.sid}
   <div class="footer">
-    {#if sums.model}<span>{sums.model}</span>{/if}
+    {#if model}<span>{model}</span>{/if}
     {#if context}
       <button type="button" class={{ warn: (percent ?? 0) >= WARN }} aria-haspopup="dialog" aria-expanded={chat.contextOpen} bind:this={contextButton}
         onclick={() => (chat.contextOpen = !chat.contextOpen)} title={T("Что сейчас в контексте сессии", "What is in the context of the session now")}>
         {#if percent !== null}<span class="bar" aria-hidden="true"><i style:width="{Math.min(percent, 100)}%"></i></span>{/if}
         {context.used === null ? T("контекст сжат", "context compacted") : T("контекст ", "context ") + (percent === null ? kilo(context.used) : `${percent}%`)}
       </button>
+      <span title={T("Сколько раз контекст этой сессии сжимался в сводку", "How many times the context of this session was compacted into a summary")}>
+        {T(`сжатий: ${context.compactions}`, `compactions: ${context.compactions}`)}
+      </span>
     {/if}
     {#if spent}<span>{spent}</span>{/if}
     {#if chat.sid}<span class="sid">{chat.sid}</span>{/if}

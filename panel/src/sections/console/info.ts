@@ -4,6 +4,7 @@ import type { Panel } from "../../lib/panel.svelte.ts";
 import { projectName, findProject } from "../../lib/tasks.ts";
 import type { SessionStep, Task } from "../../lib/types.ts";
 import type { Chat } from "./chat/chat.svelte.ts";
+import { modelOf } from "./chat/feed.ts";
 import { blockers, HOME, itemLabel, itemRole, roleName, taskRole } from "./session.ts";
 import type { Tab } from "./tab.svelte.ts";
 
@@ -56,7 +57,13 @@ export function tabInfo(tab: Tab): TabInfo {
   return { role, ...tabState(tab, task, item) };
 }
 
-export type DotTone = Tone | "coordinator";
+/** The model of the session in the tab. A terminal does not tell it: the task knows the one of its session. */
+export function tabModel({ kind, chat, sid, taskData }: Tab): string {
+  const own = kind === "chat" && chat ? modelOf(chat.events, chat.status) : "";
+  return own || (sid && taskData?.sessions?.find((session) => session.id === sid)?.model) || "";
+}
+
+export type DotTone= Tone | "coordinator";
 
 /** The coordinator has a colour of its own while it runs. */
 export const tabDot = (tab: Tab, { tone }: TabInfo): DotTone => (tab.kind === "coordinator" && tone === "run" ? "coordinator" : tone);
