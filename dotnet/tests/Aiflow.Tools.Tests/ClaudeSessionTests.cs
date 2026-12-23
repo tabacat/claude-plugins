@@ -61,6 +61,20 @@ public sealed class ClaudeSessionTests : IDisposable
         Assert.Equal(HostedSessions.JobDir(sid), JsonRead.Str(turn["env"]!["CLAUDE_JOB_DIR"]));
     }
 
+    [Theory]
+    [InlineData(CliCatalog.Claude)]
+    [InlineData(CliCatalog.Qwen)]
+    [InlineData(CliCatalog.Opencode)]
+    public void The_browser_of_a_session_has_no_window(string tool)
+    {
+        var fake = new FakeAgentCli(tool, _root);
+
+        var (sid, output) = fake.Cli.Launch(new LaunchSpec { Agent = "aiflow:worker", Name = "worker: a", Prompt = "go" });
+
+        Assert.True(sid is not null, output);
+        Assert.Equal("true", JsonRead.AsString(Assert.Single(fake.Turns)["env"]!["PLAYWRIGHT_MCP_HEADLESS"]));
+    }
+
     [Fact]
     public void The_window_of_the_session_wins_over_the_default_of_its_role()
     {

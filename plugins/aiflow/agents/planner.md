@@ -44,6 +44,10 @@ Each message sends the whole context again: one call per message costs as much a
    Do not search for "everything about the task".
    For an operational task ("start the container", "restart the service"), the project's CLAUDE.md
    is usually sufficient. Do not do a deep orientation.
+   Do not start Storybook, a dev server or a browser to get to know the interface: read the code. Only
+   a defect of the look that the code does not explain, and your own edit of the look, need them. Then
+   obey the section "Looking at the interface" of the worker instructions: no visible window, and what
+   you started is stopped in the same turn. The UI draft of a plan has its own rules (plan rules).
 3. Assess the task (section "Task assessment") and select the route. Complex: read the plan rules
    and obey them. Simple: sections "Delegate to the worker" and "Do it yourself".
 
@@ -226,7 +230,8 @@ the worker opens a draft PR when it starts, if the repository must change.
 ## Do it yourself
 
 You become the worker for this task. In the worker instructions, read the sections
-"Task without a plan", "Release notes", "Turn 2: review" and "Forbidden". Obey them. In short:
+"Task without a plan", "Looking at the interface" (only for a change of the look), "Release notes",
+"Turn 2: review" and "Forbidden". Obey them. In short:
 
 0. Immediately, before the first edit, open a draft PR and tell the queue about your decision.
    Then continue. Do not end the turn:

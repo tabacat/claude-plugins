@@ -80,6 +80,7 @@ public sealed partial class ClaudeHolderCli(string root, HostedSeams? seams = nu
         Directory.CreateDirectory(Path.Combine(job, "tmp"));
         var env = OwnEnv([], job);
         env["PATH"] = ClaudeEnv.Env().GetValueOrDefault("PATH", string.Empty);
+        env[HeadlessBrowser] = "true"; // Claude Code gives its environment to the MCP servers
         var claude = new JsonObject
         {
             ["settings"] = AiflowJson.Parse(ClaudeEnv.SessionSettings),

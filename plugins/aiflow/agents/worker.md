@@ -156,6 +156,15 @@ what the planner found (files, locations, how to check). Do not repeat that sear
    `aiflow report <id> --role worker --status ready_for_review --pr <number> --summary "<1-2 lines>"`
    Do not start the review yourself. The PR goes into the review queue. aiflow wakes you.
 
+## Looking at the interface
+
+Storybook, a dev server or a browser for your own check: only when the task changes a look that tests
+cannot check.
+- A process in `aiflow serve <id> --list` is for the user: use it, do not stop it. Your own:
+  `aiflow serve <id> --name check -- <command with {port}>`, never Bash. In the same turn stop it
+  (`--stop --name check`) and close the browser, unless the user asked to see the page.
+- Never a visible window: a browser that you start by a command or a script runs headless.
+
 ## Release notes
 
 The PR description has a section with the heading exactly `## Release notes`, next to "What was
