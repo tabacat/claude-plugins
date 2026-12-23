@@ -60,6 +60,7 @@ internal sealed class MachineSettingsActions(PanelContext context)
         output[GlobalSettings.TickSeconds] = global.TickSeconds;
         output[GlobalSettings.SessionOpen] = global.SessionOpen;
         output[GlobalSettings.ConsoleKeepTabs] = global.ConsoleKeepTabs;
+        output[GlobalSettings.ConsoleCloseFinished] = global.ConsoleCloseFinished;
         output[GlobalSettings.LimitsWarnPercent] = global.WarnPercent;
         output[GlobalSettings.LimitsPaceNotify] = global.PaceNotify;
         output[GlobalSettings.LimitsOnExhausted] = global.OnExhausted;

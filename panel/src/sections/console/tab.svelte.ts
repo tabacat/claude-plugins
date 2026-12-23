@@ -70,6 +70,8 @@ export class Tab {
 
   kind = $state<ConsoleKind>("none");
   pinned = $state(false);
+  /** The tab has seen its task before the end: when the task is finished, the tab may close by itself. */
+  unfinished = $state(false);
   sid = $state<string | null>(null);
   terminal = $state<string | null>(null);
   /** As the action answered: a chat can be of a session that the task no longer lists. */

@@ -77,6 +77,7 @@ public static class ActionRegistry
         new("install_plugin", false, ActionNeed.None),
         new("set_session_open", false, ActionNeed.None),
         new("set_console_keep_tabs", false, ActionNeed.None),
+        new("set_console_close_finished", false, ActionNeed.None),
         new("set_limits_warn_percent", false, ActionNeed.None),
         new("set_limits_pace_notify", false, ActionNeed.None),
         new("set_limits_on_exhausted", false, ActionNeed.None),

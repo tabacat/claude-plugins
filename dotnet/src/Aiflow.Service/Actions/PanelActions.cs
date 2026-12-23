@@ -80,6 +80,7 @@ public sealed partial class PanelActions
             ["node_leave"] = (_, _, _) => NodeActions.NodeLeave(),
             ["set_session_open"] = (_, b, _) => MachineSettingsActions.SetGlobal(GlobalSettings.SessionOpen, b),
             ["set_console_keep_tabs"] = (_, b, _) => MachineSettingsActions.SetGlobal(GlobalSettings.ConsoleKeepTabs, b),
+            ["set_console_close_finished"] = (_, b, _) => MachineSettingsActions.SetGlobal(GlobalSettings.ConsoleCloseFinished, b),
             ["set_limits_warn_percent"] = (_, b, _) => MachineSettingsActions.SetGlobal(GlobalSettings.LimitsWarnPercent, b),
             ["set_limits_pace_notify"] = (_, b, _) => MachineSettingsActions.SetGlobal(GlobalSettings.LimitsPaceNotify, b),
             ["set_limits_on_exhausted"] = (_, b, _) => MachineSettingsActions.SetGlobal(GlobalSettings.LimitsOnExhausted, b),

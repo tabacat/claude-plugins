@@ -223,7 +223,7 @@ describe("the list of tabs", () => {
     ui.consoleWide = true;
     await tick();
     expect(saved()).toEqual({
-      tabs: [{ project: "shop-api", task: "cache-cart-totals", sid: "c-cache-cart-totals-work", terminal: "t-cache-cart-totals", kind: "attach", role: null, live: true, pinned: false }],
+      tabs: [{ project: "shop-api", task: "cache-cart-totals", sid: "c-cache-cart-totals-work", terminal: "t-cache-cart-totals", kind: "attach", role: null, live: true, pinned: false, unfinished: false }], // until the next state
       active: "t|shop-api|cache-cart-totals", wide: true, mode: "tabs",
     });
     ui.console = false; // “Current steps” of the frame
@@ -484,6 +484,117 @@ describe("chats", () => {
     stop!();
     await start();
     expect(tabOf("search-suggest").chat?.readOnly).toBe(true);
+  });
+});
+
+describe("a finished task", () => {
+  const TASK = "search-suggest";
+  const sid = "opencode-5e1a2b3c";
+  const chat = (more = {}) => savedTab(TASK, { sid, terminal: null, kind: "chat", role: "worker", live: false, ...more });
+  let on: boolean;
+  beforeEach(() => {
+    on = true;
+    service.histories[sid] = history([]);
+    service.action = ({ action }) => (action === "get_machine_settings" ? { console_close_finished: on } : {});
+  });
+  const finish = (state = "merged") => {
+    service.task(TASK).state = state;
+    for (const item of service.items(TASK)) item.state = "ended";
+  };
+
+  test.each(["merged", "done", "cancelled"])("%s: its tab closes, the neighbour is shown", async (state) => {
+    save([savedTab("csv-export"), chat()], { active: `t|shop-api|${TASK}` });
+    await start();
+    await service.tick();
+    expect(keys()).toEqual(["csv-export", TASK]);
+    finish(state);
+    await service.tick();
+    expect(keys()).toEqual(["csv-export"]);
+    expect(consoles.active?.task).toBe("csv-export");
+  });
+
+  test("the option is off: the tab stays, also when the option comes on later", async () => {
+    on = false;
+    save([chat()]);
+    await start();
+    finish();
+    await service.tick();
+    on = true;
+    await service.tick();
+    expect(keys()).toEqual([TASK]);
+  });
+
+  test("an answered question stays: the answer is in the chat", async () => {
+    save([chat()]);
+    await start();
+    finish("answered");
+    await service.tick();
+    expect(keys()).toEqual([TASK]);
+  });
+
+  test.each(["working", "waiting"] as const)("the tab waits for the scripts after the merge and for a session that is %s", async (state) => {
+    save([chat()]);
+    await start();
+    finish();
+    Object.assign(service.task(TASK), { scripts_pending: true });
+    await service.tick();
+    expect(keys()).toEqual([TASK]);
+    Object.assign(service.task(TASK), { scripts_pending: false });
+    for (const item of service.items(TASK)) item.state = state;
+    await service.tick();
+    expect(keys()).toEqual([TASK]);
+    finish();
+    await service.tick();
+    expect(keys()).toEqual([]);
+  });
+
+  test("a pinned tab and a tab with an unsent message stay", async () => {
+    save([chat({ pinned: true })]);
+    await start();
+    finish();
+    await service.tick();
+    expect(keys()).toEqual([TASK]);
+
+    stop!();
+    service.task(TASK).state = "in_progress";
+    save([chat()]);
+    await start();
+    tabOf(TASK).chat!.text = "one more thing";
+    finish();
+    await service.tick();
+    expect(keys()).toEqual([TASK]);
+  });
+
+  test("a chat that the user opens after the end stays", async () => {
+    finish();
+    await start();
+    service.action = ({ action }) => (action === "get_machine_settings" ? { console_close_finished: true } : { kind: "chat", sid, role: "worker" });
+    openSession(service.panel, "shop-api", TASK);
+    await settle();
+    await service.tick();
+    await service.tick();
+    expect(keys()).toEqual([TASK]);
+  });
+
+  test("it has finished while the panel was closed", async () => {
+    save([chat({ unfinished: true })]);
+    finish();
+    await start();
+    await settle();
+    expect(keys()).toEqual([]);
+  });
+
+  test("a service that does not answer is asked again with the next state", async () => {
+    save([chat()]);
+    await start();
+    const answer = service.action;
+    service.action = () => json({ error: "no" }, 500);
+    finish();
+    await service.tick();
+    expect(keys()).toEqual([TASK]);
+    service.action = answer;
+    await service.tick();
+    expect(keys()).toEqual([]);
   });
 });
 
