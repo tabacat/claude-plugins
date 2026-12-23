@@ -718,6 +718,28 @@ public sealed class SessionTabsTests : PanelCase
     }
 
     [Fact]
+    public void A_fresh_coordinator_is_refused_during_a_turn_and_its_status_names_the_one_before()
+    {
+        Claude.Added = sid => HolderRecord(sid, Root, "claude");
+        var actions = PanelActions(new FakeTerminals());
+        (int Status, JsonObject Body) Open(bool fresh) =>
+            Run("open_orchestrator", new JsonObject { ["target"] = "panel", ["fresh"] = fresh }, actions: actions);
+        var first = JsonRead.Str(Open(false).Body["sid"]);
+        Aiflow.Tools.Sessions.HostedSessions.Append(first, """{"kind":"user","id":"u1","text":"a task"}""");
+
+        Assert.Equal(409, Open(true).Status); // the launched chat is in a turn
+        Claude.FinishTurn(first);
+        var (status, body) = Open(true);
+
+        Assert.Equal((200, "chat", true), (status, JsonRead.AsString(body["kind"]), (bool)body["started"]!));
+        var next = JsonRead.Str(body["sid"]);
+        Assert.NotEqual(first, next);
+        var feed = new Aiflow.Service.Sessions.SessionFeed().Status(next)!;
+        Assert.Equal(first, JsonRead.AsString(feed["previous"]));
+        Assert.True(feed.ContainsKey("started_at"));
+    }
+
+    [Fact]
     public void Home_coordinator_opens_in_the_home_folder_without_a_project()
     {
         var roots = new List<string>();

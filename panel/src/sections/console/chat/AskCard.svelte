@@ -5,11 +5,11 @@
   import type { Chat } from "./chat.svelte.ts";
   import type { AnswerEvent, AskEvent } from "./types.ts";
 
-  /** A question of the session: open while the session waits for it, then with the answer. */
-  let { chat, ask, answer }: { chat: Chat; ask: AskEvent; answer: AnswerEvent | undefined } = $props();
+  /** A question of the session: open while the session waits for it, then with the answer. `past`: of an earlier session, it takes none. */
+  let { chat, ask, answer, past = false }: { chat: Chat; ask: AskEvent; answer: AnswerEvent | undefined; past?: boolean | undefined } = $props();
   const uid = $props.id();
   const questions = $derived(questionsOf(ask));
-  const waits = $derived(!answer && chat.pending?.id === ask.id);
+  const waits = $derived(!past && !answer && chat.pending?.id === ask.id);
   const draft = $derived(chat.draftOf(ask));
   const step = $derived(stepOf(ask, draft));
   const question = $derived(questions[step]!);

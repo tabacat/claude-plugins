@@ -1,32 +1,55 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import Button from "../../../kit/Button.svelte";
   import { chatFixture, fakePanel } from "../../../fixtures/index.ts";
   import { T } from "../../../lib/lang.svelte.ts";
   import { Chat } from "../chat/chat.svelte.ts";
-  import Input from "../chat/Input.svelte";
-  import SessionBreak from "../chat/SessionBreak.svelte";
-  import StaleNotice from "../chat/StaleNotice.svelte";
+  import ChatView from "../chat/ChatView.svelte";
+  import type { History, SessionEvent } from "../chat/types.ts";
 
-  /** A draft of the coordinator chat: the messages are only a picture, the notice and the line are the real components. */
+  /** The chat of a coordinator on made-up sessions. */
   interface Props {
     stale?: boolean;
     /** The new session is on its way. */
     busy?: boolean;
     tokens?: number | null;
-    /** The line, and what was said after it. */
+    /** The session replaces another one: nothing said yet, or a talk already. */
     fresh?: "no" | "empty" | "talk";
+    /** The replaced one has one before it too. */
     earlier?: boolean;
     width?: number;
   }
   let { stale = false, busy = false, tokens = 84_000, fresh = "no", earlier = false, width = 760 }: Props = $props();
   const HOUR = 3_600_000;
   const SID = "claude-5e1a2b3c";
+  const OLD = "claude-4d0f1a2b";
+
+  const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+  function talk(pairs: [string, string][], at: string, size: number | null = null): SessionEvent[] {
+    let seq = 0;
+    const next = (turn: number, body: object) => ({ v: 1, seq: ++seq, at, turn, ...body }) as SessionEvent;
+    return pairs.flatMap(([user, said], i) => [
+      next(i + 1, { kind: "turn_start" }),
+      next(i + 1, { kind: "user", text: user }),
+      next(i + 1, { kind: "text", text: said }),
+      ...(size ? [next(i + 1, { kind: "usage", context: size, window: 200_000 })] : []),
+      next(i + 1, { kind: "turn_end", reason: "stop" }),
+    ]);
+  }
+  const history = (sid: string, events: SessionEvent[], more: object = {}): History =>
+    ({ sid, status: { ...chatFixture().status, status: "idle", queued: [], started_at: ago(HOUR), ...more }, events });
+
+  const before = (): [string, string][] => [
+    [T("Добавь подсказки в поиск", "Add suggestions to the search"), T("Поставил в очередь: search-suggest.", "Queued: search-suggest.")],
+    [T("А экспорт в CSV уже в работе?", "Is the CSV export in progress?"), T("Да, csv-export на ревью.", "Yes, csv-export is in review.")],
+  ];
+  const after = (): [string, string][] =>
+    [[T("Исправь опечатку в шапке", "Fix the typo in the header"), T("Поставил в очередь: header-typo.", "Queued: header-typo.")]];
+
   const panel = fakePanel({
-    [`GET /api/session/${SID}/history`]: () => {
-      const captured = chatFixture();
-      return { ...captured, status: { ...captured.status, status: "idle" }, events: [] };
-    },
+    [`GET /api/session/${SID}/history`]: () => (fresh === "no"
+      ? history(SID, talk(before(), ago(stale ? 3.2 * HOUR : 60_000), tokens))
+      : history(SID, fresh === "talk" ? talk(after(), ago(60_000)) : [], { previous: OLD })),
+    [`GET /api/session/${OLD}/history`]: () => history(OLD, talk(before(), ago(5 * HOUR)), earlier ? { previous: "claude-3c9e0f1a" } : {}),
   });
   const chat = new Chat(panel, "shop-api", null);
   onMount(() => {
@@ -35,30 +58,10 @@
   });
 </script>
 
-{#snippet user(text: string)}<div class="user">{text}</div>{/snippet}
-{#snippet said(text: string)}<div class="said">{text}</div>{/snippet}
-
 <div class="column" style:width="{width}px">
-  <div class="feed">
-    {#if earlier}<div class="earlier"><Button size="s" variant="quiet">{T("Показать более ранние сообщения", "Show earlier messages")}</Button></div>{/if}
-    {@render user(T("Добавь подсказки в поиск", "Add suggestions to the search"))}
-    {@render said(T("Поставил в очередь: search-suggest.", "Queued: search-suggest."))}
-    {@render user(T("А экспорт в CSV уже в работе?", "Is the CSV export in progress?"))}
-    {@render said(T("Да, csv-export на ревью.", "Yes, csv-export is in review."))}
-    {#if fresh !== "no"}<SessionBreak at={new Date().toISOString()} />{/if}
-    {#if fresh === "talk"}
-      {@render user(T("Исправь опечатку в шапке", "Fix the typo in the header"))}
-      {@render said(T("Поставил в очередь: header-typo.", "Queued: header-typo."))}
-    {/if}
-  </div>
-  {#if stale}<StaleNotice idleMs={3.2 * HOUR} {tokens} {busy} onfresh={() => undefined} onclose={() => undefined} />{/if}
-  <Input {chat} />
+  <ChatView {chat} role="coordinator" fresh={{ busy, start: () => undefined }} />
 </div>
 
 <style>
-  .column { display: flex; flex-direction: column; height: 620px; max-width: 100%; padding-bottom: 8px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
-  .feed { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 16px 18px 32px; font-size: 13.5px; line-height: 1.55; }
-  .earlier { display: flex; justify-content: center; }
-  .user { align-self: flex-end; max-width: 82%; padding: 8px 12px; border-radius: 14px 14px 4px 14px; background: color-mix(in srgb, var(--ink) 11%, transparent); }
-  .said { padding: 0 0 6px 30px; }
+  .column { position: relative; height: 620px; max-width: 100%; background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
 </style>

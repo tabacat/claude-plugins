@@ -1,21 +1,46 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import type { Chat } from "./chat.svelte.ts";
   import ContextWindow from "./ContextWindow.svelte";
   import Feed from "./Feed.svelte";
   import Footer from "./Footer.svelte";
   import Input from "./Input.svelte";
   import Queue from "./Queue.svelte";
+  import { staleness } from "./stale.ts";
+  import StaleNotice from "./StaleNotice.svelte";
   import WorkLine from "./WorkLine.svelte";
 
-  /** The chat of a session. `note`: what it says while the task has no session. A hidden one keeps the place in its feed. */
-  let { chat, role, note = "", shown = true }: { chat: Chat; role: string; note?: string; shown?: boolean } = $props();
+  /**
+   * The chat of a session. `note`: what it says while the task has no session. A hidden one keeps the place in its feed.
+   * `fresh`: the chat of a coordinator, which can start a new session; `busy` while one is on its way.
+   */
+  interface Props {
+    chat: Chat;
+    role: string;
+    note?: string;
+    shown?: boolean;
+    fresh?: { busy: boolean; start: () => void } | undefined;
+  }
+  let { chat, role, note = "", shown = true, fresh }: Props = $props();
   let contextButton = $state<HTMLButtonElement>();
+
+  // The warning comes by itself to an open chat.
+  let now = $state(Date.now());
+  onMount(() => {
+    const timer = setInterval(() => { now = Date.now(); }, 60_000);
+    return () => clearInterval(timer);
+  });
+  const stale = $derived(fresh && chat.phase === "ready"
+    ? staleness(chat.events, chat.status, chat.context?.used ?? null, chat.staleClosed, now) : null);
 </script>
 
 <div class="chat" hidden={!shown}>
   <Feed {chat} {role} {note} />
   {#if shown && chat.running}<WorkLine {chat} />{/if}
   <Queue {chat} />
+  {#if shown && fresh && stale}
+    <StaleNotice idleMs={stale.idleMs} tokens={stale.tokens} busy={fresh.busy} onfresh={fresh.start} onclose={() => (chat.staleClosed = stale.turn)} />
+  {/if}
   <Input {chat} />
   <Footer {chat} bind:contextButton />
   {#if shown && chat.contextOpen && chat.context}<ContextWindow {chat} info={chat.context} button={contextButton} />{/if}

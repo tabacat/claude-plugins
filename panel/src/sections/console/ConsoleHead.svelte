@@ -53,6 +53,10 @@
     {#if isTerminal && tab.state === "running" && tab.conn === "open" && info.tone === "run"}
       {@render button(T("Прервать", "Interrupt"), T("Прервать ход сессии (Esc в консоли)", "Interrupt the session's turn (Esc in the console)"), interrupt)}
     {/if}
+    {#if !tab.task && tab.kind === "chat"}
+      {@render button(T("Новая сессия", "New session"), T("Начать новую сессию координатора: переписку выше он не увидит", "Start a new coordinator session: it does not see the messages above"),
+        () => consoles.startFresh(tab), tab.busy || !!tab.chat?.running)}
+    {/if}
     {#if tab.conn === "error"}
       {@render button(T("Переподключиться", "Reconnect"), undefined, () => void tab.connect())}
     {:else if tab.state === "exited" && !tab.busy}

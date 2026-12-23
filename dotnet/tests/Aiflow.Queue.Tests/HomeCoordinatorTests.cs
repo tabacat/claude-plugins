@@ -71,6 +71,39 @@ public sealed class HomeCoordinatorTests : IDisposable
     }
 
     [Fact]
+    public void Fresh_starts_a_new_chat_instead_of_opening_or_resuming()
+    {
+        var clis = new SessionClis([_claude]);
+        var (sid, _) = HomeCoordinator.Open(_home, clis);
+        Assert.Throws<Coordinator.BusyError>(() => HomeCoordinator.Open(_home, clis, fresh: true));
+        _claude.FinishTurn(sid);
+
+        var (next, started) = HomeCoordinator.Open(_home, clis, fresh: true);
+
+        Assert.True(started);
+        Assert.NotEqual(sid, next);
+        Assert.Equal([sid], _claude.Stopped);
+        Assert.Equal(next, JsonRead.AsString(Mark()["sid"]));
+        _claude.Stop(next);
+        Assert.NotEqual(next, HomeCoordinator.Open(_home, clis, fresh: true).Sid); // also a stopped one is not resumed
+        Assert.Empty(_claude.Resumed);
+    }
+
+    [Fact]
+    public void A_fresh_chat_that_does_not_start_leaves_the_old_one()
+    {
+        var clis = new SessionClis([_claude]);
+        var (sid, _) = HomeCoordinator.Open(_home, clis);
+        _claude.FinishTurn(sid);
+        _claude.FailLaunch = true;
+
+        Assert.ThrowsAny<AiflowError>(() => HomeCoordinator.Open(_home, clis, fresh: true));
+
+        Assert.Empty(_claude.Stopped);
+        Assert.Equal(sid, JsonRead.AsString(Mark()["sid"]));
+    }
+
+    [Fact]
     public void Failed_launch_is_an_error()
     {
         _claude.FailLaunch = true;
