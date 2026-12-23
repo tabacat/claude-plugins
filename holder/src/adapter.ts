@@ -12,6 +12,14 @@ export interface Ask {
   questions?: Question[];
 }
 
+/**
+ * The custom text of `reply` to a question that is taken back because a message came. An adapter whose CLI can refuse a
+ * question with a reason does that instead of giving it as an answer.
+ */
+export const Withdrawn =
+  "The question was withdrawn, the user did not answer it: a message came meanwhile and follows. Read it and act on it. " +
+  "If you still need the answer after that, ask again.";
+
 /** What an adapter reports from the agent's server; the holder turns it into log lines and record status. */
 export interface Sink {
   /** The agent started to work (also on a prompt that the holder did not send). */

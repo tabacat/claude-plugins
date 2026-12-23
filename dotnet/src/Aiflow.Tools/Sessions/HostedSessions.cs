@@ -263,6 +263,10 @@ public static partial class HostedSessions
             // what the session asks, as Claude Code's `waitingFor`
             var options = (waiting["options"] as JsonArray ?? []).Select(o => JsonRead.Str(o)).Where(o => o.Length > 0).ToList();
             entry["waitingFor"] = JsonRead.Str(waiting["text"]) + (options.Count > 0 ? " [" + string.Join(" / ", options) + "]" : string.Empty);
+            if (JsonRead.AsString(waiting["kind"]) == "question")
+            {
+                entry["question"] = JsonRead.Str(waiting["text"]); // the card of the chat: only the user answers it
+            }
         }
 
         if (status == Failed && JsonRead.Truthy(record["error"]))

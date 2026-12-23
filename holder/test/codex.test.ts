@@ -194,10 +194,15 @@ describe("codex session", () => {
     const r = codexRig({}, { pending_prompt: "go" });
     await r.holder.start();
     await until(() => r.fake.calls("turn/start").length === 1);
-    const questions = [{ id: "q1", header: "Scope", question: "Which part?", options: [{ label: "api", description: "" }, { label: "ui", description: "" }] }];
+    const questions = [{ id: "q1", header: "Scope", question: "Which part?", options: [{ label: "api", description: "the server" }, { label: "ui", description: "" }] }];
     const first = r.fake.request("item/tool/requestUserInput", { threadId: "thr_1", turnId: "turn_1", itemId: "i", questions });
     await until(() => r.record().status === "waiting");
-    expect(r.lines().find((l) => l.kind === "ask")).toMatchObject({ ask_kind: "question", text: "Which part?", options: ["api", "ui"] });
+    expect(r.lines().find((l) => l.kind === "ask")).toMatchObject({
+      ask_kind: "question",
+      text: "Which part?",
+      options: ["api", "ui"],
+      questions: [{ descriptions: ["the server", ""] }],
+    });
     await r.holder.answer(r.record().waiting_for?.id ?? "", ["ui"]);
     await until(() => r.fake.answers.has(first));
     expect(r.fake.answers.get(first)).toEqual({ answers: { q1: { answers: ["ui"] } } });

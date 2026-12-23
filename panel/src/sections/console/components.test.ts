@@ -299,6 +299,18 @@ describe("the chat", () => {
     expect(screen.getByText("Answer: По алфавиту, Товары, Бренды")).toBeTruthy();
   });
 
+  test("the options of a question show their explanations, and the answer is still the label", async () => {
+    const question = { key: "q", header: "Color", text: "Which color?", options: ["Red", "Blue"], descriptions: ["advised: warm", ""], multiple: false, custom: true };
+    await open(history([event({ kind: "ask", id: "que_2", ask_kind: "question", text: question.text, options: question.options, questions: [question] })],
+      { status: "waiting" }));
+    expect(screen.getByText("advised: warm")).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Blue" })).toBeTruthy(); // nothing under an option without one
+    await fireEvent.click(screen.getByRole("radio", { name: /^Red/ }));
+    await fireEvent.click(screen.getByRole("button", { name: "Answer" }));
+    await settle();
+    expect(service.actions[0]).toMatchObject({ action: "session_answer", value: { reply: ["Red"] } });
+  });
+
   test("Enter sends, Shift+Enter does not", async () => {
     await open(history([], { status: "running" }));
     const field = screen.getByRole("textbox", { name: "Message to the session" });

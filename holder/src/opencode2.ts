@@ -12,7 +12,7 @@ import {
   toolTitle,
   usageOf,
 } from "./adapter";
-import type { ContextEvent, Diff, Question } from "./events";
+import { type ContextEvent, type Diff, explained, type Question } from "./events";
 import { type ContextEntry, estimatedContext, promptSize, toolPart } from "./opencodeContext";
 import type { Launch } from "./record";
 
@@ -558,6 +558,7 @@ function formAsk(form: Obj): Ask {
     header: str(f.title),
     text: str(f.description ?? f.title),
     options: (Array.isArray(f.options) ? f.options : []).map(obj).map((o) => str(o.label ?? o.value)),
+    ...explained(Array.isArray(f.options) ? f.options : []),
     multiple: f.type === "multiselect",
     custom: f.custom !== false,
   }));

@@ -19,9 +19,9 @@ import {
   type SpawnOptions,
 } from "@anthropic-ai/claude-agent-sdk";
 import { list, obj, str } from "./acp";
-import { type Adapter, type Ask, CompactionStopped, num, type Server, type Sink, type Source, sleep, toolTitle } from "./adapter";
+import { type Adapter, type Ask, CompactionStopped, num, type Server, type Sink, type Source, sleep, toolTitle, Withdrawn } from "./adapter";
 import { lineDiff } from "./diff";
-import type { ContextEvent, Diff, Question } from "./events";
+import { type ContextEvent, type Diff, explained, type Question } from "./events";
 import { perQuestion } from "./opencode2";
 import type { Launch } from "./record";
 import { killTree } from "./server";
@@ -399,6 +399,13 @@ export class Claude implements Adapter {
     }
     this.raised = null;
     pending.settle(pending.answer(reply, text));
+    if (text === Withdrawn) {
+      // the message must not wait behind the next question
+      for (const next of this.asks.filter((p) => p.ask.kind === "question")) {
+        this.asks.splice(this.asks.indexOf(next), 1);
+        next.settle(next.answer(reply, text));
+      }
+    }
     // the holder notes the answer after this call; the next ask comes after that
     setTimeout(() => this.raise(), 0);
   }
@@ -818,6 +825,9 @@ export class Claude implements Adapter {
         questions,
       };
       return this.ask(ask, details.signal, (reply, text) => {
+        if (text === Withdrawn) {
+          return { behavior: "deny", message: Withdrawn };
+        }
         if (!text && (reply === "reject" || !reply.length)) {
           return { behavior: "deny", message: "The user declined to answer." };
         }
@@ -936,6 +946,7 @@ function questionsOf(input: Obj): Question[] {
       header: str(q.header),
       text: str(q.question),
       options: list(q.options).map((o) => str(obj(o).label)),
+      ...explained(list(q.options)),
       multiple: q.multiSelect === true,
       custom: true,
     };

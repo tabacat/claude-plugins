@@ -149,7 +149,7 @@ describe("opencode 2", () => {
           description: "Which color?",
           type: "string",
           options: [
-            { value: "Red", label: "Red" },
+            { value: "Red", label: "Red", description: "warm" },
             { value: "Blue", label: "Blue" },
           ],
           custom: true,
@@ -161,7 +161,7 @@ describe("opencode 2", () => {
     expect(r.record().waiting_for).toEqual({ id: "frm_1", kind: "question", text: "Which color?", options: ["Red", "Blue"] });
     const ask = r.lines().at(-1);
     expect(ask).toMatchObject({ kind: "ask", ask_kind: "question", options: ["Red", "Blue"] });
-    expect((ask?.questions as unknown[])[0]).toMatchObject({ key: "q0", header: "Color", multiple: false });
+    expect((ask?.questions as unknown[])[0]).toMatchObject({ key: "q0", header: "Color", multiple: false, descriptions: ["warm", ""] });
 
     await r.holder.command({ cmd: "answer", ask_id: "frm_1", reply: ["Blue"] });
     expect(r.fake.calls("POST", `/api/session/${S}/form/frm_1/reply`)[0].body).toEqual({ answer: { q0: "Blue" } });

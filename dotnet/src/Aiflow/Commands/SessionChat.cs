@@ -21,7 +21,7 @@ internal sealed class SessionChat(string sid, HolderCli cli, string? home, TextW
 
     private JsonObject? _ask;
     private bool _shown;
-    private List<(string Text, List<string> Options, bool Multiple)> _questions = [];
+    private List<(string Text, List<string> Options, List<string> Descriptions, bool Multiple)> _questions = [];
     private readonly List<string> _answers = [];
 
     /// <summary>The lines typed so far; completed at the end of the input.</summary>
@@ -115,10 +115,11 @@ internal sealed class SessionChat(string sid, HolderCli cli, string? home, TextW
         _shown = false;
         _answers.Clear();
         _questions = [.. (e["questions"] as JsonArray ?? []).OfType<JsonObject>().Select(q =>
-            (JsonRead.AsString(q["text"]) is { Length: > 0 } text ? text : JsonRead.AsString(q["header"]) ?? string.Empty, Options(q), JsonRead.Truthy(q["multiple"])))];
+            (JsonRead.AsString(q["text"]) is { Length: > 0 } text ? text : JsonRead.AsString(q["header"]) ?? string.Empty, Options(q),
+                (q["descriptions"] as JsonArray ?? []).Select(x => JsonRead.Str(x)).ToList(), JsonRead.Truthy(q["multiple"])))];
         if (_questions.Count == 0)
         {
-            _questions = [(JsonRead.AsString(e["text"]) ?? string.Empty, Options(e), false)];
+            _questions = [(JsonRead.AsString(e["text"]) ?? string.Empty, Options(e), [], false)];
         }
     }
 
@@ -127,12 +128,16 @@ internal sealed class SessionChat(string sid, HolderCli cli, string? home, TextW
 
     private void ShowQuestion()
     {
-        var (text, options, multiple) = _questions[_answers.Count];
+        var (text, options, descriptions, multiple) = _questions[_answers.Count];
         var number = _questions.Count > 1 ? $"({_answers.Count + 1}/{_questions.Count}) " : string.Empty;
         stdout.Write($"? {number}{text}\n");
         for (var i = 0; i < options.Count; i++)
         {
             stdout.Write($"  {i + 1}. {options[i]}\n");
+            if (i < descriptions.Count && descriptions[i].Length > 0)
+            {
+                stdout.Write($"     {descriptions[i]}\n");
+            }
         }
 
         if (multiple)
@@ -146,7 +151,7 @@ internal sealed class SessionChat(string sid, HolderCli cli, string? home, TextW
     private void Answer(string text)
     {
         var askId = JsonRead.Str(_ask!["id"]);
-        var (_, options, multiple) = _questions[_answers.Count];
+        var (_, options, _, multiple) = _questions[_answers.Count];
         var picked = Picked(text, options, multiple);
         if (JsonRead.AsString(_ask["ask_kind"]) == "permission")
         {

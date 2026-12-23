@@ -479,6 +479,13 @@ public static partial class ViewState
             return null; // approved: waits until the planner finishes the rework
         }
 
+        // a question in the card of the chat waits for the user at every stage, also after the plan report
+        if (curState == "blocked" && st != "needs_human" && !(st is not null && TaskStates.Terminal.Contains(st))
+            && Obj(t["waits"]) is { } asked && JsonRead.Truthy(asked["ask"]) && JsonNode.DeepEquals(asked["sid"], cur["id"]))
+        {
+            return Lang.L($"сессия ждёт ответа: {Text(asked["text"])}", $"the session is waiting for your answer: {Text(asked["text"])}");
+        }
+
         if (reworking)
         {
             return null;

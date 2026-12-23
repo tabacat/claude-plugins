@@ -85,11 +85,12 @@ describe("opencode 1", () => {
       ev("question.asked", {
         id: "que_1",
         sessionID: S,
-        questions: [{ question: "Which color?", header: "Color", options: [{ label: "Red", description: "" }, { label: "Blue", description: "" }] }],
+        questions: [{ question: "Which color?", header: "Color", options: [{ label: "Red", description: "warm" }, { label: "Blue", description: "" }] }],
       }),
     );
     await until(() => r.record().status === "waiting");
     expect(r.record().waiting_for).toEqual({ id: "que_1", kind: "question", text: "Which color?", options: ["Red", "Blue"] });
+    expect(r.lines().at(-1)).toMatchObject({ kind: "ask", questions: [{ descriptions: ["warm", ""] }] });
     await r.holder.command({ cmd: "answer", ask_id: "que_1", reply: ["Blue"] });
     expect(r.fake.calls("POST", "/question/que_1/reply")[0].body).toEqual({ answers: [["Blue"]] });
     await until(() => r.record().status === "running");
