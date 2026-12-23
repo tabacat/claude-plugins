@@ -149,6 +149,16 @@ describe("an edit of the view", () => {
     expect(viewText(last)).toBe("a **** c");
     expect(picture(settled(last, true))).toBe("a | c");
   });
+
+  test.each([
+    ["after it", "a **** cword", 12, "a  cword|"],
+    ["right after it", "a ****x c", 7, "a x| c"],
+    ["before it", "wordsa **** c", 5, "words|a  c"],
+    ["in it", "a **x** c", 5, "a **x|** c"],
+  ])("the asterisks of emptied bold text go after one more edit of a held view: %s", (_, view, caret, message) => {
+    const emptied = edit(draft("a **|word|** c"), "a **** c", 4, true);
+    expect(picture(settled(edit(emptied, view, caret, false), true))).toBe(message);
+  });
 });
 
 describe("undo", () => {

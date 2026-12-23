@@ -64,17 +64,21 @@ const single = (hidden: readonly Range[], start: number, end: number): number[] 
 export const selectedText = ({ text, start, end, hidden }: Draft): string => withoutMarks(text.slice(start, end), single(hidden, start, end), start);
 
 /** Puts `words` in the place of the range. The caret stands after them. What is hidden stays hidden until `settled`. */
-export function replace({ text, hidden }: Draft, start: number, end: number, words: string): Draft {
+export function replace({ text, hidden, empty }: Draft, start: number, end: number, words: string): Draft {
   const kept = single(hidden, start, end);
   const caret = start + words.length;
   const after = caret + 2 * kept.length;
   const moved = (mark: number) => (mark < start ? mark : mark < end ? caret + 2 * kept.indexOf(mark) : mark - end + after);
   const emptied = !words && start < end && boldRanges(text).some((bold) => bold[0] + 2 === start && bold[1] - 2 === end);
+  // an edit beside an earlier `****` leaves it to be taken out, one in it makes it a text of its own
+  if (emptied) empty = start - 2;
+  else if (empty !== undefined && end <= empty) empty += after - end;
+  else if (empty !== undefined && start < empty + 4) empty = undefined;
   return {
     text: text.slice(0, start) + words + "**".repeat(kept.length) + text.slice(end),
     start: caret, end: caret, back: false,
     hidden: hidden.filter((bold) => bold[0] < start || bold[1] > end).map((bold): Range => [moved(bold[0]), moved(bold[1] - 2) + 2]),
-    ...(emptied && { empty: start - 2 }),
+    empty,
   };
 }
 
@@ -109,8 +113,12 @@ function changed(old: string, view: string, caret: number): Range {
 
 /** Decides again which asterisks the view has. Without the focus the caret shows none. */
 export function settled(draft: Draft, focused: boolean): Draft {
-  if (draft.empty !== undefined) draft = replace({ ...draft, hidden: [] }, draft.empty, draft.empty + 4, "");
-  const { text, start, end, back } = draft;
+  let { text, start, end } = draft;
+  const { empty, back } = draft;
+  if (empty !== undefined) {
+    text = text.slice(0, empty) + text.slice(empty + 4);
+    [start, end] = [start, end].map((place) => place - Math.min(Math.max(place - empty, 0), 4)) as [number, number];
+  }
   const next = { text, start, end, back, hidden: hiddenBold(text, focused ? [start, end] : null) };
   // the caret can have been inside of what is hidden now
   return focused ? next : select(next, viewRange(next), back);

@@ -498,6 +498,23 @@ describe("the chat", () => {
       await press("z");
       expect(chat.text).toBe("a **word** c");
     });
+
+    test("letters that are dragged out from between their asterisks leave none behind", async () => {
+      await write("a **word** c");
+      await mark(4);
+      await mark(4, 8);
+      expect(view()).toBe("a **word** c");
+      await fireEvent.dragStart(field, { dataTransfer: { setData: vi.fn() } });
+      await insert("", "deleteByDrag");
+      field.setRangeText("word", 8, 8, "select");
+      await fireEvent(field, new InputEvent("input", { inputType: "insertFromDrop", bubbles: true }));
+      await fireEvent.dragEnd(field);
+      expect(chat.text).toBe("a  cword");
+      expect(view()).toBe("a  cword");
+      expect([field.selectionStart, field.selectionEnd]).toEqual([4, 8]);
+      await press("z");
+      expect(chat.text).toBe("a **word** c");
+    });
   });
 
   describe("a paste into the field", () => {
