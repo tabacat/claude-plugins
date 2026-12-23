@@ -231,7 +231,7 @@ public sealed class FakeAgentCli
     {
         if (Cli is not HolderCli)
         {
-            return HostedTurn.Run(sid, Seams.Home, Exec);
+            return HostedTurn.Run(sid, Seams.Home, Exec, waitSeconds: Seams.LockWaitSeconds);
         }
 
         if (!_accepted.TryRemove(sid, out var message))
@@ -261,7 +261,7 @@ public sealed class FakeAgentCli
             HolderStart.Clear(r);
             r["pid"] = pid;
             r["holder"] = new JsonObject { ["pid"] = pid, ["channel"] = "fake-" + sid, ["protocol"] = 1, ["exe"] = HolderExe, ["token"] = "t" };
-        }, Seams.Home);
+        }, Seams.Home, Seams.LockWaitSeconds);
         return Joined(messages);
     }
 
@@ -322,7 +322,7 @@ public sealed class FakeAgentCli
             Live.Remove(p);
         }
 
-        HostedSessions.Update(sid, r => r["holder"] = null, Seams.Home);
+        HostedSessions.Update(sid, r => r["holder"] = null, Seams.Home, Seams.LockWaitSeconds);
     }
 
     // a command over the channel of a live holder: a message runs a turn at once, an answer ends the waiting turn
@@ -407,7 +407,7 @@ public sealed class FakeAgentCli
             {
                 r["status"] = HostedSessions.Waiting;
                 r["thread_id"] ??= "ses_" + sid;
-            }, Seams.Home);
+            }, Seams.Home, Seams.LockWaitSeconds);
             return false;
         }
         else
@@ -474,7 +474,7 @@ public sealed class FakeAgentCli
             r["thread_id"] ??= "ses_" + sid;
             r["turn_at"] = at;
             r["ended_at"] = at;
-        }, Seams.Home);
+        }, Seams.Home, Seams.LockWaitSeconds);
     }
 
     private static JsonObject Usage(string id, long input, long cacheRead, long output, long reasoning) => new()
@@ -512,7 +512,7 @@ public sealed class FakeAgentCli
         _watches[pid] = watch;
         if (RunTurns)
         {
-            HostedTurn.Run(sid, Seams.Home, Exec);
+            HostedTurn.Run(sid, Seams.Home, Exec, waitSeconds: Seams.LockWaitSeconds);
             Live.Remove(pid);
         }
 

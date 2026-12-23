@@ -59,9 +59,10 @@ uninstall and check that it is gone and `~/.aiflow` stays.
 
 The job `upload-release` puts all of it with [`install.sh`](install.sh) and `SHA256SUMS` (`sha256sum` format) into a
 draft release, which users do not see, while the checks and the install tests still run. The job `release` makes the
-draft public after every check of the workflow is green; when one is red, the draft stays a draft and the next
-pre-release deletes it (the rules are in `.github/scripts/publish-release.sh`). Every file gets a build attestation of
-GitHub (keyless, the identity of the workflow run); check a downloaded file with
+draft public after every check of the workflow is green; when one is red, the draft stays a draft. A published
+pre-release deletes the left-over pre-release drafts of older commits (its ancestors); the draft of a newer commit and
+the draft of a stable version stay (the rules are in `.github/scripts/publish-release.sh`). Every file gets a build
+attestation of GitHub (keyless, the identity of the workflow run); check a downloaded file with
 `gh attestation verify <file> --repo tabacat/claude-plugins`. The files have no Authenticode signature.
 - a push to `master`: the one GitHub pre-release with the version as its tag and title (`<next stable>-<n>.g<sha7>`, so
   it is listed with the versions on the releases page); it replaces every previous pre-release (deleted with its tag

@@ -12,14 +12,21 @@ public sealed class HolderStartTests : IDisposable
 {
     private readonly TempEnv _env = new();
     private readonly string _root;
-    private readonly FakeAgentCli _agent;
-    private readonly HolderCli _cli;
+    private FakeAgentCli _agent;
+    private HolderCli _cli;
 
     public HolderStartTests()
     {
         _root = Path.Combine(_env.Dir, "repo");
         Directory.CreateDirectory(_root);
         Opencode.ForgetMajors();
+        _agent = new FakeAgentCli(CliCatalog.Opencode, _root);
+        _cli = (HolderCli)_agent.Cli;
+    }
+
+    // the first line of a test that keeps a record busy: its calls give up soon
+    private void WaitShortly()
+    {
         _agent = new FakeAgentCli(CliCatalog.Opencode, _root, lockWait: FakeAgentCli.ShortLockWait);
         _cli = (HolderCli)_agent.Cli;
     }
@@ -244,6 +251,7 @@ public sealed class HolderStartTests : IDisposable
     [Fact]
     public async Task A_busy_record_stays_as_it_is_and_every_caller_says_so()
     {
+        WaitShortly();
         var sid = Closed();
         HostedSessions.Update(sid, r => r["compact"] = true);
         var custom = new FakeAgentCli(FakeAgentCli.MyCli.Id, _root, custom: FakeAgentCli.MyCli, lockWait: FakeAgentCli.ShortLockWait);
@@ -286,6 +294,7 @@ public sealed class HolderStartTests : IDisposable
     [Fact]
     public void A_record_that_is_busy_only_after_the_spawn_does_not_fail_the_start()
     {
+        WaitShortly();
         var sid = Closed();
         _agent.Opening = true;
         var gate = new FileLock(HostedSessions.RecordPath(sid) + ".lock");
