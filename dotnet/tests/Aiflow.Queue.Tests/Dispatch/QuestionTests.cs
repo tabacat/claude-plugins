@@ -94,6 +94,31 @@ public sealed class QuestionTests : ProjectCase
         Assert.Null(Task("a")["waits"]);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AQuestionOfATalkIsToldWithItsText(bool afterTheAnswer)
+    {
+        Add("a", new JsonObject { ["kind"] = "ask" });
+        Tick();
+        if (afterTheAnswer)
+        {
+            Report("a", "planner", "answered", summary: "ответ");
+            Claude.FinishTurn(Sid("a", "planner"));
+            Tick();
+            Assert.Equal("answered", State("a"));
+        }
+
+        Asks("a");
+
+        var events = Tick();
+
+        Assert.Equal("discussing", State("a"));
+        Assert.Contains(Question, Assert.Single(Texts(events, "needs_input")));
+        Assert.True(JsonRead.Truthy(Task("a")["waits"]!["ask"]));
+        Assert.Contains(Question, JsonRead.Str(LiveRow()["needs"]));
+    }
+
     private void Asks(string tid)
     {
         var session = Claude.Sessions[Sid(tid, "planner")];

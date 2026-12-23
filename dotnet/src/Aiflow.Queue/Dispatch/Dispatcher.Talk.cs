@@ -139,6 +139,10 @@ public partial class Dispatcher
                     Lang.L("сессия обсуждения остановилась", "the discussion session stopped"));
             }
         }
+        else if (QuestionOf(e) is not null)
+        {
+            Blocked(t, "planner", e!);
+        }
         else if (st is "done" or "blocked")
         {
             // the turn is over: the session waits for the user; one reminder for each turn
@@ -169,9 +173,16 @@ public partial class Dispatcher
             return;
         }
 
-        if (SState(Cur(t, "planner")) == "working")
+        var e = Cur(t, "planner");
+        var asking = QuestionOf(e) is not null;
+        if (asking || SState(e) == "working")
         {
             SetState(t, "discussing", Lang.L("продолжение вопроса", "the question goes on"));
+            if (asking)
+            {
+                Blocked(t, "planner", e!);
+            }
+
             return;
         }
 
