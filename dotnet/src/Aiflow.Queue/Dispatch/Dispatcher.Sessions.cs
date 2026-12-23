@@ -123,7 +123,12 @@ public partial class Dispatcher
         // a turn or a start that failed asks nothing: its error says why the session stands
         var askedFor = JsonRead.Or(Sess(e)?["waitingFor"], JsonRead.Or(Sess(e)?["error"], null));
         var w = askedFor is null ? Lang.L("ответ", "a reply") : JsonRead.Str(askedFor);
-        var who = role == "planner" ? Lang.L("планировщик", "the planner") : role;
+        var who = role switch
+        {
+            "planner" => Lang.L("планировщик", "the planner"),
+            DesignStage.Role => Lang.L("дизайнер", "the designer"),
+            _ => role,
+        };
         // what exactly it waits for is in its last message: without it the panel shows only "the session waits"
         var said = question ?? Transcripts.LastWords(SessionUuid(e));
         var waits = new JsonObject { ["sid"] = e["id"]?.DeepClone(), ["text"] = said };
@@ -192,7 +197,7 @@ public partial class Dispatcher
             return;
         }
 
-        if (!TryResume(t, role, state, why, auto: true))
+        if (!TryResume(t, role, state, why, auto: true) && !(role == DesignStage.Role && DesignerAnew(t, why)))
         {
             ToHuman(t, reason, "session");
         }
@@ -526,6 +531,11 @@ public partial class Dispatcher
             return (entry["model"], entry["effort"]);
         }
 
+        if (role == DesignStage.Role)
+        {
+            return Models.DesignerChoice(Cfg, t);
+        }
+
         var asPlanner = role == "planner" || JsonRead.Str(JsonRead.Or(entry["name"], JsonValue.Create(string.Empty)))
             .StartsWith("planner:", StringComparison.Ordinal);
         if (asPlanner)
@@ -596,7 +606,7 @@ public partial class Dispatcher
     /// </summary>
     public void Settle(JsonObject t, params string[] roles)
     {
-        foreach (var role in roles.Length > 0 ? roles : ["planner", "worker"])
+        foreach (var role in roles.Length > 0 ? roles : TaskStates.SessionRoles)
         {
             foreach (var e in (JsonRead.Or((t["sessions"] as JsonObject)?[role], null) as JsonArray ?? []).OfType<JsonObject>())
             {

@@ -238,6 +238,9 @@ public partial class Dispatcher
             case "planning":
                 AdvPlanning(t);
                 break;
+            case DesignStage.State:
+                AdvDesigning(t);
+                break;
             case "plan_check":
                 AdvPlanCheck(t);
                 break;

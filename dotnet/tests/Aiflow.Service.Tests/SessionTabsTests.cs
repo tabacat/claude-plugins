@@ -140,6 +140,43 @@ public sealed class SessionTabsTests : PanelCase
         Assert.Null(SessionTabs.ContinuedBy(Store.Task("a"), "zzz"));
     }
 
+    [Theory]
+    [InlineData("designing", null, "claude-000000d1")]
+    [InlineData("needs_human", "designing", "claude-000000d1")] // the designer stopped with a question
+    [InlineData("planning", null, "claude-000000a1")]
+    [InlineData("needs_human", "planning", "claude-000000a1")]
+    public void Session_of_the_design_stage_is_the_designers(string state, string? before, string expected)
+    {
+        Add("a", new JsonObject
+        {
+            ["state"] = state,
+            ["history"] = before is null ? [] : new JsonArray(new JsonObject { ["from"] = before, ["to"] = state }),
+            ["sessions"] = Sessions("""
+                {"planner": [{"id": "claude-000000a1", "session_id": "uuid-p1", "tool": "claude"}],
+                 "designer": [{"id": "claude-000000d1", "session_id": "uuid-d1", "tool": "claude"}]}
+                """),
+        });
+        Claude.Sessions["claude-000000a1"] = new JsonObject { ["state"] = "done" };
+        Claude.Sessions["claude-000000d1"] = new JsonObject { ["state"] = "done" };
+
+        Assert.Equal($"aiflow session-events {expected} --chat", JsonRead.AsString(Run("open_session", new JsonObject { ["id"] = "a" }).Body["command"]));
+        // the designer's chat opens by its id at any state
+        Assert.Equal(200, Run("open_session", new JsonObject { ["id"] = "a", ["sid"] = "claude-000000d1" }).Status);
+    }
+
+    [Fact]
+    public void Design_stage_without_an_earlier_planner_opens_the_designer()
+    {
+        Add("a", new JsonObject
+        {
+            ["state"] = "designing",
+            ["sessions"] = Sessions("""{"designer": [{"id": "claude-000000d1", "session_id": "uuid-d1", "tool": "claude"}]}"""),
+        });
+        Claude.Sessions["claude-000000d1"] = new JsonObject { ["state"] = "working" };
+
+        Assert.Equal("aiflow session-events claude-000000d1 --chat", JsonRead.AsString(Run("open_session", new JsonObject { ["id"] = "a" }).Body["command"]));
+    }
+
     [Fact]
     public void Self_executed_session_is_continued_in_the_worker_list()
     {

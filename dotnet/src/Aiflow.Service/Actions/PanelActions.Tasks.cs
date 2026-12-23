@@ -306,7 +306,8 @@ public sealed partial class PanelActions
 
     /// <summary>
     /// <c>enqueue</c>: the value is <c>{title, text}</c>: a new task with an id from the title. <c>kind</c> (<c>task</c>
-    /// by default, or <c>goal</c>) and, for a goal, <c>goal_rounds</c> go to the intake as they are.
+    /// by default, or <c>goal</c>) and, for a goal, <c>goal_rounds</c> go to the intake as they are. <c>design</c>: the
+    /// task begins with the interface design; refused in a project without a UI preview.
     /// </summary>
     private (int, JsonObject) Enqueue(Store store, JsonObject body, string origin)
     {
@@ -326,6 +327,12 @@ public sealed partial class PanelActions
         if (kind is not ("task" or "goal"))
         {
             return Error(400, L("тип задачи: task или goal", "task type: task or goal"));
+        }
+
+        var design = kind == "task" && value["design"] is JsonValue dv && dv.TryGetValue<bool>(out var asked) && asked;
+        if (design && !DesignStage.Available(store.Config()))
+        {
+            return Error(400, DesignStage.NoPreviewText()); // the page showed the settings from before
         }
 
         long? goalRounds = null;
@@ -362,6 +369,11 @@ public sealed partial class PanelActions
                 {
                     raw["goal_rounds"] = g;
                 }
+            }
+
+            if (design)
+            {
+                raw[TaskKeys.Design] = true;
             }
 
             store.SaveTask(TaskIntake.NormalizeTask(raw, _c.Clock));

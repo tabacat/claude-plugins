@@ -41,15 +41,7 @@ public partial class Dispatcher
             t.Remove(key);
         }
 
-        var e = Cur(t, "planner");
-        if (e is not null && SState(e) is "working" or "done" or "blocked" && Clis.Of(JsonRead.Str(e["id"])).Stop(JsonRead.Str(e["id"])))
-        {
-            if (Sessions.TryGetValue(JsonRead.Str(e["id"]), out var s))
-            {
-                s["state"] = "stopped";
-            }
-        }
-
+        StopSession(Cur(t, "planner"));
         SetState(t, "new", Lang.L("в интерактивную сессию", "to an interactive session"));
         Emit(t, "session", Lang.L($"{id}: переведена в интерактивную сессию — она скоро начнётся",
             $"{id}: moved to an interactive session — it starts shortly"), key: $"to_session:{JsonRead.Str(rep["rid"])}");
@@ -68,6 +60,12 @@ public partial class Dispatcher
             if (status == "session")
             {
                 ToSession(t, rep);
+                return;
+            }
+
+            if (status == "design")
+            {
+                ToDesign(t, rep);
                 return;
             }
 

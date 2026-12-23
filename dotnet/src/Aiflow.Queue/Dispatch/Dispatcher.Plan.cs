@@ -227,6 +227,12 @@ public partial class Dispatcher
         var labels = (JsonRead.Or(pr["labels"], null) as JsonArray ?? []).Select(lb => JsonRead.AsString(lb?["name"])).ToHashSet();
         var labeled = labels.Contains(Label("approved"));
         var approved = labeled || approval.Plan;
+        if (!approved && DesignReport(t) is { } design)
+        {
+            ToDesign(t, design); // the user wants to see the interface before this plan
+            return;
+        }
+
         var qs = ReadQuestions(t, pr);
         if (!t.ContainsKey("plan_at"))
         {

@@ -66,7 +66,7 @@ public static partial class EnqueueCommand
 
         // bytes and an explicit UTF-8: on Windows the console input is in the ANSI code page, and Cyrillic from a
         // heredoc turns into garbage
-        var tasks = ReadTasks(c, a.Str("file"));
+        var tasks = ReadTasks(c, a.Str("file"), out var designAsked);
         var ids = tasks.Select(t => JsonRead.Str(t["id"])).ToList();
         if (ids.Count != ids.Distinct(StringComparer.Ordinal).Count())
         {
@@ -103,6 +103,7 @@ public static partial class EnqueueCommand
             throw new AiflowError(L("очередь занята дольше 2 минут, повторите позже", "the queue is busy for more than 2 minutes, try again later"));
         }
 
+        var noDesign = new List<string>(); // why a task that asked for the interface design does not get it
         var resolved = new List<string>(); // dependencies named by an id alone and found in a neighbour project
         try
         {
@@ -215,6 +216,15 @@ public static partial class EnqueueCommand
                 }
             }
 
+            foreach (var t in tasks.Where(t => designAsked.Contains(JsonRead.Str(t["id"]))))
+            {
+                if (WhyNoDesign(store, t) is { } why)
+                {
+                    t.Remove(TaskKeys.Design);
+                    noDesign.Add($"{JsonRead.Str(t["id"])}: {why}");
+                }
+            }
+
             var cycle = DependencyCycle(tasks);
             if (cycle.Count > 0)
             {
@@ -292,6 +302,11 @@ public static partial class EnqueueCommand
 
         var where = project is not null ? L(" проекта ", " in the project ") + project : string.Empty;
         c.Print(L($"В очереди{where}: {tasks.Count} — ", $"Queued{where}: {tasks.Count}: ") + string.Join(", ", ids));
+        foreach (var line in noDesign)
+        {
+            c.Print(L("Без этапа «дизайн интерфейса» — ", "Without the stage \"interface design\": ") + line);
+        }
+
         foreach (var d in resolved.Distinct())
         {
             var (p, i) = Deps.SplitDep(d);
@@ -501,7 +516,7 @@ public static partial class EnqueueCommand
             {
                 var t = tasks.GetValueOrDefault(i);
                 var sessions = t?["sessions"] as JsonObject;
-                if (t is not null && (JsonRead.Truthy(sessions?["planner"]) || JsonRead.Truthy(sessions?["worker"])))
+                if (t is not null && TaskStates.SessionRoles.Any(r => JsonRead.Truthy(sessions?[r])))
                 {
                     started.Add(i);
                     pending.Remove(i);
@@ -514,7 +529,7 @@ public static partial class EnqueueCommand
                          || Deps.WaitingDeps(store, t, tasks).Count > 0
                          || (conc > 0 && busy.Count(b => b != i) >= conc
                              && !TaskStates.TalkKinds.Append("goal").Contains(JsonRead.Str(t["kind"]))
-                             && !TaskStates.HoldsNoSlot(t)))
+                             && !TaskStates.HoldsNoSlot(t) && !DesignStage.Pending(t)))
                 {
                     pending.Remove(i);
                 }
@@ -574,9 +589,18 @@ public static partial class EnqueueCommand
 
     private static bool IsTerminal(JsonObject t) => TaskStates.Terminal.Contains(JsonRead.Str(t["state"]));
 
-    // the tasks of the call: one object or a list, from a file or stdin, in UTF-8 with or without a BOM
-    private static List<JsonObject> ReadTasks(CliContext c, string? file)
+    // the task goes the usual way then: the stage needs the preview of the project and a user who decides
+    private static string? WhyNoDesign(Store store, JsonObject t) =>
+        JsonRead.Str(t["kind"]) != "task" ? L("он есть только у обычных задач (kind: task)", "only ordinary tasks (kind: task) have it")
+        : JsonRead.Truthy(t["goal"]) ? L("у задач цели его нет: решать там некому", "tasks of a goal do not have it: nobody is there to decide")
+        : !DesignStage.Available(store.Config()) ? DesignStage.NoPreviewText()
+        : null;
+
+    // the tasks of the call: one object or a list, from a file or stdin, in UTF-8 with or without a BOM; designAsked:
+    // the ids that asked for the interface design, also where the normalization drops the request
+    private static List<JsonObject> ReadTasks(CliContext c, string? file, out HashSet<string> designAsked)
     {
+        designAsked = new HashSet<string>(StringComparer.Ordinal);
         byte[] blob;
         if (file is null or "-")
         {
@@ -617,8 +641,19 @@ public static partial class EnqueueCommand
         }
 
         var items = data is JsonArray list ? [.. list] : new List<JsonNode?> { data };
-        return [.. items.Select(x => TaskIntake.NormalizeTask(x as JsonObject
-                                                              ?? throw new AiflowError(L("задача должна быть JSON-объектом", "a task must be a JSON object")), c.Clock))];
+        var tasks = new List<JsonObject>();
+        foreach (var x in items)
+        {
+            var given = x as JsonObject ?? throw new AiflowError(L("задача должна быть JSON-объектом", "a task must be a JSON object"));
+            var t = TaskIntake.NormalizeTask(given, c.Clock);
+            tasks.Add(t);
+            if (JsonRead.Truthy(given["design"]))
+            {
+                designAsked.Add(JsonRead.Str(t["id"]));
+            }
+        }
+
+        return tasks;
     }
 
     [GeneratedRegex(@"\s+")]

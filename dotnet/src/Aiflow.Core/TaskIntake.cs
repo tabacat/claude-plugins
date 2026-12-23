@@ -81,6 +81,11 @@ public static class TaskIntake
             task["base_fix"] = true;
         }
 
+        if (IsTrue(raw["design"]) && kind == "task")
+        {
+            task["design"] = true;
+        }
+
         if (kind == "session")
         {
             task["direct"] = true;

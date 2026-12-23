@@ -39,7 +39,7 @@ public static class AttachedFolders
     public const int FileCap = 10_000;
 
     /// <summary>The roles a folder can be given to, in this order.</summary>
-    public static readonly IReadOnlyList<string> Roles = ["planner", "worker", "reviewer"];
+    public static readonly IReadOnlyList<string> Roles = ["planner", "designer", "worker", "reviewer"];
 
     /// <summary>The accesses: <c>read</c> (the default) and <c>write</c>.</summary>
     public static readonly IReadOnlyList<string> Accesses = ["read", "write"];
@@ -416,7 +416,7 @@ public static class AttachedFolders
             var role = JsonRead.AsString(r);
             if (role is null || !Roles.Contains(role))
             {
-                return Lang.L("roles: только planner, worker, reviewer", "roles: only planner, worker, reviewer");
+                return Lang.L("roles: только planner, designer, worker, reviewer", "roles: only planner, designer, worker, reviewer");
             }
 
             given.Add(role);

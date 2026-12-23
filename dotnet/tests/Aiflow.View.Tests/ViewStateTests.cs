@@ -15,6 +15,16 @@ public sealed class ViewStateTests : ViewCase
     private const long M = 1_000_000;
     private static readonly int Final = TaskStates.Station["done"];
 
+    [Fact]
+    public void CanDesignSaysTheProjectHasAUiPreviewAndNotItsCommand()
+    {
+        Assert.False((bool)State()["can_design"]!);
+        Store.SetConfig("ui_preview", J("""{"command": "npm run secret-storybook"}"""));
+        var state = State();
+        Assert.True((bool)state["can_design"]!);
+        Assert.DoesNotContain("secret-storybook", state.ToJsonString(), StringComparison.Ordinal);
+    }
+
     // -- the PR and the last activity
 
     [Fact]

@@ -109,7 +109,7 @@ public sealed partial class PanelActions
     {
         if (tid is { Length: > 0 } && JsonRead.AsString(body["project"]) is { Length: > 0 } project
             && _c.Projects.TryGetStore(project, out var store) && store.Task(tid) is { } t
-            && ((string[])["planner", "worker"]).Any(r =>
+            && TaskStates.SessionRoles.Any(r =>
                 ((t["sessions"] as JsonObject)?[r] as JsonArray)?.OfType<JsonObject>().Any(e => JsonRead.AsString(e["id"]) == sid) == true))
         {
             return TaskControl.TaskFilesDir(store, tid);

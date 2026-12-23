@@ -22,7 +22,7 @@ public static partial class ViewState
         var marks = new List<string?>();
         if (sessionState == "working")
         {
-            foreach (var role in (string[])["worker", "planner"])
+            foreach (var role in DesignStage.CurrentRoles(t))
             {
                 var list = Items(Obj(t["sessions"])?[role]).ToList();
                 if (list.Count > 0)

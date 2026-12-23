@@ -65,9 +65,11 @@ public sealed partial class PanelActions
             if (t is not null && last is null && InPanel(body))
             {
                 // the tab waits for the session: the page calls again once the state shows one. The first session of a
-                // task is the planner's: when its CLI runs in the holder the tab is an empty chat already
-                return Ok(NextInHolder(store, t, "planner")
-                    ? new JsonObject { ["kind"] = "chat", ["sid"] = null, ["task"] = tid, ["role"] = "planner" }
+                // task is the planner's, or the designer's when the interface comes first: when its CLI runs in the
+                // holder the tab is an empty chat already
+                var first = DesignStage.Pending(t) && DesignStage.Available(store.Config()) ? DesignStage.Role : "planner";
+                return Ok(NextInHolder(store, t, first)
+                    ? new JsonObject { ["kind"] = "chat", ["sid"] = null, ["task"] = tid, ["role"] = first }
                     : new JsonObject { ["terminal"] = null, ["kind"] = "none" });
             }
 
@@ -138,7 +140,7 @@ public sealed partial class PanelActions
     }
 
     private static JsonObject? SessionEntry(JsonObject? t, string sid) =>
-        ((string[])["planner", "worker"])
+        TaskStates.SessionRoles
             .SelectMany(r => ((t?["sessions"] as JsonObject)?[r] as JsonArray)?.OfType<JsonObject>() ?? [])
             .FirstOrDefault(e => JsonRead.AsString(e["id"]) == sid);
 
@@ -182,7 +184,7 @@ public sealed partial class PanelActions
 
     // the role of a session of the task: the list it is in (a self-executed task has the planner session in both)
     private static string RoleOf(JsonObject t, string sid) =>
-        ((string[])["planner", "worker"]).FirstOrDefault(r =>
+        TaskStates.SessionRoles.FirstOrDefault(r =>
             ((t["sessions"] as JsonObject)?[r] as JsonArray)?.OfType<JsonObject>().Any(e => JsonRead.AsString(e["id"]) == sid) == true)
         ?? "worker";
 

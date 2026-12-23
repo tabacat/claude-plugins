@@ -24,7 +24,7 @@ public static class Stats
     /// (<see cref="MergeStage"/>), counted by <see cref="MergeHours"/>, not by the history.
     /// </summary>
     public static IReadOnlyList<string> Stages { get; } =
-        ["planning", "plan_check", "plan_review", "approved", "in_progress", "ready", "in_review", "needs_human", MergeStage];
+        [DesignStage.State, "planning", "plan_check", "plan_review", "approved", "in_progress", "ready", "in_review", "needs_human", MergeStage];
 
     /// <summary>The label of a stage row.</summary>
     public static string StageLabelOf(string stage) =>
