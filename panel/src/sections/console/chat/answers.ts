@@ -27,18 +27,16 @@ export const stepOf = (ask: AskEvent, draft: Draft): number => Math.min(draft.st
 const ownText = (draft: Draft, i: number): string => (draft.own[i] ?? "").trim();
 export const isReady = (draft: Draft, i: number): boolean => !!draft.picked[i]?.length || !!ownText(draft, i);
 
-/** One choice moves to the next part at once; it and the user's own words exclude each other. */
+/** One choice and the user's own words exclude each other. The part stays: only the user goes to the next one. */
 export function pick(ask: AskEvent, draft: Draft, option: string, on: boolean): void {
-  const questions = questionsOf(ask);
   const i = stepOf(ask, draft);
-  if (questions[i]!.multiple) {
+  if (questionsOf(ask)[i]!.multiple) {
     const others = (draft.picked[i] ?? []).filter((other) => other !== option);
     draft.picked[i] = on ? [...others, option] : others;
     return;
   }
   draft.picked[i] = [option];
   draft.own[i] = "";
-  if (i < questions.length - 1) draft.step = i + 1;
 }
 
 export function writeOwn(ask: AskEvent, draft: Draft, text: string): void {

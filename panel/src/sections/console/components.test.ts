@@ -297,7 +297,8 @@ describe("the chat", () => {
   test("a question of two parts is answered in the card", async () => {
     await open();
     await fireEvent.click(screen.getAllByRole("radio")[1]!);
-    expect(screen.queryAllByRole("radio")).toEqual([]);
+    expect(screen.queryAllByRole("checkbox")).toEqual([]); // the choice alone does not go on
+    await fireEvent.click(screen.getByRole("button", { name: "Next" }));
     const boxes = screen.getAllByRole("checkbox");
     await fireEvent.click(boxes[0]!);
     await fireEvent.click(boxes[2]!);
