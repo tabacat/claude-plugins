@@ -89,7 +89,8 @@ export class Chat {
 
   /** A turn runs, a question waits or the context is compacted: the model changes only between turns. */
   get atWork(): boolean {
-    return this.status?.status === "running" || this.status?.status === "waiting" || !!this.status?.compacting || !!this.pending;
+    const { status, compacting, live } = this.status ?? {};
+    return status === "running" || status === "waiting" || (!!compacting && live !== false) || !!this.pending;
   }
 
   /** A loaded chat that the user can write to. */

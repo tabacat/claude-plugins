@@ -665,6 +665,25 @@ describe("the chat", () => {
       expect(change().disabled).toBe(false);
     });
 
+    test("a compaction blocks the change only while its holder lives", async () => {
+      await openWindow({ status: "failed", compacting: true, live: false });
+      await fireEvent.click(radio("Model", "Sonnet"));
+      expect(change().disabled).toBe(false);
+      chat.status = { ...chat.status!, status: "idle", live: true };
+      await tick();
+      expect(change().disabled).toBe(true);
+      expect(within(dialog()).getByText(/The agent is working now/)).toBeTruthy();
+    });
+
+    test("an effort that the CLI no longer takes is dropped by the change", async () => {
+      await openWindow({}, () => ({ ...LISTS, efforts: null }));
+      expect(change().disabled).toBe(false);
+      await fireEvent.click(change());
+      await settle();
+      expect(service.actions.at(-1)).toMatchObject({ action: "session_model", value: { model: "opus", effort: "" } });
+      expect(footer(/^opus$/)).toBeTruthy();
+    });
+
     test("only one window is open, and another session closes it", async () => {
       await openWindow();
       await fireEvent.click(footer(/context \d+%/));

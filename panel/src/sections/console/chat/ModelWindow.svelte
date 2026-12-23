@@ -41,7 +41,8 @@
   let pickedEffort = $state<string | null>(null);
 
   const nextModel = $derived((pickedModel ?? model).trim());
-  const nextEffort = $derived(pickedEffort ?? effort);
+  // Without the setting the CLI refuses an effort that the session still has: only its default can be sent.
+  const nextEffort = $derived(efforts ? (pickedEffort ?? effort) : "");
   const changed = $derived(nextModel !== model || nextEffort !== effort);
   const options = $derived([
     { value: "", label: T("по умолчанию", "default") },
