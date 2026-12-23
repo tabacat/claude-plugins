@@ -32,7 +32,7 @@ test("the form says the first thing that is missing", () => {
 
 test("a folder is kept with trimmed texts and its roles in one order", () => {
   expect(canonical({ path: " /srv ", label: "a ", roles: ["reviewer", "planner"], access: "other" as "read" })).toEqual({ path: "/srv", label: "a", description: "", access: "read", roles: ["planner", "reviewer"] });
-  expect(canonical(newFolder()).roles).toEqual(["planner", "worker", "reviewer"]);
+  expect(canonical(newFolder()).roles).toEqual(["planner", "designer", "worker", "reviewer"]);
 });
 
 test("the last part of a path becomes the label", () => {
@@ -87,7 +87,7 @@ describe("in the window", () => {
     expect(document.activeElement).toBe(button("+ Attach a folder"));
     expect(card("Docs").textContent).toContain("Will be checked after saving");
     await press("Save");
-    expect(saved()).toEqual([{ set: { folders: [UI, { path: "/srv/docs", label: "Docs", description: "", access: "read", roles: ["worker", "reviewer"] }] }, reset: [] }]);
+    expect(saved()).toEqual([{ set: { folders: [UI, { path: "/srv/docs", label: "Docs", description: "", access: "read", roles: ["designer", "worker", "reviewer"] }] }, reset: [] }]);
   });
 
   test("an edit that changes nothing is no change; the last detached folder takes the option out of the file", async () => {

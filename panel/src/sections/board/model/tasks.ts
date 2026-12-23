@@ -38,7 +38,7 @@ export function menuActions(task: Task, access: Access, terminal: string): MenuA
   if (isClosed(task)) return [sessions].filter((group) => group.length);
   const change: MenuAction[] = [];
   if (task.asks_paths && access.paths) change.push("paths");
-  if (["new", "planning", "plan_check", "plan_review", "approved", "discussing", "needs_human"].includes(task.state)) change.push("after");
+  if (["new", "designing", "planning", "plan_check", "plan_review", "approved", "discussing", "needs_human"].includes(task.state)) change.push("after");
   if (access.files) change.push("files");
   change.push("amend", task.hold ? "resume" : "pause");
   return [sessions, change, ["cancel" as const]].filter((group) => group.length);

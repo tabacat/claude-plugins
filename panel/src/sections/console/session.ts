@@ -48,6 +48,7 @@ export const blockers = (task: Task | undefined): string[] => (task?.waits_for ?
 
 const ROLES: Record<string, () => string> = {
   planner: () => T("планировщик", "planner"),
+  designer: () => T("дизайнер", "designer"),
   worker: () => T("исполнитель", "worker"),
   reviewer: () => T("ревьюер opencode", "opencode reviewer"),
 };
@@ -56,6 +57,7 @@ export const roleName = (role: string): string => ROLES[role]?.() ?? role;
 /** The role of a session that is not in `session_steps`, as the task itself names it. */
 const TASK_ROLES: Record<string, () => string> = {
   planner: () => T("планировщик", "planner"),
+  designer: () => T("дизайнер", "designer"),
   worker: () => T("исполнитель", "worker"),
   reviewer: () => T("ревьюер", "reviewer"),
   coordinator: () => T("координатор", "coordinator"),

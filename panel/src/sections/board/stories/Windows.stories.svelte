@@ -2,6 +2,7 @@
   import { defineMeta } from "@storybook/svelte-vite";
   import type { Routes } from "../../../fixtures/index.ts";
   import type { ActionRequest } from "../../../lib/types.ts";
+  import { makeProject } from "../testing.ts";
   import BoardStage from "./BoardStage.svelte";
 
   const { Story } = defineMeta({ title: "Board/Windows", component: BoardStage, parameters: { layout: "fullscreen" }, args: { data: "rows" } });
@@ -12,7 +13,8 @@
 </script>
 
 <Story name="Legend" args={{ prepare: (board) => (board.dialog = { kind: "legend" }) }} />
-<Story name="Give a task (server)" args={{ prepare: (board, key) => (board.dialog = { kind: "enqueue", project: key("shop-api") }) }} />
+<Story name="Give a task (server)" args={{ data: () => [makeProject({ name: "webshop", monitor_pid: 1, concurrency: 2, can_design: true })], prepare: (board, key) => (board.dialog = { kind: "enqueue", project: key("webshop") }) }} />
+<Story name="Give a task: no UI preview (server)" args={{ prepare: (board, key) => (board.dialog = { kind: "enqueue", project: key("shop-api") }) }} />
 <Story name="Amend" args={{ prepare: (board, key) => (board.dialog = { kind: "amend", project: key("shop-api"), task: "cache-cart-totals" }) }} />
 <Story name="After" args={{ prepare: (board, key) => (board.dialog = { kind: "after", project: key("shop-api"), task: "cart-export-xlsx" }) }} />
 <Story name="Allow paths (local)" args={{ prepare: (board, key) => (board.dialog = { kind: "paths", project: key("shop-api"), task: "login-rate-limit" }) }} />

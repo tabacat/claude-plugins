@@ -75,7 +75,8 @@ export const tabSession = (tab: Tab): string => (tab.item ? itemLabel(tab.taskDa
 export function headRole(panel: Panel, tab: Tab, { role }: TabInfo): string {
   if (tab.project === HOME) return T("общий чат aiflow · все проекты", "the shared aiflow chat · all projects");
   if (tab.task && tab.state === "none") {
-    const first = ["new", "planning"].includes(tab.taskData?.state ?? "") ? "planner" : "worker";
+    const state = tab.taskData?.state ?? "";
+    const first = state === "designing" ? "designer" : ["new", "planning"].includes(state) ? "planner" : "worker";
     return (role || roleName(first)) + T(" · ещё не начат", " · not started yet");
   }
   const project = tab.task ? undefined : findProject(panel.store.state, tab.project);

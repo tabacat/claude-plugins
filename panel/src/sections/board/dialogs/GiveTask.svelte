@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import Checkbox from "../../../kit/Checkbox.svelte";
   import Choices from "../../../kit/Choices.svelte";
   import Dialog from "../../../kit/Dialog.svelte";
   import { toast } from "../../../kit/toast.svelte.ts";
@@ -20,11 +21,14 @@
   let text = $state("");
   let kind = $state<"task" | "goal">("task");
   let rounds = $state(10);
+  let design = $state(false);
+  /** The design stage needs a preview of the interface in the settings of the project. */
+  const canDesign = $derived(!!projects.find((one) => one.key === key)?.can_design);
 
   async function submit(): Promise<string | void> {
     const task = { title: title.trim(), text: text.trim() };
     if (!task.title || !task.text) return T("Нужны название и текст задачи.", "A title and the task text are needed.");
-    await api.action({ action: "enqueue", project: key, value: kind === "goal" ? { ...task, kind, goal_rounds: rounds } : task });
+    await api.action({ action: "enqueue", project: key, value: kind === "goal" ? { ...task, kind, goal_rounds: rounds } : design && canDesign ? { ...task, design } : task });
     toast(kind === "goal" ? T("Цель поставлена", "Goal given") : T("Задача поставлена", "Task given"));
     setTimeout(store.load, RELOAD_MS);
   }
@@ -42,7 +46,16 @@
     {T("Тип", "Type")}
     <Choices label={T("Тип", "Type")} value={kind} onchange={(value) => (kind = value)} options={[{ value: "task", label: T("Задача", "Task") }, { value: "goal", label: T("Цель", "Goal") }]} />
   </div>
-  {#if kind === "goal"}
+  {#if kind === "task"}
+    <div class="design">
+      <Checkbox bind:checked={() => design && canDesign, (on) => (design = on)} disabled={!canDesign} aria-describedby="design-hint">{T("Сначала дизайн интерфейса", "Interface design first")}</Checkbox>
+      <p class="hint" id="design-hint">
+        {canDesign
+          ? T("Дизайнер сделает интерфейс в предпросмотре проекта; планировщик начнёт, когда вы его примете.", "The designer makes the interface in the project's preview; the planner starts when you accept it.")
+          : T("В настройках проекта не задан предпросмотр интерфейса", "The project has no UI preview setting")}
+      </p>
+    </div>
+  {:else}
     <label class="rounds">
       {T("Кругов не больше", "Rounds at most")}
       <select bind:value={rounds}>{#each [5, 10, 20] as option (option)}<option value={option}>{option}</option>{/each}</select>
@@ -57,6 +70,8 @@
 
 <style>
   .kind { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; font-weight: 600; }
+  .design { display: flex; flex-direction: column; gap: 2px; }
+  .design .hint { margin: 0 0 0 33px; font-size: 12.5px; }
   .rounds { display: flex; align-items: center; gap: 10px; font-size: 12.5px; font-weight: 600; }
   .rounds select { font-size: 13.5px; font-weight: 400; padding: 6px 10px; }
   .goal { padding: 10px 12px; border-radius: 8px; background: var(--goal-soft); color: var(--goal-ink); font-size: 12.5px; }

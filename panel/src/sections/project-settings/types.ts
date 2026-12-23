@@ -63,4 +63,4 @@ export interface Folder {
   roles: FolderRole[];
 }
 
-export type FolderRole = "planner" | "worker" | "reviewer";
+export type FolderRole = "planner" | "designer" | "worker" | "reviewer";

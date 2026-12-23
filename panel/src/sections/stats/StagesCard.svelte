@@ -11,6 +11,7 @@
   const share = (value: number) => Math.round((value / Math.max(1e-9, longest?.hours ?? 0)) * 100);
 
   const TEXTS: Record<StageId, () => { name: string; about: string }> = {
+    design: () => ({ name: T("Дизайн", "Design"), about: T("Дизайнер делает интерфейс; вы смотрите его в предпросмотре и принимаете", "The designer makes the interface; you look at it in the preview and accept it") }),
     plan: () => ({ name: T("План", "Plan"), about: T("Планировщик пишет план; очередь или вы его одобряете", "The planner writes the plan; the queue or you approve it") }),
     human: () => ({
       name: T("Ждёт вас", "Waits for you"),
@@ -30,6 +31,7 @@
     const time = hours(longest.hours);
     return T(`Дольше всего — «${name}»: ${time} на задачу. `, `The longest is “${name}”: ${time} per task. `)
       + (longest.id === "human" ? T("Ответы на вопросы планировщика ускорят очередь сильнее всего.", "Answering the planner's questions speeds the queue up the most.")
+        : longest.id === "design" ? T("В этом времени и работа дизайнера, и ожидание вашего ответа.", "It is both the designer's work and waiting for your answer.")
         : T("Это работа сессий, а не ожидание вас.", "This is the sessions' work, not waiting for you."));
   });
 </script>

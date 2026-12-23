@@ -5,7 +5,7 @@ import type { MachineSettings, ToolsAnswer, VersionInfo } from "../sections/sett
 import type { DailyReport } from "../sections/stats/stats.ts";
 import type { UsageReport } from "../sections/usage/usage.ts";
 
-export const capturedAt = "2026-12-22T11:14:12.140Z";
+export const capturedAt = "2026-12-23T10:10:03.639Z";
 
 export const usage = {
  "period": "week",
@@ -402,24 +402,27 @@ export const daily = {
  "days": 30,
  "rows": [
   {
-   "date": "2026-11-23",
+   "date": "2026-11-24",
    "created": 5,
    "finished": 1,
    "cancelled": 0,
    "cost": {
     "planner": 0.8,
+    "designer": 0.24,
     "worker": 2.4,
     "reviewer": 0.62,
     "coordinator": 0.1
    },
    "tokens": {
     "planner": 64000,
+    "designer": 32000,
     "worker": 256000,
     "reviewer": 50000,
     "coordinator": 8000
    },
    "finished_tokens": {
     "planner": 35000,
+    "designer": 12000,
     "worker": 140000,
     "reviewer": 25000
    },
@@ -442,758 +445,306 @@ export const daily = {
     "added": 780,
     "deleted": 200,
     "prs": 1
-   }
-  },
-  {
-   "date": "2026-11-24",
-   "created": 3,
-   "finished": 4,
-   "cancelled": 0,
-   "cost": {
-    "planner": 0.45,
-    "worker": 1.35,
-    "reviewer": 0.34,
-    "coordinator": 0.1
-   },
-   "tokens": {
-    "planner": 43000,
-    "worker": 172000,
-    "reviewer": 32500,
-    "coordinator": 8000
-   },
-   "finished_tokens": {
-    "planner": 140000,
-    "worker": 560000,
-    "reviewer": 100000
-   },
-   "cache": {
-    "input": 21000,
-    "cache_read": 940000,
-    "cache_write": 60000
-   },
-   "cache_claude": {
-    "input": 15800,
-    "cache_read": 730000,
-    "cache_write": 45000
-   },
-   "cache_reviewer": {
-    "input": 5200,
-    "cache_read": 210000,
-    "cache_write": 15000
-   },
-   "lines": {
-    "added": 360,
-    "deleted": 95,
-    "prs": 4
    }
   },
   {
    "date": "2026-11-25",
-   "created": 2,
-   "finished": 3,
+   "created": 3,
+   "finished": 4,
    "cancelled": 0,
    "cost": {
-    "planner": 0.65,
-    "worker": 1.95,
-    "reviewer": 0.5,
+    "planner": 0.45,
+    "designer": 0.03,
+    "worker": 1.35,
+    "reviewer": 0.34,
     "coordinator": 0.1
    },
    "tokens": {
-    "planner": 55000,
-    "worker": 220000,
-    "reviewer": 42500,
+    "planner": 43000,
+    "designer": 4000,
+    "worker": 172000,
+    "reviewer": 32500,
     "coordinator": 8000
    },
    "finished_tokens": {
-    "planner": 105000,
-    "worker": 420000,
-    "reviewer": 75000
+    "planner": 140000,
+    "designer": 48000,
+    "worker": 560000,
+    "reviewer": 100000
    },
    "cache": {
-    "input": 25000,
-    "cache_read": 1100000,
+    "input": 21000,
+    "cache_read": 940000,
     "cache_write": 60000
    },
    "cache_claude": {
-    "input": 19000,
-    "cache_read": 850000,
+    "input": 15800,
+    "cache_read": 730000,
     "cache_write": 45000
    },
    "cache_reviewer": {
-    "input": 6000,
-    "cache_read": 250000,
+    "input": 5200,
+    "cache_read": 210000,
     "cache_write": 15000
    },
    "lines": {
-    "added": 600,
-    "deleted": 155,
-    "prs": 3
+    "added": 360,
+    "deleted": 95,
+    "prs": 4
    }
   },
   {
    "date": "2026-11-26",
-   "created": 6,
-   "finished": 2,
+   "created": 2,
+   "finished": 3,
    "cancelled": 0,
    "cost": {
-    "planner": 0.85,
-    "worker": 2.55,
-    "reviewer": 0.66,
+    "planner": 0.65,
+    "designer": 0.15,
+    "worker": 1.95,
+    "reviewer": 0.5,
     "coordinator": 0.1
    },
    "tokens": {
-    "planner": 67000,
-    "worker": 268000,
-    "reviewer": 52500,
+    "planner": 55000,
+    "designer": 20000,
+    "worker": 220000,
+    "reviewer": 42500,
     "coordinator": 8000
    },
    "finished_tokens": {
-    "planner": 70000,
-    "worker": 280000,
-    "reviewer": 50000
+    "planner": 105000,
+    "designer": 36000,
+    "worker": 420000,
+    "reviewer": 75000
    },
    "cache": {
-    "input": 29000,
-    "cache_read": 1260000,
+    "input": 25000,
+    "cache_read": 1100000,
     "cache_write": 60000
    },
    "cache_claude": {
-    "input": 22200,
-    "cache_read": 970000,
+    "input": 19000,
+    "cache_read": 850000,
     "cache_write": 45000
    },
    "cache_reviewer": {
-    "input": 6800,
-    "cache_read": 290000,
+    "input": 6000,
+    "cache_read": 250000,
     "cache_write": 15000
    },
    "lines": {
-    "added": 840,
-    "deleted": 215,
-    "prs": 2
+    "added": 600,
+    "deleted": 155,
+    "prs": 3
    }
   },
   {
    "date": "2026-11-27",
-   "created": 4,
-   "finished": 5,
+   "created": 6,
+   "finished": 2,
    "cancelled": 0,
    "cost": {
-    "planner": 0.5,
-    "worker": 1.5,
-    "reviewer": 0.38,
+    "planner": 0.85,
+    "designer": 0.27,
+    "worker": 2.55,
+    "reviewer": 0.66,
     "coordinator": 0.1
    },
    "tokens": {
-    "planner": 46000,
-    "worker": 184000,
-    "reviewer": 35000,
+    "planner": 67000,
+    "designer": 36000,
+    "worker": 268000,
+    "reviewer": 52500,
     "coordinator": 8000
    },
    "finished_tokens": {
-    "planner": 175000,
-    "worker": 700000,
-    "reviewer": 125000
+    "planner": 70000,
+    "designer": 24000,
+    "worker": 280000,
+    "reviewer": 50000
    },
    "cache": {
-    "input": 22000,
-    "cache_read": 980000,
+    "input": 29000,
+    "cache_read": 1260000,
     "cache_write": 60000
    },
    "cache_claude": {
-    "input": 16600,
-    "cache_read": 760000,
+    "input": 22200,
+    "cache_read": 970000,
     "cache_write": 45000
    },
    "cache_reviewer": {
-    "input": 5400,
-    "cache_read": 220000,
+    "input": 6800,
+    "cache_read": 290000,
     "cache_write": 15000
    },
    "lines": {
-    "added": 420,
-    "deleted": 110,
-    "prs": 5
+    "added": 840,
+    "deleted": 215,
+    "prs": 2
    }
   },
   {
    "date": "2026-11-28",
-   "created": 3,
-   "finished": 4,
+   "created": 4,
+   "finished": 5,
    "cancelled": 0,
    "cost": {
-    "planner": 0.7,
-    "worker": 2.1,
-    "reviewer": 0.54,
+    "planner": 0.5,
+    "designer": 0.06,
+    "worker": 1.5,
+    "reviewer": 0.38,
     "coordinator": 0.1
    },
    "tokens": {
-    "planner": 58000,
-    "worker": 232000,
-    "reviewer": 45000,
+    "planner": 46000,
+    "designer": 8000,
+    "worker": 184000,
+    "reviewer": 35000,
     "coordinator": 8000
    },
    "finished_tokens": {
-    "planner": 140000,
-    "worker": 560000,
-    "reviewer": 100000
+    "planner": 175000,
+    "designer": 60000,
+    "worker": 700000,
+    "reviewer": 125000
    },
    "cache": {
-    "input": 26000,
-    "cache_read": 1140000,
+    "input": 22000,
+    "cache_read": 980000,
     "cache_write": 60000
    },
    "cache_claude": {
-    "input": 19800,
-    "cache_read": 880000,
+    "input": 16600,
+    "cache_read": 760000,
     "cache_write": 45000
    },
    "cache_reviewer": {
-    "input": 6200,
-    "cache_read": 260000,
+    "input": 5400,
+    "cache_read": 220000,
     "cache_write": 15000
    },
    "lines": {
-    "added": 660,
-    "deleted": 170,
-    "prs": 4
+    "added": 420,
+    "deleted": 110,
+    "prs": 5
    }
   },
   {
    "date": "2026-11-29",
-   "created": 2,
-   "finished": 3,
+   "created": 3,
+   "finished": 4,
    "cancelled": 0,
    "cost": {
-    "planner": 0.9,
-    "worker": 2.7,
-    "reviewer": 0.7,
+    "planner": 0.7,
+    "designer": 0.18,
+    "worker": 2.1,
+    "reviewer": 0.54,
     "coordinator": 0.1
    },
    "tokens": {
-    "planner": 70000,
-    "worker": 280000,
-    "reviewer": 55000,
+    "planner": 58000,
+    "designer": 24000,
+    "worker": 232000,
+    "reviewer": 45000,
     "coordinator": 8000
    },
    "finished_tokens": {
-    "planner": 105000,
-    "worker": 420000,
-    "reviewer": 75000
+    "planner": 140000,
+    "designer": 48000,
+    "worker": 560000,
+    "reviewer": 100000
    },
    "cache": {
-    "input": 30000,
-    "cache_read": 1300000,
+    "input": 26000,
+    "cache_read": 1140000,
     "cache_write": 60000
    },
    "cache_claude": {
-    "input": 23000,
-    "cache_read": 1000000,
+    "input": 19800,
+    "cache_read": 880000,
     "cache_write": 45000
    },
    "cache_reviewer": {
-    "input": 7000,
-    "cache_read": 300000,
+    "input": 6200,
+    "cache_read": 260000,
     "cache_write": 15000
    },
    "lines": {
-    "added": 900,
-    "deleted": 230,
-    "prs": 3
+    "added": 660,
+    "deleted": 170,
+    "prs": 4
    }
   },
   {
    "date": "2026-11-30",
-   "created": 5,
-   "finished": 1,
+   "created": 2,
+   "finished": 3,
    "cancelled": 0,
    "cost": {
-    "planner": 0.55,
-    "worker": 1.65,
-    "reviewer": 0.42,
+    "planner": 0.9,
+    "designer": 0.3,
+    "worker": 2.7,
+    "reviewer": 0.7,
     "coordinator": 0.1
    },
    "tokens": {
-    "planner": 49000,
-    "worker": 196000,
-    "reviewer": 37500,
+    "planner": 70000,
+    "designer": 40000,
+    "worker": 280000,
+    "reviewer": 55000,
     "coordinator": 8000
    },
    "finished_tokens": {
-    "planner": 35000,
-    "worker": 140000,
-    "reviewer": 25000
+    "planner": 105000,
+    "designer": 36000,
+    "worker": 420000,
+    "reviewer": 75000
    },
    "cache": {
-    "input": 23000,
-    "cache_read": 1020000,
+    "input": 30000,
+    "cache_read": 1300000,
     "cache_write": 60000
    },
    "cache_claude": {
-    "input": 17400,
-    "cache_read": 790000,
+    "input": 23000,
+    "cache_read": 1000000,
     "cache_write": 45000
    },
    "cache_reviewer": {
-    "input": 5600,
-    "cache_read": 230000,
+    "input": 7000,
+    "cache_read": 300000,
     "cache_write": 15000
    },
    "lines": {
-    "added": 480,
-    "deleted": 125,
-    "prs": 1
+    "added": 900,
+    "deleted": 230,
+    "prs": 3
    }
   },
   {
    "date": "2026-12-01",
-   "created": 4,
-   "finished": 5,
-   "cancelled": 0,
-   "cost": {
-    "planner": 0.75,
-    "worker": 2.25,
-    "reviewer": 0.58,
-    "coordinator": 0.1
-   },
-   "tokens": {
-    "planner": 61000,
-    "worker": 244000,
-    "reviewer": 47500,
-    "coordinator": 8000
-   },
-   "finished_tokens": {
-    "planner": 175000,
-    "worker": 700000,
-    "reviewer": 125000
-   },
-   "cache": {
-    "input": 27000,
-    "cache_read": 1180000,
-    "cache_write": 60000
-   },
-   "cache_claude": {
-    "input": 20600,
-    "cache_read": 910000,
-    "cache_write": 45000
-   },
-   "cache_reviewer": {
-    "input": 6400,
-    "cache_read": 270000,
-    "cache_write": 15000
-   },
-   "lines": {
-    "added": 720,
-    "deleted": 185,
-    "prs": 5
-   }
-  },
-  {
-   "date": "2026-12-02",
-   "created": 2,
-   "finished": 3,
-   "cancelled": 0,
-   "cost": {
-    "planner": 0.4,
-    "worker": 1.2,
-    "reviewer": 0.3,
-    "coordinator": 0.1
-   },
-   "tokens": {
-    "planner": 40000,
-    "worker": 160000,
-    "reviewer": 30000,
-    "coordinator": 8000
-   },
-   "finished_tokens": {
-    "planner": 105000,
-    "worker": 420000,
-    "reviewer": 75000
-   },
-   "cache": {
-    "input": 20000,
-    "cache_read": 900000,
-    "cache_write": 60000
-   },
-   "cache_claude": {
-    "input": 15000,
-    "cache_read": 700000,
-    "cache_write": 45000
-   },
-   "cache_reviewer": {
-    "input": 5000,
-    "cache_read": 200000,
-    "cache_write": 15000
-   },
-   "lines": {
-    "added": 300,
-    "deleted": 80,
-    "prs": 3
-   }
-  },
-  {
-   "date": "2026-12-03",
-   "created": 6,
-   "finished": 2,
-   "cancelled": 1,
-   "cost": {
-    "planner": 0.6,
-    "worker": 1.8,
-    "reviewer": 0.46,
-    "coordinator": 0.1
-   },
-   "tokens": {
-    "planner": 52000,
-    "worker": 208000,
-    "reviewer": 40000,
-    "coordinator": 8000
-   },
-   "finished_tokens": {
-    "planner": 70000,
-    "worker": 280000,
-    "reviewer": 50000
-   },
-   "cache": {
-    "input": 24000,
-    "cache_read": 1060000,
-    "cache_write": 60000
-   },
-   "cache_claude": {
-    "input": 18200,
-    "cache_read": 820000,
-    "cache_write": 45000
-   },
-   "cache_reviewer": {
-    "input": 5800,
-    "cache_read": 240000,
-    "cache_write": 15000
-   },
-   "lines": {
-    "added": 540,
-    "deleted": 140,
-    "prs": 2
-   }
-  },
-  {
-   "date": "2026-12-04",
-   "created": 5,
-   "finished": 1,
-   "cancelled": 0,
-   "cost": {
-    "planner": 0.8,
-    "worker": 2.4,
-    "reviewer": 0.62,
-    "coordinator": 0.1
-   },
-   "tokens": {
-    "planner": 64000,
-    "worker": 256000,
-    "reviewer": 50000,
-    "coordinator": 8000
-   },
-   "finished_tokens": {
-    "planner": 35000,
-    "worker": 140000,
-    "reviewer": 25000
-   },
-   "cache": {
-    "input": 28000,
-    "cache_read": 1220000,
-    "cache_write": 60000
-   },
-   "cache_claude": {
-    "input": 21400,
-    "cache_read": 940000,
-    "cache_write": 45000
-   },
-   "cache_reviewer": {
-    "input": 6600,
-    "cache_read": 280000,
-    "cache_write": 15000
-   },
-   "lines": {
-    "added": 780,
-    "deleted": 200,
-    "prs": 1
-   }
-  },
-  {
-   "date": "2026-12-05",
-   "created": 3,
-   "finished": 4,
-   "cancelled": 0,
-   "cost": {
-    "planner": 0.45,
-    "worker": 1.35,
-    "reviewer": 0.34,
-    "coordinator": 0.1
-   },
-   "tokens": {
-    "planner": 43000,
-    "worker": 172000,
-    "reviewer": 32500,
-    "coordinator": 8000
-   },
-   "finished_tokens": {
-    "planner": 140000,
-    "worker": 560000,
-    "reviewer": 100000
-   },
-   "cache": {
-    "input": 21000,
-    "cache_read": 940000,
-    "cache_write": 60000
-   },
-   "cache_claude": {
-    "input": 15800,
-    "cache_read": 730000,
-    "cache_write": 45000
-   },
-   "cache_reviewer": {
-    "input": 5200,
-    "cache_read": 210000,
-    "cache_write": 15000
-   },
-   "lines": {
-    "added": 360,
-    "deleted": 95,
-    "prs": 4
-   }
-  },
-  {
-   "date": "2026-12-06",
-   "created": 2,
-   "finished": 3,
-   "cancelled": 0,
-   "cost": {
-    "planner": 0.65,
-    "worker": 1.95,
-    "reviewer": 0.5,
-    "coordinator": 0.1
-   },
-   "tokens": {
-    "planner": 55000,
-    "worker": 220000,
-    "reviewer": 42500,
-    "coordinator": 8000
-   },
-   "finished_tokens": {
-    "planner": 105000,
-    "worker": 420000,
-    "reviewer": 75000
-   },
-   "cache": {
-    "input": 25000,
-    "cache_read": 1100000,
-    "cache_write": 60000
-   },
-   "cache_claude": {
-    "input": 19000,
-    "cache_read": 850000,
-    "cache_write": 45000
-   },
-   "cache_reviewer": {
-    "input": 6000,
-    "cache_read": 250000,
-    "cache_write": 15000
-   },
-   "lines": {
-    "added": 600,
-    "deleted": 155,
-    "prs": 3
-   }
-  },
-  {
-   "date": "2026-12-07",
-   "created": 6,
-   "finished": 2,
-   "cancelled": 0,
-   "cost": {
-    "planner": 0.85,
-    "worker": 2.55,
-    "reviewer": 0.66,
-    "coordinator": 0.1
-   },
-   "tokens": {
-    "planner": 67000,
-    "worker": 268000,
-    "reviewer": 52500,
-    "coordinator": 8000
-   },
-   "finished_tokens": {
-    "planner": 70000,
-    "worker": 280000,
-    "reviewer": 50000
-   },
-   "cache": {
-    "input": 29000,
-    "cache_read": 1260000,
-    "cache_write": 60000
-   },
-   "cache_claude": {
-    "input": 22200,
-    "cache_read": 970000,
-    "cache_write": 45000
-   },
-   "cache_reviewer": {
-    "input": 6800,
-    "cache_read": 290000,
-    "cache_write": 15000
-   },
-   "lines": {
-    "added": 840,
-    "deleted": 215,
-    "prs": 2
-   }
-  },
-  {
-   "date": "2026-12-08",
-   "created": 4,
-   "finished": 5,
-   "cancelled": 0,
-   "cost": {
-    "planner": 0.5,
-    "worker": 1.5,
-    "reviewer": 0.38,
-    "coordinator": 0.1
-   },
-   "tokens": {
-    "planner": 46000,
-    "worker": 184000,
-    "reviewer": 35000,
-    "coordinator": 8000
-   },
-   "finished_tokens": {
-    "planner": 175000,
-    "worker": 700000,
-    "reviewer": 125000
-   },
-   "cache": {
-    "input": 22000,
-    "cache_read": 980000,
-    "cache_write": 60000
-   },
-   "cache_claude": {
-    "input": 16600,
-    "cache_read": 760000,
-    "cache_write": 45000
-   },
-   "cache_reviewer": {
-    "input": 5400,
-    "cache_read": 220000,
-    "cache_write": 15000
-   },
-   "lines": {
-    "added": 420,
-    "deleted": 110,
-    "prs": 5
-   }
-  },
-  {
-   "date": "2026-12-09",
-   "created": 3,
-   "finished": 4,
-   "cancelled": 0,
-   "cost": {
-    "planner": 0.7,
-    "worker": 2.1,
-    "reviewer": 0.54,
-    "coordinator": 0.1
-   },
-   "tokens": {
-    "planner": 58000,
-    "worker": 232000,
-    "reviewer": 45000,
-    "coordinator": 8000
-   },
-   "finished_tokens": {
-    "planner": 140000,
-    "worker": 560000,
-    "reviewer": 100000
-   },
-   "cache": {
-    "input": 26000,
-    "cache_read": 1140000,
-    "cache_write": 60000
-   },
-   "cache_claude": {
-    "input": 19800,
-    "cache_read": 880000,
-    "cache_write": 45000
-   },
-   "cache_reviewer": {
-    "input": 6200,
-    "cache_read": 260000,
-    "cache_write": 15000
-   },
-   "lines": {
-    "added": 660,
-    "deleted": 170,
-    "prs": 4
-   }
-  },
-  {
-   "date": "2026-12-10",
-   "created": 2,
-   "finished": 3,
-   "cancelled": 0,
-   "cost": {
-    "planner": 0.9,
-    "worker": 2.7,
-    "reviewer": 0.7,
-    "coordinator": 0.1
-   },
-   "tokens": {
-    "planner": 70000,
-    "worker": 280000,
-    "reviewer": 55000,
-    "coordinator": 8000
-   },
-   "finished_tokens": {
-    "planner": 105000,
-    "worker": 420000,
-    "reviewer": 75000
-   },
-   "cache": {
-    "input": 30000,
-    "cache_read": 1300000,
-    "cache_write": 60000
-   },
-   "cache_claude": {
-    "input": 23000,
-    "cache_read": 1000000,
-    "cache_write": 45000
-   },
-   "cache_reviewer": {
-    "input": 7000,
-    "cache_read": 300000,
-    "cache_write": 15000
-   },
-   "lines": {
-    "added": 900,
-    "deleted": 230,
-    "prs": 3
-   }
-  },
-  {
-   "date": "2026-12-11",
    "created": 5,
    "finished": 1,
    "cancelled": 0,
    "cost": {
     "planner": 0.55,
+    "designer": 0.09,
     "worker": 1.65,
     "reviewer": 0.42,
     "coordinator": 0.1
    },
    "tokens": {
     "planner": 49000,
+    "designer": 12000,
     "worker": 196000,
     "reviewer": 37500,
     "coordinator": 8000
    },
    "finished_tokens": {
     "planner": 35000,
+    "designer": 12000,
     "worker": 140000,
     "reviewer": 25000
    },
@@ -1219,24 +770,27 @@ export const daily = {
    }
   },
   {
-   "date": "2026-12-12",
+   "date": "2026-12-02",
    "created": 4,
    "finished": 5,
    "cancelled": 0,
    "cost": {
     "planner": 0.75,
+    "designer": 0.21,
     "worker": 2.25,
     "reviewer": 0.58,
     "coordinator": 0.1
    },
    "tokens": {
     "planner": 61000,
+    "designer": 28000,
     "worker": 244000,
     "reviewer": 47500,
     "coordinator": 8000
    },
    "finished_tokens": {
     "planner": 175000,
+    "designer": 60000,
     "worker": 700000,
     "reviewer": 125000
    },
@@ -1262,24 +816,27 @@ export const daily = {
    }
   },
   {
-   "date": "2026-12-13",
+   "date": "2026-12-03",
    "created": 2,
    "finished": 3,
    "cancelled": 0,
    "cost": {
     "planner": 0.4,
+    "designer": 0,
     "worker": 1.2,
     "reviewer": 0.3,
     "coordinator": 0.1
    },
    "tokens": {
     "planner": 40000,
+    "designer": 0,
     "worker": 160000,
     "reviewer": 30000,
     "coordinator": 8000
    },
    "finished_tokens": {
     "planner": 105000,
+    "designer": 36000,
     "worker": 420000,
     "reviewer": 75000
    },
@@ -1305,24 +862,27 @@ export const daily = {
    }
   },
   {
-   "date": "2026-12-14",
+   "date": "2026-12-04",
    "created": 6,
    "finished": 2,
    "cancelled": 1,
    "cost": {
     "planner": 0.6,
+    "designer": 0.12,
     "worker": 1.8,
     "reviewer": 0.46,
     "coordinator": 0.1
    },
    "tokens": {
     "planner": 52000,
+    "designer": 16000,
     "worker": 208000,
     "reviewer": 40000,
     "coordinator": 8000
    },
    "finished_tokens": {
     "planner": 70000,
+    "designer": 24000,
     "worker": 280000,
     "reviewer": 50000
    },
@@ -1348,24 +908,27 @@ export const daily = {
    }
   },
   {
-   "date": "2026-12-15",
+   "date": "2026-12-05",
    "created": 5,
    "finished": 1,
    "cancelled": 0,
    "cost": {
     "planner": 0.8,
+    "designer": 0.24,
     "worker": 2.4,
     "reviewer": 0.62,
     "coordinator": 0.1
    },
    "tokens": {
     "planner": 64000,
+    "designer": 32000,
     "worker": 256000,
     "reviewer": 50000,
     "coordinator": 8000
    },
    "finished_tokens": {
     "planner": 35000,
+    "designer": 12000,
     "worker": 140000,
     "reviewer": 25000
    },
@@ -1391,24 +954,27 @@ export const daily = {
    }
   },
   {
-   "date": "2026-12-16",
+   "date": "2026-12-06",
    "created": 3,
    "finished": 4,
    "cancelled": 0,
    "cost": {
     "planner": 0.45,
+    "designer": 0.03,
     "worker": 1.35,
     "reviewer": 0.34,
     "coordinator": 0.1
    },
    "tokens": {
     "planner": 43000,
+    "designer": 4000,
     "worker": 172000,
     "reviewer": 32500,
     "coordinator": 8000
    },
    "finished_tokens": {
     "planner": 140000,
+    "designer": 48000,
     "worker": 560000,
     "reviewer": 100000
    },
@@ -1434,24 +1000,27 @@ export const daily = {
    }
   },
   {
-   "date": "2026-12-17",
+   "date": "2026-12-07",
    "created": 2,
    "finished": 3,
    "cancelled": 0,
    "cost": {
     "planner": 0.65,
+    "designer": 0.15,
     "worker": 1.95,
     "reviewer": 0.5,
     "coordinator": 0.1
    },
    "tokens": {
     "planner": 55000,
+    "designer": 20000,
     "worker": 220000,
     "reviewer": 42500,
     "coordinator": 8000
    },
    "finished_tokens": {
     "planner": 105000,
+    "designer": 36000,
     "worker": 420000,
     "reviewer": 75000
    },
@@ -1477,24 +1046,27 @@ export const daily = {
    }
   },
   {
-   "date": "2026-12-18",
+   "date": "2026-12-08",
    "created": 6,
    "finished": 2,
    "cancelled": 0,
    "cost": {
     "planner": 0.85,
+    "designer": 0.27,
     "worker": 2.55,
     "reviewer": 0.66,
     "coordinator": 0.1
    },
    "tokens": {
     "planner": 67000,
+    "designer": 36000,
     "worker": 268000,
     "reviewer": 52500,
     "coordinator": 8000
    },
    "finished_tokens": {
     "planner": 70000,
+    "designer": 24000,
     "worker": 280000,
     "reviewer": 50000
    },
@@ -1520,24 +1092,27 @@ export const daily = {
    }
   },
   {
-   "date": "2026-12-19",
+   "date": "2026-12-09",
    "created": 4,
    "finished": 5,
    "cancelled": 0,
    "cost": {
     "planner": 0.5,
+    "designer": 0.06,
     "worker": 1.5,
     "reviewer": 0.38,
     "coordinator": 0.1
    },
    "tokens": {
     "planner": 46000,
+    "designer": 8000,
     "worker": 184000,
     "reviewer": 35000,
     "coordinator": 8000
    },
    "finished_tokens": {
     "planner": 175000,
+    "designer": 60000,
     "worker": 700000,
     "reviewer": 125000
    },
@@ -1563,24 +1138,27 @@ export const daily = {
    }
   },
   {
-   "date": "2026-12-20",
+   "date": "2026-12-10",
    "created": 3,
    "finished": 4,
    "cancelled": 0,
    "cost": {
     "planner": 0.7,
+    "designer": 0.18,
     "worker": 2.1,
     "reviewer": 0.54,
     "coordinator": 0.1
    },
    "tokens": {
     "planner": 58000,
+    "designer": 24000,
     "worker": 232000,
     "reviewer": 45000,
     "coordinator": 8000
    },
    "finished_tokens": {
     "planner": 140000,
+    "designer": 48000,
     "worker": 560000,
     "reviewer": 100000
    },
@@ -1606,24 +1184,27 @@ export const daily = {
    }
   },
   {
-   "date": "2026-12-21",
+   "date": "2026-12-11",
    "created": 2,
    "finished": 3,
    "cancelled": 0,
    "cost": {
     "planner": 0.9,
+    "designer": 0.3,
     "worker": 2.7,
     "reviewer": 0.7,
     "coordinator": 0.1
    },
    "tokens": {
     "planner": 70000,
+    "designer": 40000,
     "worker": 280000,
     "reviewer": 55000,
     "coordinator": 8000
    },
    "finished_tokens": {
     "planner": 105000,
+    "designer": 36000,
     "worker": 420000,
     "reviewer": 75000
    },
@@ -1649,24 +1230,533 @@ export const daily = {
    }
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-12",
    "created": 5,
    "finished": 1,
    "cancelled": 0,
    "cost": {
     "planner": 0.55,
+    "designer": 0.09,
     "worker": 1.65,
     "reviewer": 0.42,
     "coordinator": 0.1
    },
    "tokens": {
     "planner": 49000,
+    "designer": 12000,
     "worker": 196000,
     "reviewer": 37500,
     "coordinator": 8000
    },
    "finished_tokens": {
     "planner": 35000,
+    "designer": 12000,
+    "worker": 140000,
+    "reviewer": 25000
+   },
+   "cache": {
+    "input": 23000,
+    "cache_read": 1020000,
+    "cache_write": 60000
+   },
+   "cache_claude": {
+    "input": 17400,
+    "cache_read": 790000,
+    "cache_write": 45000
+   },
+   "cache_reviewer": {
+    "input": 5600,
+    "cache_read": 230000,
+    "cache_write": 15000
+   },
+   "lines": {
+    "added": 480,
+    "deleted": 125,
+    "prs": 1
+   }
+  },
+  {
+   "date": "2026-12-13",
+   "created": 4,
+   "finished": 5,
+   "cancelled": 0,
+   "cost": {
+    "planner": 0.75,
+    "designer": 0.21,
+    "worker": 2.25,
+    "reviewer": 0.58,
+    "coordinator": 0.1
+   },
+   "tokens": {
+    "planner": 61000,
+    "designer": 28000,
+    "worker": 244000,
+    "reviewer": 47500,
+    "coordinator": 8000
+   },
+   "finished_tokens": {
+    "planner": 175000,
+    "designer": 60000,
+    "worker": 700000,
+    "reviewer": 125000
+   },
+   "cache": {
+    "input": 27000,
+    "cache_read": 1180000,
+    "cache_write": 60000
+   },
+   "cache_claude": {
+    "input": 20600,
+    "cache_read": 910000,
+    "cache_write": 45000
+   },
+   "cache_reviewer": {
+    "input": 6400,
+    "cache_read": 270000,
+    "cache_write": 15000
+   },
+   "lines": {
+    "added": 720,
+    "deleted": 185,
+    "prs": 5
+   }
+  },
+  {
+   "date": "2026-12-14",
+   "created": 2,
+   "finished": 3,
+   "cancelled": 0,
+   "cost": {
+    "planner": 0.4,
+    "designer": 0,
+    "worker": 1.2,
+    "reviewer": 0.3,
+    "coordinator": 0.1
+   },
+   "tokens": {
+    "planner": 40000,
+    "designer": 0,
+    "worker": 160000,
+    "reviewer": 30000,
+    "coordinator": 8000
+   },
+   "finished_tokens": {
+    "planner": 105000,
+    "designer": 36000,
+    "worker": 420000,
+    "reviewer": 75000
+   },
+   "cache": {
+    "input": 20000,
+    "cache_read": 900000,
+    "cache_write": 60000
+   },
+   "cache_claude": {
+    "input": 15000,
+    "cache_read": 700000,
+    "cache_write": 45000
+   },
+   "cache_reviewer": {
+    "input": 5000,
+    "cache_read": 200000,
+    "cache_write": 15000
+   },
+   "lines": {
+    "added": 300,
+    "deleted": 80,
+    "prs": 3
+   }
+  },
+  {
+   "date": "2026-12-15",
+   "created": 6,
+   "finished": 2,
+   "cancelled": 1,
+   "cost": {
+    "planner": 0.6,
+    "designer": 0.12,
+    "worker": 1.8,
+    "reviewer": 0.46,
+    "coordinator": 0.1
+   },
+   "tokens": {
+    "planner": 52000,
+    "designer": 16000,
+    "worker": 208000,
+    "reviewer": 40000,
+    "coordinator": 8000
+   },
+   "finished_tokens": {
+    "planner": 70000,
+    "designer": 24000,
+    "worker": 280000,
+    "reviewer": 50000
+   },
+   "cache": {
+    "input": 24000,
+    "cache_read": 1060000,
+    "cache_write": 60000
+   },
+   "cache_claude": {
+    "input": 18200,
+    "cache_read": 820000,
+    "cache_write": 45000
+   },
+   "cache_reviewer": {
+    "input": 5800,
+    "cache_read": 240000,
+    "cache_write": 15000
+   },
+   "lines": {
+    "added": 540,
+    "deleted": 140,
+    "prs": 2
+   }
+  },
+  {
+   "date": "2026-12-16",
+   "created": 5,
+   "finished": 1,
+   "cancelled": 0,
+   "cost": {
+    "planner": 0.8,
+    "designer": 0.24,
+    "worker": 2.4,
+    "reviewer": 0.62,
+    "coordinator": 0.1
+   },
+   "tokens": {
+    "planner": 64000,
+    "designer": 32000,
+    "worker": 256000,
+    "reviewer": 50000,
+    "coordinator": 8000
+   },
+   "finished_tokens": {
+    "planner": 35000,
+    "designer": 12000,
+    "worker": 140000,
+    "reviewer": 25000
+   },
+   "cache": {
+    "input": 28000,
+    "cache_read": 1220000,
+    "cache_write": 60000
+   },
+   "cache_claude": {
+    "input": 21400,
+    "cache_read": 940000,
+    "cache_write": 45000
+   },
+   "cache_reviewer": {
+    "input": 6600,
+    "cache_read": 280000,
+    "cache_write": 15000
+   },
+   "lines": {
+    "added": 780,
+    "deleted": 200,
+    "prs": 1
+   }
+  },
+  {
+   "date": "2026-12-17",
+   "created": 3,
+   "finished": 4,
+   "cancelled": 0,
+   "cost": {
+    "planner": 0.45,
+    "designer": 0.03,
+    "worker": 1.35,
+    "reviewer": 0.34,
+    "coordinator": 0.1
+   },
+   "tokens": {
+    "planner": 43000,
+    "designer": 4000,
+    "worker": 172000,
+    "reviewer": 32500,
+    "coordinator": 8000
+   },
+   "finished_tokens": {
+    "planner": 140000,
+    "designer": 48000,
+    "worker": 560000,
+    "reviewer": 100000
+   },
+   "cache": {
+    "input": 21000,
+    "cache_read": 940000,
+    "cache_write": 60000
+   },
+   "cache_claude": {
+    "input": 15800,
+    "cache_read": 730000,
+    "cache_write": 45000
+   },
+   "cache_reviewer": {
+    "input": 5200,
+    "cache_read": 210000,
+    "cache_write": 15000
+   },
+   "lines": {
+    "added": 360,
+    "deleted": 95,
+    "prs": 4
+   }
+  },
+  {
+   "date": "2026-12-18",
+   "created": 2,
+   "finished": 3,
+   "cancelled": 0,
+   "cost": {
+    "planner": 0.65,
+    "designer": 0.15,
+    "worker": 1.95,
+    "reviewer": 0.5,
+    "coordinator": 0.1
+   },
+   "tokens": {
+    "planner": 55000,
+    "designer": 20000,
+    "worker": 220000,
+    "reviewer": 42500,
+    "coordinator": 8000
+   },
+   "finished_tokens": {
+    "planner": 105000,
+    "designer": 36000,
+    "worker": 420000,
+    "reviewer": 75000
+   },
+   "cache": {
+    "input": 25000,
+    "cache_read": 1100000,
+    "cache_write": 60000
+   },
+   "cache_claude": {
+    "input": 19000,
+    "cache_read": 850000,
+    "cache_write": 45000
+   },
+   "cache_reviewer": {
+    "input": 6000,
+    "cache_read": 250000,
+    "cache_write": 15000
+   },
+   "lines": {
+    "added": 600,
+    "deleted": 155,
+    "prs": 3
+   }
+  },
+  {
+   "date": "2026-12-19",
+   "created": 6,
+   "finished": 2,
+   "cancelled": 0,
+   "cost": {
+    "planner": 0.85,
+    "designer": 0.27,
+    "worker": 2.55,
+    "reviewer": 0.66,
+    "coordinator": 0.1
+   },
+   "tokens": {
+    "planner": 67000,
+    "designer": 36000,
+    "worker": 268000,
+    "reviewer": 52500,
+    "coordinator": 8000
+   },
+   "finished_tokens": {
+    "planner": 70000,
+    "designer": 24000,
+    "worker": 280000,
+    "reviewer": 50000
+   },
+   "cache": {
+    "input": 29000,
+    "cache_read": 1260000,
+    "cache_write": 60000
+   },
+   "cache_claude": {
+    "input": 22200,
+    "cache_read": 970000,
+    "cache_write": 45000
+   },
+   "cache_reviewer": {
+    "input": 6800,
+    "cache_read": 290000,
+    "cache_write": 15000
+   },
+   "lines": {
+    "added": 840,
+    "deleted": 215,
+    "prs": 2
+   }
+  },
+  {
+   "date": "2026-12-20",
+   "created": 4,
+   "finished": 5,
+   "cancelled": 0,
+   "cost": {
+    "planner": 0.5,
+    "designer": 0.06,
+    "worker": 1.5,
+    "reviewer": 0.38,
+    "coordinator": 0.1
+   },
+   "tokens": {
+    "planner": 46000,
+    "designer": 8000,
+    "worker": 184000,
+    "reviewer": 35000,
+    "coordinator": 8000
+   },
+   "finished_tokens": {
+    "planner": 175000,
+    "designer": 60000,
+    "worker": 700000,
+    "reviewer": 125000
+   },
+   "cache": {
+    "input": 22000,
+    "cache_read": 980000,
+    "cache_write": 60000
+   },
+   "cache_claude": {
+    "input": 16600,
+    "cache_read": 760000,
+    "cache_write": 45000
+   },
+   "cache_reviewer": {
+    "input": 5400,
+    "cache_read": 220000,
+    "cache_write": 15000
+   },
+   "lines": {
+    "added": 420,
+    "deleted": 110,
+    "prs": 5
+   }
+  },
+  {
+   "date": "2026-12-21",
+   "created": 3,
+   "finished": 4,
+   "cancelled": 0,
+   "cost": {
+    "planner": 0.7,
+    "designer": 0.18,
+    "worker": 2.1,
+    "reviewer": 0.54,
+    "coordinator": 0.1
+   },
+   "tokens": {
+    "planner": 58000,
+    "designer": 24000,
+    "worker": 232000,
+    "reviewer": 45000,
+    "coordinator": 8000
+   },
+   "finished_tokens": {
+    "planner": 140000,
+    "designer": 48000,
+    "worker": 560000,
+    "reviewer": 100000
+   },
+   "cache": {
+    "input": 26000,
+    "cache_read": 1140000,
+    "cache_write": 60000
+   },
+   "cache_claude": {
+    "input": 19800,
+    "cache_read": 880000,
+    "cache_write": 45000
+   },
+   "cache_reviewer": {
+    "input": 6200,
+    "cache_read": 260000,
+    "cache_write": 15000
+   },
+   "lines": {
+    "added": 660,
+    "deleted": 170,
+    "prs": 4
+   }
+  },
+  {
+   "date": "2026-12-22",
+   "created": 2,
+   "finished": 3,
+   "cancelled": 0,
+   "cost": {
+    "planner": 0.9,
+    "designer": 0.3,
+    "worker": 2.7,
+    "reviewer": 0.7,
+    "coordinator": 0.1
+   },
+   "tokens": {
+    "planner": 70000,
+    "designer": 40000,
+    "worker": 280000,
+    "reviewer": 55000,
+    "coordinator": 8000
+   },
+   "finished_tokens": {
+    "planner": 105000,
+    "designer": 36000,
+    "worker": 420000,
+    "reviewer": 75000
+   },
+   "cache": {
+    "input": 30000,
+    "cache_read": 1300000,
+    "cache_write": 60000
+   },
+   "cache_claude": {
+    "input": 23000,
+    "cache_read": 1000000,
+    "cache_write": 45000
+   },
+   "cache_reviewer": {
+    "input": 7000,
+    "cache_read": 300000,
+    "cache_write": 15000
+   },
+   "lines": {
+    "added": 900,
+    "deleted": 230,
+    "prs": 3
+   }
+  },
+  {
+   "date": "2026-12-23",
+   "created": 5,
+   "finished": 1,
+   "cancelled": 0,
+   "cost": {
+    "planner": 0.55,
+    "designer": 0.09,
+    "worker": 1.65,
+    "reviewer": 0.42,
+    "coordinator": 0.1
+   },
+   "tokens": {
+    "planner": 49000,
+    "designer": 12000,
+    "worker": 196000,
+    "reviewer": 37500,
+    "coordinator": 8000
+   },
+   "finished_tokens": {
+    "planner": 35000,
+    "designer": 12000,
     "worker": 140000,
     "reviewer": 25000
    },
@@ -1771,16 +1861,16 @@ export const limitsEdge = {
    "status": "error",
    "reason": "network",
    "note": "Не удалось связаться с opencode: показаны данные двухчасовой давности.",
-   "fetched_at": "2026-12-22T09:09:12+00:00",
+   "fetched_at": "2026-12-23T08:05:03+00:00",
    "state": "ok",
    "windows": [
     {
      "id": "five_hour",
      "state": "ok",
      "used_percent": 22,
-     "resets_at": "2026-12-22T13:44:12+00:00",
+     "resets_at": "2026-12-23T12:40:03+00:00",
      "window_seconds": 18000,
-     "started_at": "2026-12-22T08:44:12+00:00",
+     "started_at": "2026-12-23T07:40:03+00:00",
      "elapsed": 0.5,
      "target_percent": 50,
      "runs_out_at": null
@@ -1789,9 +1879,9 @@ export const limitsEdge = {
      "id": "week",
      "state": "ok",
      "used_percent": 41,
-     "resets_at": "2026-12-25T06:26:12+00:00",
+     "resets_at": "2026-12-26T05:22:03+00:00",
      "window_seconds": 604800,
-     "started_at": "2026-12-18T06:26:12+00:00",
+     "started_at": "2026-12-19T05:22:03+00:00",
      "elapsed": 0.6,
      "target_percent": 60,
      "runs_out_at": null
@@ -1881,6 +1971,10 @@ export const tools = {
     {
      "project": null,
      "role": "planner"
+    },
+    {
+     "project": null,
+     "role": "designer"
     },
     {
      "project": null,
@@ -2094,6 +2188,10 @@ export const toolsSetup = {
     },
     {
      "project": null,
+     "role": "designer"
+    },
+    {
+     "project": null,
      "role": "worker"
     },
     {
@@ -2301,6 +2399,10 @@ export const toolsStates = {
     {
      "project": null,
      "role": "planner"
+    },
+    {
+     "project": null,
+     "role": "designer"
     },
     {
      "project": null,
@@ -2696,6 +2798,44 @@ export const projectConfig = {
      "controls": [
       {
        "key": "planner_context",
+       "kind": "num",
+       "min": 0,
+       "unit": "токенов"
+      }
+     ]
+    },
+    {
+     "label": "Дизайнер интерфейса",
+     "hint": "Этап «дизайн интерфейса» перед планировщиком: только когда вы его попросили и у проекта задан предпросмотр интерфейса.",
+     "kind": "role",
+     "project_only": false,
+     "controls": [
+      {
+       "key": "designer_tool",
+       "kind": "tool",
+       "session": true
+      },
+      {
+       "key": "designer_model",
+       "kind": "model",
+       "tool_key": "designer_tool",
+       "required": true
+      },
+      {
+       "key": "designer_effort",
+       "kind": "effort",
+       "tool_key": "designer_tool"
+      }
+     ]
+    },
+    {
+     "label": "Окно контекста дизайнера",
+     "hint": "Для любого инструмента дизайнера. Дойдя до него, сессия сжимает контекст; 0 — как решит сам инструмент.",
+     "kind": "controls",
+     "project_only": false,
+     "controls": [
+      {
+       "key": "designer_context",
        "kind": "num",
        "min": 0,
        "unit": "токенов"
@@ -3531,6 +3671,54 @@ export const projectConfig = {
      ]
     },
     {
+     "label": "Предпросмотр интерфейса",
+     "hint": "Команда, которая показывает компоненты в браузере, например Storybook; {port} заменяется свободным портом. С ней доступен этап «дизайн интерфейса» перед планировщиком. Пусто — этапа нет.",
+     "kind": "controls",
+     "project_only": true,
+     "controls": [
+      {
+       "key": "ui_preview.command",
+       "kind": "text",
+       "mono": true,
+       "width": 520,
+       "placeholder": "npm run storybook -- --port {port} --exact-port",
+       "max": 1000
+      }
+     ]
+    },
+    {
+     "label": "Папка предпросмотра",
+     "hint": "Где запускать команду предпросмотра: путь от корня репозитория. Пусто — корень.",
+     "kind": "controls",
+     "project_only": true,
+     "controls": [
+      {
+       "key": "ui_preview.dir",
+       "kind": "text",
+       "mono": true,
+       "width": 320,
+       "placeholder": "например: web",
+       "max": 1000
+      }
+     ]
+    },
+    {
+     "label": "Указания дизайнеру",
+     "hint": "Одна строка в задание дизайнеру: где лежат компоненты и их истории, чем пользоваться.",
+     "kind": "controls",
+     "project_only": true,
+     "controls": [
+      {
+       "key": "ui_preview.notes",
+       "kind": "text",
+       "mono": false,
+       "width": 640,
+       "placeholder": "например: компоненты в web/src/ui, истории рядом с ними",
+       "max": 1000
+      }
+     ]
+    },
+    {
      "label": "Подготовка рабочей копии",
      "hint": "Выполняются по очереди в новой копии задачи, в фоне, сразу после старта первой сессии. Без них LSP в копии отвечает неполно, а первая сборка начинается с восстановления.",
      "kind": "list",
@@ -3873,6 +4061,30 @@ export const projectConfig = {
    "key": "planner_context",
    "value": 400000,
    "default": 400000,
+   "is_set": false
+  },
+  {
+   "key": "designer_tool",
+   "value": "claude",
+   "default": "claude",
+   "is_set": false
+  },
+  {
+   "key": "designer_model",
+   "value": "opus",
+   "default": "opus",
+   "is_set": false
+  },
+  {
+   "key": "designer_effort",
+   "value": "medium",
+   "default": "medium",
+   "is_set": false
+  },
+  {
+   "key": "designer_context",
+   "value": 220000,
+   "default": 220000,
    "is_set": false
   },
   {
@@ -4237,6 +4449,24 @@ export const projectConfig = {
   },
   {
    "key": "dev_server",
+   "value": "",
+   "default": "",
+   "is_set": false
+  },
+  {
+   "key": "ui_preview.command",
+   "value": "",
+   "default": "",
+   "is_set": false
+  },
+  {
+   "key": "ui_preview.dir",
+   "value": "",
+   "default": "",
+   "is_set": false
+  },
+  {
+   "key": "ui_preview.notes",
    "value": "",
    "default": "",
    "is_set": false
@@ -4684,6 +4914,44 @@ export const projectConfigTools = {
      ]
     },
     {
+     "label": "Дизайнер интерфейса",
+     "hint": "Этап «дизайн интерфейса» перед планировщиком: только когда вы его попросили и у проекта задан предпросмотр интерфейса.",
+     "kind": "role",
+     "project_only": false,
+     "controls": [
+      {
+       "key": "designer_tool",
+       "kind": "tool",
+       "session": true
+      },
+      {
+       "key": "designer_model",
+       "kind": "model",
+       "tool_key": "designer_tool",
+       "required": true
+      },
+      {
+       "key": "designer_effort",
+       "kind": "effort",
+       "tool_key": "designer_tool"
+      }
+     ]
+    },
+    {
+     "label": "Окно контекста дизайнера",
+     "hint": "Для любого инструмента дизайнера. Дойдя до него, сессия сжимает контекст; 0 — как решит сам инструмент.",
+     "kind": "controls",
+     "project_only": false,
+     "controls": [
+      {
+       "key": "designer_context",
+       "kind": "num",
+       "min": 0,
+       "unit": "токенов"
+      }
+     ]
+    },
+    {
      "label": "Исполнитель — лёгкие задачи",
      "hint": "trivial: механическая правка по точным указаниям, без плана.",
      "kind": "role",
@@ -5512,6 +5780,54 @@ export const projectConfigTools = {
      ]
     },
     {
+     "label": "Предпросмотр интерфейса",
+     "hint": "Команда, которая показывает компоненты в браузере, например Storybook; {port} заменяется свободным портом. С ней доступен этап «дизайн интерфейса» перед планировщиком. Пусто — этапа нет.",
+     "kind": "controls",
+     "project_only": true,
+     "controls": [
+      {
+       "key": "ui_preview.command",
+       "kind": "text",
+       "mono": true,
+       "width": 520,
+       "placeholder": "npm run storybook -- --port {port} --exact-port",
+       "max": 1000
+      }
+     ]
+    },
+    {
+     "label": "Папка предпросмотра",
+     "hint": "Где запускать команду предпросмотра: путь от корня репозитория. Пусто — корень.",
+     "kind": "controls",
+     "project_only": true,
+     "controls": [
+      {
+       "key": "ui_preview.dir",
+       "kind": "text",
+       "mono": true,
+       "width": 320,
+       "placeholder": "например: web",
+       "max": 1000
+      }
+     ]
+    },
+    {
+     "label": "Указания дизайнеру",
+     "hint": "Одна строка в задание дизайнеру: где лежат компоненты и их истории, чем пользоваться.",
+     "kind": "controls",
+     "project_only": true,
+     "controls": [
+      {
+       "key": "ui_preview.notes",
+       "kind": "text",
+       "mono": false,
+       "width": 640,
+       "placeholder": "например: компоненты в web/src/ui, истории рядом с ними",
+       "max": 1000
+      }
+     ]
+    },
+    {
      "label": "Подготовка рабочей копии",
      "hint": "Выполняются по очереди в новой копии задачи, в фоне, сразу после старта первой сессии. Без них LSP в копии отвечает неполно, а первая сборка начинается с восстановления.",
      "kind": "list",
@@ -5854,6 +6170,30 @@ export const projectConfigTools = {
    "key": "planner_context",
    "value": 400000,
    "default": 400000,
+   "is_set": false
+  },
+  {
+   "key": "designer_tool",
+   "value": "claude",
+   "default": "claude",
+   "is_set": false
+  },
+  {
+   "key": "designer_model",
+   "value": "opus",
+   "default": "opus",
+   "is_set": false
+  },
+  {
+   "key": "designer_effort",
+   "value": "medium",
+   "default": "medium",
+   "is_set": false
+  },
+  {
+   "key": "designer_context",
+   "value": 220000,
+   "default": 220000,
    "is_set": false
   },
   {
@@ -6218,6 +6558,24 @@ export const projectConfigTools = {
   },
   {
    "key": "dev_server",
+   "value": "",
+   "default": "",
+   "is_set": false
+  },
+  {
+   "key": "ui_preview.command",
+   "value": "",
+   "default": "",
+   "is_set": false
+  },
+  {
+   "key": "ui_preview.dir",
+   "value": "",
+   "default": "",
+   "is_set": false
+  },
+  {
+   "key": "ui_preview.notes",
    "value": "",
    "default": "",
    "is_set": false
@@ -6602,6 +6960,44 @@ export const defaultConfig = {
      "controls": [
       {
        "key": "planner_context",
+       "kind": "num",
+       "min": 0,
+       "unit": "токенов"
+      }
+     ]
+    },
+    {
+     "label": "Дизайнер интерфейса",
+     "hint": "Этап «дизайн интерфейса» перед планировщиком: только когда вы его попросили и у проекта задан предпросмотр интерфейса.",
+     "kind": "role",
+     "project_only": false,
+     "controls": [
+      {
+       "key": "designer_tool",
+       "kind": "tool",
+       "session": true
+      },
+      {
+       "key": "designer_model",
+       "kind": "model",
+       "tool_key": "designer_tool",
+       "required": true
+      },
+      {
+       "key": "designer_effort",
+       "kind": "effort",
+       "tool_key": "designer_tool"
+      }
+     ]
+    },
+    {
+     "label": "Окно контекста дизайнера",
+     "hint": "Для любого инструмента дизайнера. Дойдя до него, сессия сжимает контекст; 0 — как решит сам инструмент.",
+     "kind": "controls",
+     "project_only": false,
+     "controls": [
+      {
+       "key": "designer_context",
        "kind": "num",
        "min": 0,
        "unit": "токенов"
@@ -7692,6 +8088,30 @@ export const defaultConfig = {
    "key": "planner_context",
    "value": 400000,
    "default": 400000,
+   "is_set": false
+  },
+  {
+   "key": "designer_tool",
+   "value": "claude",
+   "default": "claude",
+   "is_set": false
+  },
+  {
+   "key": "designer_model",
+   "value": "opus",
+   "default": "opus",
+   "is_set": false
+  },
+  {
+   "key": "designer_effort",
+   "value": "medium",
+   "default": "medium",
+   "is_set": false
+  },
+  {
+   "key": "designer_context",
+   "value": 220000,
+   "default": 220000,
    "is_set": false
   },
   {

@@ -26,6 +26,11 @@ export function brickTasks(): Task[] {
   const session = { id: "s1", role: "worker", state: "working", waiting: false };
   return [
     makeTask("planning", { ...at, title: T("Идёт: план", "Running: the plan"), state: "planning", stage: 1, session: { ...session, role: "planner" } }),
+    makeTask("designing", { ...at, title: T("Идёт: дизайн интерфейса", "Running: the interface design"), state: "designing", stage: 1, session: { ...session, role: "designer" } }),
+    makeTask("design-waits", {
+      ...at, title: T("Ждёт вас: посмотрите интерфейс", "Waits for you: look at the interface"), state: "designing", stage: 1, session: { ...session, role: "designer", state: "idle" },
+      needs: T("дизайнер ждёт вас — посмотрите интерфейс и ответьте в его сессии", "the designer is waiting for you — look at the interface and answer in its session"),
+    }),
     makeTask("working", { ...at, title: T("Идёт: код, с сессией", "Running: the code, with a session"), activity: T("пишет тесты корзины", "writes the tests of the cart"), session }),
     makeTask("reviewing", { ...at, title: T("Идёт: ревью с проверками", "Running: the review, with checks"), state: "in_review", stage: 5, rounds: 1, ...PR, ci_checks: checks(job("build", "success"), job("tests", "in_progress")) }),
     makeTask("approve", { ...at, title: T("Ждёт вас: план", "Waits for you: the plan"), state: "plan_review", stage: 2, needs: T("одобрите план", "approve the plan"), ...PR }),
