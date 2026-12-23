@@ -8,7 +8,7 @@ import { perPanel, type Panel } from "../../lib/panel.svelte.ts";
 import { readJson, writeText } from "../../lib/storage.ts";
 import { findProject, findTask, isClosed } from "../../lib/tasks.ts";
 import type { ConsoleKind, SessionStep } from "../../lib/types.ts";
-import { WIDE } from "../../lib/ui.svelte.ts";
+import { getPreviews } from "../preview/index.ts";
 import { follow, revives } from "./follow.ts";
 import { openLink } from "./links.ts";
 import { ConsoleLog } from "./log.ts";
@@ -192,8 +192,9 @@ export class Consoles implements TabOwner {
     if (!this.window) {
       const { ui } = this.panel;
       ui.console = true;
+      getPreviews(this.panel).picked(tab); // before the rest: next to a preview the column needs less room
       ui.setRail(false);
-      if (innerWidth < WIDE) ui.drawer = true;
+      if (!ui.beside) ui.drawer = true;
     }
     tab.focus();
   }
@@ -229,8 +230,11 @@ export class Consoles implements TabOwner {
     for (const other of others) void this.close(other);
   }
 
+  /** The console and the preview want the same place: the last one that the user asked for gets it. */
   toggleWide(): void {
-    this.panel.ui.consoleWide = !this.panel.ui.consoleWide;
+    const { ui } = this.panel;
+    if (!ui.consoleWide) ui.leavePreview();
+    ui.consoleWide = !ui.consoleWide;
   }
 
   // ---------- opening ----------
@@ -455,7 +459,7 @@ export class Consoles implements TabOwner {
       this.#consoleShown = ui.console = true;
       ui.consoleWide = !!saved.wide;
     }
-    if (docked && innerWidth < WIDE) ui.drawer = true; // the user pressed "Back to the panel": the console must be on screen
+    if (docked && !ui.beside) ui.drawer = true; // the user pressed "Back to the panel": the console must be on screen
     docked?.focus();
     this.#restored = true;
     if (this.panel.store.state) this.#tick();

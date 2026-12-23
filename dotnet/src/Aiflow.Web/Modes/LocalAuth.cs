@@ -271,7 +271,7 @@ public sealed class LocalAuth(string token, int port, bool service = true, DemoP
     private static Task RefuseAsync(HttpContext context)
     {
         var path = context.Request.Path.Value ?? string.Empty;
-        var page = path == "/" || path.Split('/') is ["", "terminal", { Length: > 0 }];
+        var page = path is "/" or "/preview" || path.Split('/') is ["", "terminal", { Length: > 0 }];
         return page && (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method))
             ? PanelEndpoints.SignInPage(context, stale: false).ExecuteAsync(context)
             : ForbidAsync(context, json: context.Request.Path.StartsWithSegments("/api"));

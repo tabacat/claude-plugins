@@ -103,6 +103,8 @@ public sealed partial class PanelTests : IDisposable
             Assert.Contains("script-src 'nonce-" + nonce + "';", csp, StringComparison.Ordinal);
             // the server serves no service worker: its CSP has no worker rule
             Assert.DoesNotContain("worker-src", csp, StringComparison.Ordinal);
+            // the preview of the interface is on the machine of the task only
+            Assert.DoesNotContain("frame-src", csp, StringComparison.Ordinal);
             var scripts = ScriptTag().Matches(html);
             Assert.NotEmpty(scripts);
             foreach (Match script in scripts)
@@ -186,8 +188,9 @@ public sealed partial class PanelTests : IDisposable
 
         Assert.Equal(HttpStatusCode.NotFound, (await user.GetAsync("/api/terminals")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await user.GetAsync("/api/terminal/abc/ws")).StatusCode);
-        // the torn-off console window is a page of the local panel only
+        // the torn-off console window and the window of the preview are pages of the local panel only
         Assert.Equal(HttpStatusCode.NotFound, (await user.GetAsync("/terminal/abc")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await user.GetAsync("/preview")).StatusCode);
     }
 
     [Fact]

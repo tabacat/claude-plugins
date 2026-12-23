@@ -9,6 +9,9 @@ export { default as ConsoleTabs } from "./ConsoleTabs.svelte";
 /** The whole page of /terminal/<id>. */
 export { default as ConsoleWindow } from "./ConsoleWindow.svelte";
 export { default as ConsoleWindows } from "./ConsoleWindows.svelte";
+/** For the preview: it follows the tab on screen. */
+export { getConsoles, type Consoles } from "./consoles.svelte.ts";
+export type { Tab } from "./tab.svelte.ts";
 
 // Each of these makes the console visible: also from "Current steps", from the collapsed column and in a narrow window.
 

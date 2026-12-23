@@ -31,7 +31,10 @@ public static class ServeFile
     public static bool Alive(JsonObject entry) =>
         ProcessInfo.OwnerAlive(new JsonObject { ["pid"] = entry["pid"]?.DeepClone(), ["at"] = entry["at"]?.DeepClone() }) != 0;
 
-    /// <summary><c>{name, url, port, alive, status}</c> of each process of the task.</summary>
+    /// <summary>
+    /// <c>{name, url, port, alive, status, at}</c> of each process of the task; <c>at</c>: when it was started, a new
+    /// value after each restart.
+    /// </summary>
     public static List<JsonObject> View(Store store, string tid) =>
         [.. Entries(store, tid).Select(x =>
         {
@@ -43,6 +46,7 @@ public static class ServeFile
                 ["port"] = e["port"]?.DeepClone(),
                 ["alive"] = Alive(e),
                 ["status"] = e["status"]?.DeepClone(),
+                ["at"] = e["at"]?.DeepClone(),
             };
         })];
 }

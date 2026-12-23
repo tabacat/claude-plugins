@@ -17,6 +17,8 @@ export interface PanelOptions {
   token: string;
   /** The page is a window of one console: /terminal/<id>. */
   terminal?: string | null;
+  /** The page is the window of a preview: the query of /preview. */
+  preview?: string | null;
   desktop?: DesktopBridge | undefined;
   transport?: typeof fetch;
   /** Event streams, sockets and channels: what is not given is the browser's own. */
@@ -30,6 +32,7 @@ export class Panel {
   readonly server: boolean;
   readonly token: string;
   readonly terminal: string | null;
+  readonly preview: string | null;
   readonly desktop: DesktopBridge | undefined;
   readonly api: Api;
   readonly connections: Connections;
@@ -39,11 +42,12 @@ export class Panel {
   readonly reload: () => void;
 
   constructor(options: PanelOptions) {
-    const { mode, token, terminal, desktop, transport = (...args) => fetch(...args), connections, hash, reload = () => location.reload() } = options;
+    const { mode, token, terminal, preview = null, desktop,transport = (...args) => fetch(...args), connections, hash, reload = () => location.reload() } = options;
     this.mode = mode;
     this.server = mode === "server";
     this.token = token;
     this.terminal = (mode === "local" && terminal) || null;
+    this.preview = mode === "local" ? preview : null;
     this.desktop = mode === "local" ? desktop : undefined;
     this.reload = reload;
     this.api = new Api({ mode, token, transport, onSignedOut: reload, onStaleToken: () => this.#staleToken() });

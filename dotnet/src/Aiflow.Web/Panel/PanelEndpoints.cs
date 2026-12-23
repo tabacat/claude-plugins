@@ -36,6 +36,9 @@ public static class PanelEndpoints
         // A console torn off into its own window: the same page in console-only mode. The page checks the id against
         // /api/terminals itself.
         app.MapGet("/terminal/{id}", (string id, HttpContext context, PanelAssets assets) => LocalPage(context, assets, token, id, signIn));
+        // The preview of the interface of a task in its own window: the page reads the task and the process from its
+        // query itself.
+        app.MapGet("/preview", (HttpContext context, PanelAssets assets) => LocalPage(context, assets, token, string.Empty, signIn));
         app.MapGet("/sw.js", (HttpContext context) =>
         {
             context.Response.Headers.CacheControl = "no-cache";
@@ -53,12 +56,14 @@ public static class PanelEndpoints
     /// <summary>
     /// The CSP of the local page: the CSP of the hub (<see cref="ContentSecurityPolicy"/>) without <c>form-action</c>, with
     /// <c>worker-src 'self'</c> for the service worker of the local panel. Images of any local port: after a port change
-    /// the Settings page loads the icon of the new address to see that the panel answers there.
+    /// the Settings page loads the icon of the new address to see that the panel answers there. Frames of any port of
+    /// <c>localhost</c>: the preview of the interface of a task (<c>aiflow serve</c>). The panel itself opens on
+    /// <c>127.0.0.1</c>, thus the page in the frame is another site and gets no cookie of the panel.
     /// </summary>
     public static string LocalContentSecurityPolicy(string nonce) =>
         "default-src 'self'; script-src 'nonce-" + nonce + "'; worker-src 'self'; style-src 'self' 'unsafe-inline'; "
         + "img-src 'self' data: http://127.0.0.1:*; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; "
-        + "frame-ancestors 'none'";
+        + "frame-src http://localhost:*; frame-ancestors 'none'";
 
     private const string StaticCache = "public, max-age=86400";
 

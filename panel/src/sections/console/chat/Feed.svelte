@@ -104,7 +104,7 @@
     {#if chat.open.has(key)}<div class="row nested">{@render cards(tools)}</div>{/if}
   {/if}
 {/snippet}
-{#snippet markdown(text: string)}<Markdown {text} onlink={(href) => chat.openLink(href)} />{/snippet}
+{#snippet markdown(text: string)}<Markdown {text} onlink={(href, outside) => chat.openLink(href, outside)} />{/snippet}
 {#snippet pill(text: string, tone: string)}<div class={["pill", tone]}><span>{text}</span></div>{/snippet}
 
 <div class="feed" role="log" aria-live="polite" {@attach followEnd} bind:this={box} onscroll={({ currentTarget: feed }) => (atEnd = nearEnd(feed))}>

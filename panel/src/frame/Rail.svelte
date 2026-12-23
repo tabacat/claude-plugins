@@ -5,7 +5,7 @@
   import { stepCounts } from "../sections/board/index.ts";
   import { ConsoleRail } from "../sections/console/index.ts";
 
-  /** The right column collapsed to a strip. In a narrow window the column slides over the page instead. */
+  /** The right column collapsed to a strip. A column that slides over the page has none. */
   const panel = getPanel();
   const { store, ui, server } = panel;
   const steps = $derived(stepCounts(panel));
@@ -17,7 +17,7 @@
   }
 </script>
 
-{#if ui.rail}
+{#if ui.rail && ui.beside}
   <aside class={{ offline: store.trouble }} aria-label={T("Текущие шаги и консоли — свёрнуто", "Current steps and consoles — collapsed")}>
     <button type="button" onclick={() => ui.setRail(false)} aria-label={T("Развернуть колонку", "Expand the column")}
       title={T("Развернуть колонку шагов и консолей", "Expand the column of steps and consoles")}><Icon name="from-rail" /></button>
@@ -44,5 +44,4 @@
     font-size: 10px; font-weight: 600; line-height: 15px; text-align: center;
   }
   i { flex: none; width: 20px; height: 1px; margin: 2px 0; background: var(--rule); }
-  @media (max-width: 1439px) { aside { display: none; } }
 </style>

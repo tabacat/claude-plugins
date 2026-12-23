@@ -14,4 +14,5 @@
 <Story name="Collapsed column" args={{ fixture: "board", prepare: (ui) => (ui.rail = true) }} />
 <Story name="Open drawer (below 1440 px)" args={{ fixture: "board", prepare: (ui) => (ui.drawer = true) }} />
 <Story name="Consoles" args={{ fixture: "board", prepare: (ui) => (ui.console = true) }} />
+<Story name="Preview next to the chat" args={{ fixture: "board", preview: { project: "mobile-app", task: "push-settings" } }} />
 <Story name="Console window" args={{ fixture: "board", terminal: "weekly-report" }} />

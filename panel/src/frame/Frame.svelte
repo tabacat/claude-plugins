@@ -1,18 +1,18 @@
 <script lang="ts">
   import { onMount, tick, untrack, type Component } from "svelte";
-  import { innerWidth } from "svelte/reactivity/window";
   import Toast from "../kit/Toast.svelte";
   import { paintTitleBar, setBadge } from "../lib/desktop.ts";
   import { followExternalLinks } from "../lib/external-links.ts";
   import { Links } from "../lib/links.ts";
   import { setPanel, type Panel } from "../lib/panel.svelte.ts";
   import { waitingCount } from "../lib/tasks.ts";
-  import { clampColumn, WIDE, type ColumnKind, type TabName } from "../lib/ui.svelte.ts";
+  import { clampColumn, type ColumnKind, type TabName } from "../lib/ui.svelte.ts";
   import { AuditPage } from "../sections/audit/index.ts";
   import { BoardWindows } from "../sections/board/index.ts";
   import { ConsoleWindow, ConsoleWindows, openSession } from "../sections/console/index.ts";
   import { EventsPage } from "../sections/events/index.ts";
   import { NodesPage } from "../sections/nodes/index.ts";
+  import { getPreviews, Preview, PreviewWindow } from "../sections/preview/index.ts";
   import { ProjectSettingsWindow } from "../sections/project-settings/index.ts";
   import { SettingsPage, SettingsWindows } from "../sections/settings/index.ts";
   import { StatsPage } from "../sections/stats/index.ts";
@@ -47,15 +47,18 @@
   const pages = $derived(ui.tabs.filter((tab) => opened.includes(tab)).map((tab) => ({ tab, Page: PAGES[tab] })));
 
   const offline = $derived(store.trouble !== null);
-  const windowWidth = $derived(innerWidth.current ?? WIDE);
   const width = (kind: ColumnKind) => {
     const chosen = ui.widths[kind];
-    return chosen === undefined ? undefined : `${clampColumn(chosen, windowWidth)}px`;
+    return chosen === undefined ? undefined : `${clampColumn(chosen, ui.width, kind)}px`;
   };
+  /** The page is a window of one console or one preview. */
+  const detached = !!panel.terminal || panel.preview !== null;
+  // Before the header and the columns read `ui.preview`: what they read first is what they follow.
+  if (!server && !detached) getPreviews(panel);
 
   onMount(() => {
     const stops = [panel.start(), followExternalLinks(panel)];
-    if (!panel.terminal) stops.push(new Links({ ...panel, openSession: (project, task) => openSession(panel, project, task) }).start());
+    if (!detached) stops.push(new Links({ ...panel, openSession: (project, task) => openSession(panel, project, task) }).start());
     return () => stops.forEach((stop) => stop());
   });
 
@@ -85,28 +88,31 @@
 
   /** A click on the page beside the drawer closes it. Before the click does its own work: that can open the drawer again. */
   function onclickcapture({ target }: MouseEvent): void {
-    if (!ui.drawer || windowWidth >= WIDE || !(target instanceof Element)) return;
+    if (!ui.drawer || ui.beside || !(target instanceof Element)) return;
     if (target.closest("[data-beside]") && !target.closest("[role=menu], [role=dialog], [aria-controls=steps]")) ui.drawer = false;
   }
 
   /** Windows and menus stop their own Escape; in the console it is a key of the session. */
   function onkeydown(event: KeyboardEvent): void {
-    if (event.key !== "Escape" || event.defaultPrevented || !ui.drawer || windowWidth >= WIDE) return;
+    if (event.key !== "Escape" || event.defaultPrevented || !ui.drawer || ui.beside) return;
     if (!(event.target instanceof Element && event.target.closest("[data-console]"))) closeDrawer();
   }
 </script>
 
 <svelte:window {onclickcapture} {onkeydown} />
 
-<div class={["page", offline && "offline", panel.terminal && "terminal"]} bind:this={page}
-  style:--head-h="{headerHeight}px" style:--steps-w={width("steps")} style:--con-w={width("con")}>
+<div class={["page", offline && "offline", detached && "detached"]} bind:this={page}
+  style:--head-h="{headerHeight}px" style:--steps-w={width("steps")} style:--con-w={width("con")} style:--pre-w={width("preview")}>
   {#if panel.terminal}
     <ConsoleWindow />
+  {:else if detached}
+    <PreviewWindow />
   {:else}
     <Header bind:height={headerHeight} bind:stepsButton ontoggle={() => (ui.drawer ? (ui.drawer = false) : openDrawer())} />
-    <main class={{ rail: ui.rail, console: ui.columnKind === "con", wide: ui.console && ui.consoleWide }}>
+    <main class={{ beside: ui.beside, projects: ui.projectsShown, preview: ui.preview, rail: ui.rail, console: ui.columnKind === "con", wide: ui.console && ui.consoleWide }}>
       <LeftColumn />
-      <div class="board" data-beside>
+      {#if !server}<div class="place" data-beside hidden={!ui.preview}><Preview /></div>{/if}
+      <div class="board" data-beside hidden={ui.preview}>
         {#if store.trouble}<Banner trouble={store.trouble} />{/if}
         {#each pages as { tab, Page } (tab)}
           <div role="tabpanel" id="panel-{tab}" aria-labelledby="tab-{tab}" class={["tab", (tab === "nodes" || tab === "audit") && "narrow"]} hidden={ui.tab !== tab}>
@@ -121,34 +127,30 @@
     <ProjectSettingsWindow />
     <SettingsWindows />
   {/if}
-  {#if !server}<ConsoleWindows />{/if}
+  {#if !server && panel.preview === null}<ConsoleWindows />{/if}
 </div>
 <Toast />
 
 <style>
   /* The window buttons of the desktop app take these two colours: see paintTitleBar. */
   .page { color: var(--ink); background: var(--surface); }
-  .terminal { height: 100vh; overflow: hidden; }
-  main {
-    --right-w: var(--steps-w, 384px);
-    display: grid; grid-template-columns: 312px minmax(0, 1fr) var(--right-w); min-height: calc(100vh - var(--head-h)); background: var(--bg);
-  }
-  /* Only the width: a rule for the whole grid would win over the ones for a narrow window below. */
+  .detached { height: 100vh; overflow: hidden; }
+  /* `beside`: the right column stands in the grid; without it the column slides over the page. */
+  main { display: grid; grid-template-columns: var(--grid); min-height: calc(100vh - var(--head-h)); background: var(--bg); }
+  main { --right-w: var(--steps-w, 384px); --grid: 312px minmax(0, 1fr); }
   .console { --right-w: var(--con-w, 760px); }
+  .preview { --right-w: var(--pre-w, 460px); }
+  .rail { --right-w: 44px; }
+  .beside { --grid: 312px minmax(0, 1fr) var(--right-w); }
+  .beside:not(.projects) { --grid: minmax(0, 1fr) var(--right-w); }
+  .beside.wide:not(.rail) { --grid: 312px minmax(0, 1fr); }
+  .beside.wide:not(.rail) .board { display: none; }
   .board { min-width: 0; padding: 16px 24px 40px; }
+  .place { position: sticky; top: var(--head-h); min-width: 0; height: calc(100vh - var(--head-h)); }
   .narrow { max-width: 1280px; }
   .offline .tab { opacity: .55; }
-  @media (min-width: 1440px) {
-    .wide:not(.rail) { grid-template-columns: 312px minmax(0, 1fr); }
-    .wide:not(.rail) .board { display: none; }
-    .rail { grid-template-columns: 312px minmax(0, 1fr) 44px; }
-  }
-  /* The right column slides over the page. */
-  @media (max-width: 1439px) {
-    main { grid-template-columns: 312px minmax(0, 1fr); }
-  }
   @media (max-width: 860px) {
-    main { grid-template-columns: minmax(0, 1fr); align-content: start; }
+    main { --grid: minmax(0, 1fr); align-content: start; }
     .board { padding: 16px clamp(16px, 2.5vw, 48px) 40px; }
   }
 </style>

@@ -1,5 +1,6 @@
 // What the user sees and has chosen: the tab, the selected project, the right column. Sections and the frame share it;
 // a section changes the frame only through this object. Every choice is kept in localStorage.
+import { innerWidth } from "svelte/reactivity/window";
 import { lang } from "./lang.svelte.ts";
 import { readJson, readText, writeJson, writeText } from "./storage.ts";
 import type { Mode, PanelState, Project } from "./types.ts";
@@ -15,24 +16,30 @@ export const TABS: Record<Mode, TabName[]> = {
 const PROJECT_SORTS = ["name", "status", "newest"] as const;
 export type ProjectSort = (typeof PROJECT_SORTS)[number];
 
-/** The right column has two widths of its own: without consoles and while it has or shows one. */
-export type ColumnKind = "steps" | "con";
+/** The right column has three widths of its own: without consoles, while it has or shows one, and next to the preview. */
+export type ColumnKind = "steps" | "con" | "preview";
 
 /** From this window width the right column stands next to the board; below it the column slides over. */
 export const WIDE = 1440;
+/** From this width the open preview has the column next to it, and from the other one the list of projects too. */
+export const PREVIEW_BESIDE = 861;
+const PREVIEW_PROJECTS = 1200;
 const PROJECTS_WIDTH = 312;
 const COLUMN_MIN = 300;
-const BOARD_MIN = 360;
+/** The board and the preview never get narrower than this. */
+const MIDDLE_MIN = 360;
 
-export function clampColumn(width: number, windowWidth: number): number {
-  const max = Math.max(COLUMN_MIN, windowWidth - (windowWidth >= WIDE ? PROJECTS_WIDTH + BOARD_MIN : 0));
-  return Math.round(Math.min(max, Math.max(COLUMN_MIN, width)));
+export function clampColumn(width: number, windowWidth: number, kind: ColumnKind): number {
+  const beside = kind === "preview"
+    ? MIDDLE_MIN + (windowWidth >= PREVIEW_PROJECTS ? PROJECTS_WIDTH : 0)
+    : windowWidth >= WIDE ? MIDDLE_MIN + PROJECTS_WIDTH : 0;
+  return Math.round(Math.min(Math.max(COLUMN_MIN, windowWidth - beside), Math.max(COLUMN_MIN, width)));
 }
 
 function readWidths(): Partial<Record<ColumnKind, number>> {
   const saved = readJson("aiflow.sideW") as Record<string, unknown> | null;
   const widths: Partial<Record<ColumnKind, number>> = {};
-  for (const kind of ["steps", "con"] as const) if (Number.isFinite(saved?.[kind])) widths[kind] = saved![kind] as number;
+  for (const kind of ["steps", "con", "preview"] as const) if (Number.isFinite(saved?.[kind])) widths[kind] = saved![kind] as number;
   return widths;
 }
 
@@ -55,11 +62,17 @@ export class Ui {
   consoles = $state(0);
   /** The console takes the place of the board. */
   consoleWide = $state(false);
-  /** The right column is a strip (only in a wide window). */
+  /** The right column is a strip (only while it stands beside the page). */
   rail = $state(readText("aiflow.stepsRail") === "1");
-  /** The right column is open over the page (only in a narrow window). */
+  /** The right column is open over the page (only while it does not stand beside it). */
   drawer = $state(false);
+  /** The user drags the border of the right column. */
+  resizing = $state(false);
   readonly widths: Partial<Record<ColumnKind, number>> = $state(readWidths());
+
+  /** The preview section gives these two: whether its page is on screen, and how to give the place back to the board. */
+  previewShown: () => boolean = () => false;
+  leavePreview: () => void = () => undefined;
 
   constructor(mode: Mode, hash = "") {
     this.tabs = TABS[mode];
@@ -72,9 +85,32 @@ export class Ui {
     return this.tabs.find((tab) => tab === name);
   }
 
+  get width(): number {
+    return innerWidth.current ?? WIDE;
+  }
+
+  /** The preview of the interface of a task stands in the place of the board. */
+  get preview(): boolean {
+    return this.previewShown();
+  }
+
+  /** The right column stands beside the page; otherwise it slides over it. */
+  get beside(): boolean {
+    return this.width >= (this.preview ? PREVIEW_BESIDE : WIDE);
+  }
+
+  /** The list of projects has a place. */
+  get projectsShown(): boolean {
+    return !this.preview || this.width >= PREVIEW_PROJECTS;
+  }
+
   showTab(name: string): void {
     const tab = this.#toTab(name);
     if (!tab) return;
+    if (this.preview) {
+      this.leavePreview();
+      this.drawer = false;
+    }
     this.tab = tab;
     writeText("aiflow.tab", tab);
     if (location.hash.slice(1) !== tab) history.replaceState(null, "", `#${tab}`);
@@ -102,6 +138,7 @@ export class Ui {
   }
 
   get columnKind(): ColumnKind {
+    if (this.preview && this.beside) return "preview";
     return this.consoles > 0 || this.console ? "con" : "steps";
   }
 
@@ -114,9 +151,9 @@ export class Ui {
     writeJson("aiflow.sideW", this.widths);
   }
 
-  /** In a narrow window the column cannot be a strip: the choice of the wide one stays. */
+  /** A column over the page cannot be a strip: the choice of the one beside it stays. */
   setRail(on: boolean): void {
-    if (this.rail === on || window.innerWidth < WIDE) return;
+    if (this.rail === on || !this.beside) return;
     this.rail = on;
     if (on) this.consoleWide = false;
     writeText("aiflow.stepsRail", on ? "1" : "0");

@@ -38,12 +38,45 @@ describe("tabs", () => {
 
 describe("right column", () => {
   test("the width leaves 360 px for the board in a wide window and is never under 300 px", () => {
-    expect(clampColumn(900, 1920)).toBe(900);
-    expect(clampColumn(1500, 1920)).toBe(1920 - 312 - 360);
-    expect(clampColumn(900, 1440)).toBe(1440 - 312 - 360);
-    expect(clampColumn(900, 800)).toBe(800);
-    expect(clampColumn(100, 1920)).toBe(300);
-    expect(clampColumn(500, 280)).toBe(300);
+    expect(clampColumn(900, 1920, "con")).toBe(900);
+    expect(clampColumn(1500, 1920, "con")).toBe(1920 - 312 - 360);
+    expect(clampColumn(900, 1440, "steps")).toBe(1440 - 312 - 360);
+    expect(clampColumn(900, 800, "con")).toBe(800);
+    expect(clampColumn(100, 1920, "con")).toBe(300);
+    expect(clampColumn(500, 280, "steps")).toBe(300);
+  });
+
+  test("next to the preview the width leaves 360 px for it, and the place of the list only where the list is", () => {
+    expect(clampColumn(460, 1440, "preview")).toBe(460);
+    expect(clampColumn(1500, 1440, "preview")).toBe(1440 - 312 - 360);
+    expect(clampColumn(900, 1200, "preview")).toBe(1200 - 312 - 360);
+    expect(clampColumn(900, 1199, "preview")).toBe(1199 - 360);
+    expect(clampColumn(900, 861, "preview")).toBe(861 - 360);
+  });
+
+  test("the preview puts the column beside the page in a narrower window, and a header tab takes its place back", () => {
+    const ui = new Ui("local");
+    let open = true;
+    ui.previewShown = () => open;
+    ui.leavePreview = () => { open = false; };
+    const at = (width: number) => {
+      vi.stubGlobal("innerWidth", width);
+      return [ui.beside, ui.projectsShown, ui.columnKind];
+    };
+    ui.console = true;
+    expect(at(1440)).toEqual([true, true, "preview"]);
+    expect(at(1200)).toEqual([true, true, "preview"]);
+    expect(at(1199)).toEqual([true, false, "preview"]);
+    expect(at(861)).toEqual([true, false, "preview"]);
+    expect(at(860)).toEqual([false, false, "con"]);
+    at(1000);
+    ui.drawer = true;
+    ui.showTab("tasks");
+    expect(open).toBe(false);
+    expect(ui).toMatchObject({ beside: false, projectsShown: true, columnKind: "con", drawer: false });
+    expect(at(1439)[0]).toBe(false);
+    expect(at(1440)[0]).toBe(true);
+    vi.unstubAllGlobals();
   });
 
   test("the widths of steps and consoles are separate and saved; a broken value gives the default", () => {
@@ -51,9 +84,10 @@ describe("right column", () => {
     const ui = new Ui("local");
     expect(ui.widths).toEqual({ steps: 420 });
     ui.setWidth("con", 700);
+    ui.setWidth("preview", 500);
     ui.setWidth("steps", null);
     ui.saveWidths();
-    expect(localStorage.getItem("aiflow.sideW")).toBe('{"con":700}');
+    expect(new Ui("local").widths).toEqual({ con: 700, preview: 500 });
     localStorage.setItem("aiflow.sideW", "{");
     expect(new Ui("local").widths).toEqual({});
   });

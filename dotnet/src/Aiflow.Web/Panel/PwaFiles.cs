@@ -98,7 +98,8 @@ public static class PwaFiles
               if (Date.now() - Number(sessionStorage.getItem("aiflow.signin")) < 10000) return;  // once, not in a loop
               if (!(await fetch("/api/tray", { cache: "no-store" })).ok) return;
               sessionStorage.setItem("aiflow.signin", String(Date.now()));
-              location.replace(location.pathname.startsWith("/terminal/") ? location.pathname : "/signin" + location.hash);
+              const own = location.pathname === "/preview" || location.pathname.startsWith("/terminal/");  // a page of its own window
+              location.replace(own ? location.pathname + location.search : "/signin" + location.hash);
             } catch (e) {}
           })();
         </script>

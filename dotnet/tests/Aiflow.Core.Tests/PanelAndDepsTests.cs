@@ -121,12 +121,13 @@ public sealed class PanelAndDepsTests : IDisposable
     [Fact]
     public void ServeViewGivesEachProcessWithItsLife()
     {
+        var at = Time.Iso();
         AiflowJson.Write(ServeFile.ServePath(_p.Store, "t"), new JsonObject
         {
             ["web"] = new JsonObject
             {
                 ["pid"] = Environment.ProcessId,
-                ["at"] = Time.Iso(),
+                ["at"] = at,
                 ["url"] = "http://127.0.0.1:5000/",
                 ["port"] = 5000,
                 ["status"] = "running",
@@ -139,6 +140,8 @@ public sealed class PanelAndDepsTests : IDisposable
         Assert.Equal("http://127.0.0.1:5000/", JsonRead.Str(view[0]["url"]));
         Assert.False((bool)view[1]["alive"]!);
         Assert.Null(view[1]["url"]);
+        Assert.Equal(at, JsonRead.Str(view[0]["at"]));
+        Assert.Null(view[1]["at"]);
         Assert.Empty(ServeFile.View(_p.Store, "none"));
     }
 

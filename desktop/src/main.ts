@@ -4,8 +4,9 @@
 // its home for the panel over its pipe (./channel) and starts `aiflow up` when nothing answers. Each load of the panel
 // goes through a one-time sign-in link of the same pipe, so the window is always signed in. The panel header is
 // the title bar: the native window controls sit over its right edge. A console tab torn off the panel opens in a
-// window of its own (/terminal/<id>), frameless as well, which outlives the main window. The close button of the
-// main window hides it with the panel loaded; the shell quits when the service stops.
+// window of its own (/terminal/<id>), and so does the preview of the interface of a task (/preview): frameless as
+// well, they outlive the main window. The close button of the main window hides it with the panel loaded; the shell
+// quits when the service stops.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -15,7 +16,7 @@ import { parseArgs } from "./args";
 import { parseBadge } from "./badge";
 import { placement } from "./bounds";
 import { nextStep, ping, ReadyLink, signInLink } from "./channel";
-import { isHexColor, isPanel, isTerminalWindow, outside } from "./nav";
+import { isHexColor, isPanel, isPreviewWindow, isTerminalWindow, outside } from "./nav";
 
 const OVERLAY_HEIGHT = 40;
 const RETRY_MS = 3000;
@@ -236,16 +237,21 @@ function panelWindowOptions(): Electron.BrowserWindowConstructorOptions {
 
 /**
  * The rules of every panel window: it shows only the panel origin, an address outside goes to the default browser,
- * and only a console torn off the panel (`/terminal/<id>`) opens a new window. That window outlives the one that
- * opened it and gets the same rules.
+ * and only a console (`/terminal/<id>`) or a preview (`/preview`) torn off the panel opens a new window. That window
+ * outlives the one that opened it and gets the same rules.
  */
 function guardContents(contents: Electron.WebContents): void {
   contents.setWindowOpenHandler(({ url: next }) => {
-    if (isTerminalWindow(next, origin())) {
+    const size = isTerminalWindow(next, origin())
+      ? { width: 760, height: 640 }
+      : isPreviewWindow(next, origin())
+        ? { width: 1100, height: 760 }
+        : null;
+    if (size) {
       return {
         action: "allow",
         outlivesOpener: true,
-        overrideBrowserWindowOptions: { ...panelWindowOptions(), width: 760, height: 640 },
+        overrideBrowserWindowOptions: { ...panelWindowOptions(), ...size },
       };
     }
     openExternal(next);
@@ -258,11 +264,14 @@ function guardContents(contents: Electron.WebContents): void {
   };
   contents.on("will-navigate", (event, next) => guard(event, next));
   contents.on("will-redirect", (event, next) => guard(event, next));
-  contents.on("did-create-window", (child) => guardTerminalWindow(child));
+  contents.on("did-create-window", (child, { url }) => guardChildWindow(child, isPreviewWindow(url, origin())));
 }
 
-/** A torn-off console window: the panel rules, DevTools, and no reload (the page closes its console when it unloads). */
-function guardTerminalWindow(w: BrowserWindow): void {
+/**
+ * A torn-off window: the panel rules, DevTools and the reload keys. A console window does not reload (the page closes
+ * its console when it unloads); a preview does, its address names what it shows.
+ */
+function guardChildWindow(w: BrowserWindow, reloads: boolean): void {
   const contents = w.webContents;
   guardContents(contents);
   contents.on("before-input-event", (event, input) => {
@@ -270,6 +279,7 @@ function guardTerminalWindow(w: BrowserWindow): void {
     const key = input.key.toLowerCase();
     if (key === "f5" || (input.control && key === "r")) {
       event.preventDefault();
+      if (reloads) contents.reload();
     } else if (input.control && input.shift && key === "i") {
       event.preventDefault();
       toggleDevTools(contents);

@@ -173,6 +173,17 @@ export type TaskState =
   | "new" | "designing" | "planning" | "plan_check" | "plan_review" | "discussing" | "approved" | "in_progress" | "ready" | "in_review"
   | "goal_working" | "goal_waiting" | "needs_human" | "merged" | "done" | "answered" | "cancelled";
 
+/** A process that a task keeps with `aiflow serve`: its site or the preview of its interface. */
+export interface ServeProcess {
+  name: string;
+  url: string | null;
+  port: number | null;
+  alive: boolean;
+  status: string | null;
+  /** When it was started: a new value after each restart. */
+  at: string | null;
+}
+
 export interface Task {
   id: string;
   title: string;
@@ -207,7 +218,7 @@ export interface Task {
   hold: { at: string; reason: string } | null;
   activity: string | null;
   waits_for: string[];
-  serve: { name: string; url: string | null; port: number | null; alive: boolean; status: string | null }[];
+  serve: ServeProcess[];
   ci: Record<string, unknown> | null;
   ci_checks: { sha: string; started_at: string | null; url: string | null; jobs: CiJob[] } | null;
   step_scripts: StepScripts[];
@@ -344,6 +355,8 @@ export interface ActionRequest {
   action: string;
   project?: string;
   id?: string;
+  /** `serve_ready`: the process. */
+  name?: string;
   value?: string | number | boolean | object;
   /** From a notification: the queue does it on its next pass, and until then it can be undone. */
   later?: boolean;
@@ -397,6 +410,8 @@ export interface ActionResult {
   command?: string;
   undo?: string;
   cmd?: string;
+  /** `serve_ready`: the process answers on its port. */
+  ready?: boolean;
   where?: string;
   started?: boolean;
   /** The asked session has ended: this one, its continuation, is open instead. */

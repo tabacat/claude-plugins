@@ -100,7 +100,7 @@ stateDiagram-v2
 
 **Interface design (`designing`).** A stage before the planner, only when you ask for it: the field `design: true` at intake, the checkbox in the task form, or your words to the planner before its plan is approved (`aiflow report <id> --role planner --status design --details-file <what it found>`). It needs `ui_preview.command` in `.aiflow/config.json`; without it the task goes the usual way and aiflow says why. A task of a goal never has it.
 
-- The designer draws real components in the branch `ai/<id>` and you look at them in the preview. `aiflow serve <id>` without arguments runs `ui_preview.command` in `ui_preview.dir`; every other process is refused in this stage.
+- The designer draws real components in the branch `ai/<id>` and you look at them in the preview. `aiflow serve <id>` without arguments runs `ui_preview.command` in `ui_preview.dir`; every other process is refused in this stage. On the local panel the preview opens next to the chat of the designer, and a link to it in the chat opens there too.
 - The task takes no `concurrency` slot. When the turn of the designer is over, the task is in "Waiting for you": you answer in its chat, as many times as you like.
 - You say that the design is ready. The designer commits it and reports `designed` with a note: what is decided, what is rejected, what is left to connect. `aiflow report` refuses it with uncommitted changes, on another branch or without the note.
 - Then a new planner session starts with a clean context. Its first message has the note of the designer and, when an earlier planner sent the task to the design, what that planner found. The plan goes on from the commits of the branch.

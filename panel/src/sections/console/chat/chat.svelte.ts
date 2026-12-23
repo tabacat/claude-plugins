@@ -8,6 +8,7 @@ import { T } from "../../../lib/lang.svelte.ts";
 import type { Panel } from "../../../lib/panel.svelte.ts";
 import { parseJson } from "../../../lib/storage.ts";
 import type { SessionFile, SessionRequest } from "../../../lib/types.ts";
+import { getPreviews } from "../../preview/index.ts";
 import { openLink } from "../links.ts";
 import { readUrl } from "../read-url.ts";
 import { HOME } from "../session.ts";
@@ -216,8 +217,10 @@ export class Chat {
 
   // ---------- what the user does ----------
 
-  openLink(href: string): void {
-    openLink(this.#panel, href);
+  /** An address of a process of the task opens in the preview. `outside`: in the browser in any case. */
+  openLink(href: string, outside = false): void {
+    const inPreview = !outside && !this.#panel.terminal && !!this.#task && getPreviews(this.#panel).openLink(this.#project, this.#task, href);
+    if (!inPreview) openLink(this.#panel, href);
   }
 
   draftOf(ask: AskEvent): Draft {

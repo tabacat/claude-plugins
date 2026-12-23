@@ -40,6 +40,7 @@ public static class ActionRegistry
         new("undo", true, ActionNeed.Init),
         new("rerun_ci", true, ActionNeed.Init),
         new("rerun_script", false, ActionNeed.Init),
+        new("serve_ready", false, ActionNeed.Init),
         new("cancel", true, ActionNeed.Init),
         new("cancel_preview", true, ActionNeed.Init),
         new("hold", true, ActionNeed.Init),

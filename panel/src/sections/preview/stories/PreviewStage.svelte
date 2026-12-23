@@ -20,9 +20,8 @@
 </script>
 
 {#snippet preview()}
-  {#key loads}
-    <PreviewPane {name} {names} {url} {status} {detached} onpick={(value) => (picked = value)} onreload={() => loads++} ondetach={nothing} oncollapse={nothing} />
-  {/key}
+  <PreviewPane {name} {names} {url} {status} {detached} pages={[{ key: "page", src: url, loads }]} page="page"
+    onpick={(value) => (picked = value)} onreload={() => loads++} ondetach={nothing} oncollapse={nothing} />
 {/snippet}
 
 {#if page}

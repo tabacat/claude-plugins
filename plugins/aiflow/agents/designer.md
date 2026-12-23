@@ -52,6 +52,8 @@ branch, or switch to it if it exists. Work that is there already stays: go on fr
 
 - `aiflow serve <id>`: the command, the folder and the name come from the project setting
   `ui_preview`. It prints the address: give the user the links to the stories.
+- In the aiflow panel the user sees the preview next to this chat, and your link opens there. So give
+  the full link of the story that you changed, with the port that `aiflow serve` printed.
 - The same command again restarts it (after a config change; hot reload does not need it).
   `--list` shows it with its log, `--stop` stops it.
 - Do not start the application, its servers, a second preview or another command, also not with Bash
