@@ -793,6 +793,90 @@ public sealed class SessionCacheTests : ServiceCase
     }
 
     [Fact]
+    public void Sessions_are_read_again_while_the_address_lookup_still_runs()
+    {
+        var clock = new FixedClock(Clock.Now);
+        using var held = new ManualResetEventSlim(false);
+        using var lookingUp = new ManualResetEventSlim(false);
+        var lookups = 0;
+        var reads = 0;
+        Thread? reader = null;
+        Gh.OnRepoUrl = () =>
+        {
+            Interlocked.Increment(ref lookups);
+            lookingUp.Set();
+            held.Wait(TimeSpan.FromSeconds(30));
+            return "https://example.test/o/r";
+        };
+        var cache = new SessionCache(Seams with
+        {
+            Clock = clock,
+            Sessions = root =>
+            {
+                reads++;
+                reader = Thread.CurrentThread;
+                return Claude.With(root);
+            },
+        });
+        var entry = cache.Of("k", Store);
+        entry.Refresh();
+        Assert.True(entry.Done.Wait(TimeSpan.FromSeconds(10)));
+        Assert.True(lookingUp.Wait(TimeSpan.FromSeconds(10)));
+
+        entry.Refresh(); // fresh: nothing to read
+        Assert.True(entry.Done.IsSet);
+
+        clock.Now += SessionCache.SessionsTtl + TimeSpan.FromSeconds(1);
+        entry.Refresh();
+        Assert.True(entry.Done.Wait(TimeSpan.FromSeconds(10)));
+        Assert.True(reader!.Join(TimeSpan.FromSeconds(10))); // a second lookup would hold this thread
+        Assert.Equal((2, 1), (reads, lookups));
+        held.Set();
+    }
+
+    [Fact]
+    public void A_late_address_lookup_changes_neither_the_time_nor_the_end_of_a_later_read()
+    {
+        var clock = new FixedClock(Clock.Now);
+        using var lookupHeld = new ManualResetEventSlim(false);
+        using var readHeld = new ManualResetEventSlim(true);
+        using var lookingUp = new ManualResetEventSlim(false);
+        Thread? lookup = null;
+        Gh.OnRepoUrl = () =>
+        {
+            lookup = Thread.CurrentThread;
+            lookingUp.Set();
+            lookupHeld.Wait(TimeSpan.FromSeconds(30));
+            return "https://example.test/o/r";
+        };
+        var cache = new SessionCache(Seams with
+        {
+            Clock = clock,
+            Sessions = root =>
+            {
+                readHeld.Wait(TimeSpan.FromSeconds(30));
+                return Claude.With(root);
+            },
+        });
+        var entry = cache.Of("k", Store);
+        entry.Refresh();
+        Assert.True(entry.Done.Wait(TimeSpan.FromSeconds(10)));
+        Assert.True(lookingUp.Wait(TimeSpan.FromSeconds(10)));
+        var readAt = entry.SessionsAt;
+
+        clock.Now += SessionCache.SessionsTtl + TimeSpan.FromSeconds(1);
+        readHeld.Reset();
+        entry.Refresh();
+        lookupHeld.Set();
+        Assert.True(lookup!.Join(TimeSpan.FromSeconds(10)));
+
+        Assert.False(entry.Done.IsSet);
+        Assert.Equal(readAt, entry.SessionsAt);
+        readHeld.Set();
+        Assert.True(entry.Done.Wait(TimeSpan.FromSeconds(10)));
+    }
+
+    [Fact]
     public void First_load_does_not_wait()
     {
         using var gate = new ManualResetEventSlim(false);

@@ -12,7 +12,8 @@ namespace Aiflow.Service.Tests;
 /// </summary>
 public sealed class TerminalLockTests : IDisposable
 {
-    private static readonly TimeSpan Answer = TimeSpan.FromSeconds(5);
+    // long enough for a busy machine; shorter than the hold of FakePty.Resize, else a blocked host would pass
+    private static readonly TimeSpan Answer = TimeSpan.FromSeconds(20);
 
     private readonly List<FakePty> _ptys = [];
     private readonly TerminalHost _host;
@@ -43,7 +44,7 @@ public sealed class TerminalLockTests : IDisposable
         await Receive(view, "ready");
 
         // ConPTY redraws the screen into the output pipe and returns when the pipe is read
-        var resize = Task.Run(() => view.Resize(90, 25));
+        var resize = OnOwnThread(() => view.Resize(90, 25));
         await resize.WaitAsync(Answer);
         await Receive(view, "redraw 90x25");
 
@@ -61,10 +62,10 @@ public sealed class TerminalLockTests : IDisposable
         view.Resize(80, 24); // the viewer owns the size: its typing claims nothing
 
         pty.Hold();
-        var stuck = Task.Run(() => view.Resize(100, 30));
+        var stuck = OnOwnThread(() => view.Resize(100, 30));
         await pty.InResize.WaitAsync(Answer);
 
-        await Task.Run(() =>
+        await OnOwnThread(() =>
         {
             Assert.Single(_host.List());
             Assert.Equal(TerminalInfo.Running, _host.Get(busy.Id)!.State);
@@ -132,6 +133,10 @@ public sealed class TerminalLockTests : IDisposable
             dir.Delete(true);
         }
     }
+
+    // a thread of its own: Task.Run waits for a free thread of the pool, which a busy test run may not have in time
+    private static Task OnOwnThread(Action action) =>
+        Task.Factory.StartNew(action, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
     private static async Task Receive(ITerminalView view, string text)
     {
@@ -205,14 +210,14 @@ public sealed class TerminalLockTests : IDisposable
         public void Resize(int cols, int rows)
         {
             _inResize.TrySetResult();
-            _hold.Wait(TimeSpan.FromSeconds(30));
+            _hold.Wait(TimeSpan.FromSeconds(60));
             Emit($"redraw {cols}x{rows}");
             lock (_gate)
             {
                 var target = _written;
                 while (!_closed && !(_returned >= target && _readerWaiting))
                 {
-                    if (!Monitor.Wait(_gate, TimeSpan.FromSeconds(3)))
+                    if (!Monitor.Wait(_gate, TimeSpan.FromSeconds(10)))
                     {
                         ResizeStuck = true;
                         return;
