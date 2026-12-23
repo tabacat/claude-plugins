@@ -75,6 +75,16 @@ describe("opening from other sections", () => {
     expect(service.actions).toHaveLength(1); // it is open already
   });
 
+  test("the answer to a planner that asks during the discussion opens the planner, not the later reviewer of the plan", async () => {
+    const task = service.task("cache-cart-totals");
+    const plan = service.items(task.id).find((item) => item.key === "plan")!;
+    Object.assign(task, { state: "plan_review", stage: 2, session: { role: "planner", id: plan.sid, state: "blocked", waiting: true } });
+    task.session_steps.items = [{ ...plan, step: 1, state: "waiting" }, { ...plan, key: "review", kind: "reviewer", role: "reviewer", sid: "ses-review", step: 1, state: "ended" }];
+    await start();
+    await open(task.id);
+    expect(service.actions).toEqual([{ action: "open_session", project: "shop-api", id: task.id, sid: plan.sid, target: "panel" }]);
+  });
+
   test("in a narrow window the drawer opens", async () => {
     vi.stubGlobal("innerWidth", 800);
     await start();

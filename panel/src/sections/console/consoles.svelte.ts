@@ -6,13 +6,13 @@ import { isSilent } from "../../lib/api.ts";
 import { T } from "../../lib/lang.svelte.ts";
 import { perPanel, type Panel } from "../../lib/panel.svelte.ts";
 import { readJson, writeText } from "../../lib/storage.ts";
-import { findProject, findTask, isClosed } from "../../lib/tasks.ts";
+import { currentSession, findProject, findTask, isClosed } from "../../lib/tasks.ts";
 import type { ConsoleKind, SessionStep } from "../../lib/types.ts";
 import { getPreviews } from "../preview/index.ts";
 import { follow, revives } from "./follow.ts";
 import { openLink } from "./links.ts";
 import { ConsoleLog } from "./log.ts";
-import { continuation, currentItem, HOME, isLive, sessionItems, tabKey } from "./session.ts";
+import { continuation, HOME, isLive, sessionItems, tabKey } from "./session.ts";
 import { closeTerminal, listTerminals, Tab, type TabOwner, type TerminalInfo } from "./tab.svelte.ts";
 import { DetachedWindow, takeDockedKey } from "./window.svelte.ts";
 import { movedOut, Windows, type Message } from "./windows.ts";
@@ -241,7 +241,7 @@ export class Consoles implements TabOwner {
 
   /** `key`: a session of the list of the task; without it, the current one. */
   openTask(project: string, task: string, key?: string): void {
-    const item = key ? null : currentItem(findTask(this.panel.store.state, project, task));
+    const item = key ? null : currentSession(findTask(this.panel.store.state, project, task));
     if (key || item) void this.openItem(project, task, key ?? item!.key);
     else void this.open("open_session", project, task);
   }
