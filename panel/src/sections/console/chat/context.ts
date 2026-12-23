@@ -1,5 +1,6 @@
-// What fills the context of a session. Only what the CLI reports is shown. The share is of the compaction threshold and not
-// of the window of the model: the session compacts at the threshold.
+// What fills the context of a session, as the CLI reports it; for a CLI that tells only the total size, the parts are the
+// holder's estimate (`estimated`). The share is of the compaction threshold and not of the window of the model: the session
+// compacts at the threshold.
 import { plRu, T } from "../../../lib/lang.svelte.ts";
 import type { ContextEvent, ContextGroupRow, SessionEvent, SessionStatus, UsageEvent } from "./types.ts";
 
@@ -29,7 +30,8 @@ const CATEGORIES: Record<string, [Colour, string, string]> = {
   "opencode:agents": ["tools", "Инструменты: агенты", "Tools: agents"],
   "opencode:codemode": ["tools", "Инструменты: код", "Tools: code mode"],
   "opencode:cm_catalog": ["other", "Каталог инструментов", "Tool catalogue"],
-  "opencode:mcp": ["mcp", "Инструменты MCP", "MCP tools"],
+  "opencode:other_tools": ["tools", "Инструменты: прочие", "Tools: other"],
+  "opencode:mcp": ["mcp","Инструменты MCP", "MCP tools"],
   "opencode:media": ["other", "Изображения и файлы", "Images and files"],
   "opencode:compaction": ["other", "Сводка сжатия", "Compaction summary"],
   "opencode:notices": ["other", "Служебные сообщения", "Notices"],

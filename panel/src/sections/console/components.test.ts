@@ -366,6 +366,18 @@ describe("the chat", () => {
     expect(log.textContent!.split(evil).length - 1).toBeGreaterThanOrEqual(7);
   });
 
+  test("estimated parts of the context are named as an estimate", async () => {
+    await open();
+    const parts = (estimated: boolean) => event({ kind: "context", seq: estimated ? 1001 : 1000, used: 50_000, window: 1_000_000, estimated, categories: [{ key: "opencode:other_tools", tokens: 5000 }] });
+    await come(parts(false));
+    await fireEvent.click(screen.getByRole("button", { name: /context \d+%/ }));
+    const dialog = screen.getByRole("dialog", { name: "Context of the session" });
+    expect(within(dialog).getByText("Tools: other")).toBeTruthy();
+    expect(within(dialog).queryByText(/are an estimate/)).toBeNull();
+    await come(parts(true));
+    expect(within(dialog).getByText("The parts are an estimate: opencode tells only the total size.")).toBeTruthy();
+  });
+
   test("the window of the context: a threshold, and the focus goes back", async () => {
     await open();
     const button = screen.getByRole("button", { name: /context \d+%/ });
