@@ -124,6 +124,19 @@ public sealed class AppFilesTests : IDisposable
         Assert.DoesNotContain(codex, f => f.Name.StartsWith("plugin/skills/", StringComparison.Ordinal));
     }
 
+    // the planner and the interactive session ask the user through the card of the chat; the worker reports blocked
+    [Theory]
+    [InlineData("planner", false)]
+    [InlineData("session", false)]
+    [InlineData("worker", true)]
+    public void Only_the_worker_has_no_question_tool(string agent, bool forbidden)
+    {
+        var line = File.ReadLines(Path.Combine(RepoPaths.Root, "plugins", "aiflow", "agents", $"{agent}.md"))
+            .First(l => l.StartsWith("disallowedTools:", StringComparison.Ordinal));
+
+        Assert.Equal(forbidden, line.Contains("AskUserQuestion", StringComparison.Ordinal));
+    }
+
     // the worker, the skills and the overlays for other CLIs are the plugin's own files; the rest lives with the app
     private static string Source(string name) => name.StartsWith("plugin/skills/", StringComparison.Ordinal)
         ? Path.Combine([RepoPaths.Root, "plugins", "aiflow", .. name["plugin/".Length..].Split('/')])

@@ -46,6 +46,8 @@ export interface AskQuestion {
   header?: string;
   text: string;
   options: string[];
+  /** What each option means, in the order of `options`; an empty string: nothing to say. */
+  descriptions?: string[];
   multiple?: boolean;
   /** An answer in the user's own words is possible. */
   custom?: boolean;

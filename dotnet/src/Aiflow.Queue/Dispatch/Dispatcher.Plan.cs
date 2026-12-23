@@ -61,6 +61,13 @@ public partial class Dispatcher
         }
 
         var e = Cur(t, "planner");
+        if (QuestionOf(e) is not null)
+        {
+            Blocked(t, "planner", e!);
+            pc["asked_at"] = Iso(); // the wait for the answer of the planner starts after the user's answer
+            return;
+        }
+
         var path = Store.PlanReviewPath(id);
         var phase = JsonRead.Truthy(pc["phase"]) ? JsonRead.Str(pc["phase"]) : "queued";
         var rounds = JsonRead.Truthy(Cfg["plan_check_rounds"]) ? JsonRead.Int(Cfg["plan_check_rounds"]) ?? 1 : 1;
@@ -208,6 +215,14 @@ public partial class Dispatcher
             return;
         }
 
+        var planner = Cur(t, "planner");
+        var asking = QuestionOf(planner) is not null;
+        if (asking && InGoal(t))
+        {
+            Blocked(t, "planner", planner!); // the queue answers for the user before it approves the plan
+            return;
+        }
+
         var approval = TaskApproval.Of(t);
         var labels = (JsonRead.Or(pr["labels"], null) as JsonArray ?? []).Select(lb => JsonRead.AsString(lb?["name"])).ToHashSet();
         var labeled = labels.Contains(Label("approved"));
@@ -351,6 +366,10 @@ public partial class Dispatcher
         {
             t["plan_seen_at"] = fresh.Select(c => JsonRead.Str(c["createdAt"])).Max(StringComparer.Ordinal);
             t["revising"] = true;
+        }
+        else if (asking)
+        {
+            Blocked(t, "planner", e!);
         }
     }
 

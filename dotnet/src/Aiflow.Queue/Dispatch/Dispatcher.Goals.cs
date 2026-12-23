@@ -121,6 +121,12 @@ public partial class Dispatcher
             return;
         }
 
+        if (Cur(t, "planner") is { } asking && QuestionOf(asking) is not null)
+        {
+            Blocked(t, "planner", asking); // woken with an amendment, it asked: the queue answers
+            return;
+        }
+
         var n = Count(t, "goal_round");
         var children = GoalChildren(t, n);
         if (children.Any(c => JsonRead.AsString(c["state"]) is var s && !TaskStates.Terminal.Contains(s ?? string.Empty) && s != "needs_human"))

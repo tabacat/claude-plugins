@@ -16,7 +16,7 @@ import {
   type Stream,
   type ToolCallContent,
 } from "@agentclientprotocol/sdk";
-import { type Adapter, type Ask, num, type Server, type Sink, type Source, toolTitle } from "./adapter";
+import { type Adapter, type Ask, num, type Server, type Sink, type Source, toolTitle, Withdrawn } from "./adapter";
 import { lineDiff } from "./diff";
 import type { Diff, PlanEntry } from "./events";
 import type { Launch } from "./record";
@@ -267,6 +267,13 @@ export class Acp implements Adapter {
     }
     this.raised = null;
     pending.settle(pending.answer(reply, text));
+    if (text === Withdrawn) {
+      // the message must not wait behind the next question
+      for (const next of this.asks.filter((p) => p.ask.kind === "question")) {
+        this.asks.splice(this.asks.indexOf(next), 1);
+        next.settle(next.answer(reply, text));
+      }
+    }
     // the holder notes the answer after this call; the next ask comes after that
     setTimeout(() => this.raise(), 0);
   }

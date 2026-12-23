@@ -10,7 +10,7 @@ import {
   type Sink,
   toolTitle,
 } from "./adapter";
-import type { Diff, Event, Question } from "./events";
+import { type Diff, type Event, explained, type Question } from "./events";
 import { perQuestion } from "./opencode2";
 import type { Launch } from "./record";
 import type { JsonRpc } from "./stdio";
@@ -486,6 +486,7 @@ function userQuestions(params: Obj): Question[] {
         header: str(q.header),
         text: str(q.question || q.header),
         options,
+        ...explained(list(q.options)),
         multiple: false,
         custom: q.isOther === true || options.length === 0,
       };

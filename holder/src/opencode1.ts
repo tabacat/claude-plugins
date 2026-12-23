@@ -13,7 +13,7 @@ import {
   toolTitle,
   usageOf,
 } from "./adapter";
-import type { ContextEvent, Question } from "./events";
+import { type ContextEvent, explained, type Question } from "./events";
 import { diffOf, errorText, perQuestion, splitModel } from "./opencode2";
 import { type ContextEntry, type ContextPart, estimatedContext, promptSize, toolPart } from "./opencodeContext";
 import type { Launch } from "./record";
@@ -395,6 +395,7 @@ function questionAsk(p: Obj): Ask {
     header: str(q.header),
     text: str(q.question),
     options: (Array.isArray(q.options) ? q.options : []).map(obj).map((o) => str(o.label)),
+    ...explained(Array.isArray(q.options) ? q.options : []),
     multiple: q.multiple === true,
     custom: q.custom !== false,
   }));

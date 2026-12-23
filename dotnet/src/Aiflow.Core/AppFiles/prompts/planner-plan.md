@@ -147,10 +147,17 @@ the old notes.
 ## Questions for the user
 
 A decision that is the user's and that the task text does not settle (the behaviour of the product,
-the scope, a trade-off): do not make it yourself and do not hide it in another section. Put it into
-the section "Open questions" of the plan, one list item for each: the question, the options and
-your recommendation. Write the rest of the plan with your recommendation, so that the answer
-changes a few lines and not the whole plan.
+the scope, a trade-off): do not make it yourself and do not hide it in another section. Ask it with
+the question tool of your CLI, before you write the plan (section "Decisions of the user" of your
+agent instructions: 2 to 4 options, your recommendation first). A question that appears later (the
+plan check, a revision) is asked the same way before the next `plan_ready`. The answer goes into the
+section of the plan that it concerns.
+
+The section "Open questions" is the fallback: your CLI has no question tool, the user declined to
+answer, or the question cannot be given as options. Put it there, one list item for each: the
+question, the options and your recommendation. Write the rest of the plan with your recommendation,
+so that the answer changes a few lines and not the whole plan. A task of a goal never asks and
+leaves no question.
 
 While the section has items, aiflow does not accept the approval of the plan: it shows your
 questions to the user in place of the button. So ask only what changes the plan, and do not put
@@ -169,8 +176,9 @@ reviewer looks at the corrected plan again. The review is advisory: the user dec
 1. Check each finding against the code. The reviewer can be wrong.
 2. A finding that is right: fix the plan (`gh pr edit <number> --body-file`).
 3. A finding that is wrong: do not change the plan. Say why in your reply.
-4. A `question` is a decision for the user. Do not make it yourself: add it to the section
-   "Open questions" of the plan (see "Questions for the user").
+4. A `question` is a decision for the user. Do not make it yourself: ask it with the question tool,
+   or, when that cannot be done, add it to the section "Open questions" of the plan (see
+   "Questions for the user").
 5. Add one line to "Plan change history".
 6. Reply in the PR with one comment. Its first line is `<!-- aiflow:planner -->`. Then one line
    for each finding: "fixed: how" or "disagree: why".

@@ -3,7 +3,7 @@ import { Acp, type AcpDialect } from "./acp";
 import { antigravity } from "./acp-antigravity";
 import { cursor } from "./acp-cursor";
 import { qwen } from "./acp-qwen";
-import type { Adapter, Ask, Server, Sink, Source } from "./adapter";
+import { type Adapter, type Ask, type Server, type Sink, type Source, Withdrawn } from "./adapter";
 import { Channel, ChannelProtocol, type Command, type Reply, channelPath } from "./channel";
 import { Claude, claudeServer } from "./claude";
 import { Codex } from "./codex";
@@ -444,7 +444,8 @@ export class Holder implements Sink {
   /**
    * A user message: an answer while an ask waits (a question gets it as a custom answer, a permission is rejected
    * with it as the message), a message into the running turn, or a new turn. During a turn a message of the user waits
-   * until the agent can take it, during a compaction every message waits for its end.
+   * until the agent can take it, during a compaction every message waits for its end. A message of the queue is never
+   * the user's answer: it withdraws an open question and goes into the turn.
    */
   async send(text: string, source: Source): Promise<void> {
     const adapter = this.need();
@@ -454,8 +455,11 @@ export class Holder implements Sink {
     }
     if (this.pendingAsk) {
       const ask = this.pendingAsk;
-      await this.answer(ask.id, ask.kind === "permission" ? "reject" : [], text);
-      return;
+      if (ask.kind === "permission" || source !== "queue") {
+        await this.answer(ask.id, ask.kind === "permission" ? "reject" : [], text);
+        return;
+      }
+      await this.withdraw(ask);
     }
     this.disarmIdle();
     const busy = this.inTurn;
@@ -585,12 +589,23 @@ export class Holder implements Sink {
     }
     const shown = Array.isArray(value) ? value.join(", ") : value;
     this.write({ kind: "answer", ask_id: ask.id, reply: shown || (text ? "custom" : ""), ...(text ? { text } : {}) });
+    await this.resolved();
+    return { ok: true };
+  }
+
+  /** Takes an open question back: the agent is told why, the log has `cancel` and nothing of the user. */
+  private async withdraw(ask: Ask): Promise<void> {
+    await this.need().reply(ask, [], Withdrawn);
+    this.write({ kind: "answer", ask_id: ask.id, reply: "cancel" });
+    await this.resolved();
+  }
+
+  private async resolved(): Promise<void> {
     this.pendingAsk = null;
     await this.save((r) => {
       r.waiting_for = null;
       r.status = this.inTurn ? "running" : "idle";
     });
-    return { ok: true };
   }
 
   async interrupt(): Promise<void> {

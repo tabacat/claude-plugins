@@ -287,7 +287,9 @@ public static partial class TaskStates
     /// <summary>The task waits for a person and holds no concurrency slot.</summary>
     public static bool HoldsNoSlot(JsonObject t) =>
         JsonRead.AsString(t["kind"]) == "session"
-        || (JsonRead.Truthy(t["interactive"]) && JsonRead.AsString(t["state"]) is "approved" or "in_progress");
+        || (JsonRead.Truthy(t["interactive"]) && JsonRead.AsString(t["state"]) is "approved" or "in_progress")
+        // a planner that asked the user in the card of its chat: the answer can take hours
+        || (JsonRead.AsString(t["state"]) == "planning" && JsonRead.Truthy((t["waits"] as JsonObject)?["ask"]));
 
     /// <summary>A task without a plan, the worker does it at once.</summary>
     public static bool IsDirect(JsonObject t) => JsonRead.Truthy(t["direct"]) || JsonRead.AsString(t["complexity"]) == "trivial";

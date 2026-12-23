@@ -70,16 +70,27 @@ public partial class Dispatcher
 
     /// <summary>
     /// The recorded question of a session (<c>waits</c>) goes when the session works again: it got an answer.
-    /// Otherwise, after its next turn, the panel would show the old question again.
+    /// Otherwise, after its next turn, the panel would show the old question again. A question of the card also goes
+    /// when the session does not wait any more: while it is recorded, a planner holds no concurrency slot.
     /// </summary>
     public void ForgetAnsweredWait(JsonObject t)
     {
-        if (JsonRead.Or(t["waits"], null) is JsonObject w
-            && JsonRead.AsString(Sessions.GetValueOrDefault(JsonRead.Str(w["sid"]))?["state"]) == "working")
+        if (JsonRead.Or(t["waits"], null) is JsonObject w)
         {
-            t.Remove("waits");
+            var state = JsonRead.AsString(Sessions.GetValueOrDefault(JsonRead.Str(w["sid"]))?["state"]);
+            if (state == "working" || (JsonRead.Truthy(w["ask"]) && state != "blocked"))
+            {
+                t.Remove("waits");
+            }
         }
     }
+
+    /// <summary>The question that the session waits an answer to in the card of its chat; null when there is none.</summary>
+    public string? QuestionOf(JsonObject? e) =>
+        e is not null && SState(e) == "blocked" ? JsonRead.AsString(Sess(e)?["question"]) : null;
+
+    // nobody watches a goal: its sessions and the tasks of its rounds decide themselves
+    private static bool InGoal(JsonObject t) => JsonRead.AsString(t["kind"]) == "goal" || JsonRead.Truthy(t["goal"]);
 
     /// <summary>The session waits for an answer: always tell the human; also check that it is not a limit.</summary>
     public void Blocked(JsonObject t, string role, JsonObject e)
@@ -90,16 +101,43 @@ public partial class Dispatcher
         }
 
         var id = JsonRead.Str(t["id"]);
+        var question = QuestionOf(e);
+        if (question is not null && InGoal(t))
+        {
+            // the message of the queue withdraws the question; a session woken just now can still look blocked
+            var text = $"Nobody will answer the question of task {id}: it belongs to a goal, which runs unattended. "
+                + "Take the option that you recommend, record the decision and its reason (in the plan or the PR), go "
+                + "on and do not ask again.";
+            if (Fresh(e))
+            {
+                return;
+            }
+
+            if (Wake(t, role, text, why: "goal_questions"))
+            {
+                Touch(t, role);
+                return;
+            }
+        }
+
         // a turn or a start that failed asks nothing: its error says why the session stands
         var askedFor = JsonRead.Or(Sess(e)?["waitingFor"], JsonRead.Or(Sess(e)?["error"], null));
         var w = askedFor is null ? Lang.L("ответ", "a reply") : JsonRead.Str(askedFor);
         var who = role == "planner" ? Lang.L("планировщик", "the planner") : role;
         // what exactly it waits for is in its last message: without it the panel shows only "the session waits"
-        var said = Transcripts.LastWords(SessionUuid(e));
-        t["waits"] = new JsonObject { ["sid"] = e["id"]?.DeepClone(), ["text"] = said };
+        var said = question ?? Transcripts.LastWords(SessionUuid(e));
+        var waits = new JsonObject { ["sid"] = e["id"]?.DeepClone(), ["text"] = said };
+        if (question is not null)
+        {
+            waits["ask"] = true;
+        }
+
+        t["waits"] = waits;
         NotePathAsk(t, said);
-        Emit(t, "needs_input", Lang.L($"{id}: {who} ждёт вас в своей сессии ({w})", $"{id}: {who} needs you in its session ({w})")
-            + (said.Length > 0 ? $": {HumanCodes.ShortReason(said, 200)}" : string.Empty),
+        var head = question is not null
+            ? Lang.L($"{id}: {who} спрашивает вас", $"{id}: {who} has a question for you")
+            : Lang.L($"{id}: {who} ждёт вас в своей сессии ({w})", $"{id}: {who} needs you in its session ({w})");
+        Emit(t, "needs_input", head + (said.Length > 0 ? $": {HumanCodes.ShortReason(said, 200)}" : string.Empty),
             key: $"blocked:{JsonRead.Str(e["id"])}:{(askedFor is null ? "ответ" : JsonRead.Str(askedFor))}");
         CheckLimit(e, t);
     }

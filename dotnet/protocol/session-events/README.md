@@ -147,6 +147,9 @@ How the claude adapter writes its events:
 - A permission request is `ask` `permission` (`once`, `always` when the CLI suggests a rule, `reject`); `AskUserQuestion`
   is `ask` `question`. A finished plan (`ExitPlanMode`) is a `plan` line and a permission with the plan as its text.
   Several at once are asked one after another. With the mode `dontAsk` the CLI refuses by itself and nothing is asked.
+- A question of any harness may have `descriptions`, the explanations of its options in their order. A message of the
+  queue (`send` with the source `queue`) never answers a question: it ends with the `answer` `cancel`, the agent is told
+  that a message came, and the message goes into the turn.
 - The compaction of the holder is the command `/compact`. A compaction that the CLI starts by itself is a `system` line
   `context_compaction`.
 - The usage windows of the subscription are in `adapter_state.rate_limits`: `{"<window>": {"percent", "resets_at"}}` with

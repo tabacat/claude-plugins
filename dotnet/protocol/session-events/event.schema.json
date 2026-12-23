@@ -74,6 +74,11 @@
                 "header": { "type": "string" },
                 "text": { "type": "string" },
                 "options": { "type": "array", "items": { "type": "string" } },
+                "descriptions": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "description": "The explanations of the options, in their order, \"\" for one without; absent when no option has one."
+                },
                 "multiple": { "type": "boolean" },
                 "custom": { "type": "boolean" }
               }
