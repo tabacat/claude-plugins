@@ -101,8 +101,8 @@ jobs:
           cache: npm
           cache-dependency-path: panel/package-lock.json
 
-      # Only on Windows: the cache and Restore take about 20 s together there, Restore alone 32-39 s. On Ubuntu Restore
-      # alone takes 11-14 s.
+      # Only on Windows: with a filled cache this step and Restore took 19-27 s together there, Restore alone 32-39 s. On
+      # Ubuntu Restore alone took 8-14 s.
       - name: NuGet cache
         if: matrix.os == 'windows-latest'
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
