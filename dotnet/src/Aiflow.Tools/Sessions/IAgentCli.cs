@@ -71,9 +71,6 @@ public interface IAgentCli
     /// </summary>
     (string? Sid, string Output) Resume(string sessionId, string? prompt, LaunchSpec spec);
 
-    /// <summary>The end of the session's log.</summary>
-    string Logs(string sid);
-
     bool Stop(string sid);
 
     bool Rm(string sid);

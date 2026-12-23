@@ -34,8 +34,6 @@ public sealed class FakeClaude(TimeProvider? clock = null) : IAgentCli
     /// <summary>Called with the id of each new session, e.g. to write its record.</summary>
     public Action<string>? Added { get; set; }
 
-    public string LogText { get; set; } = string.Empty;
-
     public bool FailLaunch { get; set; }
 
     /// <summary>How many times a launch was tried, failed ones too.</summary>
@@ -136,8 +134,6 @@ public sealed class FakeClaude(TimeProvider? clock = null) : IAgentCli
         Added?.Invoke(Sid(n));
         return Sid(n);
     }
-
-    public string Logs(string sid) => LogText;
 
     public bool Stop(string sid)
     {
