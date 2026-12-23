@@ -184,11 +184,13 @@ export class Previews {
   }
 
   #open(project: string, task: string, { name, path }: Place): void {
-    const process = pick(this.view.processesOf(project, task), name ?? this.#choiceOf(project, task)?.name);
+    const chosen = name ?? this.#choiceOf(project, task)?.name;
+    const process = pick(this.view.processesOf(project, task), chosen);
     this.panel.ui.consoleWide = false;
     if (process) this.#current.set(keyOf(project, task), process.name);
     else this.#current.delete(keyOf(project, task));
-    this.#choose(project, task, { open: true, ...(name && { name }) });
+    // A chosen process that is gone gives its place also in the saved choice: else the next load would look for it.
+    this.#choose(project, task, { open: true, name: chosen && (process?.name ?? chosen) });
     if (process && path !== undefined) this.view.load(this.view.pageOf(project, task, process.name), path);
   }
 

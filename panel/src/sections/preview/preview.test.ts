@@ -326,7 +326,7 @@ describe("the processes", () => {
     });
   });
 
-  test("after the chosen process is gone a new press opens the one that runs", async () => {
+  test("after the chosen process is gone a new press opens the one that runs, and a load of the page keeps it", async () => {
     two();
     await open();
     await press("Preview");
@@ -335,6 +335,8 @@ describe("the processes", () => {
     service.task(WORKER).serve = [process("web", 3000)];
     await service.tick();
     await press("Preview");
+    expect(shownFrame()).toBe("http://localhost:3000/");
+    await reload();
     expect(shownFrame()).toBe("http://localhost:3000/");
   });
 });
