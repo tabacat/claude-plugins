@@ -452,7 +452,12 @@ public sealed class RunCommandsTests : CommandTests
             Assert.Equal("failed", JsonRead.Str(res["status"]));
             Assert.NotEqual(0, JsonRead.Int(res["code"]));
             Assert.Contains("cmd.exe", log, StringComparison.Ordinal);
-            Assert.True(log.Trim().Split('\n').Length > 1, log); // the note and the error text of cmd
+            // beside the note there is the error text of cmd (in the language of Windows). The two come through two
+            // streams in any order, also into one line
+            var note = Lang.L("PowerShell не разбирает команду; запускаю её в cmd.exe",
+                "PowerShell cannot parse the command; running it in cmd.exe");
+            Assert.Contains(note, log, StringComparison.Ordinal);
+            Assert.False(string.IsNullOrWhiteSpace(log.Replace(note, string.Empty, StringComparison.Ordinal)), log);
         }
         finally
         {

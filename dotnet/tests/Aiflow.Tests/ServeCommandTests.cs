@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json.Nodes;
@@ -110,6 +111,9 @@ public sealed class ServeCommandTests : CliCase
 
         Assert.Equal(0, Run("serve", "live", "--wait", "20", "--", server).Code);
         var first = Entry();
+        // an open handle keeps the id of the first process taken: Windows would give it to the new one else
+        using var process = Process.GetProcessById((int)JsonRead.Int(first["pid"])!.Value);
+        _ = process.SafeHandle;
         Assert.Equal(0, Run("serve", "live", "--wait", "20", "--", server).Code);
         var second = Entry();
 

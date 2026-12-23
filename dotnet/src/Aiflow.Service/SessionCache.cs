@@ -35,6 +35,7 @@ public sealed class SessionCache(ServiceSeams seams) : ISessionCache
         private readonly object _gate = new();
         private readonly ManualResetEventSlim _done = new(true);
         private string? _repoUrl;
+        private bool _lookingUp;
 
         internal Entry(ServiceSeams seams, string root)
         {
@@ -94,44 +95,67 @@ public sealed class SessionCache(ServiceSeams seams) : ISessionCache
 
         private void Load()
         {
+            IReadOnlyDictionary<string, JsonObject>? sessions;
             try
             {
-                IReadOnlyDictionary<string, JsonObject> sessions;
-                try
-                {
-                    sessions = _seams.Sessions(_root).Sessions();
-                }
-                catch (AiflowError)
-                {
-                    sessions = Sessions;
-                }
+                sessions = _seams.Sessions(_root).Sessions();
+            }
+            catch (AiflowError)
+            {
+                sessions = Sessions;
+            }
+#pragma warning disable CA1031 // a failed refresh must not end the service: the next request tries again
+            catch (Exception)
+#pragma warning restore CA1031
+            {
+                sessions = null;
+            }
 
-                lock (_gate)
+            // the time of the read is there before the end of the refresh is signalled: else old sessions count as fresh
+            lock (_gate)
+            {
+                if (sessions is not null)
                 {
                     (Sessions, Loaded) = (sessions, true);
                 }
 
-                _done.Set(); // the request waits only for the sessions; the address waits for the next one
-                if (string.IsNullOrEmpty(_repoUrl))
-                {
-                    string url;
-                    try
-                    {
-                        url = _seams.Gh(_root).RepoUrl();
-                    }
-                    catch (AiflowError)
-                    {
-                        url = string.Empty;
-                    }
+                SessionsAt = _seams.Clock.GetUtcNow();
+            }
 
-                    if (url.Length > 0)
+            _done.Set(); // also on failure: else each request would wait StaleWait
+            if (sessions is not null)
+            {
+                LookUpRepoUrl(); // the request waits only for the sessions; the address waits for the next one
+            }
+        }
+
+        // gh is slow and the sessions may be read again meanwhile: one lookup at a time, and it touches only the address
+        private void LookUpRepoUrl()
+        {
+            lock (_gate)
+            {
+                if (_lookingUp || !string.IsNullOrEmpty(_repoUrl))
+                {
+                    return;
+                }
+
+                _lookingUp = true;
+            }
+
+            try
+            {
+                var url = _seams.Gh(_root).RepoUrl();
+                if (url.Length > 0)
+                {
+                    lock (_gate)
                     {
                         _repoUrl = url;
-                        RepoUrls.Save(_root, url);
                     }
+
+                    RepoUrls.Save(_root, url);
                 }
             }
-#pragma warning disable CA1031 // a failed refresh must not end the service: the next request tries again
+#pragma warning disable CA1031 // a failed lookup must not end the service: a later refresh tries again
             catch (Exception)
 #pragma warning restore CA1031
             {
@@ -140,10 +164,8 @@ public sealed class SessionCache(ServiceSeams seams) : ISessionCache
             {
                 lock (_gate)
                 {
-                    SessionsAt = _seams.Clock.GetUtcNow();
+                    _lookingUp = false;
                 }
-
-                _done.Set(); // also on failure: else each request would wait StaleWait
             }
         }
     }

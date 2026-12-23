@@ -187,7 +187,10 @@ public sealed class FakeGh : IGh
     public CiInfra? InfraFailure(long runId) =>
         Infra is null ? null : new CiInfra(InfraKind, Infra, [.. InfraNames]);
 
-    public string RepoUrl() => "https://example.test/o/r";
+    /// <summary>Answers <see cref="RepoUrl"/> in place of the default, e.g. to hold or count the lookup.</summary>
+    public Func<string>? OnRepoUrl { get; set; }
+
+    public string RepoUrl() => OnRepoUrl?.Invoke() ?? "https://example.test/o/r";
 
     /// <summary>The label names of a PR.</summary>
     public HashSet<string> Labels(int number) =>
