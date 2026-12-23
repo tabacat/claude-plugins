@@ -137,6 +137,26 @@ describe("steps and sessions", () => {
     expect(headSession(reviewed, server)).toBeNull();
   });
 
+  test("the discussion of a plan opens its planner, not the reviewer that started later", () => {
+    const planner = (state: string) => [session("p", 1, { role: "planner", state }), session("v", 1, { kind: "reviewer", role: "reviewer" })];
+    const own = { role: "planner", id: "sid-p", state: "", waiting: false };
+    for (const state of ["waiting", "idle"]) {
+      const task = makeTask("a", { state: "plan_review", stage: 2, session: own, session_steps: steps(planner(state)) });
+      expect(headSession(task, local)?.key).toBe("p");
+      expect(stepCard(task, local).session?.key).toBe("p");
+    }
+  });
+
+  test("a session that waits for the user goes before a later one of the step", () => {
+    const items = [session("code", 3, { state: "waiting" }), session("r1", 5, { kind: "reviewer", role: "reviewer", half: "review", round: 1 })];
+    const own = { role: "worker", id: "sid-code", state: "", waiting: true };
+    const task = makeTask("a", { state: "in_review", stage: 5, session: own, session_steps: steps(items) });
+    expect(headSession(task, local)?.key).toBe("code");
+    expect(stepCard(task, local).session?.key).toBe("code");
+    items[0]!.state = "idle";
+    expect(headSession(task, local)?.key).toBe("r1");
+  });
+
   test("the card of the review has the rounds by halves and the coding session", () => {
     const card = stepCard(reviewed, local);
     expect(card.leads.map((mark) => mark.key)).toEqual(["code"]);

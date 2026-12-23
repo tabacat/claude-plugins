@@ -4,7 +4,6 @@ import type { ConsoleKind, SessionStep, Task } from "../../lib/types.ts";
 
 /** The shared coordinator belongs to no project: its consoles in the service have this one. */
 export const HOME = "~home";
-const LAST_STAGE = 7;
 const CHAIN_MAX = 50;
 
 /** One tab for the shared coordinator, for the chat of a project and for a task. */
@@ -34,13 +33,6 @@ export function continuation(items: SessionStep[], sid: string | null): string |
     last = at = next.sid;
   }
   return last;
-}
-
-/** The current session of a task: the last one of its step, else the last one that it had. */
-export function currentItem(task: Task | undefined): SessionStep | null {
-  const items = sessionItems(task);
-  const step = Math.max(0, Math.min(task?.stage ?? 0, LAST_STAGE));
-  return items.findLast((item) => item.step === step) ?? items.at(-1) ?? null;
 }
 
 /** The names of the unfinished tasks that this one waits for. */

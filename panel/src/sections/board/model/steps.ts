@@ -1,7 +1,7 @@
 // The steps of a task and the sessions that worked on each of them.
 import { duration, time } from "../../../lib/format.ts";
 import { T } from "../../../lib/lang.svelte.ts";
-import { isEnded } from "../../../lib/tasks.ts";
+import { currentSession, isEnded, shownStep } from "../../../lib/tasks.ts";
 import type { ReviewRound, SessionStep, Task } from "../../../lib/types.ts";
 import type { Access } from "./access.ts";
 import { describe, type TaskLook } from "./look.ts";
@@ -17,9 +17,6 @@ export const stepNames = (): string[] =>
   T("В очереди|План|Обсуждение|Реализация|Ждёт ревью|Ревью|Мерж|Готово", "Queued|Plan|Discussion|Coding|Awaiting review|Review|Merge|Done").split("|");
 const STEPS = 8;
 
-/** The step that a row shows: the current one, of a closed task the last one. */
-export const shownStep = (task: Task): number => Math.max(0, Math.min(task.stage ?? 0, STEPS - 1));
-
 /** "3/6": the current step among those that the task does not skip. Null: this panel does not know the step. */
 export function stepNumber(task: Task): { n: number; total: number } | null {
   const { stage, skipped = [] } = task;
@@ -34,9 +31,8 @@ const sessionsOf = (task: Task, access: Access): SessionStep[] => (access.sessio
 const sessionsOn = (task: Task, step: number, access: Access) => sessionsOf(task, access).filter((one) => one.step === step);
 const roundsOf = (task: Task): ReviewRound[] => task.session_steps?.rounds ?? [];
 
-/** The session that the head of a row opens: the last one of the current step, else the last one of the task. */
-export const headSession = (task: Task, access: Access): SessionStep | null =>
-  sessionsOn(task, shownStep(task), access).at(-1) ?? sessionsOf(task, access).at(-1) ?? null;
+/** The session that the head of a row opens. */
+export const headSession = (task: Task, access: Access): SessionStep | null => (access.sessions ? currentSession(task) : null);
 
 /** The session that a terminal can open: one of Claude, not of the reviewer. */
 export function terminalSession(task: Task, access: Access): string {
@@ -202,10 +198,8 @@ export interface StepCard {
 
 export function stepCard(task: Task, access: Access): StepCard {
   const step = shownStep(task);
-  const sessions = sessionsOn(task, step, access);
-  const own = sessions.filter((one) => !one.half);
-  const head = headSession(task, access);
-  const session = head?.step === step ? head : (sessions.at(-1) ?? head);
+  const own = sessionsOn(task, step, access).filter((one) => !one.half);
+  const session = headSession(task, access);
   let openTip = "";
   if (session) {
     const role = roleName(session.role);
