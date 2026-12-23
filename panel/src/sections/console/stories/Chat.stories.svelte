@@ -36,7 +36,7 @@
   const MARKDOWN = "## What I did\n\nThe suggestions are in `search/suggest.py`, **sorted by popularity**.\n\n- two letters or more\n- at most eight rows\n\n```python\n"
     + "def suggest(prefix, limit=8):\n    return rank(index.prefix(prefix))[:limit]\n```\n\n1. tests\n2. docs, see [the guide](https://example.com)\n\n<b>Markup stays text</b>";
   const TABLE = "| Query | Rows | Time | Note |\n|---|--:|:-:|---|\n| `te` | 8 | 12 ms | from the index |\n| **tea** | 3 | 9 ms | [the guide](https://example.com) |\n| a long query with many words | 0 | 31 ms | falls back to `search/index.py` |";
-  const TYPED = "> at most eight rows\n> sorted by popularity, and this quote is so long that it does not fit into one line of the field\nMake it **ten**, in `search/suggest.py`:\n```python\nlimit = 10\n```\nThen run `npm test`";
+  const TYPED = "> at most eight rows\n> sorted by popularity, and this quote is so long that it does not fit into one line of the field\nMake it **ten**, in `search/suggest.py`:\n```python\nlimit = 10\n```\n>this line is not a quote\nThen run `npm test`";
   const picture =(width: number, height: number, color: string) =>
     new File([`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="${color}"/></svg>`],
       "image.svg", { type: "image/svg+xml" });
