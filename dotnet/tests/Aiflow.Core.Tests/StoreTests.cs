@@ -267,21 +267,26 @@ public sealed class StoreTests : IDisposable
     }
 
     [Fact]
-    public async Task CommandsFileThatIsBusyForAMomentIsTakenAfterARetry()
+    public void CommandsFileThatIsBusyForAMomentIsTakenAfterARetry()
     {
         _p.Store.Command(new JsonObject { ["cmd"] = "pause", ["reason"] = "x" });
         var file = Path.Combine(_p.Store.Runs, "commands.jsonl");
 
         // another process holds the file for about 200 ms (a virus scanner, an indexer): the pass waits and reads it
         using var held = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None);
-        var release = Task.Run(() =>
+        // a thread of its own, already running: a task of the pool can start after the retries are over
+        using var running = new ManualResetEventSlim();
+        var release = new Thread(() =>
         {
+            running.Set();
             Thread.Sleep(200);
             held.Dispose();
         });
+        release.Start();
+        running.Wait();
 
         var taken = _p.Store.TakeCommands();
-        await release;
+        release.Join();
 
         Assert.Equal("pause", (string)Assert.Single(taken)!["cmd"]!);
         Assert.Empty(_p.Store.PendingCommands());
