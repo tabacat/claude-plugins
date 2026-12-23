@@ -104,6 +104,9 @@
     {#if parts.reserve}{@render row("reserve", T("Запас до сжатия", "Reserve before compaction"), parts.reserve, true)}{/if}
     {#if info.percent !== null}{@render row("free", T("Свободно", "Free"), parts.free, !parts.reserve && parts.parts.length > 0)}{/if}
   </div>
+  {#if info.snapshot?.estimated}
+    <div class="note">{T("Доли — оценка: opencode сообщает только общий размер.", "The parts are an estimate: opencode tells only the total size.")}</div>
+  {/if}
   {#if groups.length}
     <div class="groups">
       {#each groups as group (group.key)}

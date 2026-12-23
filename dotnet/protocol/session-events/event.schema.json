@@ -164,13 +164,14 @@
     {
       "if": { "properties": { "kind": { "const": "context" } } },
       "then": {
-        "description": "A snapshot of what fills the context, as the agent reports it. A later line replaces it; readers of usage ignore it.",
+        "description": "A snapshot of what fills the context, as the agent reports it, or estimated by the adapter (estimated). A later line replaces it; readers of usage ignore it.",
         "required": ["id", "used", "window", "categories"],
         "properties": {
           "id": { "const": "context" },
           "used": { "type": "integer", "minimum": 0 },
           "window": { "type": "integer", "minimum": 1, "description": "The context window of the model in tokens." },
           "threshold": { "type": "integer", "minimum": 1, "description": "The size at which the agent compacts by itself." },
+          "estimated": { "type": "boolean", "description": "The split into categories is an estimate of the adapter: the agent tells only the total size (used)." },
           "categories": {
             "type": "array",
             "items": {
