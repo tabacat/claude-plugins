@@ -60,7 +60,7 @@ public sealed class PausesTests : ProjectCase
     }
 }
 
-/// <summary>The usage limit told by the session log.</summary>
+/// <summary>The usage limit told by the error of the session.</summary>
 public sealed class RateLimitTests : ProjectCase
 {
     private string Start()
@@ -84,27 +84,42 @@ public sealed class RateLimitTests : ProjectCase
         Transcripts.ForgetCaches();
     }
 
+    // the turn ended with an error of the CLI: "failed" when its process died, "blocked" when the CLI told the error
+    private void Fails(string sid, string error, string state = "failed")
+    {
+        Claude.Sessions[sid]["error"] = error;
+        Claude.FinishTurn(sid, state);
+    }
+
     private JsonObject Pauses() => (JsonObject)Store.Queue()["pauses"]!;
 
-    [Fact]
-    public void StoppedSessionWithLimitTextPausesTheQueue()
+    [Theory]
+    [InlineData("failed")]
+    [InlineData("blocked")]
+    public void SessionWithALimitErrorPausesTheQueue(string state)
     {
-        var sid = Start();
-        Claude.LogText = "You've hit your usage limit. Resets at 5pm.";
-        Claude.FinishTurn(sid, "stopped");
+        Fails(Start(), "You've hit your usage limit. Resets at 5pm.", state);
         Tick();
         Assert.True(Pauses().ContainsKey("rate_limit"));
         Assert.Equal("planning", State("a"));
     }
 
-    [Fact]
-    public void BlockedSessionStillTellsTheUser()
+    [Theory]
+    [InlineData("grep -n \"429|Retry|RateLimit\" src/App", false)] // a permission for a command
+    [InlineData("Add an API key? It only gives a higher rate limit.", true)] // a question to the user
+    public void WordsOfAWaitingSessionAreNotALimit(string text, bool question)
     {
+        // this happened: a planner that studied the API of a site asked a question, and the queue stood for 30 minutes
         var sid = Start();
-        Claude.LogText = "the rate limit middleware returns 429";
         Claude.Sessions[sid]["state"] = "blocked";
-        Claude.Sessions[sid]["waitingFor"] = "разрешение на команду";
+        Claude.Sessions[sid]["waitingFor"] = text;
+        if (question)
+        {
+            Claude.Sessions[sid]["question"] = text;
+        }
+
         Assert.Contains("needs_input", Kinds(Tick()));
+        Assert.Empty(Pauses());
     }
 
     [Fact]
@@ -116,7 +131,6 @@ public sealed class RateLimitTests : ProjectCase
         Assert.Null(Row(sessions: new JsonObject { [sid] = new JsonObject { ["state"] = "blocked" } })["needs"]);
         // no report, the session stands: the pass records its question, now the task waits for the user
         Claude.Sessions[sid]["state"] = "blocked";
-        Claude.LogText = "Which of the two layouts do you want?";
         Says(sid, "Which of the two layouts do you want?");
         Assert.Contains("needs_input", Kinds(Tick()));
         Assert.Equal("Which of the two layouts do you want?", JsonRead.Str(Task("a")["waits"]!["text"]));
@@ -168,10 +182,10 @@ public sealed class RateLimitTests : ProjectCase
     }
 
     [Fact]
-    public void WordsFarAboveTheEndOfTheLogAreIgnored()
+    public void LastWordsOfAStoppedSessionAreNotALimit()
     {
         var sid = Start();
-        Claude.LogText = "реализуем rate limit для API\n" + new string('x', 5000);
+        Says(sid, "реализуем rate limit для API: too many requests, HTTP 429");
         Claude.FinishTurn(sid, "stopped");
         Tick();
         Assert.Empty(Pauses());
@@ -181,13 +195,12 @@ public sealed class RateLimitTests : ProjectCase
     [Fact]
     public void SameSessionCannotPauseForever()
     {
-        // the "limit" is told by words in the output, and these are words of the task itself: after the pauses the
-        // session is woken, stops again with the same words, and after LimitHitsMax times it is no longer a limit
+        // the error of a CLI can be the last lines of its output, with words of the task itself: after the pauses the
+        // session is woken, fails again with the same words, and after LimitHitsMax times it is no longer a limit
         var sid = Start();
-        Claude.LogText = "rate limit";
         for (var n = 0; n < Comments.LimitHitsMax; n++)
         {
-            Claude.FinishTurn(sid, "stopped");
+            Fails(sid, "rate limit");
             Tick();
             var q = Store.Queue();
             Assert.True(((JsonObject)q["pauses"]!).ContainsKey("rate_limit"));
@@ -197,7 +210,7 @@ public sealed class RateLimitTests : ProjectCase
             Assert.Equal(n + 1, Claude.Resumed.Count); // the pause is gone: the session was woken
         }
 
-        Claude.FinishTurn(sid, "stopped");
+        Fails(sid, "rate limit");
         var t = Task("a");
         ((JsonArray)t["sessions"]!["planner"]!)[^1]!["resumed_at"] = Ago(5); // time passed after the last wake
         Store.SaveTask(t);
