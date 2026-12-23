@@ -3,6 +3,7 @@
   import { T } from "../../../lib/lang.svelte.ts";
   import { answerText, isReady, PERMISSIONS, questionsOf, stepOf } from "./answers.ts";
   import type { Chat } from "./chat.svelte.ts";
+  import Field from "./Field.svelte";
   import type { AnswerEvent, AskEvent } from "./types.ts";
 
   /** A question of the session: open while the session waits for it, then with the answer. `past`: of an earlier session, it takes none. */
@@ -24,7 +25,7 @@
     else if (!chat.sending) void chat.answer(ask);
   }
   function keydown(event: KeyboardEvent) {
-    if (event.key !== "Enter" || event.isComposing) return;
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
     event.preventDefault();
     if (!event.repeat) goOn(); // a held key does not run through the parts
   }
@@ -49,8 +50,10 @@
         </label>
       {/each}
       {#if question.custom}
-        <input type="text" placeholder={T("Свой вариант", "Your own answer")} aria-label={T("Свой вариант", "Your own answer")} value={draft.own[step] ?? ""}
-          oninput={(event) => chat.writeOwn(ask, event.currentTarget.value)} onkeydown={keydown} />
+        <div class="own">
+          <Field placeholder={T("Свой вариант", "Your own answer")} aria-label={T("Свой вариант", "Your own answer")}
+            bind:value={() => draft.own[step] ?? "", (text) => chat.writeOwn(ask, text)} onkeydown={keydown} />
+        </div>
       {/if}
     </div>
     <div class="buttons">
@@ -79,7 +82,8 @@
   .explained { align-items: flex-start; padding: 2px 0; }
   .explained input { flex: none; margin-top: 3px; }
   .about { display: block; color: var(--muted); font-size: 12.5px; }
-  input[type="text"] { min-height: 30px; padding: 0 8px; border-radius: 6px; font-size: 13px; }
+  .own { padding: 4px 2px; border: 1px solid var(--line-strong); border-radius: 6px; font-size: 13px; line-height: 20px; }
+  .own:focus-within { border-color: var(--run); outline: 2px solid var(--run); outline-offset: -1px; }
   .buttons { display: flex; justify-content: flex-end; gap: 6px; }
   .answer { color: var(--ink-2); }
 </style>
