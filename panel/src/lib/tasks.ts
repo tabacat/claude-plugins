@@ -1,5 +1,5 @@
 // Questions about the tasks of a state that more than one part of the page asks.
-import type { PanelState, Project, Task } from "./types.ts";
+import type { PanelState, Project, SessionStep, Task } from "./types.ts";
 
 export const findProject = (state: PanelState | null, key: string): Project | undefined => state?.projects.find((project) => project.key === key);
 
@@ -10,6 +10,25 @@ export const isClosed = (task: Task): boolean => ["merged", "done", "cancelled"]
 
 /** Nothing more will happen to it: a merged task still has the scripts after the merge. */
 export const isEnded = (task: Task): boolean => (isClosed(task) && !task.scripts_pending) || task.state === "answered";
+
+const LAST_STAGE = 7;
+
+/** The step that the board shows for a task: the current one, of a closed task the last one. */
+export const shownStep = (task: Task): number => Math.max(0, Math.min(task.stage ?? 0, LAST_STAGE));
+
+/**
+ * The session that a task opens when the user names none. The task's own session goes first while it waits for the user:
+ * the question is there. Else the last one of the step. A step can have none, as the discussion of a plan: then the task's
+ * own session again, because the last one that started can be the reviewer of the plan.
+ */
+export function currentSession(task: Task | undefined): SessionStep | null {
+  if (!task) return null;
+  const items = task.session_steps?.items ?? [];
+  const id = task.session?.id;
+  const own = id ? items.findLast((item) => item.kind === "claude" && item.sid === id) : undefined;
+  if (own?.state === "waiting") return own;
+  return items.findLast((item) => item.step === shownStep(task)) ?? own ?? items.at(-1) ?? null;
+}
 
 /** On the server two nodes can have projects of the same name. */
 export const projectName = (project: Project): string =>
