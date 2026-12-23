@@ -122,8 +122,15 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
         {
             ["AIFLOW_SESSION"] = sid,
             ["CLAUDE_JOB_DIR"] = HostedSessions.JobDir(sid, Home),
+            [HeadlessBrowser] = "true",
         };
     }
+
+    /// <summary>
+    /// The variable of the Playwright MCP server for a browser without a window. Its default is a visible one, and nobody
+    /// looks at the browser of a session: the user has the preview of <c>aiflow serve</c>.
+    /// </summary>
+    public const string HeadlessBrowser = "PLAYWRIGHT_MCP_HEADLESS";
 
     /// <summary>Writes the files of the session (settings, rules, hooks) before a turn and before the interactive conversation.</summary>
     protected virtual void Prepare(JsonObject record)

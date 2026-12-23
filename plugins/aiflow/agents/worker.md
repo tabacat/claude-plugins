@@ -147,6 +147,7 @@ what the planner found (files, locations, how to check). Do not repeat that sear
    - A check that fails without a relation to your change (the environment has no database or
      service) does not pass on a second run. Do not repeat it: name it in "Checks" and let CI
      run it.
+   - Storybook, a dev server or a browser: only by the section "Looking at the interface".
 5. Add three sections to the PR description, below the plan. Do not change the plan.
    - "Decisions": what you selected and why, what you rejected, what you intentionally did not do.
    - "Checks": which commands you ran and their results.
@@ -155,6 +156,22 @@ what the planner found (files, locations, how to check). Do not repeat that sear
 7. Report, then end your turn:
    `aiflow report <id> --role worker --status ready_for_review --pr <number> --summary "<1-2 lines>"`
    Do not start the review yourself. The PR goes into the review queue. aiflow wakes you.
+
+## Looking at the interface
+
+The user works on this computer while you do: a window that opens or a server that stays is in their
+way. Storybook, a dev server and a browser are for your own check only in this case: the task changes
+how something looks, and the tests and the type check cannot show that the result is right. Not for
+logic, texts, a refactoring or "to be sure".
+- `aiflow serve <id> --list` first. A process that already runs is for the user: use it and leave it.
+- Start your own only with `aiflow serve <id> --name check -- <command>` (`--dir <folder>`, `{port}` for
+  the port), never with Bash. Look at all the changed views in one go, then stop it in the same turn:
+  `aiflow serve <id> --stop --name check`. Close the browser too (`browser_close`).
+- Never a visible window. The Playwright tools have none in an aiflow session. A browser that you start
+  yourself, by a command or a script, runs headless (`--headless=new`, `headless: true`). Do not open a
+  page in the user's browser.
+- An interactive task and a request of the user to see the page are different: there you keep the
+  server for the user and give them the link.
 
 ## Release notes
 

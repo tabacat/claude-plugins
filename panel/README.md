@@ -106,7 +106,8 @@ Good to know:
 
 ## Stories
 
-`npm run storybook` opens every section and every part of the kit without a backend. In an aiflow task start it with
+`npm run storybook` shows every section and every part of the kit without a backend. In an aiflow task start it only to show the
+user a look or to check a change of the look, with
 `aiflow serve <task id> --name storybook --dir panel -- npm run storybook -- --port {port} --exact-port`: a direct link to a story is
 `<address>/?path=/story/<story id>`.
 
