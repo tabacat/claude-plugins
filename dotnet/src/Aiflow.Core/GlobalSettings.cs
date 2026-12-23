@@ -17,6 +17,9 @@ public static class GlobalSettings
     /// <summary><c>console_keep_tabs</c>: the console tabs stay after a restart of the panel.</summary>
     public const string ConsoleKeepTabs = "console_keep_tabs";
 
+    /// <summary><c>console_close_finished</c>: the console tab of a task closes when the task is finished (off by default).</summary>
+    public const string ConsoleCloseFinished = "console_close_finished";
+
     /// <summary><c>limits_warn_percent</c>: 80, 90 or 95.</summary>
     public const string LimitsWarnPercent = "limits_warn_percent";
 
@@ -85,8 +88,8 @@ public static class GlobalSettings
 
     /// <summary>The keys this class owns, in the order of the settings form.</summary>
     public static readonly string[] Keys =
-        [UiPort, TickSeconds, SessionOpen, ConsoleKeepTabs, LimitsWarnPercent, LimitsPaceNotify, LimitsOnExhausted, ClaudeUsagePoll,
-            UpdateChannel];
+        [UiPort, TickSeconds, SessionOpen, ConsoleKeepTabs, ConsoleCloseFinished, LimitsWarnPercent, LimitsPaceNotify, LimitsOnExhausted,
+            ClaudeUsagePoll, UpdateChannel];
 
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
@@ -110,7 +113,8 @@ public static class GlobalSettings
             Check(UiPort, cfg[UiPort]) is null ? Number(cfg[UiPort])!.Value : DefaultUiPort,
             Check(TickSeconds, cfg[TickSeconds]) is null ? Number(cfg[TickSeconds])!.Value : DefaultTickSeconds,
             Check(ClaudeUsagePoll, cfg[ClaudeUsagePoll]) is null ? (bool)cfg[ClaudeUsagePoll]! : true,
-            Check(UpdateChannel, cfg[UpdateChannel]) is null ? JsonRead.Str(cfg[UpdateChannel]) : StableChannel);
+            Check(UpdateChannel, cfg[UpdateChannel]) is null ? JsonRead.Str(cfg[UpdateChannel]) : StableChannel,
+            Check(ConsoleCloseFinished, cfg[ConsoleCloseFinished]) is null && (bool)cfg[ConsoleCloseFinished]!);
     }
 
     /// <summary>
@@ -122,7 +126,8 @@ public static class GlobalSettings
         SessionOpen => value is JsonValue v && v.TryGetValue<string>(out var s) && SessionOpenValues.Contains(s)
             ? null
             : Lang.L("где открывать сессии: panel или terminal", "where sessions open: panel or terminal"),
-        ConsoleKeepTabs or LimitsPaceNotify or ClaudeUsagePoll => value is JsonValue b && b.GetValueKind() is JsonValueKind.True or JsonValueKind.False
+        ConsoleKeepTabs or ConsoleCloseFinished or LimitsPaceNotify or ClaudeUsagePoll =>
+            value is JsonValue b && b.GetValueKind() is JsonValueKind.True or JsonValueKind.False
             ? null
             : Lang.L("нужно true или false", "true or false is needed"),
         LimitsWarnPercent => Number(value) is { } p && WarnPercents.Contains(p)
@@ -349,7 +354,8 @@ public static class GlobalSettings
     /// <param name="TickSeconds">Seconds between the queue passes of a project.</param>
     /// <param name="ClaudeUsagePoll">The Claude usage endpoint is asked (<c>claude_usage_poll</c>, absent: on).</param>
     /// <param name="UpdateChannel"><c>stable</c> or <c>prerelease</c> (<c>update_channel</c>, absent or invalid: stable).</param>
+    /// <param name="ConsoleCloseFinished">The tab of a finished task closes (<c>console_close_finished</c>, absent: off).</param>
     public sealed record Values(string SessionOpen, bool ConsoleKeepTabs, int WarnPercent, bool PaceNotify, string OnExhausted,
         bool DesktopNotify, int UiPort = DefaultUiPort, int TickSeconds = DefaultTickSeconds, bool ClaudeUsagePoll = true,
-        string UpdateChannel = StableChannel);
+        string UpdateChannel = StableChannel, bool ConsoleCloseFinished = false);
 }

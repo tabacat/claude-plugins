@@ -58,6 +58,7 @@ public sealed class ActionRegistryTests
         ("install_plugin", LocalOnly, ActionNeed.None),
         ("set_session_open", LocalOnly, ActionNeed.None),
         ("set_console_keep_tabs", LocalOnly, ActionNeed.None),
+        ("set_console_close_finished", LocalOnly, ActionNeed.None),
         ("set_limits_warn_percent", LocalOnly, ActionNeed.None),
         ("set_limits_pace_notify", LocalOnly, ActionNeed.None),
         ("set_limits_on_exhausted", LocalOnly, ActionNeed.None),
@@ -91,7 +92,7 @@ public sealed class ActionRegistryTests
     [Fact]
     public void Registry_has_every_action_in_order_with_its_rights_and_needs()
     {
-        Assert.Equal(75, ActionRegistry.All.Count);
+        Assert.Equal(76, ActionRegistry.All.Count);
         Assert.Equal(Expected, ActionRegistry.All.Select(a => (a.Name, a.RemoteOk, a.Need)));
         Assert.Equal(21, ActionRegistry.All.Count(a => a.RemoteOk));
     }

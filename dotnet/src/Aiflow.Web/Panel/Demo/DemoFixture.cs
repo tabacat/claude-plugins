@@ -135,6 +135,7 @@ public static class DemoFixture
         ["tick_seconds"] = 45,
         ["session_open"] = "panel",
         ["console_keep_tabs"] = true,
+        ["console_close_finished"] = false,
         ["limits_warn_percent"] = 90,
         ["limits_pace_notify"] = true,
         ["limits_on_exhausted"] = "pause",

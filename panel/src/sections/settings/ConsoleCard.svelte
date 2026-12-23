@@ -19,3 +19,6 @@
 <Checkbox checked={values?.console_keep_tabs ?? false} disabled={!values} onchange={(event) => settings.save("console_keep_tabs", event.currentTarget.checked)}>
   {T("Помнить открытые вкладки консолей между запусками панели", "Remember open console tabs between panel launches")}
 </Checkbox>
+<Checkbox checked={values?.console_close_finished ?? false} disabled={!values} onchange={(event) => settings.save("console_close_finished", event.currentTarget.checked)}>
+  {T("Закрывать вкладку с чатом, когда задача завершена (закреплённые остаются)", "Close the chat tab when its task is finished (pinned tabs stay)")}
+</Checkbox>

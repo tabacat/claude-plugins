@@ -19,7 +19,7 @@ export function settingsActions(): Handlers {
   const change = (id: unknown, changes: object) => (tools = { ...tools, tools: tools.tools.map((tool) => (tool.id === id ? { ...tool, ...changes } : tool)) });
   return {
     get_machine_settings: () => machine,
-    ...Object.fromEntries(["tick_seconds", "update_channel", "session_open", "console_keep_tabs", "limits_warn_percent", "limits_pace_notify", "claude_usage_poll", "limits_on_exhausted"].map((key) => [`set_${key}`, set(key)])),
+    ...Object.fromEntries(["tick_seconds", "update_channel", "session_open", "console_keep_tabs", "console_close_finished", "limits_warn_percent", "limits_pace_notify", "claude_usage_poll", "limits_on_exhausted"].map((key) => [`set_${key}`, set(key)])),
     set_ui_port: ({ value }) => ((machine.ui_port = value), { ui_port: value }),
     set_opencode_key: () => ((machine.opencode_key_set = true), { ok: true }),
     set_lang: ({ value }) => ({ lang: value }),

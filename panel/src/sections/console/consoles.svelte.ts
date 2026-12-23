@@ -6,7 +6,7 @@ import { isSilent } from "../../lib/api.ts";
 import { T } from "../../lib/lang.svelte.ts";
 import { perPanel, type Panel } from "../../lib/panel.svelte.ts";
 import { readJson, writeText } from "../../lib/storage.ts";
-import { findProject, findTask } from "../../lib/tasks.ts";
+import { findProject, findTask, isClosed } from "../../lib/tasks.ts";
 import type { ConsoleKind, SessionStep } from "../../lib/types.ts";
 import { WIDE } from "../../lib/ui.svelte.ts";
 import { follow, revives } from "./follow.ts";
@@ -32,6 +32,8 @@ interface SavedTab {
   /** It ran: after a restart of the service its session opens again. */
   live: boolean;
   pinned: boolean;
+  /** Its task was not finished yet: it can finish while the panel is closed. */
+  unfinished: boolean;
 }
 
 interface Saved {
@@ -68,6 +70,8 @@ export class Consoles implements TabOwner {
   #consoleShown = false;
   #windows: Windows | null = null;
   #saved = "";
+  /** The question whether the tabs of finished tasks close is on its way. */
+  #asksOption = false;
   /** By the key of a tab: the openings without an answer yet, and the terminals that came for a tab that was closed meanwhile. */
   readonly #openings = new Map<string, { waiting: number; late: Set<string> }>();
 
@@ -159,8 +163,8 @@ export class Consoles implements TabOwner {
 
   #save(): void {
     const { ui } = this.panel;
-    const tabs: SavedTab[] = this.tabs.map(({ project, task, sid, terminal, kind, role, state, revive, pinned }) =>
-      ({ project, task, sid, terminal, kind, role, live: state === "running" || revive, pinned }));
+    const tabs: SavedTab[] = this.tabs.map(({ project, task, sid, terminal, kind, role, state, revive, pinned, unfinished }) =>
+      ({ project, task, sid, terminal, kind, role, live: state === "running" || revive, pinned, unfinished }));
     const saved = JSON.stringify({ tabs, active: this.active?.key ?? null, wide: ui.console && ui.consoleWide, mode: ui.console ? "tabs" : "steps" });
     if (saved === this.#saved) return;
     this.#saved = saved;
@@ -204,8 +208,8 @@ export class Consoles implements TabOwner {
     tab.dispose();
   }
 
-  async close(tab: Tab): Promise<void> {
-    this.log.add("tab_close", tab);
+  async close(tab: Tab, why?: string): Promise<void> {
+    this.log.add("tab_close", tab, why ? { why } : {});
     this.#remove(tab);
     await closeTerminal(this.panel, tab.terminal);
   }
@@ -464,7 +468,7 @@ export class Consoles implements TabOwner {
     const terminal = saved.terminal || null;
     const tab = this.add(saved.project, task, kind);
     Object.assign(tab, {
-      sid: saved.sid || null, terminal, role: saved.role || null, pinned: !!saved.pinned, state: kind === "none" && !terminal ? "none" : "exited",
+      sid: saved.sid || null, terminal, role: saved.role || null, pinned: !!saved.pinned, unfinished: !!saved.unfinished, state: kind === "none" && !terminal ? "none" : "exited",
       revive: !!saved.live && !!list && !!terminal && !list.some((info) => info.id === terminal),
     });
     if (kind === "chat") tab.bindChat(tab.sid);
@@ -493,6 +497,36 @@ export class Consoles implements TabOwner {
       else if (tab.taskData?.session?.id) void this.open("open_session", tab.project, tab.task, null, true);
     }
     for (const tab of this.tabs) if (tab.kind === "chat") tab.chat?.peek();
+    void this.#closeFinished();
+  }
+
+  /**
+   * With the option on, the tab of a task goes when the task is finished and the agent has said its last word. A tab that
+   * was opened for a task already finished stays, and so does a pinned one and one with an unsent message.
+   */
+  async #closeFinished(): Promise<void> {
+    if (this.window || this.panel.server || this.#asksOption) return; // the server does not have the settings of a computer
+    const finished: Tab[] = [];
+    for (const tab of this.tabs) {
+      const { taskData: task, item } = tab;
+      if (!task) continue;
+      if (!isClosed(task) || task.scripts_pending) tab.unfinished = true;
+      else if (tab.unfinished && !tab.busy && item?.state !== "working") finished.push(tab);
+    }
+    if (!finished.length) return;
+    this.#asksOption = true;
+    try {
+      const { console_close_finished: on } = await this.panel.api.action<{ console_close_finished?: boolean }>({ action: "get_machine_settings" });
+      for (const tab of finished) {
+        tab.unfinished = false;
+        const unsent = !!tab.chat && (!!tab.chat.text.trim() || tab.chat.files.length > 0);
+        if (on && !tab.closed && !tab.pinned && !unsent) void this.close(tab, "task finished");
+      }
+    } catch {
+      // the next state asks again
+    } finally {
+      this.#asksOption = false;
+    }
   }
 
   #revive(tab: Tab): void {

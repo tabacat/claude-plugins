@@ -10,6 +10,7 @@ public sealed class GlobalSettingsActionsTests : PanelCase
     [Theory]
     [InlineData("set_session_open", "\"terminal\"", "\"window\"")]
     [InlineData("set_console_keep_tabs", "false", "\"no\"")]
+    [InlineData("set_console_close_finished", "true", "\"yes\"")]
     [InlineData("set_limits_warn_percent", "80", "85")]
     [InlineData("set_limits_pace_notify", "false", "0")]
     [InlineData("set_limits_on_exhausted", "\"ask\"", "\"stop\"")]
@@ -136,8 +137,9 @@ public sealed class GlobalSettingsActionsTests : PanelCase
                     (bool)body["limits_pace_notify"]!, JsonRead.AsString(body["limits_on_exhausted"]), (bool)body["opencode_key_set"]!));
             Assert.True((bool)body["claude_usage_poll"]!); // on by default
             Assert.Equal("stable", JsonRead.AsString(body["update_channel"])); // stable by default
+            Assert.False((bool)body["console_close_finished"]!); // off by default
             Assert.Equal((8765, 45), ((int)body["ui_port"]!, (int)body["tick_seconds"]!));
-            Assert.Equal(10, body.Count);
+            Assert.Equal(11, body.Count);
             Assert.DoesNotContain("sk-secret-2", AiflowJson.Line(body), StringComparison.Ordinal);
         }
     }

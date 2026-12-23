@@ -30,11 +30,13 @@ describe("machine settings", () => {
     await fireEvent.change(field("Warn from"), { target: { value: "80" } });
     await fireEvent.click(screen.getByRole("radio", { name: /In an external terminal/ }));
     await fireEvent.click(field(/Remember open console tabs/));
+    await fireEvent.click(field(/Close the chat tab when its task is finished/));
     await settle();
-    expect(actions("set_limits_warn_percent", "set_session_open", "set_console_keep_tabs")).toEqual([
+    expect(actions("set_limits_warn_percent", "set_session_open", "set_console_keep_tabs", "set_console_close_finished")).toEqual([
       { action: "set_limits_warn_percent", value: 80 },
       { action: "set_session_open", value: "terminal" },
       { action: "set_console_keep_tabs", value: false },
+      { action: "set_console_close_finished", value: true },
     ]);
     expect(screen.getByRole("radio", { name: /In an external terminal/ }).getAttribute("aria-checked")).toBe("true");
   });
