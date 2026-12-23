@@ -801,8 +801,10 @@ public sealed class SessionCacheTests : ServiceCase
         var lookups = 0;
         var reads = 0;
         Thread? reader = null;
+        Thread? lookup = null;
         Gh.OnRepoUrl = () =>
         {
+            lookup = Thread.CurrentThread;
             Interlocked.Increment(ref lookups);
             lookingUp.Set();
             held.Wait(TimeSpan.FromSeconds(30));
@@ -832,6 +834,7 @@ public sealed class SessionCacheTests : ServiceCase
         Assert.True(reader!.Join(TimeSpan.FromSeconds(10))); // a second lookup would hold this thread
         Assert.Equal((2, 1), (reads, lookups));
         held.Set();
+        Assert.True(lookup!.Join(TimeSpan.FromSeconds(10))); // it saves the address: before the temporary home is gone
     }
 
     [Fact]
