@@ -3,7 +3,7 @@
 /** From the first character to the one after the last. */
 export type Range = readonly [start: number, end: number];
 export interface TypedPart {
-  /** `code`: `…` with its backticks. `mark`: the `>` of a quote or the `**` of bold text. */
+  /** `code`: `…` with its backticks. `mark`: the `> ` of a quote or the `**` of bold text. */
   kind: "text" | "code" | "mark";
   text: string;
   /** The bold text that the part belongs to, with its asterisks: its place in the whole source. */
@@ -13,12 +13,47 @@ export interface TypedPart {
 export interface TypedBlock { kind: "text" | "quote" | "code"; parts: TypedPart[] }
 
 const FENCE = /^\s*```/;
-const QUOTE = /^(\s*)(> ?)/;
+const QUOTE = /^(\s*)(> )/;
 /** Code, or bold text. The asterisks of `2 ** 3 ** 4` are characters. */
 const INLINE = /(`[^`\n]+`)|\*\*(?!\s)([^*\n]+)(?<!\s)\*\*/g;
 
-/** Whether the marks of `bold` show: the selection, or the caret, is between them. */
-export const isInside = (bold: Range, selection: Range | null | undefined): boolean => !!selection && selection[0] < bold[1] && selection[1] > bold[0];
+/** The bold texts, with their asterisks. */
+export const boldRanges = (source: string): Range[] =>
+  [...new Set(typedBlocks(source).flatMap(({ parts }) => parts.flatMap(({ kind, bold }) => (kind === "mark" && bold ? [bold] : []))))];
+
+/** The bold texts whose asterisks the text field leaves out: those without the caret, or an end of the selection, in them. No focus: all. */
+export const hiddenBold = (source: string, selection: Range | null): Range[] =>
+  boldRanges(source).filter(([start, end]) => !selection?.some((place) => place > start && place < end));
+
+/** The places of the two `**` of each bold text. */
+export const marksOf = (bold: readonly Range[]): number[] => bold.flatMap(([start, end]) => [start, end - 2]);
+
+/** A piece of the source that begins at `start`, without the `**` at these places. */
+export function withoutMarks(text: string, marks: readonly number[], start = 0): string {
+  const inText = (place: number) => Math.min(Math.max(place - start, 0), text.length);
+  let left = "";
+  let at = 0;
+  for (const mark of marks) {
+    left += text.slice(at, inText(mark));
+    at = inText(mark + 2);
+  }
+  return left + text.slice(at);
+}
+
+/** The blocks of the source without the asterisks of these bold texts. */
+export function visibleBlocks(source: string, hidden: readonly Range[]): TypedBlock[] {
+  const marks = marksOf(hidden);
+  let at = 0;
+  return typedBlocks(source).map(({ kind, parts }) => {
+    const visible = parts.map((part) => {
+      const text = withoutMarks(part.text, marks, at);
+      at += part.text.length;
+      return { ...part, text };
+    });
+    at++; // the line break between two blocks
+    return { kind, parts: visible.filter(({ text }) => text) };
+  });
+}
 
 export function typedBlocks(source: string): TypedBlock[] {
   const blocks: { kind: TypedBlock["kind"]; start: number; lines: string[] }[] = [];

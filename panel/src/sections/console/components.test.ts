@@ -353,24 +353,151 @@ describe("the chat", () => {
     expect(service.actions).toMatchObject([{}, { action: "session_interrupt" }]);
   });
 
-  test("the asterisks of bold text show only while the caret is between them", async () => {
-    await open(history([], { status: "running" }));
-    const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message to the session" });
-    await fireEvent.input(field, { target: { value: "a **b** c" } });
-    const shown = () => screen.getAllByText("**").map((mark) => mark.classList.contains("shown"));
-    const move = async (caret: number) => {
-      field.setSelectionRange(caret, caret);
+  describe("bold text in the field", () => {
+    let field: HTMLTextAreaElement;
+    beforeEach(async () => {
+      await open(history([], { status: "running" }));
+      field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message to the session" });
+      field.focus();
+    });
+    /** The textarea, after a look at the text under it: both must be the same. */
+    const view = () => {
+      const under = [...field.parentElement!.querySelectorAll(".under > div")].map((line) => line.textContent).join("\n");
+      expect(under).toBe(field.value);
+      return field.value;
+    };
+    const mark = async (start: number, end = start) => {
+      field.setSelectionRange(start, end);
       await fireEvent(document, new Event("selectionchange"));
     };
-    field.focus();
-    await move(5);
-    expect(shown()).toEqual([true, true]);
-    await move(8);
-    expect(shown()).toEqual([false, false]);
-    await move(5);
-    field.blur();
-    await tick();
-    expect(shown()).toEqual([false, false]);
+    /** Puts the words over the selection, as the browser does. */
+    const insert = async (words: string, inputType = "insertText") => {
+      field.setRangeText(words, field.selectionStart, field.selectionEnd, "end");
+      await fireEvent(field, new InputEvent("input", { inputType, bubbles: true }));
+    };
+    const write = async (words: string) => {
+      for (const letter of words) await insert(letter);
+    };
+    const press = (key: string, more: KeyboardEventInit = {}) => fireEvent.keyDown(field, { key, ctrlKey: true, ...more });
+    const clip = async (kind: "copy" | "cut") => {
+      const setData = vi.fn();
+      expect(await fireEvent[kind](field, { clipboardData: { setData } })).toBe(false);
+      return setData.mock.calls;
+    };
+
+    test("its asterisks leave the field when it is closed, and go with the message", async () => {
+      await write("a **b*");
+      expect(view()).toBe("a **b*");
+      await write("*");
+      expect(view()).toBe("a b");
+      expect(field.selectionStart).toBe(3);
+      await write(" c");
+      expect(view()).toBe("a b c");
+      expect(chat.text).toBe("a **b** c");
+      await fireEvent.keyDown(field, { key: "Enter" });
+      await settle();
+      expect(service.actions).toMatchObject([{ action: "session_send", value: { text: "a **b** c" } }]);
+      expect(view()).toBe("");
+    });
+
+    test("they come back with the caret inside, and go when it or the focus leaves", async () => {
+      await write("a **word** c");
+      await mark(4);
+      expect(view()).toBe("a **word** c");
+      expect(field.selectionStart).toBe(6);
+      await mark(11);
+      expect(view()).toBe("a word c");
+      expect(field.selectionStart).toBe(7);
+      await mark(4);
+      field.blur();
+      await tick();
+      expect(view()).toBe("a word c");
+      expect(chat.text).toBe("a **word** c");
+    });
+
+    test("copy and cut give the text with its asterisks", async () => {
+      await write("a **word** c");
+      await mark(2, 6);
+      expect(await clip("copy")).toEqual([["text/plain", "**word**"]]);
+      expect(await clip("cut")).toEqual([["text/plain", "**word**"]]);
+      expect(view()).toBe("a  c");
+      await press("z");
+      expect(view()).toBe("a word c");
+      expect([field.selectionStart, field.selectionEnd]).toEqual([2, 6]);
+    });
+
+    test("undo and redo go across the changes of the view, also in another keyboard layout", async () => {
+      await write("a **b**");
+      await insert(" pasted", "insertFromPaste");
+      expect(await press("я", { code: "KeyZ" })).toBe(false);
+      expect(view()).toBe("a b");
+      await press("z");
+      expect(view()).toBe("");
+      await press("Z", { shiftKey: true });
+      expect(view()).toBe("a b");
+      await press("н", { code: "KeyY" });
+      expect(chat.text).toBe("a **b** pasted");
+      const menu = new InputEvent("beforeinput", { inputType: "historyUndo", bubbles: true, cancelable: true });
+      await fireEvent(field, menu);
+      expect(menu.defaultPrevented).toBe(true);
+      expect(chat.text).toBe("a **b**");
+    });
+
+    test("a text from outside takes the place of the old one and of its history", async () => {
+      await write("a **b**");
+      chat.text = "**c** d";
+      await tick();
+      expect(view()).toBe("c d");
+      await press("z");
+      expect(chat.text).toBe("**c** d");
+    });
+
+    test("nothing moves under the button of the mouse", async () => {
+      await write("a **word** c");
+      await fireEvent.pointerDown(field, { button: 0 });
+      await mark(4);
+      expect(view()).toBe("a word c");
+      await fireEvent.pointerUp(document);
+      expect(view()).toBe("a **word** c");
+      expect(field.selectionStart).toBe(6);
+    });
+
+    test("nothing moves during a composition, and the composition is one step of undo", async () => {
+      await write("a **b*");
+      await mark(0);
+      await mark(6);
+      const clock = vi.spyOn(Date, "now");
+      await fireEvent.compositionStart(field);
+      for (const [i, words] of ["*", " ", "c"].entries()) {
+        clock.mockReturnValue(5000 * i); // slower than letters in a row
+        await insert(words, "insertCompositionText");
+      }
+      clock.mockRestore();
+      expect(view()).toBe("a **b** c");
+      await fireEvent.compositionEnd(field);
+      expect(view()).toBe("a b c");
+      expect(chat.text).toBe("a **b** c");
+      await press("z");
+      expect(chat.text).toBe("a **b*");
+    });
+
+    test("a word that is dragged to another place takes its asterisks along, in one step of undo", async () => {
+      await write("a **word** c");
+      await mark(2, 6);
+      const setData = vi.fn();
+      await fireEvent.dragStart(field, { dataTransfer: { setData } });
+      expect(setData.mock.calls).toEqual([["text/plain", "**word**"]]);
+      await insert("", "deleteByDrag");
+      field.setSelectionRange(4, 4);
+      field.setRangeText("**word**", 4, 4, "select");
+      await fireEvent(field, new InputEvent("input", { inputType: "insertFromDrop", bubbles: true }));
+      await fireEvent.dragEnd(field);
+      expect(chat.text).toBe("a  c**word**");
+      expect(view()).toBe("a  cword");
+      expect([field.selectionStart, field.selectionEnd]).toEqual([4, 8]);
+      await press("z");
+      expect(chat.text).toBe("a **word** c");
+    });
   });
 
   describe("a paste into the field", () => {

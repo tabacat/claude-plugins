@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { isInside, typedBlocks } from "./typed.ts";
+import { boldRanges, hiddenBold, typedBlocks, visibleBlocks, type Range } from "./typed.ts";
 
 const kinds = (source: string) => typedBlocks(source).map(({ kind, parts }) => [kind, parts.map(({ text }) => text).join("")]);
 
@@ -25,12 +25,17 @@ describe("the text of the user", () => {
   });
 
   test("only the first > of a line is the mark of its quote", () => {
-    expect(typedBlocks("> a > `b`\n  >> c")).toEqual([
+    expect(typedBlocks("> a > `b`\n  > > c")).toEqual([
       { kind: "quote", parts: [
         { kind: "mark", text: "> " }, { kind: "text", text: "a > " }, { kind: "code", text: "`b`" },
-        { kind: "text", text: "\n  " }, { kind: "mark", text: ">" }, { kind: "text", text: "> c" },
+        { kind: "text", text: "\n  " }, { kind: "mark", text: "> " }, { kind: "text", text: "> c" },
       ] },
     ]);
+  });
+
+  test("a quote needs a space after its >", () => {
+    expect(["> ", "> a", "  > a", "> > a"].map((source) => kinds(source)[0]![0])).toEqual(Array(4).fill("quote"));
+    expect([">", ">a", ">> a", "  >> c"].map((source) => kinds(source)[0]![0])).toEqual(Array(4).fill("text"));
   });
 
   test("bold text knows its place in the whole text, with its asterisks", () => {
@@ -47,15 +52,23 @@ describe("the text of the user", () => {
     expect(typedBlocks(source).flatMap(({ parts }) => parts).filter(({ bold }) => bold)).toEqual([]);
   });
 
-  test("the asterisks show while the caret or a part of the selection is between them", () => {
-    const at = (start: number, end = start) => isInside([4, 9], [start, end]);
-    expect([4, 5, 8, 9].map((caret) => at(caret))).toEqual([false, true, true, false]);
-    expect([at(0, 4), at(0, 5), at(8, 12), at(9, 12), at(0, 12)]).toEqual([false, true, true, false, true]);
-    expect(isInside([4, 9], null)).toBe(false);
+  test("the asterisks show while the caret or one end of the selection is between them", () => {
+    const shows = (start: number, end = start) => !hiddenBold("abc **d** ef", [start, end]).length;
+    expect([4, 5, 8, 9].map((caret) => shows(caret))).toEqual([false, true, true, false]);
+    expect([shows(0, 4), shows(0, 5), shows(8, 12), shows(9, 12)]).toEqual([false, true, true, false]);
+    expect([shows(4, 9), shows(0, 12)]).toEqual([false, false]); // all of it
+    expect(hiddenBold("**a** b **c**", null)).toEqual([[0, 5], [8, 13]]);
+    expect(hiddenBold("**a** b **c**", [10, 10])).toEqual([[0, 5]]);
   });
 
+  const ALL = "\n a `b` **c** \n>c\n  > **d** \n> \n```\n\n d\n```\n\n**e****f**";
   test("no character is lost", () => {
-    const source = "\n a `b` **c** \n>c\n  > **d** \n>\n```\n\n d\n```\n\n";
-    expect(kinds(source).map(([, text]) => text).join("\n")).toBe(source);
+    expect(kinds(ALL).map(([, text]) => text).join("\n")).toBe(ALL);
+  });
+
+  test("the blocks of the field lose the hidden asterisks and nothing else", () => {
+    const text = (hidden: Range[]) => visibleBlocks(ALL, hidden).map(({ parts }) => parts.map((part) => part.text).join("")).join("\n");
+    expect(text(boldRanges(ALL))).toBe(ALL.replaceAll("**", ""));
+    expect(text(boldRanges(ALL).slice(1, 2))).toBe(ALL.replace("**d**", "d"));
   });
 });
