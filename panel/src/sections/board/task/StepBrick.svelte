@@ -3,14 +3,14 @@
   import { tip } from "../../../kit/tip.ts";
   import { T } from "../../../lib/lang.svelte.ts";
   import { getPanel } from "../../../lib/panel.svelte.ts";
-  import { isClosed, isEnded } from "../../../lib/tasks.ts";
+  import { isClosed, isEnded, shownStep } from "../../../lib/tasks.ts";
   import type { Project, Task } from "../../../lib/types.ts";
   import { openedSession, openSession } from "../../console/index.ts";
   import CheckChip from "../ci/CheckChip.svelte";
   import { prChip, scriptsChip } from "../model/ci.ts";
   import { refOf } from "../model/deps.ts";
   import { describe, type TaskLook } from "../model/look.ts";
-  import { AWAITING_REVIEW, headSession, type Mark, REVIEW, shownStep, stepCard } from "../model/steps.ts";
+  import { AWAITING_REVIEW, headSession, type Mark, REVIEW, stepCard } from "../model/steps.ts";
   import { waitActions } from "../model/tasks.ts";
   import { boardOf } from "../state.svelte.ts";
   import BlockerChip from "./BlockerChip.svelte";
