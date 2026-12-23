@@ -10,6 +10,7 @@ public static partial class Prompts
     public static readonly IReadOnlyDictionary<string, string> StageRole = new Dictionary<string, string>
     {
         ["planning"] = "planner",
+        [DesignStage.State] = DesignStage.Role,
         ["discussing"] = "planner",
         ["goal_working"] = "planner",
         ["answered"] = "planner",
@@ -27,6 +28,10 @@ public static partial class Prompts
             + "message of this session.",
         ["planning"] = "Complete the route that you selected and report aiflow report {id} --role planner (plan_ready, "
             + "delegate, ready_for_review or done), as in your instructions.",
+        [DesignStage.State] = "You draw the interface together with the user: if you were in the middle of a step, complete it, "
+            + "tell the user what is ready and end your turn. Report aiflow report {id} --role designer --status designed only "
+            + "when the user says that the design is ready, as in your instructions. The preview keeps running: check it with "
+            + "aiflow serve {id} --list.",
         ["interactive"] = "This task is interactive: if you were in the middle of a step, complete it, tell the user what "
             + "is ready and end your turn. Report only when the user decides how to finish, as in your "
             + "first message. Processes started with aiflow serve keep running: check them with "
@@ -47,7 +52,7 @@ public static partial class Prompts
             + TaskText(store, t) + UserMessageNote(t)
             + $"Base branch: {JsonRead.Str(cfg["base_branch"])}. Task branch: ai/{tid}.\n"
             + DepsNote(store, t) + SplitNote(store, t) + NeighboursNote(store, tid) + GoalNote(store, t, cfg, "planner")
-            + PlannerProtectedNote(t, cfg)
+            + PlannerProtectedNote(t, cfg) + PlannerDesignNote(t)
             + (JsonRead.Truthy(t["interactive"])
                 ? "This task is interactive: the worker works on it together with the user in its session. Do not take the "
                   + "route \"do it yourself\": make a plan or delegate.\n"
@@ -132,7 +137,7 @@ public static partial class Prompts
                 + "that changed in the base branch after it can differ from the notes.\n";
         }
 
-        text += DepsNote(store, t).TrimStart('\n') + GoalNote(store, t, cfg, "worker") + ProtectedNote(t, cfg);
+        text += WorkerDesignNote(t) + DepsNote(store, t).TrimStart('\n') + GoalNote(store, t, cfg, "worker") + ProtectedNote(t, cfg);
         if (retry)
         {
             var rep = JsonRead.Or(store.Report(id), new JsonObject());
@@ -195,6 +200,7 @@ public static partial class Prompts
             + "There is no plan: do the task now by the section \"Task without a plan\" of your instructions.\n" + head
             + GoalNote(store, t, cfg, "worker") + ProtectedNote(t, cfg)
             + $"Base branch: {JsonRead.Str(cfg["base_branch"])}. Task branch, if the repository must change: ai/{id}.\n"
+            + WorkerDesignNote(t)
             + $"If the repository does not have to change, when the work is done run: aiflow report {id} --role worker "
             + "--status done --summary \"<what was done and how it was checked>\" and end your turn.\n"
             + "If the repository must change: open a draft PR before the first edit and run "
@@ -256,6 +262,10 @@ public static partial class Prompts
             + $"branch does not exist, create it before the first edit: git switch -c ai/{tid} origin/{bb}. If it exists, "
             + "this is a new attempt after a stop: git switch to it, read git log and git status, keep the work that is "
             + "there, tell the user where the work stopped and ask how to continue — do not start the scenario again.\n"
+            + (DesignStage.Done(t)
+                ? "This rule does not count the commits of the interface design: with only them in the branch, switch to it and "
+                  + "start the scenario.\n" + WorkerDesignNote(t)
+                : string.Empty)
             + DepsNote(store, t).TrimStart('\n') + ServeNote(t, cfg) + ProtectedNote(t, cfg)
             + (brief.Length > 0 ? $"The planner looked at the task first and sent it here. Its notes:\n\n{brief}\n\n" : string.Empty)
             + $"Worker instructions (read the sections \"Tool calls\" and \"Turn 2: review\" when you need them): {AiflowPaths.WorkerMd()}.\n"

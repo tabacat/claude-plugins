@@ -112,6 +112,7 @@ public sealed class ProjectOptionsTests : IDisposable
             "description", "concurrency", "session_idle_minutes", "remote",
             "planner_tool.complex", "planner_model.complex", "planner_effort.complex",
             "planner_tool.simple", "planner_model.simple", "planner_effort.simple", "planner_context",
+            "designer_tool", "designer_model", "designer_effort", "designer_context",
             "worker_tool.trivial", "worker_model.trivial", "worker_effort.trivial",
             "worker_tool.simple", "worker_model.simple", "worker_effort.simple",
             "worker_tool.complex", "worker_model.complex", "worker_effort.complex", "worker_opus_effort", "worker_context",
@@ -127,6 +128,34 @@ public sealed class ProjectOptionsTests : IDisposable
 
         Assert.Equal(expected.Order(StringComparer.Ordinal),
             ProjectOptions.All.Where(o => !o.LocalOnly).Select(o => o.Key).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void The_preview_is_set_only_on_the_machine_and_only_for_a_project()
+    {
+        foreach (var key in new[] { "ui_preview.command", "ui_preview.dir", "ui_preview.notes" })
+        {
+            Assert.True(ProjectOptions.TryGet(key, out var o));
+            Assert.True(o.LocalOnly, key);
+            Assert.True(ProjectOptions.Sections.SelectMany(s => s.Fields).Single(f => f.Options.Contains(o)).ProjectOnly, key);
+        }
+    }
+
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("web", true)]
+    [InlineData("web/ui..kit", true)]
+    [InlineData("..", false)]
+    [InlineData("web/../../other", false)]
+    [InlineData("web\\..", false)]
+    [InlineData("/srv/web", false)]
+    [InlineData("\\\\host\\share", false)]
+    [InlineData("C:/web", false)]
+    [InlineData("~/web", false)]
+    public void The_preview_folder_is_inside_the_repository(string dir, bool ok)
+    {
+        Assert.True(ProjectOptions.TryGet("ui_preview.dir", out var o));
+        Assert.Equal(ok, ProjectOptions.Check(o, dir, out _) is null);
     }
 
     [Theory]

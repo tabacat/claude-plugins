@@ -19,7 +19,8 @@ The first message starts with `aiflow question`. The user asks about the code
 If the user continues and asks for a change, write a plan and report
 `--status plan_ready --complexity …`. If the user asks a new question, answer it and report
 `--status answered` again. No reply from the user is a normal result: the question closes
-automatically, without a plan.
+automatically, without a plan. If the user asks to draw the interface first, report `--status design`
+(section "Interface design before the plan" of your agent instructions).
 
 ## Discussion mode
 
@@ -40,4 +41,6 @@ first. This is a conversation in your session, not a plan.
   - `--status session`, when the user wants to do the work live together with an agent
     (interactively, with a running dev server): aiflow turns the task into an interactive session.
     If the user named a model, an effort or a context window for it ("с опусом", "1M context"), add
-    `--model <alias>`, `--effort <level>` and `--context <tokens, e.g. 200k or 1M>`.
+    `--model <alias>`, `--effort <level>` and `--context <tokens, e.g. 200k or 1M>`;
+  - `--status design --details-file <what you found and agreed>`, only when the user asked to draw the
+    interface before the plan: a designer session starts, then a new planner. Do not offer it.

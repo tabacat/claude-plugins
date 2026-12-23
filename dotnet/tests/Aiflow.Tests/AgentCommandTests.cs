@@ -214,7 +214,7 @@ public sealed class AgentCommandTests : CliCase
         Add("a");
         Assert.Contains("укажите", Assert.Throws<AiflowError>(() => ModelCommand.SetModels(Store, "a", [])).Message);
         Assert.Equal("aiflow: укажите, что менять: --planner, --planner-effort, --planner-context, --worker, "
-                     + "--worker-effort или --worker-context\n", Run("model", "a").Err);
+                     + "--worker-effort, --worker-context (или --designer, --designer-effort, --designer-context)\n", Run("model", "a").Err);
         Assert.Contains("effort", Run("model", "a", "--worker-effort", "huge").Err);
         Assert.Contains("worker_context", Run("model", "a", "--worker-context", "50k").Err);
         Patch("a", new JsonObject { ["state"] = "merged" });

@@ -180,6 +180,45 @@ public sealed class SessionStepsTests : ViewCase
     }
 
     [Fact]
+    public void DesignerSessionsAreOnThePlanStepUnderTheirOwnName()
+    {
+        AddNew("a", new JsonObject
+        {
+            ["state"] = "planning",
+            ["sessions"] = new JsonObject
+            {
+                ["planner"] = new JsonArray(Entry("p1", 100), Entry("p2", 10)),
+                ["designer"] = new JsonArray(Entry("d1", 60)),
+            },
+        });
+        var items = Items();
+        Assert.Equal(["p1 1 planner", "d1 1 designer", "p2 1 planner"], items.Select(i => $"{i["key"]} {N(i["step"])} {i["role"]}"));
+        Assert.Equal("Дизайн", (string?)items[1]["label"]);
+    }
+
+    [Fact]
+    public void WhileTheInterfaceIsDesignedTheDesignerIsTheCurrentSession()
+    {
+        AddNew("a", new JsonObject
+        {
+            ["state"] = "designing",
+            ["sessions"] = new JsonObject { ["planner"] = new JsonArray(Entry("p1", 100)), ["designer"] = new JsonArray(Entry("d1", 10)) },
+        });
+        var working = Row(sessions: J("""{"p1": {"state": "done"}, "d1": {"state": "working"}}"""));
+        Assert.Equal(("designer", "дизайнер"), ((string?)working["session_now"]!["role"], (string?)working["session_now"]!["label"]));
+        Assert.Equal("d1", (string?)working["session"]!["id"]);
+        Assert.Null(working["needs"]);
+
+        // its turn is over: the user looks at the interface
+        var waiting = Row(sessions: J("""{"d1": {"state": "done"}}"""));
+        Assert.Equal("дизайнер ждёт вас — посмотрите интерфейс и ответьте в его сессии", (string?)waiting["needs"]);
+
+        // the design is accepted: the new planner is the current one again
+        Patch("a", new JsonObject { ["state"] = "planning" });
+        Assert.Equal("p1", (string?)Row(sessions: J("""{"p1": {"state": "working"}}"""))["session"]!["id"]);
+    }
+
+    [Fact]
     public void AFinishedTaskHasNoSessionNowEvenWhenItsSessionIsListed()
     {
         AddNew("a", new JsonObject

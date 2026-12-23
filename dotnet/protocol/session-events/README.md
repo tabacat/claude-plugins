@@ -47,7 +47,7 @@ The record of the session holds the threshold in tokens:
 - `window_source`: `project` (the launcher wrote `window`) or `session` (the user chose it for this session). A launch or a
   resume does not overwrite a `session` value.
 - `window_default`: the threshold of the role from the project settings; `window_setting`: the name of that setting
-  (`planner_context`, `worker_context` or empty).
+  (`planner_context`, `designer_context`, `worker_context` or empty).
 - `compact`: whether the holder can ask the agent to compact. The holder writes it at its start, and writes false when the
   agent answers that it has no such route.
 - `compact_missing`: the agent and its version that gave that answer. `compact` stays false for the next holders until

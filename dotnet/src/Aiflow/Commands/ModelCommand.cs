@@ -5,7 +5,7 @@ using static Aiflow.Core.Lang;
 
 namespace Aiflow.Commands;
 
-/// <summary><c>aiflow model</c>: the planner and worker model, effort and context window of a task.</summary>
+/// <summary><c>aiflow model</c>: the planner, designer and worker model, effort and context window of a task.</summary>
 public static class ModelCommand
 {
     public static int Run(CliContext c)
@@ -15,6 +15,7 @@ public static class ModelCommand
         foreach (var (field, dest) in new[]
                  {
                      ("planner_model", "planner"), ("planner_effort", "planner_effort"), ("planner_context", "planner_context"),
+                     ("designer_model", "designer"), ("designer_effort", "designer_effort"), ("designer_context", "designer_context"),
                      ("worker_model", "worker"), ("worker_effort", "worker_effort"), ("worker_context", "worker_context"),
                  })
         {
@@ -38,7 +39,7 @@ public static class ModelCommand
     }
 
     /// <summary>
-    /// Sets the model, effort and context window of the planner and worker of a task (<c>default</c>: back to the
+    /// Sets the model, effort and context window of the planner, designer and worker of a task (<c>default</c>: back to the
     /// project settings). Works for the sessions that are not started yet. Returns the settings and the warnings.
     /// </summary>
     public static (JsonObject Settings, List<string> Notes) SetModels(Store store, string tid,
@@ -57,8 +58,8 @@ public static class ModelCommand
         if (clean.Count == 0)
         {
             throw new AiflowError(L(
-                "укажите, что менять: --planner, --planner-effort, --planner-context, --worker, --worker-effort или --worker-context",
-                "say what to change: --planner, --planner-effort, --planner-context, --worker, --worker-effort or --worker-context"));
+                "укажите, что менять: --planner, --planner-effort, --planner-context, --worker, --worker-effort, --worker-context (или --designer, --designer-effort, --designer-context)",
+                "say what to change: --planner, --planner-effort, --planner-context, --worker, --worker-effort, --worker-context (or --designer, --designer-effort, --designer-context)"));
         }
 
         var tickLock = new FileLock(Path.Combine(store.Runs, "tick.lock"), staleMinutes: 15, clock);
@@ -97,7 +98,7 @@ public static class ModelCommand
 
                 if (JsonRead.Truthy(sessions?[role]) && !(role == "planner" && JsonRead.AsString(t["state"]) == "new"))
                 {
-                    var who = role == "planner" ? L("планировщик", "planner") : L("исполнитель", "worker");
+                    var who = Core.CliTools.CliCatalog.RoleName(role);
                     var note = L($"{who} этой задачи уже запущен: новая настройка подействует только на следующую его сессию",
                         $"the {who} of this task is already running: the new setting works only for its next session");
                     if (!notes.Contains(note))

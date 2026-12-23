@@ -329,6 +329,7 @@ public sealed class StoreTests : IDisposable
             "{\"id\": \"fix-1\", \"title\": \"fix-1\", \"text\": \"do it\", \"complexity\": null, \"kind\": \"session\", "
             + "\"items\": 3, \"direct\": true, \"interactive\": true, \"depends_on\": [\"a\", \"b\"], \"ui\": null, "
             + "\"planner_model\": null, \"planner_effort\": null, \"planner_context\": null, "
+            + "\"designer_model\": null, \"designer_effort\": null, \"designer_context\": null, "
             + "\"worker_model\": null, \"worker_effort\": \"high\", \"worker_context\": null, "
             + "\"allowed_protected_paths\": [], \"state\": \"new\", \"pr\": null, "
             + "\"sessions\": {\"planner\": [], \"worker\": []}, \"usage\": {}, "

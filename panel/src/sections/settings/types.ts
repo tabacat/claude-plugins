@@ -7,6 +7,8 @@ export interface MachineSettings {
   tick_seconds: number;
   session_open: "panel" | "terminal";
   console_keep_tabs: boolean;
+  /** An older service does not have it: off. */
+  console_close_finished?: boolean;
   limits_warn_percent: number;
   limits_pace_notify: boolean;
   limits_on_exhausted: "pause" | "ask";

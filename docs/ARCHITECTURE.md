@@ -50,7 +50,7 @@
 - `tools/readme-shots/` — скрипт, который снимает скриншоты панели для README с демо-панели.
 - `dotnet/protocol/` — контракт протокола нода ↔ сервер v1: JSON Schema, примеры, вектор подписи (проверяют тесты hub в `dotnet/tests`).
 - `plugins/aiflow/` — плагин, только тексты: без бинарника и скриптов, хуки и мониторы вызывают `aiflow` из PATH.
-- `plugins/aiflow/agents/` — агенты: orchestrator, planner, worker, session, explorer, researcher (`worker.md` встроен в приложение).
+- `plugins/aiflow/agents/` — агенты: orchestrator, designer, planner, worker, session, explorer, researcher (`worker.md` встроен в приложение).
 - `plugins/aiflow/skills/` — скиллы intake, discuss, resume, ui (`intake/SKILL.md` встроен в приложение).
 - `plugins/aiflow/hooks/hooks.json`, `monitors/monitors.json`, `.mcp.json` — регистрация хуков, мониторов и MCP-сервера плагина.
 - `docs/` — документация и скриншоты для README.
@@ -94,7 +94,7 @@
   (`.opencode/aiflow-reviewer.md`, `.opencode/aiflow-plan-reviewer.md`) берутся из `origin/<base_branch>`, а правила
   проекта ревьюер читает оттуда же: так велит бриф (`ReviewTexts.ProjectRules`).
 - `codex`, `qwen`, `agy` (Antigravity CLI), `opencode`, `cursor-agent` (Cursor CLI) и свои CLI с командой
-  продолжения — роли с сессией (планировщик, исполнитель, сессия, обсуждение, вопрос, координатор, цель) при
+  продолжения — роли с сессией (дизайнер, планировщик, исполнитель, сессия, обсуждение, вопрос, координатор, цель) при
   `*_tool: codex|qwen|antigravity|opencode|cursor|custom-…`. Сессию ведёт сам aiflow (`Aiflow.Tools/Sessions/`:
   `SessionClis`, `HostedSessions`, `HostedCli` и `CodexCli`/`QwenCli`/`AntigravityCli`/`OpencodeCli`/`CursorCli`/
   `CustomSessionCli`, чтение логов — `HostedEvents`, `HostedEventReaders`, `HostedTurn`; ход —
@@ -113,7 +113,7 @@
   агенту лежат в `pending`, пока он их не примет: сообщение во время старта не запускает второго держателя, а после
   сбоя непринятые сообщения отдаёт следующий старт. Держатель сам сжимает контекст сессии: после хода, чей `usage.context` дошёл до
   порога, он один раз просит CLI сжать историю. Порог — поле записи `window` (без него `window_default` роли:
-  `planner_context`, `worker_context`, у opencode всегда 200K, у остальных 500K); выбранный в панели
+  `planner_context`, `designer_context`, `worker_context`, у opencode всегда 200K, у остальных 500K); выбранный в панели
   (`session_window`, `window_source: "session"`) пробуждение не перезаписывает. Codex, кроме того, сам сжимает историю
   посреди хода на `model_auto_compact_token_limit` (порог записи на момент запуска держателя). Состав контекста —
   событие `context`, только то, что сообщил CLI; окно «Контекст» чата (`panel/src/sections/console/chat/`) считает долю от порога, а

@@ -35,6 +35,18 @@ public static class TaskKeys
     /// <summary>A link to the design artifact of a task with an interface; goes to the parts when split.</summary>
     public const string Ui = "ui";
 
+    /// <summary>The user asked for the stage "interface design" before the planner (only kind task, not of a goal).</summary>
+    public const string Design = "design";
+
+    /// <summary>What the planner found before it sent the task to the designer.</summary>
+    public const string DesignBrief = "design_brief";
+
+    /// <summary>The designer's note: decided, rejected, left to connect.</summary>
+    public const string DesignNotes = "design_notes";
+
+    /// <summary>When the designer finished: the stage does not start again unless a planner reports <c>design</c>.</summary>
+    public const string DesignDoneAt = "design_done_at";
+
     /// <summary>The model for this task instead of the project setting.</summary>
     public const string PlannerModel = "planner_model";
 
@@ -42,6 +54,12 @@ public static class TaskKeys
 
     /// <summary>The context window size of the planner's session in tokens.</summary>
     public const string PlannerContext = "planner_context";
+
+    public const string DesignerModel = "designer_model";
+
+    public const string DesignerEffort = "designer_effort";
+
+    public const string DesignerContext = "designer_context";
 
     public const string WorkerModel = "worker_model";
 
@@ -125,7 +143,7 @@ public static class TaskKeys
 
     // -- sessions
 
-    /// <summary>By role: planner, worker.</summary>
+    /// <summary>By role: planner, designer, worker.</summary>
     public const string Sessions = "sessions";
 
     /// <summary>A session is starting: role, name, at; if the start breaks, it is found by its name.</summary>
@@ -338,8 +356,9 @@ public static class TaskKeys
     /// <summary>Every key, in the order of the description.</summary>
     public static readonly IReadOnlyList<string> All =
     [
-        Id, Title, Text, UserMessage, Kind, Interactive, Items, DependsOn, Ui, PlannerModel, PlannerEffort,
-        PlannerContext, WorkerModel, WorkerEffort, WorkerContext, AllowedProtectedPaths, CreatedAt, SplitOf, SplitInto, Goal, GoalRound,
+        Id, Title, Text, UserMessage, Kind, Interactive, Items, DependsOn, Ui, Design, DesignBrief, DesignNotes,
+        DesignDoneAt, PlannerModel, PlannerEffort,
+        PlannerContext, DesignerModel, DesignerEffort, DesignerContext, WorkerModel, WorkerEffort, WorkerContext, AllowedProtectedPaths, CreatedAt, SplitOf, SplitInto, Goal, GoalRound,
         GoalMaxRounds, GoalExtraRounds, GoalLog, GoalQuestionWakes, GoalQuestionsLeft,
         State, StateAt, History, Stations, Pr, Complexity, PlanApproved, Route, RouteNote, SelfExecuted, Direct,
         Brief, BaseFix, Answer,

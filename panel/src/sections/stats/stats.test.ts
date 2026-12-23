@@ -60,6 +60,11 @@ test("the time of a stage: medians weighted by tasks, states of one stage added,
   ]);
 });
 
+test("the interface design is a stage of its own", () => {
+  const project = { stats: { stages: [{ state: "designing", tasks: 2, median: 3 }, { state: "planning", tasks: 2, median: 1 }] } } as unknown as Project;
+  expect(stageTimes([project]).slice(0, 2)).toEqual([{ id: "design", hours: 3 }, { id: "plan", hours: 1 }]);
+});
+
 describe("on the page", () => {
   const week = Array.from({ length: 7 }, (_, index) => row(`2026-12-1${index}`, { created: index, finished: 1, cost: { worker: 2 }, tokens: { worker: 5000 } }));
   const open = async (answer: (url: string) => object | Promise<object>) => {

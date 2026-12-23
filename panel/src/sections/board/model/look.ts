@@ -60,6 +60,8 @@ export function describe(task: Task, look: TaskLook): string {
   switch (task.state) {
     case "new":
       return T("Ждёт свободного места в очереди.", "Waiting for a free slot in the queue.");
+    case "designing":
+      return T("Дизайнер делает интерфейс: он виден в предпросмотре проекта.", "The designer works on the interface: the project's preview shows it.");
     case "planning":
       return T("Планировщик изучает код и пишет план.", "The planner reads the code and writes the plan.");
     case "approved":

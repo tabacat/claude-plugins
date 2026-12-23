@@ -81,6 +81,8 @@ Good to know:
 - `stepCounts` gives the numbers in the header, over the right column and on the strip. It must count what `CurrentSteps` shows.
 - `openSession`, `openProjectChat` and `openCoordinator` make the console visible from everywhere: `ui.console = true`, the strip expands, and in
   a narrow window the drawer opens. A tab that opens by itself (after a reload, after a restart of the service) changes none of these.
+- With the setting `console_close_finished` a tab closes when its task becomes `merged`, `done` or `cancelled`. A tab opened after that, a pinned
+  one and one with an unsent message stay.
 - `openedSession(panel, project, task)` is reactive: the `key` of the session that the tab of the task shows, or "".
 - `ui.console` has two writers: the buttons of the frame and the console section. The section follows a change of the frame: it saves it, takes
   the console off the place of the board and gives it the focus.

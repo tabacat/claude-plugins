@@ -22,17 +22,33 @@ public partial class Dispatcher
         {
             var kind = JsonRead.AsString(t["kind"]);
             var talk = kind is not null && TaskStates.TalkKinds.Contains(kind);
-            if (active >= conc && !talk && kind != "goal" && !TaskStates.HoldsNoSlot(t))
-            {
-                continue;
-            }
-
             if (JsonRead.Truthy(t["launching"]) || JsonRead.Truthy(t["hold"]))
             {
                 continue;
             }
 
             var st = JsonRead.AsString(t["state"]);
+            if (st == "new" && DesignStage.Pending(t))
+            {
+                if (DesignStage.Available(Cfg))
+                {
+                    // the designer writes code, so it waits for the merge of the dependencies; it takes no slot
+                    if (DepsOk(t, byId))
+                    {
+                        StartDesigner(t);
+                    }
+
+                    continue;
+                }
+
+                DropDesign(t);
+            }
+
+            if (active >= conc && !talk && kind != "goal" && !TaskStates.HoldsNoSlot(t))
+            {
+                continue;
+            }
+
             // the gate of the task: a planner or a talk starts when every dependency is in review, everything that
             // starts work (a goal, a task without a plan, a planner stopped for the merge) when they are merged
             var open = st == "new" && StartGateOpen(t, byId);
@@ -79,7 +95,9 @@ public partial class Dispatcher
             else if (open && kind != "goal")
             {
                 var (model, effort) = Models.PlannerChoice(Cfg, t);
-                if (Launch(t, "planner", P.PlannerPrompt(Store, t, Cfg) + P.LaunchAmendments(t), model, effort))
+                // after the design stage the designer has the earlier amendments, and this planner has not seen them
+                var amendments = DesignStage.Done(t) ? P.AllAmendments(t) : P.LaunchAmendments(t);
+                if (Launch(t, "planner", P.PlannerPrompt(Store, t, Cfg) + amendments, model, effort))
                 {
                     t.Remove("retry_pending");
                     t.Remove("deps_wait_merge");

@@ -62,6 +62,16 @@ public sealed class UsageReportTests : ViewCase
     }
 
     [Fact]
+    public void TheDesignerHasItsOwnRow()
+    {
+        Add("a", J("""{"sessions": {"planner": [{"session_id": "s-plan"}], "designer": [{"session_id": "s-design"}]}}"""));
+        Env.Transcript("s-plan.jsonl", Lines(Message("m1", At(0, 2), inp: 10)));
+        Env.Transcript("s-design.jsonl", Lines(Message("m2", At(0, 3), inp: 20)));
+        var rows = Tasks(Build("week"));
+        Assert.Equal(["task a 10", "designer a · дизайн 20"], rows.Select(r => $"{r["kind"]} {r["label"]} {N(r["input"])}"));
+    }
+
+    [Fact]
     public void AResumedSessionCountsAMessageOnce()
     {
         Add("a", J("""{"sessions": {"worker": [{"session_id": "s1"}, {"session_id": "s2"}]}}"""));

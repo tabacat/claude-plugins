@@ -180,6 +180,7 @@
   .role { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12.5px; }
   .avatar { flex: none; width: 22px; height: 22px; border-radius: 50%; font-size: 11.5px; font-weight: 650; display: inline-flex; align-items: center; justify-content: center; }
   .planner { background: var(--goal); color: var(--on-goal); }
+  .designer { background: var(--role-designer); color: var(--on-goal); }
   .worker { background: var(--run); color: var(--on-run); }
   .reviewer { background: var(--ok-fill); color: var(--ok-text); }
   .coordinator { background: var(--wait-fill); color: var(--wait-text); }

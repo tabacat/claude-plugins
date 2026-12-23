@@ -337,12 +337,12 @@ public static class Usage
     public static long TaskTokens(JsonObject t) => Tokens(TaskUsage(t));
 
     /// <summary>
-    /// The task's tokens (input + output + cache write) by the roles planner, worker and reviewer; the sum equals
-    /// <see cref="TaskTokens"/>. A role outside these three (a session) counts as the worker.
+    /// The task's tokens (input + output + cache write) by the roles planner, designer, worker and reviewer; the sum equals
+    /// <see cref="TaskTokens"/>. Another role (a session) counts as the worker.
     /// </summary>
     public static JsonObject TaskTokensByRole(JsonObject t)
     {
-        var counts = new OrderedDictionary<string, long> { ["planner"] = 0, ["worker"] = 0, ["reviewer"] = 0 };
+        var counts = new OrderedDictionary<string, long> { ["planner"] = 0, ["designer"] = 0, ["worker"] = 0, ["reviewer"] = 0 };
         foreach (var u in Records(t))
         {
             var role = JsonRead.AsString(u["role"]) is { } r && counts.ContainsKey(r) ? r : "worker";
@@ -464,6 +464,7 @@ public static class Usage
     {
         var roles = new LDict<string>();
         roles.Add("planner", "планировщик", "planner");
+        roles.Add("designer", "дизайнер", "designer");
         roles.Add("worker", "исполнитель", "worker");
         roles.Add("reviewer", "ревьюер", "reviewer");
         roles.Add("subagents", "сабагенты", "subagents");

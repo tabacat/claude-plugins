@@ -96,14 +96,20 @@ its own part.
    (the model depends on its assessment), or its own work. Also put "start the container" in as an ordinary task.
 5. For tasks with an interface, fill in `ui`: the link to the design artifact if the user
    gave one; if not, `"нет макета"`.
+   The user asks to draw the interface first, before the plan ("first the design", «сначала дизайн»,
+   «сначала покажи, как это будет выглядеть»): add `"design": true`. A designer session then draws it
+   with the user, and the planner starts after it. Only when the user asks for it, and only for an
+   ordinary task (no `kind`, not a part of a goal). Do not offer it. If `aiflow enqueue` says that the
+   project has no `ui_preview`, tell the user: the task goes the usual way.
 6. Models and effort come from the project settings. If the user directly named a model for a
    task ("let fable write the plan", "worker on opus", "think at max"), put it into the task:
    `"planner_model"` and `"planner_effort"` for the session that plans (it also answers questions
-   and holds discussions), `"worker_model"` and `"worker_effort"` for the session that implements.
+   and holds discussions), `"worker_model"` and `"worker_effort"` for the session that implements,
+   `"designer_model"` and `"designer_effort"` for the interface design (with `"design": true`).
    A model is `fable`, `opus`, `sonnet`, `haiku` or a full id. An effort is `low`, `medium`,
    `high`, `xhigh` or `max`. Without such a request, do not set these fields and do not select a model.
    If the user directly named the size of the model's context window ("200k context", "контекст 1M"),
-   put it into `"planner_context"` or `"worker_context"` (both, if the user did not say for which session):
+   put it into `"planner_context"`, `"designer_context"` or `"worker_context"` (planner and worker, if the user did not say for which session):
    a number of tokens (`400000`) or with `k` or `m` (`200k`, `1M`), from 100000 to 1000000. Without such a
    request, do not set these fields. 1M works only with a model that has a 1M window (for Opus 4.6 and
    Sonnet 4.6 the name with `[1m]`).

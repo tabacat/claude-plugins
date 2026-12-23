@@ -616,7 +616,8 @@ public partial class Dispatcher
             return false;
         }
 
-        var role = Cur(t, "worker") is not null ? "worker" : "planner";
+        var role = JsonRead.AsString(t["state"]) == DesignStage.State ? DesignStage.Role
+            : Cur(t, "worker") is not null ? "worker" : "planner";
         if (TaskStates.Terminal.Contains(JsonRead.AsString(t["state"]) ?? string.Empty) || SState(Cur(t, role)) == "working")
         {
             t.Remove(TaskKeys.PathsToTell);

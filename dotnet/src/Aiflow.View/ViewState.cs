@@ -154,6 +154,7 @@ public static partial class ViewState
         state["review_hold"] = ReviewHoldState(q, cfg, byId, clock);
         state["review_lock"] = C(q["review_lock"]);
         state["concurrency"] = C(cfg["concurrency"]);
+        state["can_design"] = DesignStage.Available(cfg); // the command itself stays on the machine
         state["monitor_pid"] = new FileLock(Path.Combine(store.Runs, "monitor.lock")).Owner();
         state["tick_error"] = C(AiflowJson.Read(Path.Combine(store.Runs, "tick_error.json"))); // the queue pass fails: the service writes it
         state["usage"] = totalUsage;
@@ -222,7 +223,7 @@ public static partial class ViewState
         parts.Add(Directory.Exists(afterMerge)
             ? string.Join(",", Directory.GetFiles(afterMerge).Select(Path.GetFileName).Order(StringComparer.Ordinal))
             : "-");
-        foreach (var role in (string[])["planner", "worker"])
+        foreach (var role in TaskStates.SessionRoles)
         {
             foreach (var x in Items(Obj(t["sessions"])?[role]))
             {
@@ -238,7 +239,7 @@ public static partial class ViewState
     private static string MeterKey(JsonObject t)
     {
         var parts = new List<string>();
-        foreach (var role in (string[])["planner", "worker"])
+        foreach (var role in TaskStates.SessionRoles)
         {
             foreach (var x in Items(Obj(t["sessions"])?[role]))
             {
@@ -361,10 +362,10 @@ public static partial class ViewState
         return row;
     }
 
-    // the last session of the worker, else of the planner: {role, id, state, waiting}; {} without one
+    // the last session of the role that works now (DesignStage.CurrentRoles): {role, id, state, waiting}; {} without one
     private static JsonObject CurrentSession(JsonObject t, JsonObject? sessions)
     {
-        foreach (var role in (string[])["worker", "planner"])
+        foreach (var role in DesignStage.CurrentRoles(t))
         {
             var list = Items(Obj(t["sessions"])?[role]).ToList();
             if (list.Count > 0)
@@ -389,7 +390,7 @@ public static partial class ViewState
         IReadOnlyDictionary<string, Price> prices, IReadOnlyDictionary<string, long> windows, bool terminal, StateBuildInfo? info)
     {
         var every = new List<(string Role, int N, JsonObject E)>();
-        foreach (var role in (string[])["planner", "worker"])
+        foreach (var role in TaskStates.SessionRoles)
         {
             var n = 0;
             foreach (var x in Items(Obj(t["sessions"])?[role]))
@@ -543,6 +544,12 @@ public static partial class ViewState
         if (st == "in_progress" && TaskStates.IsInteractive(t) && curState is "done" or "blocked")
         {
             return Lang.L("интерактивная сессия ждёт вас — откройте её", "the interactive session needs you — open it");
+        }
+
+        if (st == DesignStage.State && curState is "done" or "blocked")
+        {
+            return Lang.L("дизайнер ждёт вас — посмотрите интерфейс и ответьте в его сессии",
+                "the designer is waiting for you — look at the interface and answer in its session");
         }
 
         if (st == "discussing" && curState is "done" or "blocked")
