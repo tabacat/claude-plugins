@@ -18,6 +18,9 @@ export interface SessionStatus {
   effort?: string | null;
   /** When the current turn started. */
   turn_at?: string | null;
+  started_at?: string | null;
+  /** A coordinator: the session that this one replaces. */
+  previous?: string | null;
   /** The session compacts its context by itself at a threshold. */
   compact?: boolean;
   /** It does this now. */

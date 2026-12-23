@@ -279,15 +279,16 @@ export class Consoles implements TabOwner {
   }
 
   /** The service chooses how to join the session and answers with its terminal or chat. `quiet`: the tab does it by itself. */
-  async open(action: OpenAction, project: string, task: string | null, sid: string | null = null, quiet = false): Promise<void> {
-    if (project === HOME) return this.openHome({ quiet });
+  async open(action: OpenAction, project: string, task: string | null, sid: string | null = null, quiet = false, fresh = false): Promise<void> {
+    if (project === HOME) return this.openHome({ quiet, fresh });
     const key = tabKey(project, task);
     const had = this.get(key);
     if (had?.busy) return quiet ? undefined : this.show(had);
     if (had) had.busy = true;
     this.#startOpening(key);
     try {
-      const answer = await this.panel.api.action({ action, project, ...(task ? { id: task } : {}), ...(sid ? { sid } : {}), target: "panel" });
+      const answer = await this.panel.api.action(
+        { action, project, ...(task ? { id: task } : {}), ...(sid ? { sid } : {}), target: "panel", ...(fresh ? { fresh } : {}) });
       if (had?.closed) return this.#addLate(key, answer.terminal);
       if (await this.#elsewhere(answer.terminal, quiet)) return;
       if (had?.closed) return this.#addLate(key, answer.terminal);
@@ -296,10 +297,11 @@ export class Consoles implements TabOwner {
       tab.bind(answer);
       if (!quiet) this.show(tab);
       if (answer.moved) toast(T("Эта сессия остановлена: открыто её продолжение", "That session is stopped: its continuation is opened"));
-      else if (action === "open_orchestrator" && answer.started)
+      else if (action === "open_orchestrator" && answer.started && !fresh) // the line in the chat says it for a new session
         toast(T("Запустил координатора: напишите в консоли, что сделать", "Started the coordinator: write in the console what to do"));
     } catch (error) {
-      if (!isSilent(error) && !quiet) toastError(T("Консоль не открылась: ", "The console did not open: ") + (error as Error).message);
+      const failure = fresh ? T("Новая сессия не запущена: ", "The new session did not start: ") : T("Консоль не открылась: ", "The console did not open: ");
+      if (!isSilent(error) && !quiet) toastError(failure + (error as Error).message);
     } finally {
       if (had) had.busy = false;
       this.#endOpening(key);
@@ -330,17 +332,18 @@ export class Consoles implements TabOwner {
    * The shared coordinator. Its tab shows at once. Claude Code can ask first whether it may work in the folder: then the
    * terminal shows the question, and after "yes" the coordinator opens by itself, one time (`auto`).
    */
-  async openHome({ auto = false, quiet = false } = {}): Promise<void> {
+  async openHome({ auto = false, quiet = false, fresh = false } = {}): Promise<void> {
     const tab = this.add(HOME, null, "coordinator");
     const show = () => void (quiet || this.show(tab));
     if (tab.busy) return show();
     if (!auto) tab.trustRetried = false;
     tab.busy = true;
     this.#startOpening(tab.key);
-    if (tab.state !== "running") Object.assign(tab, { conn: "connecting", state: "exited" });
+    // with `fresh` the chat on screen goes on, also when the new one does not start
+    if (!fresh && tab.state !== "running") Object.assign(tab, { conn: "connecting", state: "exited" });
     show();
     try {
-      const answer = await this.panel.api.action({ action: "open_orchestrator", home: true, target: "panel" });
+      const answer = await this.panel.api.action({ action: "open_orchestrator", home: true, target: "panel", ...(fresh ? { fresh } : {}) });
       if (tab.closed) return this.#addLate(tab.key, answer.terminal);
       if (await this.#elsewhere(answer.terminal, quiet)) return this.#remove(tab);
       if (tab.closed) return this.#addLate(tab.key, answer.terminal);
@@ -348,14 +351,21 @@ export class Consoles implements TabOwner {
       tab.bind(answer);
       if (answer.trust) {
         if (!tab.trustRetried) this.#watchTrust(tab);
-      } else if (answer.started) toast(T("Запустил координатора aiflow: напишите в консоли, что сделать", "Started the aiflow coordinator: write in the console what to do"));
+      } else if (answer.started && !fresh) toast(T("Запустил координатора aiflow: напишите в консоли, что сделать", "Started the aiflow coordinator: write in the console what to do"));
     } catch (error) {
       if (tab.conn === "connecting") tab.conn = "";
-      if (!isSilent(error)) toastError(T("Координатор не открылся: ", "The coordinator did not open: ") + (error as Error).message);
+      const failure = fresh ? T("Новая сессия не запущена: ", "The new session did not start: ") : T("Координатор не открылся: ", "The coordinator did not open: ");
+      if (!isSilent(error)) toastError(failure + (error as Error).message);
     } finally {
       tab.busy = false;
       this.#endOpening(tab.key);
     }
+  }
+
+  /** "New session" of a coordinator tab: the tab moves to it, and what the user has typed goes along. */
+  startFresh(tab: Tab): void {
+    if (tab.busy) return;
+    void this.open("open_orchestrator", tab.project, null, null, false, true);
   }
 
   #watchTrust(tab: Tab): void {
