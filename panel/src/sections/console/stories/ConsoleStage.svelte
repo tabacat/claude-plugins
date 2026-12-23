@@ -65,6 +65,6 @@
 
 <style>
   .column { position: relative; display: flex; flex-direction: column; height: 620px; max-width: 100%; overflow: hidden; background: var(--bg); box-shadow: 0 0 0 1px var(--line); }
-  .top { padding: 6px 8px 0; background: var(--tabs-bg); border-bottom: 1px solid var(--rule); }
+  .top { padding-top: 6px;background: var(--tabs-bg); border-bottom: 1px solid var(--rule); }
   .rail { width: 40px; display: flex; flex-direction: column; align-items: center; gap: 8px; background: var(--surface); }
 </style>

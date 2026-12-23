@@ -66,8 +66,8 @@
   .grip { position: absolute; z-index: 5; top: 0; bottom: 0; left: -3px; width: 6px; cursor: col-resize; touch-action: none; user-select: none; }
   .grip:hover, .dragging { background: color-mix(in srgb, var(--ink) 14%, transparent); }
   .wide .grip { display: none; }
-  .top { display: flex; flex-direction: column; padding: 6px 8px 0; background: var(--tabs-bg); border-bottom: 1px solid var(--rule); }
-  .mode { display: flex; align-items: center; gap: 8px; padding-bottom: 6px; }
+  .top { display: flex; flex-direction: column; padding-top: 6px; background: var(--tabs-bg); border-bottom: 1px solid var(--rule); }
+  .mode { display: flex; align-items: center; gap: 8px; padding: 0 8px 6px; }
   .mode :global(.btn) { flex: none; margin-left: auto; }
   .mode :global(.collapse) { width: 28px; min-height: 28px; padding: 0; }
   .choice { display: flex; min-width: 0; border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; background: var(--surface); }
