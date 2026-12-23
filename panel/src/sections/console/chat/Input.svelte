@@ -4,6 +4,7 @@
   import Glyph from "../Glyph.svelte";
   import Attachment from "./Attachment.svelte";
   import type { Chat } from "./chat.svelte.ts";
+  import Field from "./Field.svelte";
 
   /** The message to the session. An ended session has a button that continues it instead; a read-only one, a line that says so. */
   let { chat }: { chat: Chat } = $props();
@@ -17,31 +18,6 @@
     if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
     event.preventDefault();
     void chat.send();
-  }
-  /** The field is as high as its text, up to the `max-height`; then it scrolls. */
-  function grow(field: HTMLTextAreaElement) {
-    const fit = () => {
-      field.style.height = "auto";
-      field.style.height = `${field.scrollHeight}px`;
-    };
-    $effect(() => {
-      void chat.text;
-      fit();
-    });
-    // Another width wraps the text in another way; a hidden chat has no width until it shows.
-    let width = 0;
-    let frame = 0;
-    const observer = new ResizeObserver(() => {
-      if (field.clientWidth === width) return;
-      width = field.clientWidth;
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(fit);
-    });
-    observer.observe(field);
-    return () => {
-      observer.disconnect();
-      cancelAnimationFrame(frame);
-    };
   }
   function addFiles(event: Event & { currentTarget: HTMLInputElement }) {
     chat.files = [...chat.files, ...(event.currentTarget.files ?? [])];
@@ -74,8 +50,8 @@
         {/each}
       </div>
     {/if}
-    <textarea rows="2" disabled={none} {placeholder} aria-label={T("Сообщение в сессию", "Message to the session")} bind:value={chat.text} onkeydown={keydown}
-      onpaste={paste} {@attach grow}></textarea>
+    <Field lines={2} disabled={none} {placeholder} aria-label={T("Сообщение в сессию", "Message to the session")} bind:value={chat.text} onkeydown={keydown}
+      onpaste={paste} />
     <div class="row">
       <button type="button" class="square attach" disabled={none} onclick={() => picker?.click()} aria-label={T("Приложить файл", "Attach a file")}
         title={T("Приложить файл", "Attach a file")}><Glyph name="attach" /></button>
@@ -95,14 +71,9 @@
   /* The frame is round, the text field in it is not: the padding keeps the field out of the corners, so they cut no text. */
   .box {
     margin: 0 14px 6px; background: var(--surface); border-radius: 16px; box-shadow: 0 0 0 1px var(--line-strong); padding: 10px 8px 8px; display: flex;
-    flex-direction: column; gap: 4px;
+    flex-direction: column; gap: 4px; font-size: 13.5px; line-height: 1.5;
   }
   .ended { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; font-size: 13px; color: var(--muted); }
-  textarea {
-    flex: none; border: 0; border-radius: 0; outline: 0; resize: none; font-size: 13.5px; line-height: 1.5; background: transparent; min-height: 2lh; max-height: 10lh;
-    padding: 0 6px;
-  }
-  textarea:disabled { color: var(--muted); }
   .row { display: flex; align-items: center; gap: 6px; }
   .hint { flex: 1; min-width: 0; font-size: 11.5px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   button { font: inherit; padding: 0; cursor: pointer; }

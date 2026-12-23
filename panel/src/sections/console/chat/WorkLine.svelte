@@ -15,12 +15,13 @@
   const seconds = $derived(Math.max(0, Math.round((now - Date.parse(chat.status?.turn_at ?? "")) / 1000)));
 </script>
 
-<div>
+<!-- The feed is a live region: the seconds are not news. -->
+<div aria-live="off">
   <Dots /><span>{work}…</span>
   {#if !Number.isNaN(seconds)}<span class="time">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</span>{/if}
 </div>
 
 <style>
-  div { display: flex; align-items: center; gap: 8px; padding: 4px 18px 6px 48px; font-size: 12.5px; color: var(--muted); }
+  div { display: flex; align-items: center; gap: 8px; padding-left: 30px; font-size: 12.5px; color: var(--muted); }
   .time { font-variant-numeric: tabular-nums; }
 </style>

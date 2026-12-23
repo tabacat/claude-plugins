@@ -35,8 +35,7 @@
 </script>
 
 <div class="chat" hidden={!shown}>
-  <Feed {chat} {role} {note} />
-  {#if shown && chat.running}<WorkLine {chat} />{/if}
+  <Feed {chat} {role} {note}>{#if shown && chat.running}<WorkLine {chat} />{/if}</Feed>
   <Queue {chat} />
   {#if shown && fresh && stale}
     <StaleNotice idleMs={stale.idleMs} tokens={stale.tokens} busy={fresh.busy} onfresh={fresh.start} onclose={() => (chat.staleClosed = stale.turn)} />
