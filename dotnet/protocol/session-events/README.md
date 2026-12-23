@@ -39,6 +39,34 @@ Only then it is in the log as a `user` line. During a compaction every message w
 - The command `{ "cmd": "unsend", "id": … }` takes one back; the reply has its `text`. When the message is on its way, the
   reply is an error.
 
+## A changed message
+
+The user can change their message after they stopped its answer.
+
+- `edit` of the record: `{ turn, ref }` or null. The holder writes it when a turn ends as `interrupted`, no message waits and
+  the turn has a message with the source `panel`. `turn` is the number of that turn, `ref` the agent's own id of the message
+  that began it. `ref` is null when the agent cannot forget the message, or when the turn also has a message of the queue.
+  The start of any turn clears `edit`; the end of the holder does not.
+- While `queued` or `pending` has another message, the turn cannot be changed: that message comes first. Only an earlier edit
+  of the same turn does not count; the new edit takes its place.
+- A message of `pending` can have `edits` (`{ turn, ref }`): the turn whose place it takes. With a `ref` it is a **rewind**:
+  the holder opens the conversation as it was before that message and then sends the new one. Without it, it is a
+  **correction**: the agent keeps the old message, and the new one goes after it.
+- A message of `pending` can have a `note`: words for the agent only. The agent gets the text, a blank line and the note; the
+  log has only the text. With a rewind the service writes there which files the forgotten turn has changed. The holder adds
+  the note of a correction itself.
+- `turn_start` of the new turn has `replaces` (the number of the old turn) and `rewound`. The lines of the old turn stay in the
+  log: with `rewound: true` a reader shows every turn from `replaces` on as the earlier version. Their tokens still count.
+- A rewind that fails becomes a correction: the holder sets `ref` to null in `edit` and in the message before it goes on, so a
+  later start does not try again, and a `system` line `rewind_failed` tells it.
+
+| Agent | `ref` | The rewind |
+| --- | --- | --- |
+| Claude Code | the UUID that the holder gave the message | `resume` with `resumeSessionAt`, the entry before it; a new conversation when nothing is before it |
+| Codex | the id of the turn | `thread/revert` with `beforeTurnId` after `thread/resume` |
+| opencode 1 | the id of the user message | `POST /session/{id}/fork` with `messageID`; the session goes on in the fork. `adapter_state.copied` is the id of its last copied message: nothing up to it is logged again |
+| the others | null | |
+
 ## The compaction threshold
 
 The record of the session holds the threshold in tokens:
@@ -176,7 +204,9 @@ A named pipe (Windows) or a Unix socket `aiflow-holder-<sid>`, for the current u
 
 1. `{"cmd": "hello", "protocol": 1, "token": "<holder.token>"}` first.
 2. `{"cmd": "send", "text": "…", "source": "queue" | "panel"}`: a message; during a turn the agent gets it in the turn
-   (Qwen Code and Cursor CLI: after the turn; the `user` event is written when the message goes in).
+   (Qwen Code and Cursor CLI: after the turn; the `user` event is written when the message goes in). With
+   `"edits": {"turn": 4}` it is a correction of the stopped turn 4: the holder refuses it (`"busy": true`) unless it is idle
+   and its `edit` has this turn. A rewind never goes over the channel, it needs a new holder.
 3. `{"cmd": "answer", "ask_id": "…", "reply": "once" | "always" | "reject" | ["<label>", …], "text": "…"}`.
 4. `{"cmd": "interrupt"}`: stops the turn; the session waits for the next message.
 5. `{"cmd": "status"}`: the state of the holder.

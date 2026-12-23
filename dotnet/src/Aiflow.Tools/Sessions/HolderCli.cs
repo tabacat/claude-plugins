@@ -241,25 +241,9 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
             return (true, null);
         }
 
-        if (Live(record))
+        if (CloseIdle(sid, record, why, AtWorkError()) is { } refused)
         {
-            var reply = Call(record, new JsonObject { ["cmd"] = "close", ["if_idle"] = true, ["why"] = why });
-            if (!Ok(reply))
-            {
-                return (false, JsonRead.Truthy(reply["busy"]) ? AtWorkError() : ErrorOf(reply));
-            }
-
-            // the reply comes before the end: the holder still stops the agent and then leaves the record
-            var waited = Stopwatch.StartNew();
-            while (HostedSessions.Read(sid, Home) is { } closing && Live(closing))
-            {
-                if (waited.Elapsed.TotalSeconds >= Seams.CloseWaitSeconds)
-                {
-                    return (false, Lang.L("сессия ещё закрывается, повторите", "the session is still closing, try again"));
-                }
-
-                Thread.Sleep(50);
-            }
+            return (false, refused);
         }
 
         var written = false;
@@ -297,6 +281,181 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
                 r.Remove(key);
             }
         }
+    }
+
+    /// <summary>
+    /// The user changed the message of the stopped turn number <paramref name="turn"/>: <paramref name="text"/> takes its
+    /// place. When the agent can forget the old message, a new holder opens the conversation before it (an idle holder is
+    /// closed first), with a note of the files that the old turn changed. Else the text goes as a correction, to a live
+    /// holder at once. Refused, and nothing is sent, when the agent is at work, another turn has begun since or another
+    /// message waits for the next turn.
+    /// </summary>
+    public (string? Sid, string Output) Edit(string sid, long turn, string text)
+    {
+        if (HostedSessions.Read(sid, Home) is not { } record)
+        {
+            return (null, NoSession(sid));
+        }
+
+        if (EditError(record, turn) is { } early)
+        {
+            return (null, early);
+        }
+
+        var rewind = HolderStart.Edit(record)!.Ref is not null;
+        if (!rewind && Live(record))
+        {
+            var reply = Call(record, new JsonObject
+            {
+                ["cmd"] = "send",
+                ["text"] = text,
+                ["source"] = "panel",
+                ["edits"] = new JsonObject { ["turn"] = turn },
+            });
+            return Ok(reply) ? (sid, string.Empty) : (null, JsonRead.Truthy(reply["busy"]) ? EditAtWorkError() : ErrorOf(reply));
+        }
+
+        if (CloseIdle(sid, record, Lang.L("Сообщение изменено", "The message was changed"), EditAtWorkError()) is { } refused)
+        {
+            return (null, refused);
+        }
+
+        var (ready, error) = Prepare(sid, record);
+        if (ready is null)
+        {
+            return (null, error);
+        }
+
+        var note = rewind ? RewindNote(HostedSessions.Events(sid, Home), turn) : null;
+        var claim = HolderStart.NewId();
+        PendingMessage? message = null;
+        try
+        {
+            // a message may have started a turn since: the edit must not go after it
+            string? late = null;
+            record = HostedSessions.UpdateIf(sid, r =>
+            {
+                late = Live(r) ? EditAtWorkError() : EditError(r, turn);
+                if (late is not null)
+                {
+                    return false;
+                }
+
+                var edits = HolderStart.Edit(r)!;
+                message = new PendingMessage(HolderStart.NewId(), text, "panel", edits.Ref is null ? null : note, edits);
+                // only earlier edits of this turn wait here (`EditError`), left by a start or a holder that has failed
+                r["queued"] = new JsonArray();
+                HolderStart.SetPending(r, []);
+                Claim(r, ready, claim, message);
+                return true;
+            }, Home, Seams.LockWaitSeconds);
+            if (record is null || late is not null)
+            {
+                return (null, late ?? NoSession(sid));
+            }
+        }
+        catch (AiflowError e)
+        {
+            return (null, e.Message);
+        }
+
+        return Spawn(record, ready, claim, message);
+    }
+
+    // why the message of this turn cannot be changed now; null: it can
+    private string? EditError(JsonObject record, long turn) =>
+        AtWork(record) ? EditAtWorkError()
+        : HolderStart.Edit(record)?.Turn != turn
+            ? Lang.L("это сообщение уже нельзя изменить: после него в разговоре был другой ход",
+                "this message cannot be changed any more: another turn came after it")
+        : HolderStart.AnotherWaits(record, turn)
+            ? Lang.L("после этого сообщения уже ждёт отправки другое: отзовите его или продолжите сессию",
+                "another message already waits to be sent after this one: take it back or continue the session")
+        : null;
+
+    private static string EditAtWorkError() => Lang.L("агент сейчас работает: сообщение можно изменить после остановки ответа",
+        "the agent is at work: a message can be changed after its answer is stopped");
+
+    // the paths that a note names; the agent sees the rest in git
+    private const int NotedFiles = 30;
+
+    // the tools whose changes of files are not in the log: commands and subagents
+    private static readonly HashSet<string> Opaque = new(["bash", "shell", "powershell", "agent", "task"], StringComparer.OrdinalIgnoreCase);
+
+    // what the agent must know of the work it forgets: the files of the turn, and of the versions it replaced itself, are
+    // still changed on disk; null: there is nothing to say
+    private static string? RewindNote(IEnumerable<JsonObject> events, long turn)
+    {
+        var log = events.Where(e => JsonRead.AsString(e["kind"]) is "turn_start" or "tool").ToList();
+        var edits = log.Where(e => JsonRead.AsString(e["kind"]) == "turn_start" && JsonRead.Int(e["replaces"]) is not null)
+            .ToLookup(e => JsonRead.Int(e["turn"]), e => (Turn: JsonRead.Int(e["replaces"])!.Value, Rewound: JsonRead.Truthy(e["rewound"])));
+        var first = turn;
+        while (edits[first].FirstOrDefault() is { Rewound: true } earlier && earlier.Turn < first)
+        {
+            first = earlier.Turn;
+        }
+
+        // the forgotten message was itself a correction: the agent still has the message before it
+        var corrects = edits[first].Any(e => !e.Rewound);
+
+        var tools = log.Where(e => JsonRead.AsString(e["kind"]) == "tool" && JsonRead.Int(e["turn"]) >= first).ToList();
+        var paths = tools.SelectMany(e => (e["diff"] as JsonArray ?? []).OfType<JsonObject>())
+            .Select(d => JsonRead.AsString(d["path"])).OfType<string>().Where(p => p.Length > 0).Distinct().ToList();
+        var opaque = tools.Exists(e => Opaque.Contains(JsonRead.AsString(e["name"]) ?? string.Empty));
+        var lines = new List<string>();
+        if (corrects)
+        {
+            lines.Add("[aiflow] This message replaces the user's previous message, whose answer they stopped. Follow this version instead of that one.");
+        }
+
+        if (paths.Count > 0 || opaque)
+        {
+            lines.Add("[aiflow] An earlier version of this message and the work on it were removed from the conversation. "
+                + "The changes of files that this work made are still on disk" + (paths.Count > 0 ? ":" : "."));
+        }
+
+        lines.AddRange(paths.Take(NotedFiles).Select(p => "- " + p));
+        if (paths.Count > NotedFiles)
+        {
+            lines.Add($"- and {paths.Count - NotedFiles} more");
+        }
+
+        if (opaque)
+        {
+            lines.Add("It also ran commands or subagents, which may have changed more.");
+        }
+
+        return lines.Count > 0 ? string.Join("\n", lines) : null;
+    }
+
+    // closes a live holder that does nothing, and waits until it has left the record; the error, null: no holder is left.
+    // `why`: what the feed says about the close; `atWork`: the error for a holder that is busy
+    private string? CloseIdle(string sid, JsonObject record, string why, string atWork)
+    {
+        if (!Live(record))
+        {
+            return null;
+        }
+
+        var reply = Call(record, new JsonObject { ["cmd"] = "close", ["if_idle"] = true, ["why"] = why });
+        if (!Ok(reply))
+        {
+            return JsonRead.Truthy(reply["busy"]) ? atWork : ErrorOf(reply);
+        }
+
+        // the reply comes before the end: the holder still stops the agent and then leaves the record
+        var waited = Stopwatch.StartNew();
+        while (HostedSessions.Read(sid, Home) is { } closing && Live(closing))
+        {
+            if (waited.Elapsed.TotalSeconds >= Seams.CloseWaitSeconds)
+            {
+                return Lang.L("сессия ещё закрывается, повторите", "the session is still closing, try again");
+            }
+
+            Thread.Sleep(50);
+        }
+
+        return null;
     }
 
     // a turn, a question, a compaction or a start of the holder is in progress

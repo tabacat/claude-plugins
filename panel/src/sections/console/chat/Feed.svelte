@@ -8,9 +8,9 @@
   import Dots from "./Dots.svelte";
   import { feedRows, pastRows, runKey, toolArgument, type ToolItem } from "./feed.ts";
   import Markdown from "./Markdown.svelte";
+  import OwnMessage from "./OwnMessage.svelte";
   import SessionBreak from "./SessionBreak.svelte";
   import ToolCard from "./ToolCard.svelte";
-  import Typed from "./Typed.svelte";
   import type { ToolEvent } from "./types.ts";
   import { workSummary, workTime } from "./work.ts";
   import WorkRow from "./WorkRow.svelte";
@@ -20,7 +20,10 @@
   const NEAR = 40;
   const all = $derived(feedRows(chat.events, chat.status?.status === "running" || chat.status?.status === "waiting"));
   const past = $derived(pastRows(chat.earlier));
-  const rows = $derived([...past, ...all].filter((row) => !row.fold || chat.open.has(row.fold)));
+  const rows = $derived([...past, ...all].filter((row) => (!row.fold || chat.open.has(row.fold)) && (!row.version || chat.open.has(row.version))));
+  /** The user's last message of the stopped turn: it has the button, or the editor. An open editor stays also while a start is on its way. */
+  const change = $derived(chat.editing ?? chat.editable);
+  const changeable = $derived(change && all.findLast((row) => row.kind === "user" && row.own && row.turn === change.turn)?.key);
   const older = $derived(chat.earlier[0]?.previous);
   const who = $derived(ROLES[role] ? role : "worker");
   const name = $derived(ROLES[who]!());
@@ -124,22 +127,34 @@
         </div>
       {/if}
       {#each rows as row (row.key)}
-        <div class={["row", { nested: row.fold }]}>
+        <div class={["row", { nested: row.fold || row.version, deep: row.fold && row.version }]}>
           {#if row.kind === "head"}
             <div class="role">
               <span class={["avatar", who]} aria-hidden="true">{name.charAt(0)}</span><span class="who">{name}</span>
               {#if row.model || row.effort}<span class="model">{[row.model, row.effort].filter(Boolean).join(" · ")}</span>{/if}
             </div>
+          {:else if row.kind === "user" && row.own}
+            {#if change && row.key === changeable}
+              <OwnMessage text={row.text} edit={change.rewind ? "rewind" : "correction"} replaces={row.replaces} saving={chat.editSaving}
+                bind:draft={() => chat.editing?.text ?? null, (text) => { if (chat.editing) chat.editing.text = text ?? ""; }}
+                onedit={() => chat.startEdit()} oncancel={() => (chat.editing = null)} onsave={() => void chat.saveEdit()} />
+            {:else}
+              <OwnMessage text={row.text} replaces={row.replaces} />
+            {/if}
           {:else if row.kind === "user"}
-            <div class={["user", { own: row.own }]}>
-              {#if !row.own}<span class="from">{senderOf(role)}</span>{/if}
-              <div>{#if row.own}<Typed text={row.text} />{:else}{@render markdown(row.text)}{/if}</div>
+            <div class="user">
+              <span class="from">{senderOf(role)}</span>
+              <div>{@render markdown(row.text)}</div>
             </div>
           {:else if row.kind === "text"}
             <div class="said">{@render markdown(row.text)}</div>
           {:else if row.kind === "fold"}
             <WorkRow open={chat.open.has(row.key)} ruled ontoggle={() => toggle(row.key)}>
               <span>{T("Работал", "Worked for")} {workTime(row.ms)}</span>
+            </WorkRow>
+          {:else if row.kind === "versions"}
+            <WorkRow open={chat.open.has(row.key)} ruled ontoggle={() => toggle(row.key)}>
+              <span>{T("Прежний вариант сообщения", "Earlier version of the message")}</span>
             </WorkRow>
           {:else if row.kind === "tools"}
             {@render run(row.key, row.tools, row.live, row.only)}
@@ -165,16 +180,13 @@
   .earlier { display: flex; justify-content: center; }
   /* Work inside of a fold or of a run: one step to the right for each level. */
   .nested { margin-left: 20px; }
+  .deep { margin-left: 40px; }
   .empty { margin: auto; color: var(--muted); font-size: 13px; }
   .user { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
   .from { font-size: 11.5px; font-weight: 600; color: var(--muted); }
   .user div {
     max-width: 82%; background: var(--tip-bg); color: var(--tip-ink); border-radius: 14px 14px 4px 14px; padding: 8px 12px;
     overflow-wrap: anywhere; --md-fill: color-mix(in srgb, var(--tip-ink) 14%, transparent); --md-line: color-mix(in srgb, var(--tip-ink) 35%, transparent);
-  }
-  .user.own div {
-    background: color-mix(in srgb, var(--ink) 11%, transparent); color: var(--ink); --md-fill: color-mix(in srgb, var(--ink) 9%, transparent);
-    --md-line: color-mix(in srgb, var(--ink) 35%, transparent);
   }
   .said { padding: 0 0 6px 30px; }
   .role { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12.5px; }

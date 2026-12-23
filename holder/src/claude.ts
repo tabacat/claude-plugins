@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   type CanUseTool,
+  getSessionMessages,
   type HookInput,
   type HookJSONOutput,
   type Options,
@@ -19,7 +20,7 @@ import {
   type SpawnOptions,
 } from "@anthropic-ai/claude-agent-sdk";
 import { list, obj, str } from "./acp";
-import { type Adapter, type Ask, CompactionStopped, num, type Server, type Sink, type Source, sleep, toolTitle, Withdrawn } from "./adapter";
+import { type Adapter, type Ask, CompactionStopped, num, type Rewound, type Server, type Sink, type Source, sleep, toolTitle, Withdrawn } from "./adapter";
 import { lineDiff } from "./diff";
 import { type ContextEvent, type Diff, explained, type Question } from "./events";
 import { perQuestion } from "./opencode2";
@@ -60,6 +61,28 @@ export type QueryFactory = (params: { prompt: AsyncIterable<SDKUserMessage>; opt
   "interrupt" | "initializationResult" | "getContextUsage" | "stopTask" | "close"
 > &
   AsyncIterable<SDKMessage>;
+
+/** The ids of the messages that the CLI would resume, in order; tests put a fake in. */
+export type History = (launch: Launch, id: string) => Promise<string[]>;
+
+const readHistory: History = async (launch, id) => {
+  // the SDK looks in the config folder of this process, the CLI in that of the launch
+  const own = process.env.CLAUDE_CONFIG_DIR;
+  const folder = claudeEnv(process.env, launch.env).CLAUDE_CONFIG_DIR;
+  const use = (value: string | undefined) => {
+    if (value === undefined) {
+      delete process.env.CLAUDE_CONFIG_DIR;
+    } else {
+      process.env.CLAUDE_CONFIG_DIR = value;
+    }
+  };
+  use(folder);
+  try {
+    return (await getSessionMessages(id, { dir: launch.cwd })).map((m) => m.uuid);
+  } finally {
+    use(own);
+  }
+};
 
 interface Timing {
   /** The start of the CLI with its plugins and MCP servers. */
@@ -199,8 +222,9 @@ class Input implements AsyncIterable<SDKUserMessage> {
   private wake: () => void = () => {};
   private ended = false;
 
-  push(text: string): void {
-    this.waiting.push({ type: "user", message: { role: "user", content: text }, parent_tool_use_id: null });
+  /** `uuid`: the id that the message gets in the conversation. */
+  push(text: string, uuid?: SDKUserMessage["uuid"]): void {
+    this.waiting.push({ type: "user", message: { role: "user", content: text }, parent_tool_use_id: null, ...(uuid ? { uuid } : {}) });
     this.wake();
   }
 
@@ -289,6 +313,10 @@ export class Claude implements Adapter {
   private compacting: Compacting | null = null;
 
   private started: boolean;
+  /** The id of the message that began the turn; null when the CLI began it. */
+  private ref: string | null = null;
+  /** The last message of the conversation to go on from; null: all of it. */
+  private resumeAt: string | null = null;
   /** The totals of the conversation at the last `result`. */
   private base: Totals;
   /** What the usage lines since that `result` hold already. */
@@ -305,6 +333,7 @@ export class Claude implements Adapter {
     state: Record<string, unknown> = {},
     readonly start: QueryFactory = query,
     readonly timing: Timing = DefaultTiming,
+    readonly history: History = readHistory,
   ) {
     if (!server.spawn) {
       throw new Error("the claude adapter needs a CLI that the SDK starts");
@@ -345,6 +374,37 @@ export class Claude implements Adapter {
     return id;
   }
 
+  turnRef(): string | null {
+    return this.ref;
+  }
+
+  /** The CLI resumes the conversation at the entry before the message; the id of the conversation stays. */
+  async rewind(threadId: string, ref: string): Promise<Rewound> {
+    if (!this.started) {
+      return this.openNew(); // the CLI does not know the conversation yet
+    }
+    let ids: string[];
+    try {
+      ids = await this.history(this.launch, threadId);
+    } catch (e) {
+      return { thread: await this.open(threadId), rewound: false, error: errorText(e) };
+    }
+    if (!ids.length) {
+      return { thread: await this.open(threadId), rewound: false, error: `the conversation ${threadId} is not found on the disk` };
+    }
+    const at = ids.indexOf(ref);
+    if (at === 0) {
+      return this.openNew();
+    }
+    this.resumeAt = at > 0 ? ids[at - 1] : null;
+    return { thread: await this.open(threadId), rewound: true };
+  }
+
+  private async openNew(): Promise<Rewound> {
+    const thread = await this.open(null);
+    return { thread, rewound: true, state: { started: this.started, totals: this.base } };
+  }
+
   watch(sink: Sink): void {
     this.sink = sink;
     if (!this.started && this.base.cost === 0) {
@@ -359,11 +419,16 @@ export class Claude implements Adapter {
     if (this.closed || this.gone) {
       throw new Error(`${Name} is not running`);
     }
+    const first = !this.inTurn;
     this.begin();
+    const uuid = randomUUID();
+    if (first) {
+      this.ref = uuid;
+    }
     if (this.waiting) {
       this.resumed(); // the message starts the next turn of the CLI
     }
-    this.input.push(text);
+    this.input.push(text, uuid);
     return "sent";
   }
 
@@ -462,7 +527,7 @@ export class Claude implements Adapter {
       spawnClaudeCodeProcess: (options): SpawnedProcess => (this.server.spawn as NonNullable<Server["spawn"]>)(options),
       hooks: { PostToolBatch: [{ hooks: [(input) => this.onStep(input)] }] },
       canUseTool: (name, input, details) => this.onTool(name, input, details),
-      ...(this.started ? { resume: id } : { sessionId: id }),
+      ...(this.started ? { resume: id, ...(this.resumeAt ? { resumeSessionAt: this.resumeAt } : {}) } : { sessionId: id }),
     };
   }
 
@@ -669,6 +734,7 @@ export class Claude implements Adapter {
       return;
     }
     this.inTurn = true;
+    this.ref = null;
     this.interrupting = false;
     this.taskEnded = false;
     this.wroteText = false;

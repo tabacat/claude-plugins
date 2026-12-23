@@ -44,6 +44,11 @@ public sealed class SessionFeed(string? home = null) : ISessionFeed
         status["compacting"] = JsonRead.Truthy(record["compacting"]);
         status["queued"] = new JsonArray([.. HolderStart.Waiting(record).Select(m => (JsonNode?)new JsonObject { ["id"] = m.Id, ["text"] = m.Text })]);
         status["live"] = record["holder"] is JsonObject;
+        // the stopped turn whose message the user can change; `rewind`: the agent forgets the old message
+        status["edit"] = JsonRead.AsString(record["status"]) is not (HostedSessions.Running or HostedSessions.Waiting) && HolderStart.Edit(record) is { } edit
+            && !HolderStart.AnotherWaits(record, edit.Turn)
+            ? new JsonObject { ["turn"] = edit.Turn, ["rewind"] = edit.Ref is not null }
+            : null;
         return status;
     }
 

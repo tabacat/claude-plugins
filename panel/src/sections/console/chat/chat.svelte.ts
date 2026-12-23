@@ -14,7 +14,7 @@ import { readUrl } from "../read-url.ts";
 import { HOME } from "../session.ts";
 import { answerValue, emptyDraft, pick, questionsOf, stepOf, writeOwn, type Draft } from "./answers.ts";
 import { contextInfo } from "./context.ts";
-import { eventKey, pendingAsk, type EarlierSession } from "./feed.ts";
+import { editText, eventKey, pendingAsk, type EarlierSession } from "./feed.ts";
 import type { AskEvent, History, QueuedMessage, SessionEvent, SessionStatus } from "./types.ts";
 
 const HISTORY_RETRY_MS = 3000;
@@ -42,6 +42,9 @@ export class Chat {
   sending = $state(false);
   /** The id of the message that is being taken back. */
   unsending = $state<string | null>(null);
+  /** The message of a stopped turn that the user is changing: `turn` and `rewind` as in the status, and the new text. */
+  editing = $state<{ turn: number; rewind: boolean; text: string } | null>(null);
+  editSaving = $state(false);
   /** The tool cards that are open, and those that show their whole output. */
   readonly open = new SvelteSet<string>();
   readonly whole = new SvelteSet<string>();
@@ -98,6 +101,11 @@ export class Chat {
     return !this.readOnly && !!this.status && (this.phase === "ready" || this.phase === "error");
   }
 
+  /** The stopped turn whose message the user can change now. */
+  get editable(): SessionStatus["edit"] {
+    return this.ownsModel && !this.atWork ? this.status!.edit : null;
+  }
+
   /**
    * Another session, or the same one after `stop`, starts from its history. What the user has written is for one session;
    * a coordinator (no task) takes it along into its new session.
@@ -112,6 +120,8 @@ export class Chat {
       }
       this.sending = false;
       this.unsending = null;
+      this.editing = null;
+      this.editSaving = false;
     }
     this.#bound++;
     Object.assign(this, { earlier: [], loadingEarlier: false, staleClosed: null });
@@ -226,6 +236,7 @@ export class Chat {
       if (typeof event?.seq !== "number" || event.seq <= this.#seq) continue;
       this.#seq = event.seq;
       changed = true;
+      if (event.kind === "turn_start" && this.editing && event.turn > this.editing.turn) this.editing = null; // the message is not the last one any more
       const key = eventKey(event);
       const at = this.#at.get(key);
       if (at === undefined) this.#at.set(key, next.push(event) - 1);
@@ -280,6 +291,25 @@ export class Chat {
     if (!done) return;
     this.text = this.text.trim() ? `${message.text}\n${this.text}` : message.text;
     if (this.status) this.status = { ...this.status, queued: this.status.queued?.filter((m) => m.id !== message.id) };
+  }
+
+  startEdit(): void {
+    const { editable } = this;
+    if (editable && !this.editSaving) this.editing = { ...editable, text: editText(this.events, editable) };
+  }
+
+  /** Sends the changed message in place of the old one. When the service refuses it, the editor stays open with its text. */
+  async saveEdit(): Promise<void> {
+    const { sid, editing } = this;
+    if (this.editSaving || !sid || !editing?.text.trim()) return;
+    const { turn, text } = editing;
+    this.editSaving = true;
+    const done = await this.#post({ action: "session_edit", value: { sid, turn, text } }, T("Сообщение не изменено: ", "The message was not changed: "));
+    if (this.sid !== sid) return;
+    this.editSaving = false;
+    if (!done) return;
+    this.editing = null;
+    if (this.status?.edit?.turn === turn) this.status = { ...this.status, edit: null }; // no button until the service tells the new state
   }
 
   interrupt(): Promise<boolean> {

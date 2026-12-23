@@ -3,14 +3,32 @@ using Aiflow.Core;
 
 namespace Aiflow.Tools.Sessions;
 
-/// <summary>A message for the agent; <paramref name="Source"/>: <c>queue</c>, <c>panel</c> or <c>answer</c>.</summary>
-public sealed record PendingMessage(string Id, string Text, string Source);
+/// <summary>
+/// A message for the agent; <paramref name="Source"/>: <c>queue</c>, <c>panel</c> or <c>answer</c>.
+/// <paramref name="Note"/>: words for the agent only, after the text. <paramref name="Edits"/>: the stopped turn whose place
+/// the message takes.
+/// </summary>
+public sealed record PendingMessage(string Id, string Text, string Source, string? Note = null, MessageEdit? Edits = null);
+
+/// <summary>
+/// The stopped turn number <paramref name="Turn"/> of the log, as the user can change it. <paramref name="Ref"/> is the
+/// agent's own id of the message that began it: the agent forgets that message and all after it. Null: the agent keeps
+/// it, and the new text goes to it as a correction.
+/// </summary>
+public sealed record MessageEdit(long Turn, string? Ref)
+{
+    /// <summary>The edit of a JSON <c>{ turn, ref }</c>; null when it is not one.</summary>
+    public static MessageEdit? From(JsonNode? json) => json is JsonObject o && JsonRead.Int(o["turn"]) is { } turn
+        ? new MessageEdit(turn, JsonRead.AsString(o["ref"]) is { Length: > 0 } r ? r : null)
+        : null;
+}
 
 /// <summary>
 /// The start of a holder in the record of its session. <c>starting</c>, <c>{ id, pid, at }</c>, is the claim of a start:
-/// while it is valid, no other holder is started. <c>pending</c>, a list of <c>{ id, text, source }</c>, has the messages
-/// the agent has not accepted yet: the service adds them, the holder sends and removes them. An older aiflow wrote one
-/// message as <c>pending_prompt</c> and <c>pending_source</c>.
+/// while it is valid, no other holder is started. <c>pending</c>, a list of <c>{ id, text, source, note?, edits? }</c>, has
+/// the messages the agent has not accepted yet: the service adds them, the holder sends and removes them. An older aiflow
+/// wrote one message as <c>pending_prompt</c> and <c>pending_source</c>. <c>edit</c>, <c>{ turn, ref }</c>, is written by
+/// the holder when the user has stopped the last turn.
 /// </summary>
 public static class HolderStart
 {
@@ -66,6 +84,16 @@ public static class HolderStart
         return message;
     }
 
+    /// <summary>The last turn, when the user stopped it and can change its message; null: there is nothing to change.</summary>
+    public static MessageEdit? Edit(JsonObject record) => MessageEdit.From(record["edit"]);
+
+    /// <summary>
+    /// A message waits for the next turn that is not itself an edit of the turn number <paramref name="turn"/>. That turn
+    /// cannot be changed then: the next holder would send both as one message in the place of the old one.
+    /// </summary>
+    public static bool AnotherWaits(JsonObject record, long turn) =>
+        Messages(record["queued"]).Concat(Pending(record)).Any(m => m.Edits?.Turn != turn);
+
     /// <summary>The messages the agent has not accepted, the oldest first.</summary>
     public static List<PendingMessage> Pending(JsonObject record)
     {
@@ -91,12 +119,22 @@ public static class HolderStart
     }
 
     private static IEnumerable<PendingMessage> Messages(JsonNode? list) => (list as JsonArray ?? []).OfType<JsonObject>()
-        .Select(m => new PendingMessage(JsonRead.Str(m["id"]), JsonRead.Str(m["text"]), JsonRead.AsString(m["source"]) ?? "queue"));
+        .Select(m => new PendingMessage(JsonRead.Str(m["id"]), JsonRead.Str(m["text"]), JsonRead.AsString(m["source"]) ?? "queue",
+            JsonRead.AsString(m["note"]), MessageEdit.From(m["edits"])));
 
-    private static JsonArray Array(IEnumerable<PendingMessage> messages) => [.. messages.Select(m => (JsonNode?)new JsonObject
+    private static JsonArray Array(IEnumerable<PendingMessage> messages) => [.. messages.Select(m =>
     {
-        ["id"] = m.Id,
-        ["text"] = m.Text,
-        ["source"] = m.Source,
+        var json = new JsonObject { ["id"] = m.Id, ["text"] = m.Text, ["source"] = m.Source };
+        if (m.Note is not null)
+        {
+            json["note"] = m.Note;
+        }
+
+        if (m.Edits is { } edits)
+        {
+            json["edits"] = new JsonObject { ["turn"] = edits.Turn, ["ref"] = edits.Ref };
+        }
+
+        return (JsonNode?)json;
     })];
 }

@@ -3,7 +3,7 @@ import { Acp, type AcpDialect } from "./acp";
 import { antigravity } from "./acp-antigravity";
 import { cursor } from "./acp-cursor";
 import { qwen } from "./acp-qwen";
-import { type Adapter, type Ask, type Server, type Sink, type Source, Withdrawn } from "./adapter";
+import { type Adapter, type Ask, type Rewound, type Server, type Sink, type Source, Withdrawn } from "./adapter";
 import { Channel, ChannelProtocol, type Command, type Reply, channelPath } from "./channel";
 import { Claude, claudeServer } from "./claude";
 import { Codex } from "./codex";
@@ -12,7 +12,10 @@ import { Opencode1 } from "./opencode1";
 import { Opencode2 } from "./opencode2";
 import {
   agentVersion,
+  type EditRef,
+  forgetRewind,
   harnessOf,
+  kept,
   type Launch,
   type PendingMessage,
   pendingOf,
@@ -69,7 +72,7 @@ export function adapterFor(launch: Launch, server: Server, state: Record<string,
     case 2:
       return new Opencode2(launch, server);
     case 1:
-      return new Opencode1(launch, server);
+      return new Opencode1(launch, server, undefined, state);
     default:
       throw new Error(`opencode ${launch.major}.x is not supported by this aiflow-holder (supported: 1.x, 2.x)`);
   }
@@ -112,11 +115,24 @@ export const defaultDeps: HolderDeps = {
   exit: (code) => process.exit(code),
 };
 
+/** A message for the agent: what the log gets (`text`) and what only the agent gets (`note`, the words of a correction). */
+type Message = Omit<PendingMessage, "id" | "source"> & { source: Source };
+
 /** A message that waits until the agent can take it. */
-interface Queued extends PendingMessage {
-  source: Source;
+interface Queued extends Message {
+  id: string;
   /** It is on its way: the user cannot take it back any more. */
   going?: boolean;
+}
+
+/** What the agent gets with a changed message when it still knows the earlier one. */
+export const CorrectionNote =
+  "[aiflow] This message replaces the user's previous message, whose answer they stopped. Follow this version instead of that one.";
+
+/** The text of a message as the agent gets it. The note goes last: a slash command must stay at the start. */
+function forAgent({ text, note, edits }: Message): string {
+  const words = edits && !edits.ref ? CorrectionNote : note;
+  return words ? `${text}\n\n${words}` : text;
 }
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -265,6 +281,12 @@ export class Holder implements Sink {
   private closing = false;
   /** A client was told that this holder closes, because the session was idle: a new message would be cut off. */
   private agreed = false;
+  /** Who the messages of the turn are from. */
+  private readonly sources = new Set<Source>();
+  /** The turn began with a message of this holder, not by the agent itself. */
+  private asWritten = false;
+  /** `edit` of the record: the stopped turn that the user can change. */
+  private edit: EditRef | null = null;
   /** The tools of the turn that run now. */
   private readonly tools = new Set<string>();
   /** The adapter has `compact` and this version of the agent has not refused it as unknown. */
@@ -300,24 +322,26 @@ export class Holder implements Sink {
       throw new Error("the record has no launch.serve_argv");
     }
     this.launch = launch;
+    this.edit = record.edit ?? null;
     let pending: PendingMessage[];
     try {
-      this.server = await this.deps.startServer(launch);
-      if (this.ending) {
-        this.server.kill(); // ended before there was a server to stop
+      const session = await this.openSession(launch, record);
+      if (!session) {
         return;
       }
-      this.adapter = this.deps.adapter(launch, this.server, { ...(record.adapter_state ?? {}) });
-      const thread = await this.adapter.open(record.thread_id ?? null);
+      const { server, adapter, thread, state } = session;
       const version = agentVersion(launch);
-      this.canCompact = this.adapter.compact !== undefined && record.compact_missing !== version;
+      this.canCompact = adapter.compact !== undefined && record.compact_missing !== version;
       const opened = await this.commit((r) => {
         if (this.ending) {
           return false;
         }
         r.thread_id = thread;
+        if (state) {
+          r.adapter_state = { ...(r.adapter_state ?? {}), ...state };
+        }
         r.pid = process.pid;
-        r.server_pid = this.server?.pid ?? null;
+        r.server_pid = server.pid;
         r.ended_at = null;
         r.error = null;
         r.waiting_for = null;
@@ -341,18 +365,84 @@ export class Holder implements Sink {
       pending = pendingOf(opened);
       this.channel = new Channel(this.deps.channelPath(this.store.sid), this.token, (c) => this.command(c));
       await this.channel.listen();
+      void server.exited.then(({ code, tail }) => this.serverExited(code, tail));
+      adapter.watch(this);
     } catch (e) {
       await this.fail(messageOf(e));
       return;
     }
-
-    void this.server.exited.then(({ code, tail }) => this.serverExited(code, tail));
-    this.adapter.watch(this);
     try {
       await this.deliver(pending);
     } catch (e) {
       await this.giveUp(notSent(e));
     }
+  }
+
+  /** Starts the agent's server and makes its adapter; null when the holder has ended meanwhile. */
+  private async connect(launch: Launch, record: SessionRecord): Promise<{ server: Server; adapter: Adapter } | null> {
+    const server = await this.deps.startServer(launch);
+    this.server = server;
+    if (this.ending) {
+      server.kill(); // ended before there was a server to stop
+      return null;
+    }
+    const adapter = this.deps.adapter(launch, server, { ...(record.adapter_state ?? {}) });
+    this.adapter = adapter;
+    return { server, adapter };
+  }
+
+  /**
+   * Opens the session of the record. When a changed message waits that takes the place of the one before it, the session is
+   * opened as it was before that one; when the agent cannot do it, the message becomes a correction. Null: the holder has
+   * ended or the session is not its own any more.
+   */
+  private async openSession(launch: Launch, record: SessionRecord): Promise<({ server: Server; adapter: Adapter } & Omit<Rewound, "rewound">) | null> {
+    const first = await this.connect(launch, record);
+    if (!first) {
+      return null;
+    }
+    const thread = record.thread_id ?? null;
+    const ref = [...(record.queued ?? []), ...pendingOf(record)].find((m) => m.edits?.ref)?.edits?.ref;
+    if (!thread || !ref) {
+      return { ...first, thread: await first.adapter.open(thread) };
+    }
+    let opened: Rewound | null = null;
+    let error = `${agentName(launch)} cannot do it`;
+    if (first.adapter.rewind) {
+      try {
+        opened = await first.adapter.rewind(thread, ref);
+        if (opened.rewound) {
+          return { ...first, ...opened };
+        }
+        error = opened.error ?? error;
+      } catch (e) {
+        error = messageOf(e);
+      }
+    } else {
+      opened = { thread: await first.adapter.open(thread), rewound: false };
+    }
+    // written before the session goes on: a start that comes after a crash does not try the rewind again
+    const written = this.ending ? null : await this.commit((r) => (this.ending ? false : forgetRewind(r)));
+    if (this.ending) {
+      return null;
+    }
+    if (!written) {
+      await this.leave();
+      return null;
+    }
+    this.edit = written.edit ?? null;
+    this.write({
+      kind: "system",
+      code: "rewind_failed",
+      text: `Агент помнит прежний вариант сообщения, новый текст отправлен как поправка: ${error}`,
+    });
+    if (opened) {
+      return { ...first, ...opened };
+    }
+    await this.closeAdapter(); // the attempt has used up this process of the agent
+    first.server.kill();
+    const again = await this.connect(launch, record);
+    return again && { ...again, thread: await again.adapter.open(thread) };
   }
 
   /**
@@ -367,7 +457,7 @@ export class Holder implements Sink {
           await this.compacted; // the agent has not accepted a text that waits in the queue
           continue;
         }
-        await this.send(batch.map((m) => m.text).join("\n\n"), batch[0].source as Source);
+        await this.pass(batch.map((m) => ({ ...m, source: m.source as Source })));
         for (const m of batch) {
           this.accepted.add(m.id);
         }
@@ -425,6 +515,9 @@ export class Holder implements Sink {
         if (this.agreed) {
           return { ok: false, error: "the session is closing: send the message again in a moment" };
         }
+        if (c.edits) {
+          return this.correct(c.text, c.edits.turn);
+        }
         await this.send(c.text, c.source ?? "panel");
         return { ok: true };
       case "unsend":
@@ -451,12 +544,32 @@ export class Holder implements Sink {
    * until the agent can take it, during a compaction every message waits for its end. A message of the queue is never
    * the user's answer: it withdraws an open question and goes into the turn.
    */
-  async send(text: string, source: Source): Promise<void> {
+  send(text: string, source: Source): Promise<void> {
+    return this.pass([{ text, source }]);
+  }
+
+  /** A changed message for an agent that keeps the earlier one: a new turn, only when no other has come in between. */
+  private async correct(text: string, turn: number): Promise<Reply> {
+    if (this.busy()) {
+      return { ok: false, busy: true, error: "the agent is working: a turn, a question or a compaction is in progress" };
+    }
+    if (this.edit?.turn !== turn) {
+      return { ok: false, busy: true, error: `turn ${turn} is not the stopped turn at the end of the session` };
+    }
+    await this.pass([{ text, source: "panel", edits: { turn, ref: null } }]);
+    return { ok: true };
+  }
+
+  /** `send` for messages that go to the agent as one text. */
+  private async pass(messages: Message[]): Promise<void> {
     const adapter = this.need();
     if (this.compaction) {
-      this.enqueue(text, source);
+      this.enqueue(messages);
       return;
     }
+    const text = messages.map((m) => m.text).join("\n\n");
+    const full = messages.map(forAgent).join("\n\n");
+    const source = messages[0].source;
     if (this.pendingAsk) {
       const ask = this.pendingAsk;
       if (ask.kind === "permission" || source !== "queue") {
@@ -468,20 +581,24 @@ export class Holder implements Sink {
     this.disarmIdle();
     const busy = this.inTurn;
     if (busy && source === "panel" && !adapter.waits?.()) {
-      this.enqueue(text, source);
+      this.enqueue(messages);
       return;
     }
     if (busy) {
       // into the running turn, or queued by the adapter: then it is logged when the agent takes it (`delivered`)
-      if ((await adapter.send(text, busy, source)) === "sent") {
-        this.write({ kind: "user", text, source });
+      if ((await adapter.send(full, busy, source)) === "sent") {
+        this.said(text, source);
       }
       return;
     }
-    this.beginTurn();
-    this.write({ kind: "user", text, source });
+    this.beginTurn(messages.find((m) => m.edits)?.edits);
+    this.asWritten = true;
+    for (const m of messages) {
+      this.sources.add(m.source); // the log names only the first one
+    }
+    this.said(text, source);
     try {
-      if ((await adapter.send(text, busy, source)) === "queued") {
+      if ((await adapter.send(full, busy, source)) === "queued") {
         process.stderr.write("the adapter queued a message to an idle session\n");
       }
     } catch (e) {
@@ -492,14 +609,22 @@ export class Holder implements Sink {
     }
   }
 
-  private enqueue(text: string, source: Source): void {
-    this.queue.push({ id: randomBytes(8).toString("hex"), text, source });
+  /** The agent has a message of a person or of the queue. */
+  private said(text: string, source: Source): void {
+    this.sources.add(source);
+    this.write({ kind: "user", text, source });
+  }
+
+  private enqueue(messages: Message[]): void {
+    for (const m of messages) {
+      this.queue.push({ ...m, id: randomBytes(8).toString("hex") });
+    }
     this.publish();
   }
 
   /** The queue in the record is what the panel shows; what is on its way is not there any more. */
   private publish(): void {
-    const queued = this.queue.filter((m) => !m.going).map(({ id, text, source }) => ({ id, text, source }));
+    const queued = this.queue.filter((m) => !m.going).map(kept);
     void this.save((r) => {
       r.queued = queued;
     });
@@ -545,8 +670,8 @@ export class Holder implements Sink {
   private async release(batch: Queued[]): Promise<boolean> {
     for (const message of batch) {
       try {
-        if ((await this.need().send(message.text, this.inTurn, message.source)) === "sent") {
-          this.write({ kind: "user", text: message.text, source: message.source });
+        if ((await this.need().send(forAgent(message), this.inTurn, message.source)) === "sent") {
+          this.said(message.text, message.source);
         }
       } catch (e) {
         process.stderr.write(`${notSent(e)}\n`);
@@ -573,7 +698,7 @@ export class Holder implements Sink {
       return;
     }
     try {
-      await this.send(batch.map((m) => m.text).join("\n\n"), batch[0].source);
+      await this.pass(batch);
     } catch (e) {
       await this.giveUp(notSent(e)); // its sender was told that the session has it: the next holder sends it
       return;
@@ -589,7 +714,7 @@ export class Holder implements Sink {
     const value = reply ?? (ask.kind === "permission" ? "reject" : []);
     await this.need().reply(ask, value, text);
     if (text) {
-      this.write({ kind: "user", text, source: "answer" });
+      this.said(text, "answer");
     }
     const shown = Array.isArray(value) ? value.join(", ") : value;
     this.write({ kind: "answer", ask_id: ask.id, reply: shown || (text ? "custom" : ""), ...(text ? { text } : {}) });
@@ -620,11 +745,15 @@ export class Holder implements Sink {
     await this.need().interrupt();
   }
 
+  /** A compaction counts as a turn here; what waits in the queue starts the next turn at once. */
+  private busy(): boolean {
+    return this.inTurn || this.pendingAsk !== null || this.compaction !== null || this.queue.length > 0;
+  }
+
   /** Ends the holder after the reply. With `ifIdle` only between turns: nothing of the agent's work is cut off. */
   private close(ifIdle: boolean, why: string): Reply {
     if (ifIdle) {
-      // a compaction counts as a turn here; what waits in the queue starts the next turn at once
-      if (this.inTurn || this.pendingAsk || this.compaction || this.queue.length) {
+      if (this.busy()) {
         return { ok: false, busy: true, error: "the agent is working: a turn, a question or a compaction is in progress" };
       }
       this.agreed = true;
@@ -677,8 +806,14 @@ export class Holder implements Sink {
       void this.snapshot();
     }
     const failed = why === "error";
+    const stopped = why === "interrupted" ? this.editable() : null;
     const rest = () => {
+      const edit = this.queue.length ? null : stopped;
+      this.edit = edit;
       void this.save((r) => {
+        if (edit) {
+          r.edit = this.waiting(r).length ? null : edit; // a message that waits comes after the stopped one
+        }
         r.status = failed ? "failed" : "idle";
         r.error = failed ? (error ?? "the turn failed") : null;
         r.waiting_for = null;
@@ -691,6 +826,16 @@ export class Holder implements Sink {
     } else {
       rest();
     }
+  }
+
+  /** The turn as one that the user can change, when it has a message of theirs. */
+  private editable(): EditRef | null {
+    if (!this.sources.has("panel")) {
+      return null;
+    }
+    // a rewind would also remove the instructions of the queue
+    const own = this.asWritten && !this.sources.has("queue") && this.adapter?.rewind !== undefined;
+    return { turn: this.log.turn, ref: own ? (this.adapter?.turnRef?.() ?? null) : null };
   }
 
   part(event: Event): void {
@@ -768,7 +913,7 @@ export class Holder implements Sink {
       this.disarmIdle();
       this.beginTurn();
     }
-    this.write({ kind: "user", text, source });
+    this.said(text, source);
   }
 
   // --- internals ---
@@ -853,9 +998,13 @@ export class Holder implements Sink {
     }
   }
 
-  private beginTurn(): void {
+  /** `replaced`: the stopped turn whose place the new one takes. */
+  private beginTurn(replaced?: EditRef): void {
     this.lastContext = 0;
     this.tools.clear();
+    this.sources.clear();
+    this.asWritten = false;
+    this.edit = null;
     this.inTurn = true;
     this.turnStartedAt = Date.now();
     this.interrupting = false;
@@ -866,9 +1015,11 @@ export class Holder implements Sink {
       model: launch?.model ?? null,
       effort: launch?.effort ?? launch?.variant ?? null,
       agent: launch?.agent ?? null,
+      ...(replaced ? { replaces: replaced.turn, rewound: replaced.ref !== null } : {}),
     });
     const at = new Date().toISOString();
     void this.save((r) => {
+      r.edit = null;
       r.status = "running";
       r.turn_at = at;
       r.ended_at = null;
@@ -1025,7 +1176,7 @@ export class Holder implements Sink {
     }
     this.ending = true;
     this.disarmIdle();
-    const left = this.queue.map(({ id, text, source }) => ({ id, text, source }));
+    const left = this.queue.map(kept);
     if (this.compaction) {
       this.compaction = null; // no turn runs, so there is no turn to end
       this.inTurn = false;

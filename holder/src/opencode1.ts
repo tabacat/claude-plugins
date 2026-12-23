@@ -7,6 +7,7 @@ import {
   keepStreaming,
   num,
   type RequestTimeouts,
+  type Rewound,
   type Server,
   type Sink,
   sleep,
@@ -29,6 +30,9 @@ const str = (v: unknown): string => (typeof v === "string" ? v : v == null ? "" 
  * `session.status`/`session.idle`/`session.error`, asks from `permission.asked` and `question.asked`. A compaction
  * is an assistant message with `summary: true`: it is not a reply, so its parts are not reported. It has no route for
  * what fills the context: that is estimated from the messages.
+ *
+ * A rewind goes on in a fork of the session, which holds copies of the earlier messages under new ids. The log has the
+ * originals, so nothing of a copy is reported: `copied` of the state is the id of the last one.
  */
 export class Opencode1 implements Adapter {
   readonly http: Http;
@@ -44,11 +48,18 @@ export class Opencode1 implements Adapter {
   /** The running compaction: whether it started, what failed, and the call that ends the wait. */
   private compaction: { busy: boolean; error: string; idle: () => void } | null = null;
   private sink: Sink | null = null;
+  /** The id of the message that began the turn; null until opencode has told it. */
+  private ref: string | null = null;
+  /** When that message was sent. */
+  private sentAt = 0;
+  /** The messages that the fork of a rewind has copied. */
+  private copies = new Set<string>();
 
   constructor(
     readonly launch: Launch,
     server: Server,
     readonly timeouts: RequestTimeouts = DefaultRequestTimeouts,
+    readonly state: Record<string, unknown> = {},
   ) {
     this.http = new Http(server.url, server.password, timeouts.call);
     this.model = launch.model ?? null;
@@ -121,6 +132,10 @@ export class Opencode1 implements Adapter {
     if (threadId) {
       await this.http.call("GET", `/session/${encodeURIComponent(threadId)}${this.q()}`, undefined, this.timeouts.open);
       this.session = threadId;
+      if (this.state.copied) {
+        const ids = await this.messageIds(threadId);
+        this.copies = new Set(ids.slice(0, ids.indexOf(str(this.state.copied)) + 1));
+      }
       return threadId;
     }
     const created = obj(await this.http.call("POST", `/session${this.q()}`, {}, this.timeouts.open));
@@ -131,15 +146,49 @@ export class Opencode1 implements Adapter {
     return this.session;
   }
 
+  private async messageIds(session: string): Promise<string[]> {
+    const messages = await this.http.call("GET", `/session/${encodeURIComponent(session)}/message${this.q()}`, undefined, this.timeouts.open);
+    return (Array.isArray(messages) ? messages : []).map((m) => str(obj(obj(m).info).id));
+  }
+
+  turnRef(): string | null {
+    return this.ref;
+  }
+
+  /** The session goes on in a fork without the message. Not `/revert`: that one also takes the files back. */
+  async rewind(threadId: string, ref: string): Promise<Rewound> {
+    const thread = await this.open(threadId);
+    if (!(await this.messageIds(thread)).includes(ref)) {
+      return { thread, rewound: true };
+    }
+    try {
+      const path = `/session/${encodeURIComponent(thread)}/fork${this.q()}`;
+      const fork = str(obj(await this.http.call("POST", path, { messageID: ref }, this.timeouts.open)).id);
+      if (!fork) {
+        throw new Error("opencode did not return the id of the fork");
+      }
+      const copies = await this.messageIds(fork);
+      this.session = fork;
+      this.copies = new Set(copies);
+      return { thread: fork, rewound: true, state: { copied: copies.at(-1) ?? null } };
+    } catch (e) {
+      return { thread, rewound: false, error: e instanceof Error ? e.message : String(e) }; // the session itself did not change
+    }
+  }
+
   watch(sink: Sink): void {
     this.sink = sink;
     void this.loadLimits().catch(() => {}); // without it the usage has no window; the next send tries again
     keepStreaming(this.http, `/event${this.q()}`, (e) => this.onEvent(e), () => this.resync(), sink, this.abort.signal);
   }
 
-  async send(text: string, _busy: boolean): Promise<"sent"> {
+  async send(text: string, busy: boolean): Promise<"sent"> {
     // a prompt to a busy session waits in opencode's queue and runs after the current step
     this.sent.add(text);
+    if (!busy) {
+      this.ref = null;
+      this.sentAt = Date.now();
+    }
     void this.loadLimits().catch(() => {});
     const body: Obj = { parts: [{ type: "text", text }] };
     const model = splitModel(this.launch.model);
@@ -249,6 +298,10 @@ export class Opencode1 implements Adapter {
   private message(info: Obj): void {
     const id = str(info.id);
     this.roles.set(id, str(info.role));
+    // opencode can report an older message of the user again
+    if (info.role === "user" && !this.ref && this.sentAt && num(obj(info.time).created) >= this.sentAt) {
+      this.ref = id;
+    }
     if (info.summary === true) {
       this.summaries.add(id);
     } else if (info.role === "assistant" && info.providerID && info.modelID) {
@@ -285,7 +338,7 @@ export class Opencode1 implements Adapter {
 
   private part(part: Obj): void {
     const sink = this.sink;
-    if (!sink || part.synthetic || this.summaries.has(str(part.messageID))) {
+    if (!sink || part.synthetic || this.summaries.has(str(part.messageID)) || this.copies.has(str(part.messageID))) {
       return;
     }
     const role = this.roles.get(str(part.messageID));
@@ -340,7 +393,7 @@ export class Opencode1 implements Adapter {
       for (const part of (Array.isArray(m.parts) ? m.parts : []).map(obj)) {
         this.part(part);
       }
-      if (info.role === "assistant") {
+      if (info.role === "assistant" && !this.copies.has(str(info.id))) {
         lastDone = typeof obj(info.time).completed === "number" ? (obj(info.time).completed as number) : 0;
       }
     }

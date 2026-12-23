@@ -135,7 +135,9 @@
         "properties": {
           "model": { "type": ["string", "null"] },
           "effort": { "type": ["string", "null"] },
-          "agent": { "type": ["string", "null"] }
+          "agent": { "type": ["string", "null"] },
+          "replaces": { "type": "integer", "minimum": 1, "description": "The number of the stopped turn whose message the user has changed: this turn takes its place." },
+          "rewound": { "type": "boolean", "description": "With replaces: true when the agent forgot the replaced turn and every turn after it; false when it still knows them and got a correction." }
         }
       }
     },

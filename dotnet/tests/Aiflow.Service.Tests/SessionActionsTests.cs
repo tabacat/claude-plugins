@@ -218,6 +218,7 @@ public sealed class SessionActionsTests : PanelCase
             ("session_window", new() { ["tokens"] = 150_000 }),
             ("session_unsend", new() { ["id"] = "m1" }),
             ("session_model", new() { ["model"] = "openai/gpt-5", ["effort"] = "" }),
+            ("session_edit", new() { ["turn"] = 1, ["text"] = "hi" }),
         })
         {
             value["sid"] = Sid;
@@ -279,6 +280,79 @@ public sealed class SessionActionsTests : PanelCase
         });
         status = feed.Status(Sid)!;
         Assert.Equal((150_000L, 200_000L, true), (JsonRead.Int(status["window"]), JsonRead.Int(status["window_default"]), (bool)status["compacting"]!));
+    }
+
+    // the user has stopped the answer of the turn 3
+    private static void Stopped(string? reference, string status = HostedSessions.Idle)
+    {
+        Session(status);
+        HostedSessions.Update(Sid, r => r["edit"] = new JsonObject { ["turn"] = 3, ["ref"] = reference });
+    }
+
+    private (int Status, JsonObject Body) Edit(JsonNode? turn, string text = "the new text") =>
+        Call("session_edit", new JsonObject { ["sid"] = Sid, ["turn"] = turn, ["text"] = text });
+
+    [Fact]
+    public void The_status_says_what_happens_to_the_message_of_the_stopped_turn()
+    {
+        var feed = new SessionFeed();
+        Session(HostedSessions.Idle);
+        Assert.Null(feed.Status(Sid)!["edit"]);
+
+        Stopped("msg_7");
+        var edit = (JsonObject)feed.Status(Sid)!["edit"]!;
+        Assert.Equal((3L, true), (JsonRead.Int(edit["turn"]), (bool)edit["rewind"]!));
+        Assert.DoesNotContain("msg_7", edit.ToJsonString(), StringComparison.Ordinal);
+
+        Stopped(null);
+        Assert.False((bool)feed.Status(Sid)!["edit"]!["rewind"]!);
+
+        // another message waits for the next start: it comes first. An earlier edit of this turn does not count
+        HostedSessions.Update(Sid, r => HolderStart.SetPending(r, [new PendingMessage("m1", "newer", "panel", Edits: new MessageEdit(3, null))]));
+        Assert.NotNull(feed.Status(Sid)!["edit"]);
+        HostedSessions.Update(Sid, r => HolderStart.SetPending(r, [new PendingMessage("m2", "in between", "panel")]));
+        Assert.Null(feed.Status(Sid)!["edit"]);
+
+        // the start of another holder has begun: its turn is on the way
+        Stopped("msg_7", HostedSessions.Running);
+        Assert.Null(feed.Status(Sid)!["edit"]);
+    }
+
+    [Fact]
+    public void An_edited_message_goes_to_the_live_holder_with_the_turn_it_corrects()
+    {
+        Stopped(null);
+
+        var (code, body) = Edit(3);
+
+        Assert.Equal((200, Sid), (code, JsonRead.Str(body["sid"])));
+        var command = Assert.Single(_channel);
+        Assert.Equal(("send", "the new text", 3L), (JsonRead.Str(command["cmd"]), JsonRead.Str(command["text"]), JsonRead.Int(command["edits"]!["turn"])));
+    }
+
+    [Fact]
+    public void An_edit_is_refused_with_its_reason()
+    {
+        Stopped(null);
+        Assert.Equal(400, Edit(3, "  ").Status);
+        Assert.Equal(400, Edit(3, new string('x', 100_001)).Status);
+        foreach (var turn in new JsonNode?[] { null, 0, "three" })
+        {
+            Assert.Equal(400, Edit(turn).Status);
+        }
+
+        Assert.Equal(409, Edit(2).Status); // the feed was old
+        Stopped(null, HostedSessions.Running);
+        Assert.Equal(409, Edit(3).Status);
+        Assert.Empty(_channel);
+
+        // a rewind needs the holder closed, and this one has just begun to work
+        Stopped("msg_7");
+        _onClose = () => new JsonObject { ["ok"] = false, ["busy"] = true, ["error"] = "the agent is working" };
+        var (code, body) = Edit(3);
+        Assert.Equal(409, code);
+        Assert.NotEmpty(JsonRead.Str(body["error"]));
+        Assert.Equal(["close"], _channel.Select(c => JsonRead.Str(c["cmd"])));
     }
 
     // a session with a model of the project settings

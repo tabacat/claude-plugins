@@ -55,11 +55,30 @@ export interface WaitingFor {
   options: string[];
 }
 
+/**
+ * The last turn of the session, whose answer the user stopped, as something that they can change: `turn` is its number in
+ * the log, `ref` the agent's own id of the message that began it. Without `ref` the agent keeps the old message, and the
+ * new one goes to it as a correction.
+ */
+export interface EditRef {
+  turn: number;
+  ref: string | null;
+}
+
 /** A message that the agent has not accepted yet. */
 export interface PendingMessage {
   id: string;
   text: string;
   source: string;
+  /** Words for the agent only, after the text; the log does not have them. */
+  note?: string;
+  /** The turn that this message takes the place of. With `ref` the conversation is opened before that message. */
+  edits?: EditRef;
+}
+
+/** The fields of a message that the record keeps. */
+export function kept({ id, text, source, note, edits }: PendingMessage): PendingMessage {
+  return { id, text, source, ...(note ? { note } : {}), ...(edits ? { edits } : {}) };
 }
 
 /** The session record `<home>/sessions/hosted/<sid>.json`; only the fields that the holder reads or writes. */
@@ -76,6 +95,8 @@ export interface SessionRecord {
   pending?: PendingMessage[] | null;
   /** The messages that wait in the holder until the agent can take them, in order; the user can take them back. */
   queued?: PendingMessage[] | null;
+  /** The stopped turn that the user can change; the start of any turn clears it. */
+  edit?: EditRef | null;
   /** The first message of a record of an older aiflow. */
   pending_prompt?: string | null;
   pending_source?: string | null;
@@ -100,7 +121,7 @@ export interface SessionRecord {
   /** A compaction runs now. */
   compacting?: boolean;
   /** What the adapter keeps across holder restarts (acp: `cost`, `preface_due`; claude: `started`, `totals`,
-   * `window`, `rate_limits`, `rate_limits_at`). */
+   * `window`, `rate_limits`, `rate_limits_at`; opencode 1: `copied`). */
   adapter_state?: Record<string, unknown> | null;
   [key: string]: unknown;
 }
@@ -129,6 +150,17 @@ export function takeQueued(record: SessionRecord): void {
     setPending(record, [...record.queued, ...pendingOf(record)]);
   }
   record.queued = [];
+}
+
+/** The rewind did not work: the next holder must find a correction and not try it again. */
+export function forgetRewind(record: SessionRecord): void {
+  const correction = (m: PendingMessage): PendingMessage =>
+    m.edits?.ref ? { id: m.id, text: m.text, source: m.source, edits: { turn: m.edits.turn, ref: null } } : m;
+  record.pending = record.pending?.map(correction);
+  record.queued = record.queued?.map(correction);
+  if (record.edit) {
+    record.edit = { turn: record.edit.turn, ref: null };
+  }
 }
 
 export class RecordStore {
