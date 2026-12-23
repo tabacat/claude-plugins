@@ -70,6 +70,39 @@ public sealed class AgentCommandTests : CliCase
     }
 
     [Fact]
+    public void StatusActiveLeavesOutTheFinishedTasksAndGivesTheLinks()
+    {
+        Add("shipped", new JsonObject { ["state"] = "merged" });
+        Add("dropped", new JsonObject { ["state"] = "cancelled" });
+        Assert.Contains("Незавершённых задач нет.", Run("status", "--active").Out);
+
+        Add("export", new JsonObject { ["state"] = "in_progress" });
+        Add("question", new JsonObject { ["state"] = "answered", ["kind"] = "ask" }); // a follow-up goes to its session
+        var text = Run("status", "--active").Out;
+        Assert.Contains("export", text);
+        Assert.Contains("question", text);
+        Assert.DoesNotContain("shipped", text);
+        Assert.DoesNotContain("dropped", text);
+        Assert.Contains("ссылка", text);
+
+        var state = (JsonObject)AiflowJson.Parse(Run("status", "--active", "--json").Out)!;
+        Assert.Equal(["export", "question"], ((JsonArray)state["tasks"]!).Select(t => JsonRead.Str(t!["id"])).Order());
+        Assert.Contains("shipped", Run("status").Out);
+    }
+
+    [Fact]
+    public void StatusAsksGhForTheRepositoryAddressOnlyOnce()
+    {
+        Add("export", new JsonObject { ["pr"] = 7 });
+        string PrUrl() => JsonRead.Str(((JsonArray)AiflowJson.Parse(Run("status", "--json").Out)!["tasks"]!)[0]!["pr_url"]);
+        Assert.Equal("https://example.test/o/r/pull/7", PrUrl());
+        Assert.Equal("https://example.test/o/r", RepoUrls.Known(Store.Root));
+
+        RepoUrls.Save(Store.Root, "https://example.test/kept/r"); // differs from the answer of gh: the kept one is used
+        Assert.Equal("https://example.test/kept/r/pull/7", PrUrl());
+    }
+
+    [Fact]
     public void StatsJsonCountsTheTasks()
     {
         Add("m", new JsonObject { ["state"] = "merged", ["created_at"] = Ago(60) });

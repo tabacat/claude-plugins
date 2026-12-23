@@ -42,6 +42,7 @@ public static class AiflowArgs
         e.Add("--title", "with --split-of: the new title of the task ID, for what stays in it as the first part");
         var s = ap.AddParser(sub, "status", "queue state", Queue);
         s.Add("--json", "print JSON", ArgKind.StoreTrue);
+        s.Add("--active", "only the unfinished tasks, with their links", ArgKind.StoreTrue);
         s.Add("--project", "the queue of another project of the service (a name from aiflow projects)");
         s.Add("--intake-rules", S, ArgKind.StoreTrue);
         var sts = ap.AddParser(sub, "stats", "statistics: why tasks went to a human, review rounds, time by stage, cost", Queue);

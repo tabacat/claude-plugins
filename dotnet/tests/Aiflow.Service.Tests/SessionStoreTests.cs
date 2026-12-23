@@ -37,6 +37,25 @@ public sealed class SessionStoreTests : IDisposable
     }
 
     [Fact]
+    public void A_command_reads_the_numbers_beside_the_service_and_never_creates_or_repairs_the_file()
+    {
+        var path = SessionStore.PathIn(_home);
+        Assert.Equal(0, SessionStore.SeedFrom(_home));
+        Assert.False(File.Exists(path));
+
+        using (var service = Open())
+        {
+            service.Save("seed-from-1", new MeterRow("k1", Totals(10)), TimeProvider.System);
+            Assert.Equal(1, SessionStore.SeedFrom(_home)); // the service holds the database open
+            Assert.NotEqual(0, SessionMeter.Generation("seed-from-1"));
+        }
+
+        File.WriteAllText(path, "this is not a database, only text long enough to fill the header of one");
+        Assert.Equal(0, SessionStore.SeedFrom(_home));
+        Assert.False(File.Exists(path + ".bad"));
+    }
+
+    [Fact]
     public void Corrupt_file_is_moved_aside_and_created_again()
     {
         var path = SessionStore.PathIn(_home);

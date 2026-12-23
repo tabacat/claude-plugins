@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Aiflow.Core;
 using Aiflow.Queue.Prompts;
 using Aiflow.Queue.Review;
+using Aiflow.Service;
 using Aiflow.Tools;
 using Aiflow.View;
 using static Aiflow.Core.Lang;
@@ -61,23 +62,22 @@ public static class AgentCommands
         {
         }
 
-        var url = string.Empty;
-        try
+        // the numbers the service has computed already: without them every transcript of every task is parsed here
+        SessionStore.SeedFrom(ServiceClient.Home());
+        var state = ViewState.BuildState(store, sessions, RepoUrl(c, store.Root), c.Clock, c.Seams.Links);
+        var active = c.Args.Flag("active");
+        if (active && state["tasks"] is JsonArray tasks)
         {
-            url = (c.Seams.Gh ?? GH.Create)(root).RepoUrl();
-        }
-        catch (AiflowError)
-        {
+            tasks.RemoveAll(t => TaskStates.Terminal.Contains(JsonRead.Str(t?["state"])));
         }
 
-        var state = ViewState.BuildState(store, sessions, url, c.Clock, c.Seams.Links);
         if (c.Args.Flag("json"))
         {
             c.Print(AiflowJson.Indented(state, 2));
         }
         else
         {
-            c.Stdout.Write(View.Status.Text(state, c.Clock));
+            c.Stdout.Write(View.Status.Text(state, c.Clock, active));
             string? line = null;
             try
             {
@@ -95,6 +95,30 @@ public static class AgentCommands
         }
 
         return 0;
+    }
+
+    // the kept address first: gh goes to the network, and `status` runs on every message to the coordinator
+    private static string RepoUrl(CliContext c, string root)
+    {
+        if (RepoUrls.Known(root) is { } known)
+        {
+            return known;
+        }
+
+        try
+        {
+            var url = (c.Seams.Gh ?? GH.Create)(root).RepoUrl();
+            if (url.Length > 0)
+            {
+                RepoUrls.Save(root, url);
+            }
+
+            return url;
+        }
+        catch (Exception e) when (e is AiflowError or IOException or UnauthorizedAccessException)
+        {
+            return string.Empty;
+        }
     }
 
     /// <summary>The statistics of the tasks created in the last <c>--days</c>.</summary>

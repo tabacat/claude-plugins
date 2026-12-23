@@ -9,9 +9,10 @@ public static class Status
 {
     /// <summary>
     /// The head line, the table of tasks, the coordinator, the project total and what waits for the user. Lines end
-    /// with <c>\n</c>. The width of the columns is counted in code points.
+    /// with <c>\n</c>. The width of the columns is counted in code points. <paramref name="active"/>: the state has only
+    /// the unfinished tasks; the table gets their links, so the coordinator needs no second call to name a task.
     /// </summary>
-    public static string Text(JsonObject state, TimeProvider? clock = null)
+    public static string Text(JsonObject state, TimeProvider? clock = null, bool active = false)
     {
         var output = new StringBuilder();
         void Print(string line) => output.Append(line).Append('\n');
@@ -36,7 +37,8 @@ public static class Status
         var tasks = (state["tasks"] as JsonArray ?? []).OfType<JsonObject>().ToList();
         if (tasks.Count == 0)
         {
-            Print(Lang.L("Задач нет. Добавьте их через /aiflow:intake.", "No tasks. Add them with /aiflow:intake."));
+            Print(active ? Lang.L("Незавершённых задач нет.", "No unfinished tasks.")
+                : Lang.L("Задач нет. Добавьте их через /aiflow:intake.", "No tasks. Add them with /aiflow:intake."));
             return output.ToString();
         }
 
@@ -52,6 +54,11 @@ public static class Status
         foreach (var t in tasks)
         {
             rows.Add(Row(t, clock));
+        }
+
+        if (active)
+        {
+            rows = [.. rows.Select((r, i) => (string[])[.. r, i == 0 ? Lang.L("ссылка", "link") : JsonRead.AsString(tasks[i - 1]["open_url"]) ?? "—"])];
         }
 
         var widths = Enumerable.Range(0, rows[0].Length).Select(i => rows.Max(r => Width(r[i]))).ToArray();

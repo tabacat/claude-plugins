@@ -19,8 +19,6 @@ public sealed class SessionCache(ServiceSeams seams) : ISessionCache
     /// <summary>How long a request waits for stale sessions.</summary>
     public static readonly TimeSpan StaleWait = TimeSpan.FromSeconds(3);
 
-    private static readonly object RepoUrlsGate = new();
-
     private readonly ConcurrentDictionary<string, Entry> _entries = new(StringComparer.Ordinal);
 
     public (JsonObject? Sessions, string RepoUrl, bool Loaded) Get(string key, Store store) =>
@@ -28,24 +26,6 @@ public sealed class SessionCache(ServiceSeams seams) : ISessionCache
 
     /// <summary>The cache entry of one project (for tests).</summary>
     public Entry Of(string key, Store store) => _entries.GetOrAdd(key, _ => new Entry(seams, store.Root));
-
-    private static string RepoUrlsPath() => Path.Combine(ServiceClient.Home(), "repo_urls.json");
-
-    private static JsonObject RepoUrls() => AiflowJson.Read(RepoUrlsPath()) as JsonObject ?? [];
-
-    private static void SaveRepoUrl(string root, string url)
-    {
-        lock (RepoUrlsGate)
-        {
-            var data = RepoUrls();
-            if (!JsonRead.Truthy(data[root]) || JsonRead.Str(data[root]) != url)
-            {
-                data[root] = url;
-                Directory.CreateDirectory(ServiceClient.Home());
-                AiflowJson.Write(RepoUrlsPath(), data);
-            }
-        }
-    }
 
     /// <summary>The sessions and the repository address of one project.</summary>
     public sealed class Entry
@@ -60,8 +40,7 @@ public sealed class SessionCache(ServiceSeams seams) : ISessionCache
         {
             _seams = seams;
             _root = root;
-            var known = RepoUrls()[RealPath.Pure(root)];
-            _repoUrl = JsonRead.Truthy(known) ? JsonRead.Str(known) : null;
+            _repoUrl = RepoUrls.Known(root);
         }
 
         /// <summary>The sessions known now.</summary>
@@ -148,7 +127,7 @@ public sealed class SessionCache(ServiceSeams seams) : ISessionCache
                     if (url.Length > 0)
                     {
                         _repoUrl = url;
-                        SaveRepoUrl(RealPath.Pure(_root), url);
+                        RepoUrls.Save(_root, url);
                     }
                 }
             }

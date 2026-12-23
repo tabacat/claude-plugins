@@ -20,7 +20,7 @@ public static class Coordinator
     /// at the next "Give a task"; so is a chat of an older plugin version, because Claude Code reads the plugin once
     /// when the process starts.
     /// </summary>
-    public const int Rev = 7;
+    public const int Rev = 8;
 
     /// <summary>
     /// The rules of the chat. They go into the system prompt, not into the first message: a first message is a model
