@@ -80,6 +80,14 @@ public sealed class ApiErrorsTests : IDisposable
     }
 
     [Fact]
+    public void ARefusedConnectionIsTransientWithoutAnErrorName()
+    {
+        const string Text = "API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)";
+        Write("s7", Turn("user", "go"), Error(null, null, Text));
+        Assert.NotNull(ApiErrors.TransientApiError("s7"));
+    }
+
+    [Fact]
     public void ALaterTurnOrANormalEndIsNoError()
     {
         Write("s5", Error("rate_limit", 429, "resets 9am"), Turn("user", "continue"));
@@ -98,7 +106,7 @@ public sealed class ApiErrorsTests : IDisposable
         ["message"] = new JsonObject { ["role"] = who, ["content"] = text },
     });
 
-    private static string Error(string error, int? status, string text) => AiflowJson.Line(new JsonObject
+    private static string Error(string? error, int? status, string text) => AiflowJson.Line(new JsonObject
     {
         ["type"] = "assistant",
         ["timestamp"] = "2026-12-14T15:00:00.000Z",

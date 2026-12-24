@@ -307,6 +307,7 @@ public static partial class ViewState
             ["usage"] = usage,
             ["cost"] = ExactNumbers.Round(cost, 4),
             ["session"] = cur,
+            ["session_error"] = SessionError(t, cur, sessions, terminal),
             ["sessions"] = new JsonArray([.. listed]),
             ["session_steps"] = SessionSteps(store, t, sessions, reviews),
             ["session_now"] = SessionNow(store, t, cur, sessions),
@@ -383,6 +384,19 @@ public static partial class ViewState
         }
 
         return [];
+    }
+
+    // {text, at} of the error that stopped the current session: the session map has one only while the record is failed. A
+    // stop at the usage limit has its own text
+    private static JsonObject? SessionError(JsonObject t, JsonObject cur, JsonObject? sessions, bool terminal)
+    {
+        if (terminal || JsonRead.Truthy(t["limit_stopped"]) || JsonRead.AsString(cur["id"]) is not { } id
+            || Obj(sessions?[id]) is not { } live || Text(live["error"]) is not { Length: > 0 } text)
+        {
+            return null;
+        }
+
+        return new JsonObject { ["text"] = text, ["at"] = C(live["updatedAt"]) };
     }
 
     // every session of the task in the order of start: the panel shows any of them for reading

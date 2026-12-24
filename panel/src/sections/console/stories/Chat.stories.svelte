@@ -130,6 +130,10 @@
 <Story name="Answered question of several parts, older log" args={{ history: after([PARTS, { kind: "answer", ask_id: "q4", reply: "By popularity, Title, Price" }]) }} />
 <Story name="Read only (reviewer)" args={{ readOnly: true, history: after([QUESTION], { status: "waiting" }) }} />
 <Story name="Error of a turn" args={{ history: after([{ kind: "turn_end", reason: "error", error: "The provider answered 529: overloaded" }], { status: "failed" }) }} />
+<Story name="Session ended by a lost connection" args={{ history: after([
+  { kind: "user", text: "Run the search tests", source: "panel" },
+  { kind: "turn_end", reason: "error", error: "API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)" },
+], { status: "failed" }) }} />
 <Story name="No connection" args={{ answers: "error" }} />
 <Story name="Loading" args={{ answers: "never" }} />
 <Story name="No record of the session" args={{ answers: "gone" }} />

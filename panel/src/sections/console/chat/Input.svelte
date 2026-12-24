@@ -6,7 +6,10 @@
   import type { Chat } from "./chat.svelte.ts";
   import Field from "./Field.svelte";
 
-  /** The message to the session. An ended session has a button that continues it instead; a read-only one, a line that says so. */
+  /**
+   * The message to the session; a message continues an ended one. A button also continues it without a message: it delivers
+   * what was not taken before a failure. A read-only session has a line that says so instead.
+   */
   let { chat }: { chat: Chat } = $props();
   let picker = $state<HTMLInputElement>();
   let box = $state<HTMLElement>();
@@ -19,6 +22,7 @@
   const none = $derived(chat.phase === "none");
   const placeholder = $derived(none ? T("Сессии ещё нет — писать можно, когда она начнётся", "No session yet — you can write once it starts")
     : chat.pending ? T("Свой ответ на вопрос сессии…", "Your own answer to the session's question…")
+    : chat.ended ? T("Сообщение продолжит сессию…", "A message continues the session…")
     : T("Сообщение в сессию…", "Message to the session…"));
 
   function keydown(event: KeyboardEvent) {
@@ -43,11 +47,6 @@
   {#if chat.phase !== "gone"}
     <div class="box ended"><span>{T("Ревьюера ведёт очередь: здесь только просмотр", "The queue leads the reviewer: view only")}</span></div>
   {/if}
-{:else if chat.ended}
-  <div class="box ended">
-    <span>{T("Сессия завершена", "The session has ended")}</span>
-    <Button size="s" disabled={chat.sending} onclick={() => void chat.resume()}>{T("Продолжить сессию", "Continue the session")}</Button>
-  </div>
 {:else if chat.phase !== "gone"}
   <div class="box" bind:this={box}>
     {#if chat.files.length}
@@ -64,6 +63,9 @@
         title={T("Приложить файл", "Attach a file")}><Glyph name="attach" /></button>
       <input type="file" multiple hidden bind:this={picker} onchange={addFiles} />
       <span class="hint">{T("Enter — отправить · Shift+Enter — новая строка", "Enter — send · Shift+Enter — new line")}</span>
+      {#if chat.ended && !chat.text.trim() && !chat.files.length}
+        <Button size="s" disabled={chat.sending} onclick={() => void chat.resume()}>{T("Продолжить сессию", "Continue the session")}</Button>
+      {/if}
       {#if chat.running}
         <button type="button" class="square stop" onclick={() => void chat.interrupt()} aria-label={T("Остановить ход", "Stop the turn")}
           title={T("Остановить ход", "Stop the turn")}><i></i></button>

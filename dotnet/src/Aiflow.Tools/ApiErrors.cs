@@ -199,6 +199,6 @@ public static partial class ApiErrors
     [GeneratedRegex(@"resets?\s+(?:(?<mon>[A-Za-z]{3,9})\.?\s+(?<day>[0-9]{1,2}),?\s+(?:at\s+)?)?(?<h>[0-9]{1,2})(?::(?<m>[0-9]{2}))?\s*(?<ap>am|pm)\b(?:\s*\((?<tz>[^)]+)\))?", RegexOptions.IgnoreCase)]
     private static partial Regex Reset();
 
-    [GeneratedRegex("No response from API|Connection error|ECONNRESET|ETIMEDOUT|socket hang up|fetch failed|Overloaded|Internal server error|timed out", RegexOptions.IgnoreCase)]
+    [GeneratedRegex("No response from API|Connection error|Connection refused|Unable to connect|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|socket hang up|fetch failed|Overloaded|Internal server error|timed out", RegexOptions.IgnoreCase)]
     private static partial Regex Transient();
 }

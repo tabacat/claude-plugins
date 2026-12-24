@@ -61,6 +61,24 @@ describe("what a task is now", () => {
     expect(text({ state: "in_review", rounds: 2, max_rounds: 5 })).toContain("round 2 of 5");
     expect(text({ state: "teleporting" })).toBe("");
   });
+
+  test.each<[string, Task["state"], string]>([
+    ["its own session works", "in_progress", "no connection"],
+    ["the reviewer goes on", "ready", "running"],
+    ["it is stuck", "needs_human", "stuck"],
+  ])("a lost connection shows on a task when %s", (_, state, word) => {
+    const task = makeTask("a", { state, needs: state === "needs_human" ? "no CI" : null, session_error: { text: "fetch failed", at: "2026-01-01T10:00:00Z" } });
+    const look = alone(task);
+    expect(look.word).toBe(word);
+    expect(describeTask(task, look)).toMatch(/^The connection to the API was lost at .+, the agent's session stopped\n./);
+  });
+
+  test("another session error is told with its text and keeps the word", () => {
+    const task = makeTask("a", { session_error: { text: "prompt is too long", at: "2026-01-01T10:00:00Z" } });
+    expect(alone(task).word).toBe("running");
+    expect(describeTask(task, alone(task))).toContain("ended with an error at");
+    expect(describeTask(task, alone(task))).toContain("prompt is too long");
+  });
 });
 
 describe("dependencies", () => {

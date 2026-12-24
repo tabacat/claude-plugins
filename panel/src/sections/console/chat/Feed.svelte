@@ -226,7 +226,8 @@
   .plus { color: var(--ok-text); }
   .minus { color: var(--fail-text); }
   .pill { display: flex; justify-content: center; }
-  .pill span { background: var(--surface-2); color: var(--ink-2); border-radius: 999px; padding: 3px 12px; font-size: 12px; }
+  /* A round corner, not a full pill: a long text of an error wraps. */
+  .pill span { background: var(--surface-2); color: var(--ink-2); border-radius: 12px; padding: 3px 12px; font-size: 12px; min-width: 0; text-align: center; overflow-wrap: anywhere; }
   .system span { background: var(--goal-fill); color: var(--goal-text); }
   .error span { background: var(--fail-fill); color: var(--fail-text); }
 </style>
