@@ -335,6 +335,28 @@ describe("the two modes", () => {
     expect(panel.ui.project).toBe("shop");
   });
 
+  test("the window of the checks stands below and to the right of the chips in the list of projects, and under the chip on the board", async () => {
+    const base_ci = { state: "ok", branch: "master", sha: "abc", url: null, workflows: [{ name: "nightly", state: "ok", url: null, at: null }] } as unknown as Project["base_ci"];
+    await open([webshop([makeTask("a", checks)], { base_ci, cd: "ok" })]);
+    const at = (element: Element, x: number, y: number, width: number) => vi.spyOn(element, "getBoundingClientRect").mockReturnValue(new DOMRect(x, y, width, 22));
+    const place = () => {
+      const { left, top } = screen.getByRole("dialog").style;
+      return { left, top };
+    };
+
+    const inList = within(document.querySelector<HTMLElement>(".project-row")!).getByRole("button", { name: /^CI master/ });
+    at(inList, 180, 100, 70);
+    at(inList.parentElement!, 174, 100, 136);
+    await click(inList);
+    expect(place()).toEqual({ left: "310px", top: "128px" });
+    await click(inList);
+
+    const onBoard = rowOf("a").querySelector<HTMLElement>("button.ci")!;
+    at(onBoard, 600, 200, 70);
+    await click(onBoard);
+    expect(place()).toEqual({ left: "600px", top: "228px" });
+  });
+
   test("the window of the checks closes when its chip leaves the page", async () => {
     const { update } = await open([webshop([makeTask("a", checks)])]);
     await click(rowOf("a").querySelector<HTMLElement>("button.ci")!);

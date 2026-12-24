@@ -35,7 +35,9 @@
     if (!box) return;
     const at = anchor.getBoundingClientRect();
     const { offsetWidth: width, offsetHeight: height } = box;
-    left = Math.max(EDGE, Math.min(innerWidth - width - EDGE, at.left));
+    // In a list the chips stand one under another: the window goes to the right of them, else it covers the ones below.
+    const column = anchor.closest("[data-ci-beside]")?.getBoundingClientRect();
+    left = Math.max(EDGE, Math.min(innerWidth - width - EDGE, column?.right ?? at.left));
     const below = at.bottom + GAP;
     const above = at.top - GAP - height;
     top = below + height > innerHeight - EDGE && above >= EDGE ? above : Math.max(EDGE, below);
