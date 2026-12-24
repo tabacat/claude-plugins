@@ -110,6 +110,18 @@ public sealed class SessionRoutesTests() : LocalCase("en")
     }
 
     [Fact]
+    public async Task The_history_has_no_running_status_without_the_message_of_its_turn()
+    {
+        // the turn starts between the read of the status and that of the events
+        await using var host = await StartAsync(turnAfterReads: 1);
+
+        var reply = await host.SendAsync(HttpMethod.Get, $"/api/session/{Sid}/history");
+
+        Assert.Equal([1L, 2L, 3L], reply.Json.GetProperty("events").EnumerateArray().Select(e => e.GetProperty("seq").GetInt64()));
+        Assert.Equal("waiting", reply.Json.GetProperty("status").GetProperty("status").GetString());
+    }
+
+    [Fact]
     public async Task The_stream_sends_only_the_events_after_the_given_seq_with_the_seq_as_the_id()
     {
         await using var host = await StartAsync();
