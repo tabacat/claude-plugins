@@ -140,7 +140,6 @@
           {#if row.kind === "head"}
             <div class="role">
               <span class={["avatar", who]} aria-hidden="true">{name.charAt(0)}</span><span class="who">{name}</span>
-              {#if row.model || row.effort}<span class="model">{[row.model, row.effort].filter(Boolean).join(" · ")}</span>{/if}
             </div>
           {:else if row.kind === "user" && row.own}
             {#if change && row.key === changeable}
@@ -211,7 +210,6 @@
   .reviewer { background: var(--ok-fill); color: var(--ok-text); }
   .coordinator { background: var(--wait-fill); color: var(--wait-text); }
   .who { font-weight: 600; }
-  .model { color: var(--muted); }
   .tool { flex: none; font-weight: 600; }
   code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   code, .lines { font: 12px/1.4 "JetBrains Mono", var(--mono); }

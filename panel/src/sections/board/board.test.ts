@@ -93,10 +93,10 @@ const webshop = (tasks: Task[], fields: Partial<Project> = {}) => makeProject({ 
 const goalOf = (id: string, info: Partial<GoalInfo> = {}, fields: Partial<Task> = {}) =>
   makeTask(id, { kind: "goal", goal_info: { state: "waiting", round: 2, max: 3, tasks: 2, finished: 1, text: "", log: [], ...info }, ...fields });
 
-test("the brick of the current step names the model of its session", async () => {
-  const item = { key: "w1", kind: "claude", sid: "w1", role: "worker", step: 3, round: null, half: null, label: "", started_at: null, state: "working", model: "opus" };
+test("the brick of the current step names the CLI, the model and the effort of its session", async () => {
+  const item = { key: "w1", kind: "claude", sid: "w1", role: "worker", step: 3, round: null, half: null, label: "", started_at: null, state: "working", tool: "claude", model: "opus", effort: "high" };
   await open([webshop([makeTask("a", { stage: 3, session_steps: { items: [item], rounds: [] } })])]);
-  expect(rowOf("a").querySelector("[data-brick]")!.textContent).toContain("opus");
+  expect(rowOf("a").querySelector("[data-brick]")!.textContent).toContain("claude/opus · high");
 });
 
 describe("a new state", () => {

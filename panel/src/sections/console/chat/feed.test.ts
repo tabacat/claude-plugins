@@ -45,6 +45,11 @@ describe("runs of calls", () => {
   });
 });
 
+test("the agent is named once until the user writes, also when its model changes", () => {
+  const events = [start(), user("a"), text("one"), end(), event({ kind: "turn_start", model: "other", effort: "high" }), text("two"), user("b"), text("three")];
+  expect(feedRows(events).map(short)).toEqual(["a", "head", "one", "two", "b", "head", "three"]);
+});
+
 describe("the fold of a turn", () => {
   test("a finished turn keeps its last words, also with a call after them", () => {
     const work = [start(), user("do it"), text("I look"), tool("Read"), text("done"), tool("Bash")];
