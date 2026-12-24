@@ -139,7 +139,8 @@
         <div class={["row", { nested: row.fold || row.version, deep: row.fold && row.version }]}>
           {#if row.kind === "head"}
             <div class="role">
-              <span class={["avatar", who]} aria-hidden="true">{name.charAt(0)}</span><span class="who">{name}</span>            </div>
+              <span class={["avatar", who]} aria-hidden="true">{name.charAt(0)}</span><span class="who">{name}</span>
+            </div>
           {:else if row.kind === "user" && row.own}
             {#if change && row.key === changeable}
               <OwnMessage text={row.text} edit={change.rewind ? "rewind" : "correction"} replaces={row.replaces} saving={chat.editSaving}

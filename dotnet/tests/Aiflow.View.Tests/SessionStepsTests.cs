@@ -383,6 +383,18 @@ public sealed class SessionStepsTests : ViewCase
             Items().Select(i => $"{i["key"]} {i["tool"]} {(string?)i["model"] ?? "-"} {(string?)i["effort"] ?? "-"}"));
     }
 
+    [Fact]
+    public void AReviewerThatKeepsNoSessionHasNoItem()
+    {
+        // a one-shot run of Codex or of a custom CLI: there is no session to open, so no brick names it
+        AddNew("a", new JsonObject { ["state"] = "in_review", ["pr"] = 5 });
+        WriteRuns(new JsonObject { ["tool"] = "codex", ["round"] = 1, ["at"] = Ago(50), ["model"] = "codex" });
+        LivePhase(new JsonObject { ["phase"] = "reviewer", ["tool"] = "codex", ["round"] = 2 });
+
+        Assert.Empty(Items());
+        Assert.Empty(Rounds());
+    }
+
     // -- helpers
 
     private static void UnifiedRecord(string sid, string? model = null, string? effort = null) => Aiflow.Tools.Sessions.HostedSessions.Write(new JsonObject
