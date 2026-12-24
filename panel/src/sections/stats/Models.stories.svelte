@@ -6,7 +6,7 @@
   import { compact, usd, type ByModel, type ModelSpend, type Role, type Series, type TaskUse } from "./stats.ts";
   import Tiles, { type Tile } from "./Tiles.svelte";
 
-  // A draft with example numbers: the charts by role, the charts by model with the roles to choose, the axis, two tiles of tokens.
+  // The tiles and the block by model under the charts by role, with example numbers.
   const { Story } = defineMeta({ title: "Sections/Statistics by model" });
 
   const ROLES = (): (Series & { key: Role })[] => [

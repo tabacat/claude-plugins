@@ -87,6 +87,54 @@ public sealed class DailyTests : ViewCase
     }
 
     [Fact]
+    public void ModelsOfADayAddUpToItsRoles()
+    {
+        Add("a", J($$$"""{"created_at": "{{{At(1)}}}", "sessions": {"worker": [{"id": "w", "session_id": "s-work"}]}}"""));
+        Env.Transcript("s-work.jsonl",
+            Message("m1", At(1), 1000, 500) + "\n" + Message("m2", At(1), 10, 10, model: "claude-sonnet-5-5[1m]") + "\n" + Message("m3", At(1), 7, 3, model: "claude-unknown-9") + "\n");
+        Directory.CreateDirectory(Path.Combine(Store.Runs, "a"));
+        AiflowJson.Write(Path.Combine(Store.Runs, "a", "reviewer.json"), J($$$"""
+            {"runs": [{"at": "{{{At(1)}}}", "model": "opencode/x", "input": 300, "output": 30, "cache_write": 0, "cost": 0.5}]}
+            """));
+        var row = Row(Daily.Build(Store, 3, null, Clock), 1);
+        var models = (JsonObject)row["models"]!;
+        Assert.Equal(["worker", "reviewer"], models.Select(p => p.Key).ToArray());
+        Assert.Equal(["claude-sonnet-5-5", "claude-unknown-9"], ((JsonObject)models["worker"]!).Select(p => p.Key).ToArray());
+        Assert.Equal(1520, N(models["worker"]!["claude-sonnet-5-5"]!["tokens"]));
+        foreach (var (role, byModel) in models)
+        {
+            var use = ((JsonObject)byModel!).Select(p => p.Value!).ToList();
+            Assert.Equal(N(row["tokens"]![role]), use.Sum(u => N(u["tokens"])));
+            Assert.Equal(row["cost"]![role]!.GetValue<double>(), use.Sum(u => u["cost"]!.GetValue<double>()), 3);
+        }
+
+        Assert.Equal("{}", Compact(Row(Daily.Build(Store, 3, null, Clock), 0)["models"]));
+    }
+
+    [Fact]
+    public void FinishedTasksHaveWhatEachModelUsed()
+    {
+        FinishedTask("a", 1, """
+            {"s1": {"role": "worker", "model": "claude-sonnet-5-5", "models": {
+                    "claude-sonnet-5-5": {"input": 100, "output": 10, "cache_read": 1000, "cache_write": 0},
+                    "claude-unknown-9": {"input": 5, "output": 50, "cache_read": 0, "cache_write": 0}}}}
+            """);
+        FinishedTask("d", 1, """{"s5": {"role": "worker", "input": 9000, "output": 0}}""", "cancelled");
+        FinishedTask("q", 1, """{"s6": {"role": "worker", "input": 9000, "output": 0}}""", "merged", "ask");
+        FinishedTask("old", 30, """{"s7": {"role": "worker", "input": 9000, "output": 0}}""");  // out of the period
+        var d = Daily.Build(Store, 7, null, Clock);
+        var task = Assert.Single((JsonArray)d["finished_tasks"]!)!;
+        Assert.Equal(At(1), (string)task["at"]!);
+        Assert.Equal(["at", "models"], ((JsonObject)task).Select(p => p.Key).ToArray());
+        var worker = task["models"]!["worker"]!;
+        var sonnet = worker["claude-sonnet-5-5"]!;
+        Assert.Equal([10L, 110L, 1110L], [N(sonnet["output"]), N(sonnet["tokens"]), N(sonnet["all_tokens"])]);
+        Assert.True(sonnet["cost"]!.GetValue<double>() > 0);
+        Assert.Equal([0L, 55L], [N(worker["claude-unknown-9"]!["output"]), N(worker["claude-unknown-9"]!["tokens"])]);
+        Assert.Null(worker["claude-unknown-9"]!["cost"]);
+    }
+
+    [Fact]
     public void LinesByTheDayOfTheMerge()
     {
         Lines("a", 7, "merged", 7, 10, 4, 1);
@@ -160,7 +208,7 @@ public sealed class DailyTests : ViewCase
         Assert.Equal("""{"days":2,"rows":[""", Compact(d).Split("{\"date\"")[0]);
         var row = Row(d, 0);
         Assert.Equal(
-            ["date", "created", "finished", "cancelled", "cost", "tokens", "finished_tokens", "cache", "cache_claude", "cache_reviewer", "lines"],
+            ["date", "created", "finished", "cancelled", "cost", "tokens", "finished_tokens", "models", "cache", "cache_claude", "cache_reviewer", "lines"],
             row.Select(p => p.Key).ToArray());
         Assert.Equal("2026-12-14", (string)row["date"]!);
         Assert.Equal("""{"planner":0.0,"designer":0.0,"worker":0.0,"reviewer":0.0,"coordinator":0.0}""", Compact(row["cost"]));
@@ -185,7 +233,7 @@ public sealed class DailyTests : ViewCase
         return ((JsonArray)d["rows"]!).OfType<JsonObject>().First(r => (string)r["date"]! == want);
     }
 
-    private static string Message(string id, string at, long inp = 1000, long output = 500, long cacheRead = 0, long cacheWrite = 0) =>
+    private static string Message(string id, string at, long inp = 1000, long output = 500, long cacheRead = 0, long cacheWrite = 0, string model = "claude-sonnet-5-5") =>
         new JsonObject
         {
             ["type"] = "assistant",
@@ -193,7 +241,7 @@ public sealed class DailyTests : ViewCase
             ["message"] = new JsonObject
             {
                 ["id"] = id,
-                ["model"] = "claude-sonnet-5-5",
+                ["model"] = model,
                 ["role"] = "assistant",
                 ["content"] = new JsonArray(),
                 ["usage"] = new JsonObject

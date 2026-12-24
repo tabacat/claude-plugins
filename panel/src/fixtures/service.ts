@@ -24,12 +24,13 @@ export const OUTPUT = `\x1b[1mclaude\x1b[0m \x1b[90m· worker\x1b[0m
 \x1b[7m ▐▛███▜▌ \x1b[0m █▓▒░ ─┼─ Кириллица
 > `;
 
-/** The days of the example repeat for a longer period. */
+/** The days of the example repeat for a longer period; a shorter one is their middle, where the models change. */
 export function daily(url: string) {
   const count = Number(new URL(url, "http://panel").searchParams.get("days"));
   const { rows, ...rest } = answer("daily");
   const now = Date.now();
-  return { ...rest, days: count, rows: Array.from({ length: count }, (_, index) => ({ ...rows[index % rows.length]!, date: new Date(now - (count - 1 - index) * 864e5).toLocaleDateString("sv") })) };
+  const first = Math.max(0, Math.floor((rows.length - count) / 2));
+  return { ...rest, days: count, rows: Array.from({ length: count }, (_, index) => ({ ...rows[(first + index) % rows.length]!,date: new Date(now - (count - 1 - index) * 864e5).toLocaleDateString("sv") })) };
 }
 
 export const terminalId = (task: string | null, project = HOME): string => `t-${task ?? (project === HOME ? "home" : project)}`;

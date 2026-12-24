@@ -1,5 +1,5 @@
 // The numbers of the usage page: the answer of /api/usage and the server's table, which is made from the state.
-import { finite, number, shortModel } from "../../lib/format.ts";
+import { finite, modelName, number, shortModel } from "../../lib/format.ts";
 import { locale, T } from "../../lib/lang.svelte.ts";
 import { projectName } from "../../lib/tasks.ts";
 import type { PanelState, Task, Usage, UsageByModel } from "../../lib/types.ts";
@@ -59,10 +59,6 @@ export function longTokens(value: number | undefined): string {
 
 export const cents = (value: number | null | undefined): string =>
   "$" + finite(value).toLocaleString(locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
-/** "claude-opus-5-5" as "opus 5.5", "deepseek-v4 · opencode" as "deepseek v4 · opencode". */
-export const modelName = (model: string): string =>
-  model.replace(/(^|\s)claude-/g, "$1").replace(/-(\d+)-(\d+)(?=$|\s|-)/g, " $1.$2").replace(/(\S)-(?=\S)/g, "$1 ");
 
 /** The models of a project; which of them ran in opencode is in the rows of the reviewer. */
 export const projectModels = (tasks: UsageTask[]): string =>

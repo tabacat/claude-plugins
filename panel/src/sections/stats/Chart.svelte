@@ -16,7 +16,7 @@
     height?: number;
     max?: number;
     /** The Y axis: what it counts, the text of a mark; `whole`: marks without fractions. */
-    axis?: { unit: string; tick: (value: number) => string; whole?: boolean };
+    axis: { unit: string; tick: (value: number) => string; whole?: boolean };
     /** A day without anything has a flat bar. */
     flat?: boolean;
     /** The legend is beside the title. */
@@ -29,7 +29,7 @@
   }
   let { title, note, series, days, values, stacked = false, height = 150, max, axis, flat = false, beside = false, format, short, extra }: Props = $props();
 
-  const ticks = $derived(axis ? axisTicks(max ?? peakOf(values, stacked), axis.whole) : []);
+  const ticks = $derived(axisTicks(max ?? peakOf(values, stacked), axis.whole));
   const shape = $derived(chartShape(values, stacked, height, ticks.at(-1) || max));
   const sum = (day: (number | null)[]) => day.reduce<number>((all, value) => all + (value ?? 0), 0);
 
@@ -57,13 +57,11 @@
     {#if beside}{@render legend()}{/if}
   </div>
   {#if !beside}{@render legend()}{/if}
-  <div class={["field", axis && "scaled"]}>
-  {#if axis}
-    <div class="scale" aria-hidden="true" style:height="{height + 18}px">
-      <span class="unit">{axis.unit}</span>
-      {#each ticks as value (value)}<span class="tick" style:bottom="{(value / (ticks.at(-1) || 1)) * height}px"><span>{axis.tick(value)}</span></span>{/each}
-    </div>
-  {/if}
+  <div class="field">
+  <div class="scale" aria-hidden="true" style:height="{height + 18}px">
+    <span class="unit">{axis.unit}</span>
+    {#each ticks as value (value)}<span class="tick" style:bottom="{(value / (ticks.at(-1) || 1)) * height}px"><span>{axis.tick(value)}</span></span>{/each}
+  </div>
   <div class="plot" style:gap="{shape.gap}px" style:height="{height + 18}px">
     {#each days as day, index (day)}
       {const bars = $derived(values[index]!)}
@@ -114,8 +112,7 @@
   .beside .legend { margin-left: auto; gap: 14px; }
   .legend span { display: inline-flex; align-items: center; gap: 6px; }
   i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
-  .field { position: relative; display: flex; flex-direction: column; gap: 10px; }
-  .scaled { --axis: 46px; padding: 8px 0 0 var(--axis); }
+  .field { --axis: 46px; position: relative; display: flex; flex-direction: column; gap: 10px; padding: 8px 0 0 var(--axis); }
   .scale { position: absolute; left: 0; right: 0; font-size: 11px; line-height: 1; color: var(--faint); font-variant-numeric: tabular-nums; }
   .unit { position: absolute; top: -8px; left: 0; color: var(--muted); }
   .tick { position: absolute; left: var(--axis); right: 0; border-top: 1px solid var(--line); }

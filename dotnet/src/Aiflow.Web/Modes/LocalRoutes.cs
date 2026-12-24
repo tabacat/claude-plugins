@@ -118,6 +118,7 @@ public static class LocalRoutes
         var every = projects.Stores().Where(p => p.Value.Initialized).ToList();
         JsonArray? rows = null;
         var unpriced = new SortedSet<string>(StringComparer.Ordinal);
+        var finished = new JsonArray();
         foreach (var (key, store) in every)
         {
             if (project.Length > 0 && key != project)
@@ -142,6 +143,11 @@ public static class LocalRoutes
                 unpriced.Add(JsonRead.Str(u));
             }
 
+            foreach (var task in daily["finished_tasks"] as JsonArray ?? [])
+            {
+                finished.Add(task?.DeepClone());
+            }
+
             var add = daily["rows"] as JsonArray ?? [];
             if (rows is null)
             {
@@ -164,6 +170,7 @@ public static class LocalRoutes
             ["rows"] = rows?.DeepClone() ?? new JsonArray(),
             ["unpriced"] = new JsonArray([.. unpriced.Select(u => (JsonNode)u)]),
             ["projects"] = names,
+            ["finished_tasks"] = finished,
         };
     }
 
@@ -323,6 +330,40 @@ public static class LocalRoutes
             foreach (var k in new[] { "cost", "tokens", "finished_tokens" }.Concat(Daily.Cache))
             {
                 AddParts(row, a, k, round: true);
+            }
+
+            AddModels(row, a);
+        }
+    }
+
+    // role → model → numbers: a project can have a role or a model that the sum does not have yet
+    private static void AddModels(JsonObject row, JsonObject add)
+    {
+        if (row["models"] is not JsonObject into)
+        {
+            return;
+        }
+
+        foreach (var (role, models) in add["models"] as JsonObject ?? [])
+        {
+            if (into[role] is not JsonObject sums)
+            {
+                into[role] = models?.DeepClone();
+                continue;
+            }
+
+            foreach (var (model, use) in models as JsonObject ?? [])
+            {
+                if (sums[model] is not JsonObject sum)
+                {
+                    sums[model] = use?.DeepClone();
+                    continue;
+                }
+
+                foreach (var (key, value) in use as JsonObject ?? [])
+                {
+                    sum[key] = Sum(sum[key], value, round: true);
+                }
             }
         }
     }

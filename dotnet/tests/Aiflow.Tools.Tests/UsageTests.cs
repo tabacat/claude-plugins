@@ -184,5 +184,34 @@ public sealed class UsageTests : IDisposable
         Assert.Equal("2026-12-14T12:00:00+00:00", (string)state["chats"]![0]!["at"]!);
     }
 
+    [Fact]
+    public void TaskByModelSplitsTheRolesAndOnlyTheLeadingModelHasOutput()
+    {
+        // the subagent "small" wrote more than the model that led the worker's session
+        var t = Obj("""
+            {"usage": {
+              "s1": {"role": "planner", "model": "claude-opus-5-6[1m]", "models": {"claude-opus-5-6[1m]": {"input": 10, "output": 5, "cache_read": 100, "cache_write": 0},
+                                                                                   "claude-opus-5-6": {"input": 1, "output": 1, "cache_read": 0, "cache_write": 0}}},
+              "s2": {"role": "worker", "model": "big", "models": {"big": {"input": 100, "output": 10, "cache_read": 5, "cache_write": 0},
+                                                                 "small": {"input": 100, "output": 90, "cache_read": 5, "cache_write": 0}}},
+              "s3": {"role": "session", "input": 50, "output": 5, "cache_read": 0, "cache_write": 0},
+              "reviewer": {"role": "reviewer", "models": {"go/a": {"input": 1, "output": 1}, "go/b": {"input": 1, "output": 9}}}}}
+            """);
+        var roles = Usage.TaskByModel(t);
+        Assert.Equal(new ModelTotal(6, 17, 117, null), Assert.Single(roles["planner"]).Value);
+        Assert.Equal("claude-opus-5-6", roles["planner"].Keys.Single());
+        Assert.Equal(new ModelTotal(10, 110, 115, null), roles["worker"]["big"]);
+        Assert.Equal(new ModelTotal(0, 190, 195, null), roles["worker"]["small"]);
+        Assert.Equal(new ModelTotal(5, 55, 55, null), roles["worker"]["?"]);
+        Assert.Equal([0L, 9L], [roles["reviewer"]["go/a"].Output, roles["reviewer"]["go/b"].Output]);
+        var byRole = Usage.TaskTokensByRole(t);
+        foreach (var (role, models) in roles)
+        {
+            Assert.Equal((long)byRole[role]!, models.Values.Sum(u => u.Tokens));
+        }
+
+        Assert.False(roles.ContainsKey("designer"));
+    }
+
     private static JsonObject Obj(string json) => (JsonObject)AiflowJson.Parse(json)!;
 }

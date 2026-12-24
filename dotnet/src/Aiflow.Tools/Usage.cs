@@ -5,6 +5,12 @@ using Aiflow.Core;
 namespace Aiflow.Tools;
 
 /// <summary>
+/// What one model used: <c>Tokens</c> is input + output + cache write, <c>AllTokens</c> also has the cache reads;
+/// <c>Cost</c> is null without a price.
+/// </summary>
+public sealed record ModelTotal(long Output, long Tokens, long AllTokens, double? Cost);
+
+/// <summary>
 /// Token usage of tasks, of the opencode reviewer and of the coordinator chats. A usage record is a
 /// <see cref="JsonObject"/> with the keys in a fixed order.
 /// </summary>
@@ -15,6 +21,9 @@ public static class Usage
     /// with a one-hour lifetime (it costs more).
     /// </summary>
     public static IReadOnlyList<string> TokenKinds { get; } = ["input", "output", "cache_read", "cache_write", "cache_write_1h"];
+
+    /// <summary>The roles that work on a task.</summary>
+    private static readonly string[] TaskRoles = ["planner", "designer", "worker", "reviewer"];
 
     /// <summary>The roles that model cycles are counted by, with their names.</summary>
     public static LDict<string> CycleRoles { get; } = MakeCycleRoles();
@@ -342,22 +351,89 @@ public static class Usage
     /// </summary>
     public static JsonObject TaskTokensByRole(JsonObject t)
     {
-        var counts = new OrderedDictionary<string, long> { ["planner"] = 0, ["designer"] = 0, ["worker"] = 0, ["reviewer"] = 0 };
-        foreach (var u in Records(t))
-        {
-            var role = JsonRead.AsString(u["role"]) is { } r && counts.ContainsKey(r) ? r : "worker";
-            var one = new JsonObject();
-            AddRecord(one, u);
-            counts[role] += Tokens(one);
-        }
-
+        var byModel = TaskByModel(t);
         var output = new JsonObject();
-        foreach (var (role, n) in counts)
+        foreach (var role in TaskRoles)
         {
-            output[role] = n;
+            output[role] = byModel.TryGetValue(role, out var models) ? models.Values.Sum(u => u.Tokens) : 0L;
         }
 
         return output;
+    }
+
+    /// <summary>
+    /// A model name as the statistics group it: without a suffix in brackets (<c>[1m]</c>), "?" without a name. A provider
+    /// prefix stays.
+    /// </summary>
+    public static string ModelName(string? model)
+    {
+        var name = model ?? string.Empty;
+        var open = name.EndsWith(']') ? name.LastIndexOf('[') : -1;
+        name = open < 0 ? name : name[..open];
+        return name.Length > 0 ? name : "?";
+    }
+
+    /// <summary>
+    /// The usage of a task by role (planner, designer, worker, reviewer; another one counts as the worker) and model
+    /// (<see cref="ModelName"/>). The output counts only for the model that led a session: the record's <c>model</c>, or
+    /// the one with the most output; the tokens and the cost count for every model. The cost is null without
+    /// <paramref name="prices"/> or a price.
+    /// </summary>
+    public static Dictionary<string, OrderedDictionary<string, ModelTotal>> TaskByModel(JsonObject t,
+        IReadOnlyDictionary<string, Price>? prices = null)
+    {
+        var roles = new Dictionary<string, OrderedDictionary<string, ModelTotal>>(StringComparer.Ordinal);
+        foreach (var u in Records(t))
+        {
+            var role = JsonRead.AsString(u["role"]) is { } r && TaskRoles.Contains(r) ? r : "worker";
+            if (!roles.TryGetValue(role, out var models))
+            {
+                roles[role] = models = new OrderedDictionary<string, ModelTotal>(StringComparer.Ordinal);
+            }
+
+            var raw = new JsonObject();
+            AddRecord(raw, u);
+            var names = new JsonObject();  // the output by normalized name, to find the leading model
+            foreach (var (model, node) in raw)
+            {
+                var name = ModelName(model);
+                names[name] = new JsonObject { ["output"] = Int((names[name] as JsonObject)?["output"]) + Int(node?["output"]) };
+            }
+
+            var lead = JsonRead.Truthy(u["model"]) ? ModelName(JsonRead.Str(u["model"])) : null;
+            if (lead is null || !names.ContainsKey(lead))
+            {
+                lead = MaxBy(names, "output");
+            }
+
+            foreach (var (model, node) in raw)
+            {
+                if (node is not JsonObject m)
+                {
+                    continue;
+                }
+
+                var name = ModelName(model);
+                var tokens = Int(m["input"]) + Int(m["output"]) + Int(m["cache_write"]);
+                var one = new ModelTotal(name == lead ? Int(m["output"]) : 0, tokens, tokens + Int(m["cache_read"]),
+                    prices is null ? null : Prices.UsageCost(model, m, prices));
+                if (one.AllTokens == 0 && (one.Cost ?? 0) == 0)
+                {
+                    continue;
+                }
+
+                models[name] = models.TryGetValue(name, out var had)
+                    ? new ModelTotal(had.Output + one.Output, had.Tokens + one.Tokens, had.AllTokens + one.AllTokens, had.Cost + one.Cost)
+                    : one;
+            }
+
+            if (models.Count == 0)
+            {
+                roles.Remove(role);
+            }
+        }
+
+        return roles;
     }
 
     /// <summary>A JSON value as an integer (<see cref="JsonRead.Int"/>); 0 when there is none.</summary>

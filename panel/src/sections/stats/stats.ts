@@ -15,6 +15,8 @@ export interface DailyReport {
   projects?: { key: string; name: string }[];
   unpriced?: string[];
   rows: DailyRow[];
+  /** The tasks finished in the period. */
+  finished_tasks?: TaskUse[];
 }
 
 export interface DailyRow {
@@ -26,6 +28,8 @@ export interface DailyRow {
   cost?: ByRole;
   tokens?: ByRole;
   finished_tokens?: ByRole;
+  /** The spending of the day by role and model. */
+  models?: ByModel<ModelSpend>;
   cache?: InputTokens;
   cache_claude?: InputTokens;
   cache_reviewer?: InputTokens;
@@ -35,11 +39,16 @@ export interface DailyRow {
 export const total = (values: ByRole | undefined): number => Object.values(values ?? {}).reduce((all, value) => all + finite(value), 0);
 const over = (rows: DailyRow[], value: (row: DailyRow) => number | undefined): number => rows.reduce((all, row) => all + finite(value(row)), 0);
 
+/** The tokens of a day with the cache reads. */
+export const allTokens = (row: DailyRow): number => total(row.tokens) + finite(row.cache?.cache_read);
+
 export interface Totals {
   cost: number;
   /** Days on which something was spent. */
   workingDays: number;
   tokens: number;
+  /** With cache reads. */
+  allTokens: number;
   created: number;
   finished: number;
   cancelled: number;
@@ -61,6 +70,7 @@ export function totals(rows: DailyRow[]): Totals {
     cost: over(rows, (row) => total(row.cost)),
     workingDays: rows.filter((row) => total(row.cost) > 0).length,
     tokens: over(rows, (row) => total(row.tokens)),
+    allTokens: over(rows, allTokens),
     created: over(rows, (row) => row.created),
     finished: over(rows, (row) => row.finished),
     cancelled: over(rows, (row) => row.cancelled),

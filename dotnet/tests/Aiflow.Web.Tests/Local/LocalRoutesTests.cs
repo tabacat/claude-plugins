@@ -147,6 +147,41 @@ public sealed class LocalRoutesTests() : LocalCase("en"), IDisposable
     }
 
     [Fact]
+    public async Task The_panel_sums_the_models_of_the_projects()
+    {
+        var now = Time.Iso();
+        static JsonObject Session(string role, string model) => new() { ["role"] = role, ["model"] = model, ["input"] = 40, ["output"] = 2, ["cache_write"] = 0 };
+        foreach (var p in new[] { _one, _two })
+        {
+            var usage = new JsonObject { ["s"] = Session("worker", "common") };
+            if (p == _two)
+            {
+                usage["t"] = Session("worker", "other");
+                usage["u"] = Session("planner", "common");
+            }
+
+            Save(p.Store, NewTask("a", "merged", new JsonObject
+            {
+                ["history"] = new JsonArray(new JsonObject { ["at"] = now, ["to"] = "merged" }),
+                ["usage"] = usage,
+            }));
+            Directory.CreateDirectory(Path.Combine(p.Store.Runs, "a"));
+            var run = new JsonObject { ["at"] = now, ["model"] = p == _one ? "go/x" : "go/y", ["input"] = 100, ["output"] = 10, ["cost"] = 0.25 };
+            AiflowJson.Write(Path.Combine(p.Store.Runs, "a", "reviewer.json"), new JsonObject { ["runs"] = new JsonArray(run, run.DeepClone()) });
+        }
+
+        await using var host = await StartAsync(roots: [_one.Root, _two.Root]);
+
+        var all = (await host.GetAsync("/api/daily?days=3")).Json;
+        var models = all.GetProperty("rows")[2].GetProperty("models");
+        Assert.Equal("""{"go/x":{"tokens":220,"cost":0.5},"go/y":{"tokens":220,"cost":0.5}}""", models.GetProperty("reviewer").GetRawText());
+        Assert.False(models.TryGetProperty("planner", out _));  // no session logs: the rows have only the reviewer
+        var tasks = all.GetProperty("finished_tasks");
+        Assert.Equal(2, tasks.GetArrayLength());
+        Assert.Equal(84, tasks.EnumerateArray().Sum(t => t.GetProperty("models").GetProperty("worker").GetProperty("common").GetProperty("tokens").GetInt32()));
+    }
+
+    [Fact]
     public async Task Usage_sums_the_projects_and_filters_by_one()
     {
         var cost = 0.25;

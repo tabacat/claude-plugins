@@ -4,7 +4,8 @@ import { fixture, json } from "../../fixtures/index.ts";
 import { button, nextState, openSection, press, settle, testPage } from "../../fixtures/testing.ts";
 import type { PanelState, Usage } from "../../lib/types.ts";
 import { UsagePage } from "./index.ts";
-import { longTokens, modelName, projectModels, serverUsage, sum, unpricedText, type UsageReport, type UsageTask } from "./usage.ts";
+import { modelName } from "../../lib/format.ts";
+import { longTokens, projectModels, serverUsage, sum, unpricedText, type UsageReport, type UsageTask } from "./usage.ts";
 
 testPage();
 const used = (output: number, cost: number | null = 1, more: Partial<Usage> = {}): Usage => ({ cycles: 1, input: 10, output, cache_read: 80, cache_write: 10, cost, ...more });
