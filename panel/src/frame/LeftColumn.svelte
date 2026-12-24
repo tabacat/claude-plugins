@@ -55,9 +55,11 @@
 </aside>
 
 <style>
+  /* The margin: a tab has a fractional height and the browser rounds the scroll, so at its end `main` can stop just above the bottom of the
+     window. Without this pixel of slack it takes the sticky column up with it. The same in RightColumn and Rail. */
   aside {
-    position: sticky; top: var(--head-h); height: calc(100vh - var(--head-h)); display: flex; flex-direction: column; overflow: hidden; line-height: normal;
-    background: var(--surface); border-right: 1px solid var(--rule);
+    position: sticky; top: var(--head-h); height: calc(100vh - var(--head-h)); margin-bottom: -1px; display: flex; flex-direction: column; overflow: hidden;
+    line-height: normal; background: var(--surface); border-right: 1px solid var(--rule);
   }
   .offline { opacity: .6; }
   .top { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 12px 10px; border-bottom: 1px solid var(--line); }
@@ -70,6 +72,6 @@
   .head :global(.add) { flex: none; width: 26px; min-height: 26px; padding: 0; border-radius: 6px; }
   select { width: 130px; margin-left: auto; padding: 3px 6px; border-radius: 6px; font-size: 12px; color: var(--ink-2); }
   @media (max-width: 860px) {
-    aside { position: static; height: auto; max-height: 50vh; border-right: 0; border-bottom: 1px solid var(--rule); }
+    aside { position: static; height: auto; margin-bottom: 0; max-height: 50vh; border-right: 0; border-bottom: 1px solid var(--rule); }
   }
 </style>
