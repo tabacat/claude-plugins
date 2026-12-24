@@ -14,7 +14,7 @@ You do two things: approve plans and answer when a task is stuck.
 
 ![aiflow panel in three columns: projects with their state bars on the left, task rows with the current step, dependency and CI chips in the centre, and “Current steps” on the right, where the tasks that wait for you come first with their buttons](docs/img/panel.png)
 
-<sub>All screenshots show made-up projects: `shop-api` and, in the panel, two neighbours.</sub>
+<sub>All screenshots show made-up projects, such as `shop-api` and `analytics`.</sub>
 
 ## How it works
 
@@ -52,23 +52,33 @@ The header with the tabs stays on top; the badge on the **Tasks** tab counts the
 The **Tasks** tab (the picture above) lists them first, then the board of every task: a state
 dot, the title, the state, tokens and the green PR button, and below it the current step with a
 short status line; “All steps” opens the whole chain, and a session of any step opens in the
-console. A task that starts after another shows “Starts after” with that task, a task that others
-wait for has a “holds N” chip, and a click on a chip highlights the related tasks. A task with a PR
-has a CI chip (passed, running or failed checks). The project header has a CI chip for the base
+console; a click on a task whose session asks you something opens that session. A task that starts after
+another shows “Starts after” with that task, a task that others wait for has a “holds N” chip, and a click
+on a chip highlights the related tasks. A task with a PR has a CI chip (passed, running or failed checks). The project header has a CI chip for the base
 branch; the “?” button next to “Coordinator” explains the indicators.
 The “⋯” menu of a task has “Reviewer”, “In an external terminal”, “Allow paths…”, “After…”,
-“Add files…”, “Amend…”, “Pause” / “Resume” and “Cancel”; questions open as dialogs in the panel.
+“Add files…”, “Amend…”, “Pause” / “Resume” and “Cancel”; the questions of these actions open as dialogs
+in the panel.
+“Give a task” opens the coordinator's chat with the cursor already in the message field.
 
 ![Statistics tab: cost, tokens, tasks and lines of code per day](docs/img/stats.png)
 
 <sub>**Statistics**: cost and tokens by role, tokens per task, tasks per day and lines of code added and
-deleted by merged PRs, for 7, 30 or 90 days.</sub>
+deleted by merged PRs, for this week, 30 or 90 days.</sub>
 
-![The console: a task session open in a terminal tab next to the board](docs/img/console.png)
+![The console: the chat of a task session next to the board, with a question card with options](docs/img/console.png)
 
-<sub>**The console**: the right column holds terminal tabs. A task's session, its reviewer and the
-coordinator chat open there as live terminals; the picker in the header switches between the
-sessions of the task.</sub>
+<sub>**The console**: the right column holds tabs. A task's session, its reviewer and the coordinator open there as
+chats: messages, folded tool calls, question cards with options and attached files. The picker in the header switches
+between the sessions of the task. A CLI that you added yourself opens as a terminal.</sub>
+
+| Writing and editing | Model and effort |
+| --- | --- |
+| ![A chat with an Edit button under a stopped message and a new message with bold text, code and a quote in the field](docs/img/chat.png) | ![The model and effort window, opened from the footer of a chat](docs/img/chat-model.png) |
+
+<sub>Text is formatted while you type. If you stop an answer, you can edit your message and send it again: Claude Code,
+Codex and opencode 1 forget the old version, the other agents get a correction. You change the model and the effort of
+one chat from its footer. Messages that you send while the agent works wait above the field.</sub>
 
 ![Settings with the Tools card](docs/img/settings.png)
 
