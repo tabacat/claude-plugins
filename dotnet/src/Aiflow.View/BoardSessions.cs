@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
 using Aiflow.Core;
+using Aiflow.Core.CliTools;
 using Aiflow.Tools;
 using Aiflow.Tools.Sessions;
 using static Aiflow.View.ViewNodes;
@@ -144,8 +145,14 @@ internal static class BoardSessions
         // the holder session of a reviewer item, whose Sid is the CLI's own id
         public string? Hosted { get; set; }
 
+        // the CLI of a task session; that of a reviewer item comes from its holder session
+        public string? Tool { get; init; }
+
         // the model it was started with
         public string? Model { get; set; }
+
+        // the effort it was started with; the runs of a reviewer do not tell it
+        public string? Effort { get; init; }
 
         public DateTimeOffset? At => Time.ParseIso(StartedAt);
     }
@@ -153,7 +160,7 @@ internal static class BoardSessions
     /// <summary>
     /// Every session of the task by board step, for the console icons on the step bricks, the halves of the review
     /// rounds and the session strip of the console tab. <c>items</c>: the sessions in the order of
-    /// start, <c>{key, kind, sid, role, step, round, half, label, started_at, state, model}</c>; <c>rounds</c>: per review round
+    /// start, <c>{key, kind, sid, role, step, round, half, label, started_at, state, tool, model, effort}</c>; <c>rounds</c>: per review round
     /// <c>{n, review, fix, approved}</c>, a half <c>{key, state}</c> with the brick state <c>run|wait|fail|done</c>.
     /// The step of a session is the board step of the state it started in; a worker session woken for review fixes
     /// after the reviewer run of round N is the "fixes" half of round N. <paramref name="reviews"/>: <c>review.json</c> by
@@ -224,7 +231,9 @@ internal static class BoardSessions
                     Why = WakeWhy(t, n, e),
                     Continues = Text(e["continues"]),
                     Chat = HostedSessions.Chat(sid),
+                    Tool = SessionClis.EntryTool(e),
                     Model = Text(e["model"]),
+                    Effort = Text(e["effort"]),
                 };
                 byId[sid] = item;
                 all.Add(item);
@@ -373,10 +382,13 @@ internal static class BoardSessions
 
             // a reviewer chat goes by its holder session: the panel matches its tab to the item by this id
             var hostedChat = HostedSessions.Chat(i.Hosted);
-            // the user can change the model of a holder session: its record has the present one. Not read for a finished
-            // task: its kept row does not see a change of the record
+            // a reviewer run without a holder session is one of the old `opencode run`
+            var tool = i.Tool ?? HostedSessions.ToolOf(i.Hosted) ?? CliCatalog.Opencode;
+            // the user can change the model and the effort of a holder session: its record has the present ones. Not read
+            // for a finished task: its kept row does not see a change of the record
             var record = terminal ? null : HostedSessions.Read(i.Hosted ?? i.Sid);
             var model = record is null ? i.Model : Text(record["model"]);
+            var effort = record is null ? i.Effort : Text(record["effort"]);
             var row = new JsonObject
             {
                 ["key"] = i.Key,
@@ -389,7 +401,10 @@ internal static class BoardSessions
                 ["label"] = label,
                 ["started_at"] = i.StartedAt,
                 ["state"] = i.State,
-                ["model"] = string.IsNullOrEmpty(model) ? null : model.Split('/')[^1], // without the provider of opencode
+                ["tool"] = tool,
+                // without the provider of opencode; a reviewer run on the default model has the CLI in place of the model
+                ["model"] = string.IsNullOrEmpty(model) || model == tool ? null : model.Split('/')[^1],
+                ["effort"] = string.IsNullOrEmpty(effort) ? null : effort,
             };
             if (i.Continues is not null)
             {
@@ -481,7 +496,7 @@ internal static class BoardSessions
         return new JsonObject
         {
             ["role"] = role,
-            ["label"] = Aiflow.Core.CliTools.CliCatalog.RoleName(role),
+            ["label"] = CliCatalog.RoleName(role),
         };
     }
 

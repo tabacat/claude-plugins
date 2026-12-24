@@ -277,8 +277,11 @@ export interface SessionStep {
   label: string;
   started_at: string | null;
   state: string;
-  /** Null: not known, or the default of the CLI. An older service does not send it. */
+  /** The id of its CLI. An older service does not send it. */
+  tool?: string;
+  /** Null: not known, or the default of the CLI. An older service does not send them. */
   model?: string | null;
+  effort?: string | null;
   /** The session whose work this one goes on with. */
   continues?: string | null;
   chat?: boolean;

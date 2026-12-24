@@ -683,6 +683,13 @@ describe("the chat", () => {
     expect(screen.getByText("second")).toBeTruthy();
   });
 
+  test("the feed names the agent without its model, which stays under the message field", async () => {
+    await open(history([event({ kind: "turn_start", model: "opus", effort: "high" }), event({ kind: "text", text: "hello" })], { model: "opus", effort: "high" }));
+    expect(screen.getByRole("log").textContent).toContain("hello");
+    expect(screen.getByRole("log").textContent).not.toContain("opus");
+    expect(screen.getByRole("button", { name: "opus · high" })).toBeTruthy();
+  });
+
   test("the text of a model and of a tool never becomes markup", async () => {
     const evil = "<img src=x onerror=alert(1)><b>b</b>";
     await open(history([

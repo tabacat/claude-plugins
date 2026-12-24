@@ -183,17 +183,25 @@ export function stepSince(task: Task): string {
 
 // ---- the card of the current step ----
 
+/** "claude/opus · high": the CLI, the model and the effort of a session. What is not known, or is the default of the CLI, is left out. */
+function modelText({ tool, model, effort }: SessionStep): string {
+  // the CLI already says "claude"; the same models in another CLI keep their name
+  const name = model && (!tool || tool === "claude") ? shortModel(model) : model;
+  return [[tool, name].filter(Boolean).join("/"), effort].filter(Boolean).join(" · ");
+}
+
 /** The model that works on the step. A session of an earlier step counts only while it works on this one: else the brick would
  *  promise its model for a step that another session does. */
 function modelOn(task: Task, step: number): string {
   const session = isEnded(task) ? null : currentSession(task);
   const here = session && (session.step === step || step === DISCUSSION || ["working", "waiting"].includes(session.state));
-  return here && session.model ? shortModel(session.model) : "";
+  return here ? modelText(session) : "";
 }
 
 export interface StepCard {
   name: string;
   when: string;
+  /** With its CLI and effort. */
   model: string;
   /** What a click opens. */
   session: SessionStep | null;

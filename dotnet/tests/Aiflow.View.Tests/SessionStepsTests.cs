@@ -348,15 +348,17 @@ public sealed class SessionStepsTests : ViewCase
     }
 
     [Fact]
-    public void EachSessionHasItsModelAndAHolderSessionThePresentOne()
+    public void EachSessionHasItsCliModelAndEffortAndAHolderSessionThePresentOnes()
     {
         const string Changed = "opencode-000000b1";
-        const string LiveReviewer = "opencode-000000b2";
-        UnifiedRecord(Changed, "acme/large");
-        UnifiedRecord(LiveReviewer, "acme/critic");
-        JsonObject With(JsonObject entry, string model)
+        const string LiveReviewer = "codex-000000b2";
+        UnifiedRecord(Changed, "acme/large", "high");
+        UnifiedRecord(LiveReviewer, "critic", "xhigh");
+        JsonObject With(JsonObject entry, string model, string tool)
         {
             entry["model"] = model;
+            entry["tool"] = tool;
+            entry["effort"] = "low";
             return entry;
         }
 
@@ -367,25 +369,30 @@ public sealed class SessionStepsTests : ViewCase
             ["sessions"] = new JsonObject
             {
                 ["planner"] = new JsonArray(Entry("p1", 100)),
-                ["worker"] = new JsonArray(With(Entry("w1", 80), "sonnet"), With(Entry(Changed, 60), "acme/small")),
+                ["worker"] = new JsonArray(With(Entry("w1", 80), "sonnet", "claude"), With(Entry(Changed, 60), "acme/small", "opencode")),
             },
         });
-        WriteRuns(Run("ses_r", 1, 50));
-        LivePhase(new JsonObject { ["phase"] = "reviewer", ["session"] = "ses_live", ["hosted_sid"] = LiveReviewer, ["round"] = 2 });
+        var byDefault = Run("ses_d", 2, 40);
+        byDefault["hosted_sid"] = "qwen-000000b3"; // its record is gone
+        byDefault["model"] = "qwen";
+        WriteRuns(Run("ses_r", 1, 50), byDefault);
+        LivePhase(new JsonObject { ["phase"] = "reviewer", ["session"] = "ses_live", ["hosted_sid"] = LiveReviewer, ["round"] = 3 });
 
-        Assert.Equal(["p1 -", "w1 sonnet", $"{Changed} large", "ses_r#r1 flash", "ses_live#r2 critic"],
-            Items().Select(i => $"{i["key"]} {(string?)i["model"] ?? "-"}"));
+        Assert.Equal(["p1 claude - -", "w1 claude sonnet low", $"{Changed} opencode large high", "ses_r#r1 opencode flash -", "ses_d#r2 qwen - -",
+                "ses_live#r3 codex critic xhigh"],
+            Items().Select(i => $"{i["key"]} {i["tool"]} {(string?)i["model"] ?? "-"} {(string?)i["effort"] ?? "-"}"));
     }
 
     // -- helpers
 
-    private static void UnifiedRecord(string sid, string? model = null) => Aiflow.Tools.Sessions.HostedSessions.Write(new JsonObject
+    private static void UnifiedRecord(string sid, string? model = null, string? effort = null) => Aiflow.Tools.Sessions.HostedSessions.Write(new JsonObject
     {
         ["sid"] = sid,
-        ["tool"] = "opencode",
+        ["tool"] = Aiflow.Tools.Sessions.HostedSessions.ToolOf(sid),
         ["format"] = Aiflow.Tools.Sessions.HolderEvents.Format,
         ["status"] = "stopped",
         ["model"] = model,
+        ["effort"] = effort,
     });
 
     private List<JsonObject> Items(JsonObject? row = null) =>
