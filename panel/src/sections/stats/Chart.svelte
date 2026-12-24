@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Attachment } from "svelte/attachments";
   import { T } from "../../lib/lang.svelte.ts";
-  import { chartShape, dayLong, dayShort, type Series } from "./stats.ts";
+  import { axisTicks, chartShape, dayLong, dayShort, peakOf, type Series } from "./stats.ts";
 
   /** Bars by day. The numbers of a day are in a tip over it; the table under the charts has the same without a pointer. */
   interface Props {
@@ -15,6 +15,8 @@
     stacked?: boolean;
     height?: number;
     max?: number;
+    /** The Y axis: what it counts, the text of a mark; `whole`: marks without fractions. */
+    axis: { unit: string; tick: (value: number) => string; whole?: boolean };
     /** A day without anything has a flat bar. */
     flat?: boolean;
     /** The legend is beside the title. */
@@ -25,9 +27,10 @@
     /** One more line of the tip. */
     extra?: (day: number) => { value: string; name: string };
   }
-  let { title, note, series, days, values, stacked = false, height = 150, max, flat = false, beside = false, format, short, extra }: Props = $props();
+  let { title, note, series, days, values, stacked = false, height = 150, max, axis, flat = false, beside = false, format, short, extra }: Props = $props();
 
-  const shape = $derived(chartShape(values, stacked, height, max));
+  const ticks = $derived(axisTicks(max ?? peakOf(values, stacked), axis.whole));
+  const shape = $derived(chartShape(values, stacked, height, ticks.at(-1) || max));
   const sum = (day: (number | null)[]) => day.reduce<number>((all, value) => all + (value ?? 0), 0);
 
   let pointed = $state<string | null>(null);
@@ -54,6 +57,11 @@
     {#if beside}{@render legend()}{/if}
   </div>
   {#if !beside}{@render legend()}{/if}
+  <div class="field">
+  <div class="scale" aria-hidden="true" style:height="{height + 18}px">
+    <span class="unit">{axis.unit}</span>
+    {#each ticks as value (value)}<span class="tick" style:bottom="{(value / (ticks.at(-1) || 1)) * height}px"><span>{axis.tick(value)}</span></span>{/each}
+  </div>
   <div class="plot" style:gap="{shape.gap}px" style:height="{height + 18}px">
     {#each days as day, index (day)}
       {const bars = $derived(values[index]!)}
@@ -82,6 +90,7 @@
   <div class="days" style:gap="{shape.gap}px">
     {#each days as day, index (day)}<span class={{ today: index === days.length - 1 }}>{shape.labelled[index] ? dayShort(day, shape.week) : ""}</span>{/each}
   </div>
+  </div>
   {#if shown >= 0}
     <div class="tip" role="tooltip" {@attach place(days[shown]!)}>
       <div class="date">{dayLong(days[shown]!)}</div>
@@ -103,7 +112,12 @@
   .beside .legend { margin-left: auto; gap: 14px; }
   .legend span { display: inline-flex; align-items: center; gap: 6px; }
   i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
-  .plot { display: flex; align-items: flex-end; border-bottom: 1px solid var(--line-strong); }
+  .field { --axis: 46px; position: relative; display: flex; flex-direction: column; gap: 10px; padding: 8px 0 0 var(--axis); }
+  .scale { position: absolute; left: 0; right: 0; font-size: 11px; line-height: 1; color: var(--faint); font-variant-numeric: tabular-nums; }
+  .unit { position: absolute; top: -8px; left: 0; color: var(--muted); }
+  .tick { position: absolute; left: var(--axis); right: 0; border-top: 1px solid var(--line); }
+  .tick span { position: absolute; right: calc(100% + 8px); top: 0; transform: translateY(-50%); white-space: nowrap; }
+  .plot { position: relative; display: flex; align-items: flex-end; border-bottom: 1px solid var(--line-strong); }
   .day { flex: 1; min-width: 0; height: 100%; display: flex; align-items: flex-end; justify-content: center; gap: 2px; border-radius: 4px 4px 0 0; }
   .on { background: color-mix(in srgb, var(--ink) 5%, transparent); }
   .bar { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; font-size: 10.5px; }

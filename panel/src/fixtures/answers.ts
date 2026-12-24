@@ -5,7 +5,7 @@ import type { MachineSettings, ToolsAnswer, VersionInfo } from "../sections/sett
 import type { DailyReport } from "../sections/stats/stats.ts";
 import type { UsageReport } from "../sections/usage/usage.ts";
 
-export const capturedAt = "2026-12-23T10:10:03.639Z";
+export const capturedAt = "2026-12-24T16:58:59.315Z";
 
 export const usage = {
  "period": "week",
@@ -402,7 +402,7 @@ export const daily = {
  "days": 30,
  "rows": [
   {
-   "date": "2026-11-24",
+   "date": "2026-11-25",
    "created": 5,
    "finished": 1,
    "cancelled": 0,
@@ -426,6 +426,42 @@ export const daily = {
     "worker": 140000,
     "reviewer": 25000
    },
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "tokens": 64000,
+      "cost": 0.8
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "tokens": 32000,
+      "cost": 0.24
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "tokens": 204800,
+      "cost": 1.92
+     },
+     "claude-sonnet-5-5": {
+      "tokens": 51200,
+      "cost": 0.48
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "tokens": 50000,
+      "cost": 0.62
+     }
+    },
+    "coordinator": {
+     "claude-sonnet-5-5": {
+      "tokens": 8000,
+      "cost": 0.1
+     }
+    }
+   },
    "cache": {
     "input": 28000,
     "cache_read": 1220000,
@@ -445,792 +481,502 @@ export const daily = {
     "added": 780,
     "deleted": 200,
     "prs": 1
-   }
-  },
-  {
-   "date": "2026-11-25",
-   "created": 3,
-   "finished": 4,
-   "cancelled": 0,
-   "cost": {
-    "planner": 0.45,
-    "designer": 0.03,
-    "worker": 1.35,
-    "reviewer": 0.34,
-    "coordinator": 0.1
-   },
-   "tokens": {
-    "planner": 43000,
-    "designer": 4000,
-    "worker": 172000,
-    "reviewer": 32500,
-    "coordinator": 8000
-   },
-   "finished_tokens": {
-    "planner": 140000,
-    "designer": 48000,
-    "worker": 560000,
-    "reviewer": 100000
-   },
-   "cache": {
-    "input": 21000,
-    "cache_read": 940000,
-    "cache_write": 60000
-   },
-   "cache_claude": {
-    "input": 15800,
-    "cache_read": 730000,
-    "cache_write": 45000
-   },
-   "cache_reviewer": {
-    "input": 5200,
-    "cache_read": 210000,
-    "cache_write": 15000
-   },
-   "lines": {
-    "added": 360,
-    "deleted": 95,
-    "prs": 4
    }
   },
   {
    "date": "2026-11-26",
-   "created": 2,
-   "finished": 3,
+   "created": 3,
+   "finished": 4,
    "cancelled": 0,
    "cost": {
-    "planner": 0.65,
-    "designer": 0.15,
-    "worker": 1.95,
-    "reviewer": 0.5,
+    "planner": 0.45,
+    "designer": 0.03,
+    "worker": 1.35,
+    "reviewer": 0.34,
     "coordinator": 0.1
    },
    "tokens": {
-    "planner": 55000,
-    "designer": 20000,
-    "worker": 220000,
-    "reviewer": 42500,
+    "planner": 43000,
+    "designer": 4000,
+    "worker": 172000,
+    "reviewer": 32500,
     "coordinator": 8000
    },
    "finished_tokens": {
-    "planner": 105000,
-    "designer": 36000,
-    "worker": 420000,
-    "reviewer": 75000
+    "planner": 140000,
+    "designer": 48000,
+    "worker": 560000,
+    "reviewer": 100000
+   },
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "tokens": 43000,
+      "cost": 0.45
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "tokens": 4000,
+      "cost": 0.03
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "tokens": 137600,
+      "cost": 1.08
+     },
+     "claude-sonnet-5-5": {
+      "tokens": 34400,
+      "cost": 0.27
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "tokens": 32500,
+      "cost": 0.34
+     }
+    },
+    "coordinator": {
+     "claude-sonnet-5-5": {
+      "tokens": 8000,
+      "cost": 0.1
+     }
+    }
    },
    "cache": {
-    "input": 25000,
-    "cache_read": 1100000,
+    "input": 21000,
+    "cache_read": 940000,
     "cache_write": 60000
    },
    "cache_claude": {
-    "input": 19000,
-    "cache_read": 850000,
+    "input": 15800,
+    "cache_read": 730000,
     "cache_write": 45000
    },
    "cache_reviewer": {
-    "input": 6000,
-    "cache_read": 250000,
+    "input": 5200,
+    "cache_read": 210000,
     "cache_write": 15000
    },
    "lines": {
-    "added": 600,
-    "deleted": 155,
-    "prs": 3
+    "added": 360,
+    "deleted": 95,
+    "prs": 4
    }
   },
   {
    "date": "2026-11-27",
-   "created": 6,
-   "finished": 2,
+   "created": 2,
+   "finished": 3,
    "cancelled": 0,
    "cost": {
-    "planner": 0.85,
-    "designer": 0.27,
-    "worker": 2.55,
-    "reviewer": 0.66,
+    "planner": 0.65,
+    "designer": 0.15,
+    "worker": 1.95,
+    "reviewer": 0.5,
     "coordinator": 0.1
    },
    "tokens": {
-    "planner": 67000,
-    "designer": 36000,
-    "worker": 268000,
-    "reviewer": 52500,
+    "planner": 55000,
+    "designer": 20000,
+    "worker": 220000,
+    "reviewer": 42500,
     "coordinator": 8000
    },
    "finished_tokens": {
-    "planner": 70000,
-    "designer": 24000,
-    "worker": 280000,
-    "reviewer": 50000
+    "planner": 105000,
+    "designer": 36000,
+    "worker": 420000,
+    "reviewer": 75000
+   },
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "tokens": 55000,
+      "cost": 0.65
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "tokens": 20000,
+      "cost": 0.15
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "tokens": 176000,
+      "cost": 1.56
+     },
+     "claude-sonnet-5-5": {
+      "tokens": 44000,
+      "cost": 0.39
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "tokens": 42500,
+      "cost": 0.5
+     }
+    },
+    "coordinator": {
+     "claude-sonnet-5-5": {
+      "tokens": 8000,
+      "cost": 0.1
+     }
+    }
    },
    "cache": {
-    "input": 29000,
-    "cache_read": 1260000,
+    "input": 25000,
+    "cache_read": 1100000,
     "cache_write": 60000
    },
    "cache_claude": {
-    "input": 22200,
-    "cache_read": 970000,
+    "input": 19000,
+    "cache_read": 850000,
     "cache_write": 45000
    },
    "cache_reviewer": {
-    "input": 6800,
-    "cache_read": 290000,
+    "input": 6000,
+    "cache_read": 250000,
     "cache_write": 15000
    },
    "lines": {
-    "added": 840,
-    "deleted": 215,
-    "prs": 2
+    "added": 600,
+    "deleted": 155,
+    "prs": 3
    }
   },
   {
    "date": "2026-11-28",
-   "created": 4,
-   "finished": 5,
+   "created": 6,
+   "finished": 2,
    "cancelled": 0,
    "cost": {
-    "planner": 0.5,
-    "designer": 0.06,
-    "worker": 1.5,
-    "reviewer": 0.38,
+    "planner": 0.85,
+    "designer": 0.27,
+    "worker": 2.55,
+    "reviewer": 0.66,
     "coordinator": 0.1
    },
    "tokens": {
-    "planner": 46000,
-    "designer": 8000,
-    "worker": 184000,
-    "reviewer": 35000,
+    "planner": 67000,
+    "designer": 36000,
+    "worker": 268000,
+    "reviewer": 52500,
     "coordinator": 8000
    },
    "finished_tokens": {
-    "planner": 175000,
-    "designer": 60000,
-    "worker": 700000,
-    "reviewer": 125000
+    "planner": 70000,
+    "designer": 24000,
+    "worker": 280000,
+    "reviewer": 50000
+   },
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "tokens": 67000,
+      "cost": 0.85
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "tokens": 36000,
+      "cost": 0.27
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "tokens": 214400,
+      "cost": 2.04
+     },
+     "claude-sonnet-5-5": {
+      "tokens": 53600,
+      "cost": 0.51
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "tokens": 52500,
+      "cost": 0.66
+     }
+    },
+    "coordinator": {
+     "claude-sonnet-5-5": {
+      "tokens": 8000,
+      "cost": 0.1
+     }
+    }
    },
    "cache": {
-    "input": 22000,
-    "cache_read": 980000,
+    "input": 29000,
+    "cache_read": 1260000,
     "cache_write": 60000
    },
    "cache_claude": {
-    "input": 16600,
-    "cache_read": 760000,
+    "input": 22200,
+    "cache_read": 970000,
     "cache_write": 45000
    },
    "cache_reviewer": {
-    "input": 5400,
-    "cache_read": 220000,
+    "input": 6800,
+    "cache_read": 290000,
     "cache_write": 15000
    },
    "lines": {
-    "added": 420,
-    "deleted": 110,
-    "prs": 5
+    "added": 840,
+    "deleted": 215,
+    "prs": 2
    }
   },
   {
    "date": "2026-11-29",
-   "created": 3,
-   "finished": 4,
+   "created": 4,
+   "finished": 5,
    "cancelled": 0,
    "cost": {
-    "planner": 0.7,
-    "designer": 0.18,
-    "worker": 2.1,
-    "reviewer": 0.54,
+    "planner": 0.5,
+    "designer": 0.06,
+    "worker": 1.5,
+    "reviewer": 0.38,
     "coordinator": 0.1
    },
    "tokens": {
-    "planner": 58000,
-    "designer": 24000,
-    "worker": 232000,
-    "reviewer": 45000,
+    "planner": 46000,
+    "designer": 8000,
+    "worker": 184000,
+    "reviewer": 35000,
     "coordinator": 8000
    },
    "finished_tokens": {
-    "planner": 140000,
-    "designer": 48000,
-    "worker": 560000,
-    "reviewer": 100000
+    "planner": 175000,
+    "designer": 60000,
+    "worker": 700000,
+    "reviewer": 125000
+   },
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "tokens": 46000,
+      "cost": 0.5
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "tokens": 8000,
+      "cost": 0.06
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "tokens": 147200,
+      "cost": 1.2
+     },
+     "claude-sonnet-5-5": {
+      "tokens": 36800,
+      "cost": 0.3
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "tokens": 35000,
+      "cost": 0.38
+     }
+    },
+    "coordinator": {
+     "claude-sonnet-5-5": {
+      "tokens": 8000,
+      "cost": 0.1
+     }
+    }
    },
    "cache": {
-    "input": 26000,
-    "cache_read": 1140000,
+    "input": 22000,
+    "cache_read": 980000,
     "cache_write": 60000
    },
    "cache_claude": {
-    "input": 19800,
-    "cache_read": 880000,
+    "input": 16600,
+    "cache_read": 760000,
     "cache_write": 45000
    },
    "cache_reviewer": {
-    "input": 6200,
-    "cache_read": 260000,
+    "input": 5400,
+    "cache_read": 220000,
     "cache_write": 15000
    },
    "lines": {
-    "added": 660,
-    "deleted": 170,
-    "prs": 4
+    "added": 420,
+    "deleted": 110,
+    "prs": 5
    }
   },
   {
    "date": "2026-11-30",
-   "created": 2,
-   "finished": 3,
+   "created": 3,
+   "finished": 4,
    "cancelled": 0,
    "cost": {
-    "planner": 0.9,
-    "designer": 0.3,
-    "worker": 2.7,
-    "reviewer": 0.7,
+    "planner": 0.7,
+    "designer": 0.18,
+    "worker": 2.1,
+    "reviewer": 0.54,
     "coordinator": 0.1
    },
    "tokens": {
-    "planner": 70000,
-    "designer": 40000,
-    "worker": 280000,
-    "reviewer": 55000,
+    "planner": 58000,
+    "designer": 24000,
+    "worker": 232000,
+    "reviewer": 45000,
     "coordinator": 8000
    },
    "finished_tokens": {
-    "planner": 105000,
-    "designer": 36000,
-    "worker": 420000,
-    "reviewer": 75000
+    "planner": 140000,
+    "designer": 48000,
+    "worker": 560000,
+    "reviewer": 100000
+   },
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "tokens": 58000,
+      "cost": 0.7
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "tokens": 24000,
+      "cost": 0.18
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "tokens": 185600,
+      "cost": 1.68
+     },
+     "claude-sonnet-5-5": {
+      "tokens": 46400,
+      "cost": 0.42
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "tokens": 45000,
+      "cost": 0.54
+     }
+    },
+    "coordinator": {
+     "claude-sonnet-5-5": {
+      "tokens": 8000,
+      "cost": 0.1
+     }
+    }
    },
    "cache": {
-    "input": 30000,
-    "cache_read": 1300000,
+    "input": 26000,
+    "cache_read": 1140000,
     "cache_write": 60000
    },
    "cache_claude": {
-    "input": 23000,
-    "cache_read": 1000000,
+    "input": 19800,
+    "cache_read": 880000,
     "cache_write": 45000
    },
    "cache_reviewer": {
-    "input": 7000,
-    "cache_read": 300000,
+    "input": 6200,
+    "cache_read": 260000,
     "cache_write": 15000
    },
    "lines": {
-    "added": 900,
-    "deleted": 230,
-    "prs": 3
+    "added": 660,
+    "deleted": 170,
+    "prs": 4
    }
   },
   {
    "date": "2026-12-01",
-   "created": 5,
-   "finished": 1,
+   "created": 2,
+   "finished": 3,
    "cancelled": 0,
    "cost": {
-    "planner": 0.55,
-    "designer": 0.09,
-    "worker": 1.65,
-    "reviewer": 0.42,
+    "planner": 0.9,
+    "designer": 0.3,
+    "worker": 2.7,
+    "reviewer": 0.7,
     "coordinator": 0.1
    },
    "tokens": {
-    "planner": 49000,
-    "designer": 12000,
-    "worker": 196000,
-    "reviewer": 37500,
+    "planner": 70000,
+    "designer": 40000,
+    "worker": 280000,
+    "reviewer": 55000,
     "coordinator": 8000
    },
    "finished_tokens": {
-    "planner": 35000,
-    "designer": 12000,
-    "worker": 140000,
-    "reviewer": 25000
+    "planner": 105000,
+    "designer": 36000,
+    "worker": 420000,
+    "reviewer": 75000
+   },
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "tokens": 70000,
+      "cost": 0.9
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "tokens": 40000,
+      "cost": 0.3
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "tokens": 224000,
+      "cost": 2.16
+     },
+     "claude-sonnet-5-5": {
+      "tokens": 56000,
+      "cost": 0.54
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "tokens": 55000,
+      "cost": 0.7
+     }
+    },
+    "coordinator": {
+     "claude-sonnet-5-5": {
+      "tokens": 8000,
+      "cost": 0.1
+     }
+    }
    },
    "cache": {
-    "input": 23000,
-    "cache_read": 1020000,
+    "input": 30000,
+    "cache_read": 1300000,
     "cache_write": 60000
    },
    "cache_claude": {
-    "input": 17400,
-    "cache_read": 790000,
+    "input": 23000,
+    "cache_read": 1000000,
     "cache_write": 45000
    },
    "cache_reviewer": {
-    "input": 5600,
-    "cache_read": 230000,
+    "input": 7000,
+    "cache_read": 300000,
     "cache_write": 15000
    },
    "lines": {
-    "added": 480,
-    "deleted": 125,
-    "prs": 1
+    "added": 900,
+    "deleted": 230,
+    "prs": 3
    }
   },
   {
    "date": "2026-12-02",
-   "created": 4,
-   "finished": 5,
-   "cancelled": 0,
-   "cost": {
-    "planner": 0.75,
-    "designer": 0.21,
-    "worker": 2.25,
-    "reviewer": 0.58,
-    "coordinator": 0.1
-   },
-   "tokens": {
-    "planner": 61000,
-    "designer": 28000,
-    "worker": 244000,
-    "reviewer": 47500,
-    "coordinator": 8000
-   },
-   "finished_tokens": {
-    "planner": 175000,
-    "designer": 60000,
-    "worker": 700000,
-    "reviewer": 125000
-   },
-   "cache": {
-    "input": 27000,
-    "cache_read": 1180000,
-    "cache_write": 60000
-   },
-   "cache_claude": {
-    "input": 20600,
-    "cache_read": 910000,
-    "cache_write": 45000
-   },
-   "cache_reviewer": {
-    "input": 6400,
-    "cache_read": 270000,
-    "cache_write": 15000
-   },
-   "lines": {
-    "added": 720,
-    "deleted": 185,
-    "prs": 5
-   }
-  },
-  {
-   "date": "2026-12-03",
-   "created": 2,
-   "finished": 3,
-   "cancelled": 0,
-   "cost": {
-    "planner": 0.4,
-    "designer": 0,
-    "worker": 1.2,
-    "reviewer": 0.3,
-    "coordinator": 0.1
-   },
-   "tokens": {
-    "planner": 40000,
-    "designer": 0,
-    "worker": 160000,
-    "reviewer": 30000,
-    "coordinator": 8000
-   },
-   "finished_tokens": {
-    "planner": 105000,
-    "designer": 36000,
-    "worker": 420000,
-    "reviewer": 75000
-   },
-   "cache": {
-    "input": 20000,
-    "cache_read": 900000,
-    "cache_write": 60000
-   },
-   "cache_claude": {
-    "input": 15000,
-    "cache_read": 700000,
-    "cache_write": 45000
-   },
-   "cache_reviewer": {
-    "input": 5000,
-    "cache_read": 200000,
-    "cache_write": 15000
-   },
-   "lines": {
-    "added": 300,
-    "deleted": 80,
-    "prs": 3
-   }
-  },
-  {
-   "date": "2026-12-04",
-   "created": 6,
-   "finished": 2,
-   "cancelled": 1,
-   "cost": {
-    "planner": 0.6,
-    "designer": 0.12,
-    "worker": 1.8,
-    "reviewer": 0.46,
-    "coordinator": 0.1
-   },
-   "tokens": {
-    "planner": 52000,
-    "designer": 16000,
-    "worker": 208000,
-    "reviewer": 40000,
-    "coordinator": 8000
-   },
-   "finished_tokens": {
-    "planner": 70000,
-    "designer": 24000,
-    "worker": 280000,
-    "reviewer": 50000
-   },
-   "cache": {
-    "input": 24000,
-    "cache_read": 1060000,
-    "cache_write": 60000
-   },
-   "cache_claude": {
-    "input": 18200,
-    "cache_read": 820000,
-    "cache_write": 45000
-   },
-   "cache_reviewer": {
-    "input": 5800,
-    "cache_read": 240000,
-    "cache_write": 15000
-   },
-   "lines": {
-    "added": 540,
-    "deleted": 140,
-    "prs": 2
-   }
-  },
-  {
-   "date": "2026-12-05",
-   "created": 5,
-   "finished": 1,
-   "cancelled": 0,
-   "cost": {
-    "planner": 0.8,
-    "designer": 0.24,
-    "worker": 2.4,
-    "reviewer": 0.62,
-    "coordinator": 0.1
-   },
-   "tokens": {
-    "planner": 64000,
-    "designer": 32000,
-    "worker": 256000,
-    "reviewer": 50000,
-    "coordinator": 8000
-   },
-   "finished_tokens": {
-    "planner": 35000,
-    "designer": 12000,
-    "worker": 140000,
-    "reviewer": 25000
-   },
-   "cache": {
-    "input": 28000,
-    "cache_read": 1220000,
-    "cache_write": 60000
-   },
-   "cache_claude": {
-    "input": 21400,
-    "cache_read": 940000,
-    "cache_write": 45000
-   },
-   "cache_reviewer": {
-    "input": 6600,
-    "cache_read": 280000,
-    "cache_write": 15000
-   },
-   "lines": {
-    "added": 780,
-    "deleted": 200,
-    "prs": 1
-   }
-  },
-  {
-   "date": "2026-12-06",
-   "created": 3,
-   "finished": 4,
-   "cancelled": 0,
-   "cost": {
-    "planner": 0.45,
-    "designer": 0.03,
-    "worker": 1.35,
-    "reviewer": 0.34,
-    "coordinator": 0.1
-   },
-   "tokens": {
-    "planner": 43000,
-    "designer": 4000,
-    "worker": 172000,
-    "reviewer": 32500,
-    "coordinator": 8000
-   },
-   "finished_tokens": {
-    "planner": 140000,
-    "designer": 48000,
-    "worker": 560000,
-    "reviewer": 100000
-   },
-   "cache": {
-    "input": 21000,
-    "cache_read": 940000,
-    "cache_write": 60000
-   },
-   "cache_claude": {
-    "input": 15800,
-    "cache_read": 730000,
-    "cache_write": 45000
-   },
-   "cache_reviewer": {
-    "input": 5200,
-    "cache_read": 210000,
-    "cache_write": 15000
-   },
-   "lines": {
-    "added": 360,
-    "deleted": 95,
-    "prs": 4
-   }
-  },
-  {
-   "date": "2026-12-07",
-   "created": 2,
-   "finished": 3,
-   "cancelled": 0,
-   "cost": {
-    "planner": 0.65,
-    "designer": 0.15,
-    "worker": 1.95,
-    "reviewer": 0.5,
-    "coordinator": 0.1
-   },
-   "tokens": {
-    "planner": 55000,
-    "designer": 20000,
-    "worker": 220000,
-    "reviewer": 42500,
-    "coordinator": 8000
-   },
-   "finished_tokens": {
-    "planner": 105000,
-    "designer": 36000,
-    "worker": 420000,
-    "reviewer": 75000
-   },
-   "cache": {
-    "input": 25000,
-    "cache_read": 1100000,
-    "cache_write": 60000
-   },
-   "cache_claude": {
-    "input": 19000,
-    "cache_read": 850000,
-    "cache_write": 45000
-   },
-   "cache_reviewer": {
-    "input": 6000,
-    "cache_read": 250000,
-    "cache_write": 15000
-   },
-   "lines": {
-    "added": 600,
-    "deleted": 155,
-    "prs": 3
-   }
-  },
-  {
-   "date": "2026-12-08",
-   "created": 6,
-   "finished": 2,
-   "cancelled": 0,
-   "cost": {
-    "planner": 0.85,
-    "designer": 0.27,
-    "worker": 2.55,
-    "reviewer": 0.66,
-    "coordinator": 0.1
-   },
-   "tokens": {
-    "planner": 67000,
-    "designer": 36000,
-    "worker": 268000,
-    "reviewer": 52500,
-    "coordinator": 8000
-   },
-   "finished_tokens": {
-    "planner": 70000,
-    "designer": 24000,
-    "worker": 280000,
-    "reviewer": 50000
-   },
-   "cache": {
-    "input": 29000,
-    "cache_read": 1260000,
-    "cache_write": 60000
-   },
-   "cache_claude": {
-    "input": 22200,
-    "cache_read": 970000,
-    "cache_write": 45000
-   },
-   "cache_reviewer": {
-    "input": 6800,
-    "cache_read": 290000,
-    "cache_write": 15000
-   },
-   "lines": {
-    "added": 840,
-    "deleted": 215,
-    "prs": 2
-   }
-  },
-  {
-   "date": "2026-12-09",
-   "created": 4,
-   "finished": 5,
-   "cancelled": 0,
-   "cost": {
-    "planner": 0.5,
-    "designer": 0.06,
-    "worker": 1.5,
-    "reviewer": 0.38,
-    "coordinator": 0.1
-   },
-   "tokens": {
-    "planner": 46000,
-    "designer": 8000,
-    "worker": 184000,
-    "reviewer": 35000,
-    "coordinator": 8000
-   },
-   "finished_tokens": {
-    "planner": 175000,
-    "designer": 60000,
-    "worker": 700000,
-    "reviewer": 125000
-   },
-   "cache": {
-    "input": 22000,
-    "cache_read": 980000,
-    "cache_write": 60000
-   },
-   "cache_claude": {
-    "input": 16600,
-    "cache_read": 760000,
-    "cache_write": 45000
-   },
-   "cache_reviewer": {
-    "input": 5400,
-    "cache_read": 220000,
-    "cache_write": 15000
-   },
-   "lines": {
-    "added": 420,
-    "deleted": 110,
-    "prs": 5
-   }
-  },
-  {
-   "date": "2026-12-10",
-   "created": 3,
-   "finished": 4,
-   "cancelled": 0,
-   "cost": {
-    "planner": 0.7,
-    "designer": 0.18,
-    "worker": 2.1,
-    "reviewer": 0.54,
-    "coordinator": 0.1
-   },
-   "tokens": {
-    "planner": 58000,
-    "designer": 24000,
-    "worker": 232000,
-    "reviewer": 45000,
-    "coordinator": 8000
-   },
-   "finished_tokens": {
-    "planner": 140000,
-    "designer": 48000,
-    "worker": 560000,
-    "reviewer": 100000
-   },
-   "cache": {
-    "input": 26000,
-    "cache_read": 1140000,
-    "cache_write": 60000
-   },
-   "cache_claude": {
-    "input": 19800,
-    "cache_read": 880000,
-    "cache_write": 45000
-   },
-   "cache_reviewer": {
-    "input": 6200,
-    "cache_read": 260000,
-    "cache_write": 15000
-   },
-   "lines": {
-    "added": 660,
-    "deleted": 170,
-    "prs": 4
-   }
-  },
-  {
-   "date": "2026-12-11",
-   "created": 2,
-   "finished": 3,
-   "cancelled": 0,
-   "cost": {
-    "planner": 0.9,
-    "designer": 0.3,
-    "worker": 2.7,
-    "reviewer": 0.7,
-    "coordinator": 0.1
-   },
-   "tokens": {
-    "planner": 70000,
-    "designer": 40000,
-    "worker": 280000,
-    "reviewer": 55000,
-    "coordinator": 8000
-   },
-   "finished_tokens": {
-    "planner": 105000,
-    "designer": 36000,
-    "worker": 420000,
-    "reviewer": 75000
-   },
-   "cache": {
-    "input": 30000,
-    "cache_read": 1300000,
-    "cache_write": 60000
-   },
-   "cache_claude": {
-    "input": 23000,
-    "cache_read": 1000000,
-    "cache_write": 45000
-   },
-   "cache_reviewer": {
-    "input": 7000,
-    "cache_read": 300000,
-    "cache_write": 15000
-   },
-   "lines": {
-    "added": 900,
-    "deleted": 230,
-    "prs": 3
-   }
-  },
-  {
-   "date": "2026-12-12",
    "created": 5,
    "finished": 1,
    "cancelled": 0,
@@ -1253,6 +999,42 @@ export const daily = {
     "designer": 12000,
     "worker": 140000,
     "reviewer": 25000
+   },
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "tokens": 49000,
+      "cost": 0.55
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "tokens": 12000,
+      "cost": 0.09
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "tokens": 156800,
+      "cost": 1.32
+     },
+     "claude-sonnet-5-5": {
+      "tokens": 39200,
+      "cost": 0.33
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "tokens": 37500,
+      "cost": 0.42
+     }
+    },
+    "coordinator": {
+     "claude-sonnet-5-5": {
+      "tokens": 8000,
+      "cost": 0.1
+     }
+    }
    },
    "cache": {
     "input": 23000,
@@ -1276,7 +1058,7 @@ export const daily = {
    }
   },
   {
-   "date": "2026-12-13",
+   "date": "2026-12-03",
    "created": 4,
    "finished": 5,
    "cancelled": 0,
@@ -1300,6 +1082,42 @@ export const daily = {
     "worker": 700000,
     "reviewer": 125000
    },
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "tokens": 61000,
+      "cost": 0.75
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "tokens": 28000,
+      "cost": 0.21
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "tokens": 195200,
+      "cost": 1.8
+     },
+     "claude-sonnet-5-5": {
+      "tokens": 48800,
+      "cost": 0.45
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "tokens": 47500,
+      "cost": 0.58
+     }
+    },
+    "coordinator": {
+     "claude-sonnet-5-5": {
+      "tokens": 8000,
+      "cost": 0.1
+     }
+    }
+   },
    "cache": {
     "input": 27000,
     "cache_read": 1180000,
@@ -1322,7 +1140,7 @@ export const daily = {
    }
   },
   {
-   "date": "2026-12-14",
+   "date": "2026-12-04",
    "created": 2,
    "finished": 3,
    "cancelled": 0,
@@ -1346,6 +1164,36 @@ export const daily = {
     "worker": 420000,
     "reviewer": 75000
    },
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "tokens": 40000,
+      "cost": 0.4
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "tokens": 128000,
+      "cost": 0.96
+     },
+     "claude-sonnet-5-5": {
+      "tokens": 32000,
+      "cost": 0.24
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "tokens": 30000,
+      "cost": 0.3
+     }
+    },
+    "coordinator": {
+     "claude-sonnet-5-5": {
+      "tokens": 8000,
+      "cost": 0.1
+     }
+    }
+   },
    "cache": {
     "input": 20000,
     "cache_read": 900000,
@@ -1368,7 +1216,7 @@ export const daily = {
    }
   },
   {
-   "date": "2026-12-15",
+   "date": "2026-12-05",
    "created": 6,
    "finished": 2,
    "cancelled": 1,
@@ -1392,6 +1240,42 @@ export const daily = {
     "worker": 280000,
     "reviewer": 50000
    },
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "tokens": 52000,
+      "cost": 0.6
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "tokens": 16000,
+      "cost": 0.12
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "tokens": 166400,
+      "cost": 1.44
+     },
+     "claude-sonnet-5-5": {
+      "tokens": 41600,
+      "cost": 0.36
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "tokens": 40000,
+      "cost": 0.46
+     }
+    },
+    "coordinator": {
+     "claude-sonnet-5-5": {
+      "tokens": 8000,
+      "cost": 0.1
+     }
+    }
+   },
    "cache": {
     "input": 24000,
     "cache_read": 1060000,
@@ -1414,7 +1298,7 @@ export const daily = {
    }
   },
   {
-   "date": "2026-12-16",
+   "date": "2026-12-06",
    "created": 5,
    "finished": 1,
    "cancelled": 0,
@@ -1438,6 +1322,42 @@ export const daily = {
     "worker": 140000,
     "reviewer": 25000
    },
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "tokens": 64000,
+      "cost": 0.8
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "tokens": 32000,
+      "cost": 0.24
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "tokens": 204800,
+      "cost": 1.92
+     },
+     "claude-sonnet-5-5": {
+      "tokens": 51200,
+      "cost": 0.48
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "tokens": 50000,
+      "cost": 0.62
+     }
+    },
+    "coordinator": {
+     "claude-sonnet-5-5": {
+      "tokens": 8000,
+      "cost": 0.1
+     }
+    }
+   },
    "cache": {
     "input": 28000,
     "cache_read": 1220000,
@@ -1460,7 +1380,7 @@ export const daily = {
    }
   },
   {
-   "date": "2026-12-17",
+   "date": "2026-12-07",
    "created": 3,
    "finished": 4,
    "cancelled": 0,
@@ -1484,6 +1404,42 @@ export const daily = {
     "worker": 560000,
     "reviewer": 100000
    },
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "tokens": 43000,
+      "cost": 0.45
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "tokens": 4000,
+      "cost": 0.03
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "tokens": 137600,
+      "cost": 1.08
+     },
+     "claude-sonnet-5-5": {
+      "tokens": 34400,
+      "cost": 0.27
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "tokens": 32500,
+      "cost": 0.34
+     }
+    },
+    "coordinator": {
+     "claude-sonnet-5-5": {
+      "tokens": 8000,
+      "cost": 0.1
+     }
+    }
+   },
    "cache": {
     "input": 21000,
     "cache_read": 940000,
@@ -1506,7 +1462,7 @@ export const daily = {
    }
   },
   {
-   "date": "2026-12-18",
+   "date": "2026-12-08",
    "created": 2,
    "finished": 3,
    "cancelled": 0,
@@ -1530,6 +1486,42 @@ export const daily = {
     "worker": 420000,
     "reviewer": 75000
    },
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "tokens": 55000,
+      "cost": 0.65
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "tokens": 20000,
+      "cost": 0.15
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "tokens": 176000,
+      "cost": 1.56
+     },
+     "claude-sonnet-5-5": {
+      "tokens": 44000,
+      "cost": 0.39
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "tokens": 42500,
+      "cost": 0.5
+     }
+    },
+    "coordinator": {
+     "claude-sonnet-5-5": {
+      "tokens": 8000,
+      "cost": 0.1
+     }
+    }
+   },
    "cache": {
     "input": 25000,
     "cache_read": 1100000,
@@ -1552,7 +1544,7 @@ export const daily = {
    }
   },
   {
-   "date": "2026-12-19",
+   "date": "2026-12-09",
    "created": 6,
    "finished": 2,
    "cancelled": 0,
@@ -1576,6 +1568,42 @@ export const daily = {
     "worker": 280000,
     "reviewer": 50000
    },
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "tokens": 67000,
+      "cost": 0.85
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "tokens": 36000,
+      "cost": 0.27
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "tokens": 214400,
+      "cost": 2.04
+     },
+     "claude-sonnet-5-5": {
+      "tokens": 53600,
+      "cost": 0.51
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "tokens": 52500,
+      "cost": 0.66
+     }
+    },
+    "coordinator": {
+     "claude-sonnet-5-5": {
+      "tokens": 8000,
+      "cost": 0.1
+     }
+    }
+   },
    "cache": {
     "input": 29000,
     "cache_read": 1260000,
@@ -1598,7 +1626,7 @@ export const daily = {
    }
   },
   {
-   "date": "2026-12-20",
+   "date": "2026-12-10",
    "created": 4,
    "finished": 5,
    "cancelled": 0,
@@ -1617,10 +1645,46 @@ export const daily = {
     "coordinator": 8000
    },
    "finished_tokens": {
-    "planner": 175000,
-    "designer": 60000,
-    "worker": 700000,
-    "reviewer": 125000
+    "planner": 140000,
+    "designer": 48000,
+    "worker": 560000,
+    "reviewer": 100000
+   },
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "tokens": 46000,
+      "cost": 0.5
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "tokens": 8000,
+      "cost": 0.06
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "tokens": 147200,
+      "cost": 1.2
+     },
+     "claude-sonnet-5-5": {
+      "tokens": 36800,
+      "cost": 0.3
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "tokens": 35000,
+      "cost": 0.38
+     }
+    },
+    "coordinator": {
+     "claude-sonnet-5-5": {
+      "tokens": 8000,
+      "cost": 0.1
+     }
+    }
    },
    "cache": {
     "input": 22000,
@@ -1644,7 +1708,7 @@ export const daily = {
    }
   },
   {
-   "date": "2026-12-21",
+   "date": "2026-12-11",
    "created": 3,
    "finished": 4,
    "cancelled": 0,
@@ -1663,10 +1727,46 @@ export const daily = {
     "coordinator": 8000
    },
    "finished_tokens": {
-    "planner": 140000,
-    "designer": 48000,
-    "worker": 560000,
-    "reviewer": 100000
+    "planner": 112000,
+    "designer": 38400,
+    "worker": 448000,
+    "reviewer": 80000
+   },
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "tokens": 58000,
+      "cost": 0.7
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "tokens": 24000,
+      "cost": 0.18
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "tokens": 185600,
+      "cost": 1.68
+     },
+     "claude-sonnet-5-5": {
+      "tokens": 46400,
+      "cost": 0.42
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "tokens": 45000,
+      "cost": 0.54
+     }
+    },
+    "coordinator": {
+     "claude-sonnet-5-5": {
+      "tokens": 8000,
+      "cost": 0.1
+     }
+    }
    },
    "cache": {
     "input": 26000,
@@ -1690,7 +1790,7 @@ export const daily = {
    }
   },
   {
-   "date": "2026-12-22",
+   "date": "2026-12-12",
    "created": 2,
    "finished": 3,
    "cancelled": 0,
@@ -1709,10 +1809,46 @@ export const daily = {
     "coordinator": 8000
    },
    "finished_tokens": {
-    "planner": 105000,
-    "designer": 36000,
-    "worker": 420000,
-    "reviewer": 75000
+    "planner": 84000,
+    "designer": 28800,
+    "worker": 336000,
+    "reviewer": 60000
+   },
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "tokens": 70000,
+      "cost": 0.9
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "tokens": 40000,
+      "cost": 0.3
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "tokens": 224000,
+      "cost": 2.16
+     },
+     "claude-sonnet-5-5": {
+      "tokens": 56000,
+      "cost": 0.54
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "tokens": 55000,
+      "cost": 0.7
+     }
+    },
+    "coordinator": {
+     "claude-sonnet-5-5": {
+      "tokens": 8000,
+      "cost": 0.1
+     }
+    }
    },
    "cache": {
     "input": 30000,
@@ -1736,7 +1872,7 @@ export const daily = {
    }
   },
   {
-   "date": "2026-12-23",
+   "date": "2026-12-13",
    "created": 5,
    "finished": 1,
    "cancelled": 0,
@@ -1755,10 +1891,942 @@ export const daily = {
     "coordinator": 8000
    },
    "finished_tokens": {
-    "planner": 35000,
+    "planner": 28000,
+    "designer": 9600,
+    "worker": 112000,
+    "reviewer": 20000
+   },
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "tokens": 49000,
+      "cost": 0.55
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "tokens": 12000,
+      "cost": 0.09
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "tokens": 156800,
+      "cost": 1.32
+     },
+     "claude-sonnet-5-5": {
+      "tokens": 39200,
+      "cost": 0.33
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "tokens": 37500,
+      "cost": 0.42
+     }
+    },
+    "coordinator": {
+     "claude-sonnet-5-5": {
+      "tokens": 8000,
+      "cost": 0.1
+     }
+    }
+   },
+   "cache": {
+    "input": 23000,
+    "cache_read": 1020000,
+    "cache_write": 60000
+   },
+   "cache_claude": {
+    "input": 17400,
+    "cache_read": 790000,
+    "cache_write": 45000
+   },
+   "cache_reviewer": {
+    "input": 5600,
+    "cache_read": 230000,
+    "cache_write": 15000
+   },
+   "lines": {
+    "added": 480,
+    "deleted": 125,
+    "prs": 1
+   }
+  },
+  {
+   "date": "2026-12-14",
+   "created": 4,
+   "finished": 5,
+   "cancelled": 0,
+   "cost": {
+    "planner": 0.75,
+    "designer": 0.21,
+    "worker": 2.25,
+    "reviewer": 0.58,
+    "coordinator": 0.1
+   },
+   "tokens": {
+    "planner": 61000,
+    "designer": 28000,
+    "worker": 244000,
+    "reviewer": 47500,
+    "coordinator": 8000
+   },
+   "finished_tokens": {
+    "planner": 140000,
+    "designer": 48000,
+    "worker": 560000,
+    "reviewer": 100000
+   },
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "tokens": 61000,
+      "cost": 0.75
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "tokens": 28000,
+      "cost": 0.21
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "tokens": 195200,
+      "cost": 1.8
+     },
+     "claude-sonnet-5-5": {
+      "tokens": 48800,
+      "cost": 0.45
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "tokens": 47500,
+      "cost": 0.58
+     }
+    },
+    "coordinator": {
+     "claude-sonnet-5-5": {
+      "tokens": 8000,
+      "cost": 0.1
+     }
+    }
+   },
+   "cache": {
+    "input": 27000,
+    "cache_read": 1180000,
+    "cache_write": 60000
+   },
+   "cache_claude": {
+    "input": 20600,
+    "cache_read": 910000,
+    "cache_write": 45000
+   },
+   "cache_reviewer": {
+    "input": 6400,
+    "cache_read": 270000,
+    "cache_write": 15000
+   },
+   "lines": {
+    "added": 720,
+    "deleted": 185,
+    "prs": 5
+   }
+  },
+  {
+   "date": "2026-12-15",
+   "created": 2,
+   "finished": 3,
+   "cancelled": 0,
+   "cost": {
+    "planner": 0.4,
+    "designer": 0,
+    "worker": 1.2,
+    "reviewer": 0.3,
+    "coordinator": 0.1
+   },
+   "tokens": {
+    "planner": 40000,
+    "designer": 0,
+    "worker": 160000,
+    "reviewer": 30000,
+    "coordinator": 8000
+   },
+   "finished_tokens": {
+    "planner": 84000,
+    "designer": 28800,
+    "worker": 336000,
+    "reviewer": 60000
+   },
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "tokens": 40000,
+      "cost": 0.4
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "tokens": 128000,
+      "cost": 0.96
+     },
+     "claude-sonnet-5-5": {
+      "tokens": 32000,
+      "cost": 0.24
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "tokens": 30000,
+      "cost": 0.3
+     }
+    },
+    "coordinator": {
+     "claude-sonnet-5-5": {
+      "tokens": 8000,
+      "cost": 0.1
+     }
+    }
+   },
+   "cache": {
+    "input": 20000,
+    "cache_read": 900000,
+    "cache_write": 60000
+   },
+   "cache_claude": {
+    "input": 15000,
+    "cache_read": 700000,
+    "cache_write": 45000
+   },
+   "cache_reviewer": {
+    "input": 5000,
+    "cache_read": 200000,
+    "cache_write": 15000
+   },
+   "lines": {
+    "added": 300,
+    "deleted": 80,
+    "prs": 3
+   }
+  },
+  {
+   "date": "2026-12-16",
+   "created": 6,
+   "finished": 2,
+   "cancelled": 1,
+   "cost": {
+    "planner": 0.6,
+    "designer": 0.12,
+    "worker": 1.8,
+    "reviewer": 0.46,
+    "coordinator": 0.1
+   },
+   "tokens": {
+    "planner": 52000,
+    "designer": 16000,
+    "worker": 208000,
+    "reviewer": 40000,
+    "coordinator": 8000
+   },
+   "finished_tokens": {
+    "planner": 56000,
+    "designer": 19200,
+    "worker": 224000,
+    "reviewer": 40000
+   },
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "tokens": 52000,
+      "cost": 0.6
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "tokens": 16000,
+      "cost": 0.12
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "tokens": 166400,
+      "cost": 1.44
+     },
+     "claude-sonnet-5-5": {
+      "tokens": 41600,
+      "cost": 0.36
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "tokens": 40000,
+      "cost": 0.46
+     }
+    },
+    "coordinator": {
+     "claude-sonnet-5-5": {
+      "tokens": 8000,
+      "cost": 0.1
+     }
+    }
+   },
+   "cache": {
+    "input": 24000,
+    "cache_read": 1060000,
+    "cache_write": 60000
+   },
+   "cache_claude": {
+    "input": 18200,
+    "cache_read": 820000,
+    "cache_write": 45000
+   },
+   "cache_reviewer": {
+    "input": 5800,
+    "cache_read": 240000,
+    "cache_write": 15000
+   },
+   "lines": {
+    "added": 540,
+    "deleted": 140,
+    "prs": 2
+   }
+  },
+  {
+   "date": "2026-12-17",
+   "created": 5,
+   "finished": 1,
+   "cancelled": 0,
+   "cost": {
+    "planner": 0.8,
+    "designer": 0.24,
+    "worker": 2.4,
+    "reviewer": 0.62,
+    "coordinator": 0.1
+   },
+   "tokens": {
+    "planner": 64000,
+    "designer": 32000,
+    "worker": 256000,
+    "reviewer": 50000,
+    "coordinator": 8000
+   },
+   "finished_tokens": {
+    "planner": 28000,
+    "designer": 9600,
+    "worker": 112000,
+    "reviewer": 20000
+   },
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "tokens": 64000,
+      "cost": 0.8
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "tokens": 32000,
+      "cost": 0.24
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "tokens": 204800,
+      "cost": 1.92
+     },
+     "claude-sonnet-5-5": {
+      "tokens": 51200,
+      "cost": 0.48
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "tokens": 50000,
+      "cost": 0.62
+     }
+    },
+    "coordinator": {
+     "claude-sonnet-5-5": {
+      "tokens": 8000,
+      "cost": 0.1
+     }
+    }
+   },
+   "cache": {
+    "input": 28000,
+    "cache_read": 1220000,
+    "cache_write": 60000
+   },
+   "cache_claude": {
+    "input": 21400,
+    "cache_read": 940000,
+    "cache_write": 45000
+   },
+   "cache_reviewer": {
+    "input": 6600,
+    "cache_read": 280000,
+    "cache_write": 15000
+   },
+   "lines": {
+    "added": 780,
+    "deleted": 200,
+    "prs": 1
+   }
+  },
+  {
+   "date": "2026-12-18",
+   "created": 3,
+   "finished": 4,
+   "cancelled": 0,
+   "cost": {
+    "planner": 0.45,
+    "designer": 0.03,
+    "worker": 1.35,
+    "reviewer": 0.34,
+    "coordinator": 0.1
+   },
+   "tokens": {
+    "planner": 43000,
+    "designer": 4000,
+    "worker": 172000,
+    "reviewer": 32500,
+    "coordinator": 8000
+   },
+   "finished_tokens": {
+    "planner": 112000,
+    "designer": 38400,
+    "worker": 448000,
+    "reviewer": 80000
+   },
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "tokens": 43000,
+      "cost": 0.45
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "tokens": 4000,
+      "cost": 0.03
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "tokens": 137600,
+      "cost": 1.08
+     },
+     "claude-sonnet-5-5": {
+      "tokens": 34400,
+      "cost": 0.27
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "tokens": 32500,
+      "cost": 0.34
+     }
+    },
+    "coordinator": {
+     "claude-sonnet-5-5": {
+      "tokens": 8000,
+      "cost": 0.1
+     }
+    }
+   },
+   "cache": {
+    "input": 21000,
+    "cache_read": 940000,
+    "cache_write": 60000
+   },
+   "cache_claude": {
+    "input": 15800,
+    "cache_read": 730000,
+    "cache_write": 45000
+   },
+   "cache_reviewer": {
+    "input": 5200,
+    "cache_read": 210000,
+    "cache_write": 15000
+   },
+   "lines": {
+    "added": 360,
+    "deleted": 95,
+    "prs": 4
+   }
+  },
+  {
+   "date": "2026-12-19",
+   "created": 2,
+   "finished": 3,
+   "cancelled": 0,
+   "cost": {
+    "planner": 0.65,
+    "designer": 0.15,
+    "worker": 1.95,
+    "reviewer": 0.5,
+    "coordinator": 0.1
+   },
+   "tokens": {
+    "planner": 55000,
+    "designer": 20000,
+    "worker": 220000,
+    "reviewer": 42500,
+    "coordinator": 8000
+   },
+   "finished_tokens": {
+    "planner": 84000,
+    "designer": 28800,
+    "worker": 336000,
+    "reviewer": 60000
+   },
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "tokens": 55000,
+      "cost": 0.65
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "tokens": 20000,
+      "cost": 0.15
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "tokens": 176000,
+      "cost": 1.56
+     },
+     "claude-sonnet-5-5": {
+      "tokens": 44000,
+      "cost": 0.39
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "tokens": 42500,
+      "cost": 0.5
+     }
+    },
+    "coordinator": {
+     "claude-sonnet-5-5": {
+      "tokens": 8000,
+      "cost": 0.1
+     }
+    }
+   },
+   "cache": {
+    "input": 25000,
+    "cache_read": 1100000,
+    "cache_write": 60000
+   },
+   "cache_claude": {
+    "input": 19000,
+    "cache_read": 850000,
+    "cache_write": 45000
+   },
+   "cache_reviewer": {
+    "input": 6000,
+    "cache_read": 250000,
+    "cache_write": 15000
+   },
+   "lines": {
+    "added": 600,
+    "deleted": 155,
+    "prs": 3
+   }
+  },
+  {
+   "date": "2026-12-20",
+   "created": 6,
+   "finished": 2,
+   "cancelled": 0,
+   "cost": {
+    "planner": 0.85,
+    "designer": 0.27,
+    "worker": 2.55,
+    "reviewer": 0.66,
+    "coordinator": 0.1
+   },
+   "tokens": {
+    "planner": 67000,
+    "designer": 36000,
+    "worker": 268000,
+    "reviewer": 52500,
+    "coordinator": 8000
+   },
+   "finished_tokens": {
+    "planner": 56000,
+    "designer": 19200,
+    "worker": 224000,
+    "reviewer": 40000
+   },
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "tokens": 67000,
+      "cost": 0.85
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "tokens": 36000,
+      "cost": 0.27
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "tokens": 214400,
+      "cost": 2.04
+     },
+     "claude-sonnet-5-5": {
+      "tokens": 53600,
+      "cost": 0.51
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "tokens": 52500,
+      "cost": 0.66
+     }
+    },
+    "coordinator": {
+     "claude-sonnet-5-5": {
+      "tokens": 8000,
+      "cost": 0.1
+     }
+    }
+   },
+   "cache": {
+    "input": 29000,
+    "cache_read": 1260000,
+    "cache_write": 60000
+   },
+   "cache_claude": {
+    "input": 22200,
+    "cache_read": 970000,
+    "cache_write": 45000
+   },
+   "cache_reviewer": {
+    "input": 6800,
+    "cache_read": 290000,
+    "cache_write": 15000
+   },
+   "lines": {
+    "added": 840,
+    "deleted": 215,
+    "prs": 2
+   }
+  },
+  {
+   "date": "2026-12-21",
+   "created": 4,
+   "finished": 5,
+   "cancelled": 0,
+   "cost": {
+    "planner": 0.5,
+    "designer": 0.06,
+    "worker": 1.5,
+    "reviewer": 0.38,
+    "coordinator": 0.1
+   },
+   "tokens": {
+    "planner": 46000,
+    "designer": 8000,
+    "worker": 184000,
+    "reviewer": 35000,
+    "coordinator": 8000
+   },
+   "finished_tokens": {
+    "planner": 140000,
+    "designer": 48000,
+    "worker": 560000,
+    "reviewer": 100000
+   },
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "tokens": 46000,
+      "cost": 0.5
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "tokens": 8000,
+      "cost": 0.06
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "tokens": 147200,
+      "cost": 1.2
+     },
+     "claude-sonnet-5-5": {
+      "tokens": 36800,
+      "cost": 0.3
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "tokens": 35000,
+      "cost": 0.38
+     }
+    },
+    "coordinator": {
+     "claude-sonnet-5-5": {
+      "tokens": 8000,
+      "cost": 0.1
+     }
+    }
+   },
+   "cache": {
+    "input": 22000,
+    "cache_read": 980000,
+    "cache_write": 60000
+   },
+   "cache_claude": {
+    "input": 16600,
+    "cache_read": 760000,
+    "cache_write": 45000
+   },
+   "cache_reviewer": {
+    "input": 5400,
+    "cache_read": 220000,
+    "cache_write": 15000
+   },
+   "lines": {
+    "added": 420,
+    "deleted": 110,
+    "prs": 5
+   }
+  },
+  {
+   "date": "2026-12-22",
+   "created": 3,
+   "finished": 4,
+   "cancelled": 0,
+   "cost": {
+    "planner": 0.7,
+    "designer": 0.18,
+    "worker": 2.1,
+    "reviewer": 0.54,
+    "coordinator": 0.1
+   },
+   "tokens": {
+    "planner": 58000,
+    "designer": 24000,
+    "worker": 232000,
+    "reviewer": 45000,
+    "coordinator": 8000
+   },
+   "finished_tokens": {
+    "planner": 112000,
+    "designer": 38400,
+    "worker": 448000,
+    "reviewer": 80000
+   },
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "tokens": 58000,
+      "cost": 0.7
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "tokens": 24000,
+      "cost": 0.18
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "tokens": 185600,
+      "cost": 1.68
+     },
+     "claude-sonnet-5-5": {
+      "tokens": 46400,
+      "cost": 0.42
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "tokens": 45000,
+      "cost": 0.54
+     }
+    },
+    "coordinator": {
+     "claude-sonnet-5-5": {
+      "tokens": 8000,
+      "cost": 0.1
+     }
+    }
+   },
+   "cache": {
+    "input": 26000,
+    "cache_read": 1140000,
+    "cache_write": 60000
+   },
+   "cache_claude": {
+    "input": 19800,
+    "cache_read": 880000,
+    "cache_write": 45000
+   },
+   "cache_reviewer": {
+    "input": 6200,
+    "cache_read": 260000,
+    "cache_write": 15000
+   },
+   "lines": {
+    "added": 660,
+    "deleted": 170,
+    "prs": 4
+   }
+  },
+  {
+   "date": "2026-12-23",
+   "created": 2,
+   "finished": 3,
+   "cancelled": 0,
+   "cost": {
+    "planner": 0.9,
+    "designer": 0.3,
+    "worker": 2.7,
+    "reviewer": 0.7,
+    "coordinator": 0.1
+   },
+   "tokens": {
+    "planner": 70000,
+    "designer": 40000,
+    "worker": 280000,
+    "reviewer": 55000,
+    "coordinator": 8000
+   },
+   "finished_tokens": {
+    "planner": 84000,
+    "designer": 28800,
+    "worker": 336000,
+    "reviewer": 60000
+   },
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "tokens": 70000,
+      "cost": 0.9
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "tokens": 40000,
+      "cost": 0.3
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "tokens": 224000,
+      "cost": 2.16
+     },
+     "claude-sonnet-5-5": {
+      "tokens": 56000,
+      "cost": 0.54
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "tokens": 55000,
+      "cost": 0.7
+     }
+    },
+    "coordinator": {
+     "claude-sonnet-5-5": {
+      "tokens": 8000,
+      "cost": 0.1
+     }
+    }
+   },
+   "cache": {
+    "input": 30000,
+    "cache_read": 1300000,
+    "cache_write": 60000
+   },
+   "cache_claude": {
+    "input": 23000,
+    "cache_read": 1000000,
+    "cache_write": 45000
+   },
+   "cache_reviewer": {
+    "input": 7000,
+    "cache_read": 300000,
+    "cache_write": 15000
+   },
+   "lines": {
+    "added": 900,
+    "deleted": 230,
+    "prs": 3
+   }
+  },
+  {
+   "date": "2026-12-24",
+   "created": 5,
+   "finished": 1,
+   "cancelled": 0,
+   "cost": {
+    "planner": 0.55,
+    "designer": 0.09,
+    "worker": 1.65,
+    "reviewer": 0.42,
+    "coordinator": 0.1
+   },
+   "tokens": {
+    "planner": 49000,
     "designer": 12000,
-    "worker": 140000,
-    "reviewer": 25000
+    "worker": 196000,
+    "reviewer": 37500,
+    "coordinator": 8000
+   },
+   "finished_tokens": {
+    "planner": 28000,
+    "designer": 9600,
+    "worker": 112000,
+    "reviewer": 20000
+   },
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "tokens": 49000,
+      "cost": 0.55
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "tokens": 12000,
+      "cost": 0.09
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "tokens": 156800,
+      "cost": 1.32
+     },
+     "claude-sonnet-5-5": {
+      "tokens": 39200,
+      "cost": 0.33
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "tokens": 37500,
+      "cost": 0.42
+     }
+    },
+    "coordinator": {
+     "claude-sonnet-5-5": {
+      "tokens": 8000,
+      "cost": 0.1
+     }
+    }
    },
    "cache": {
     "input": 23000,
@@ -1812,6 +2880,3835 @@ export const daily = {
    "key": "shop-api",
    "name": "shop-api"
   }
+ ],
+ "finished_tasks": [
+  {
+   "at": "2026-11-25T01:00:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 6300,
+      "tokens": 31500,
+      "all_tokens": 756000,
+      "cost": 0.441
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2160,
+      "tokens": 10800,
+      "all_tokens": 259200,
+      "cost": 0.1512
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 20160,
+      "tokens": 100800,
+      "all_tokens": 2419200,
+      "cost": 1.4112
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.2016
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4500,
+      "tokens": 22500,
+      "all_tokens": 540000,
+      "cost": 0.0068
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-11-26T01:00:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 6300,
+      "tokens": 31500,
+      "all_tokens": 756000,
+      "cost": 0.441
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2160,
+      "tokens": 10800,
+      "all_tokens": 259200,
+      "cost": 0.1512
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 20160,
+      "tokens": 100800,
+      "all_tokens": 2419200,
+      "cost": 1.4112
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.2016
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4500,
+      "tokens": 22500,
+      "all_tokens": 540000,
+      "cost": 0.0068
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-11-26T01:01:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 7000,
+      "tokens": 35000,
+      "all_tokens": 840000,
+      "cost": 0.49
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2400,
+      "tokens": 12000,
+      "all_tokens": 288000,
+      "cost": 0.168
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 22400,
+      "tokens": 112000,
+      "all_tokens": 2688000,
+      "cost": 1.568
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 28000,
+      "all_tokens": 672000,
+      "cost": 0.224
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 5000,
+      "tokens": 25000,
+      "all_tokens": 600000,
+      "cost": 0.0075
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-11-26T01:02:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 7700,
+      "tokens": 38500,
+      "all_tokens": 924000,
+      "cost": 0.539
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2640,
+      "tokens": 13200,
+      "all_tokens": 316800,
+      "cost": 0.1848
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 24640,
+      "tokens": 123200,
+      "all_tokens": 2956800,
+      "cost": 1.7248
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 30800,
+      "all_tokens": 739200,
+      "cost": 0.2464
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 5500,
+      "tokens": 27500,
+      "all_tokens": 660000,
+      "cost": 0.0082
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-11-26T01:03:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 6300,
+      "tokens": 31500,
+      "all_tokens": 756000,
+      "cost": 0.441
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2160,
+      "tokens": 10800,
+      "all_tokens": 259200,
+      "cost": 0.1512
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 20160,
+      "tokens": 100800,
+      "all_tokens": 2419200,
+      "cost": 1.4112
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.2016
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4500,
+      "tokens": 22500,
+      "all_tokens": 540000,
+      "cost": 0.0068
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-11-27T01:00:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 6300,
+      "tokens": 31500,
+      "all_tokens": 756000,
+      "cost": 0.441
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2160,
+      "tokens": 10800,
+      "all_tokens": 259200,
+      "cost": 0.1512
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 20160,
+      "tokens": 100800,
+      "all_tokens": 2419200,
+      "cost": 1.4112
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.2016
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4500,
+      "tokens": 22500,
+      "all_tokens": 540000,
+      "cost": 0.0068
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-11-27T01:01:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 7000,
+      "tokens": 35000,
+      "all_tokens": 840000,
+      "cost": 0.49
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2400,
+      "tokens": 12000,
+      "all_tokens": 288000,
+      "cost": 0.168
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 22400,
+      "tokens": 112000,
+      "all_tokens": 2688000,
+      "cost": 1.568
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 28000,
+      "all_tokens": 672000,
+      "cost": 0.224
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 5000,
+      "tokens": 25000,
+      "all_tokens": 600000,
+      "cost": 0.0075
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-11-27T01:02:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 7700,
+      "tokens": 38500,
+      "all_tokens": 924000,
+      "cost": 0.539
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2640,
+      "tokens": 13200,
+      "all_tokens": 316800,
+      "cost": 0.1848
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 24640,
+      "tokens": 123200,
+      "all_tokens": 2956800,
+      "cost": 1.7248
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 30800,
+      "all_tokens": 739200,
+      "cost": 0.2464
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 5500,
+      "tokens": 27500,
+      "all_tokens": 660000,
+      "cost": 0.0082
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-11-28T01:00:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 6300,
+      "tokens": 31500,
+      "all_tokens": 756000,
+      "cost": 0.441
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2160,
+      "tokens": 10800,
+      "all_tokens": 259200,
+      "cost": 0.1512
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 20160,
+      "tokens": 100800,
+      "all_tokens": 2419200,
+      "cost": 1.4112
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.2016
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4500,
+      "tokens": 22500,
+      "all_tokens": 540000,
+      "cost": 0.0068
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-11-28T01:01:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 7000,
+      "tokens": 35000,
+      "all_tokens": 840000,
+      "cost": 0.49
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2400,
+      "tokens": 12000,
+      "all_tokens": 288000,
+      "cost": 0.168
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 22400,
+      "tokens": 112000,
+      "all_tokens": 2688000,
+      "cost": 1.568
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 28000,
+      "all_tokens": 672000,
+      "cost": 0.224
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 5000,
+      "tokens": 25000,
+      "all_tokens": 600000,
+      "cost": 0.0075
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-11-29T01:00:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 6300,
+      "tokens": 31500,
+      "all_tokens": 756000,
+      "cost": 0.441
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2160,
+      "tokens": 10800,
+      "all_tokens": 259200,
+      "cost": 0.1512
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 20160,
+      "tokens": 100800,
+      "all_tokens": 2419200,
+      "cost": 1.4112
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.2016
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4500,
+      "tokens": 22500,
+      "all_tokens": 540000,
+      "cost": 0.0068
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-11-29T01:01:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 7000,
+      "tokens": 35000,
+      "all_tokens": 840000,
+      "cost": 0.49
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2400,
+      "tokens": 12000,
+      "all_tokens": 288000,
+      "cost": 0.168
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 22400,
+      "tokens": 112000,
+      "all_tokens": 2688000,
+      "cost": 1.568
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 28000,
+      "all_tokens": 672000,
+      "cost": 0.224
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 5000,
+      "tokens": 25000,
+      "all_tokens": 600000,
+      "cost": 0.0075
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-11-29T01:02:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 7700,
+      "tokens": 38500,
+      "all_tokens": 924000,
+      "cost": 0.539
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2640,
+      "tokens": 13200,
+      "all_tokens": 316800,
+      "cost": 0.1848
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 24640,
+      "tokens": 123200,
+      "all_tokens": 2956800,
+      "cost": 1.7248
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 30800,
+      "all_tokens": 739200,
+      "cost": 0.2464
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 5500,
+      "tokens": 27500,
+      "all_tokens": 660000,
+      "cost": 0.0082
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-11-29T01:03:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 6300,
+      "tokens": 31500,
+      "all_tokens": 756000,
+      "cost": 0.441
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2160,
+      "tokens": 10800,
+      "all_tokens": 259200,
+      "cost": 0.1512
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 20160,
+      "tokens": 100800,
+      "all_tokens": 2419200,
+      "cost": 1.4112
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.2016
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4500,
+      "tokens": 22500,
+      "all_tokens": 540000,
+      "cost": 0.0068
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-11-29T01:04:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 7000,
+      "tokens": 35000,
+      "all_tokens": 840000,
+      "cost": 0.49
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2400,
+      "tokens": 12000,
+      "all_tokens": 288000,
+      "cost": 0.168
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 22400,
+      "tokens": 112000,
+      "all_tokens": 2688000,
+      "cost": 1.568
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 28000,
+      "all_tokens": 672000,
+      "cost": 0.224
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 5000,
+      "tokens": 25000,
+      "all_tokens": 600000,
+      "cost": 0.0075
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-11-30T01:00:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 6300,
+      "tokens": 31500,
+      "all_tokens": 756000,
+      "cost": 0.441
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2160,
+      "tokens": 10800,
+      "all_tokens": 259200,
+      "cost": 0.1512
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 20160,
+      "tokens": 100800,
+      "all_tokens": 2419200,
+      "cost": 1.4112
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.2016
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4500,
+      "tokens": 22500,
+      "all_tokens": 540000,
+      "cost": 0.0068
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-11-30T01:01:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 7000,
+      "tokens": 35000,
+      "all_tokens": 840000,
+      "cost": 0.49
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2400,
+      "tokens": 12000,
+      "all_tokens": 288000,
+      "cost": 0.168
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 22400,
+      "tokens": 112000,
+      "all_tokens": 2688000,
+      "cost": 1.568
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 28000,
+      "all_tokens": 672000,
+      "cost": 0.224
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 5000,
+      "tokens": 25000,
+      "all_tokens": 600000,
+      "cost": 0.0075
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-11-30T01:02:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 7700,
+      "tokens": 38500,
+      "all_tokens": 924000,
+      "cost": 0.539
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2640,
+      "tokens": 13200,
+      "all_tokens": 316800,
+      "cost": 0.1848
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 24640,
+      "tokens": 123200,
+      "all_tokens": 2956800,
+      "cost": 1.7248
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 30800,
+      "all_tokens": 739200,
+      "cost": 0.2464
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 5500,
+      "tokens": 27500,
+      "all_tokens": 660000,
+      "cost": 0.0082
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-11-30T01:03:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 6300,
+      "tokens": 31500,
+      "all_tokens": 756000,
+      "cost": 0.441
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2160,
+      "tokens": 10800,
+      "all_tokens": 259200,
+      "cost": 0.1512
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 20160,
+      "tokens": 100800,
+      "all_tokens": 2419200,
+      "cost": 1.4112
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.2016
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4500,
+      "tokens": 22500,
+      "all_tokens": 540000,
+      "cost": 0.0068
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-01T01:00:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 6300,
+      "tokens": 31500,
+      "all_tokens": 756000,
+      "cost": 0.441
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2160,
+      "tokens": 10800,
+      "all_tokens": 259200,
+      "cost": 0.1512
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 20160,
+      "tokens": 100800,
+      "all_tokens": 2419200,
+      "cost": 1.4112
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.2016
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4500,
+      "tokens": 22500,
+      "all_tokens": 540000,
+      "cost": 0.0068
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-01T01:01:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 7000,
+      "tokens": 35000,
+      "all_tokens": 840000,
+      "cost": 0.49
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2400,
+      "tokens": 12000,
+      "all_tokens": 288000,
+      "cost": 0.168
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 22400,
+      "tokens": 112000,
+      "all_tokens": 2688000,
+      "cost": 1.568
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 28000,
+      "all_tokens": 672000,
+      "cost": 0.224
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 5000,
+      "tokens": 25000,
+      "all_tokens": 600000,
+      "cost": 0.0075
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-01T01:02:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 7700,
+      "tokens": 38500,
+      "all_tokens": 924000,
+      "cost": 0.539
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2640,
+      "tokens": 13200,
+      "all_tokens": 316800,
+      "cost": 0.1848
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 24640,
+      "tokens": 123200,
+      "all_tokens": 2956800,
+      "cost": 1.7248
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 30800,
+      "all_tokens": 739200,
+      "cost": 0.2464
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 5500,
+      "tokens": 27500,
+      "all_tokens": 660000,
+      "cost": 0.0082
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-02T01:00:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 6300,
+      "tokens": 31500,
+      "all_tokens": 756000,
+      "cost": 0.441
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2160,
+      "tokens": 10800,
+      "all_tokens": 259200,
+      "cost": 0.1512
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 20160,
+      "tokens": 100800,
+      "all_tokens": 2419200,
+      "cost": 1.4112
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.2016
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4500,
+      "tokens": 22500,
+      "all_tokens": 540000,
+      "cost": 0.0068
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-03T01:00:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 6300,
+      "tokens": 31500,
+      "all_tokens": 756000,
+      "cost": 0.441
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2160,
+      "tokens": 10800,
+      "all_tokens": 259200,
+      "cost": 0.1512
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 20160,
+      "tokens": 100800,
+      "all_tokens": 2419200,
+      "cost": 1.4112
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.2016
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4500,
+      "tokens": 22500,
+      "all_tokens": 540000,
+      "cost": 0.0068
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-03T01:01:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 7000,
+      "tokens": 35000,
+      "all_tokens": 840000,
+      "cost": 0.49
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2400,
+      "tokens": 12000,
+      "all_tokens": 288000,
+      "cost": 0.168
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 22400,
+      "tokens": 112000,
+      "all_tokens": 2688000,
+      "cost": 1.568
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 28000,
+      "all_tokens": 672000,
+      "cost": 0.224
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 5000,
+      "tokens": 25000,
+      "all_tokens": 600000,
+      "cost": 0.0075
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-03T01:02:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 7700,
+      "tokens": 38500,
+      "all_tokens": 924000,
+      "cost": 0.539
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2640,
+      "tokens": 13200,
+      "all_tokens": 316800,
+      "cost": 0.1848
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 24640,
+      "tokens": 123200,
+      "all_tokens": 2956800,
+      "cost": 1.7248
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 30800,
+      "all_tokens": 739200,
+      "cost": 0.2464
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 5500,
+      "tokens": 27500,
+      "all_tokens": 660000,
+      "cost": 0.0082
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-03T01:03:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 6300,
+      "tokens": 31500,
+      "all_tokens": 756000,
+      "cost": 0.441
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2160,
+      "tokens": 10800,
+      "all_tokens": 259200,
+      "cost": 0.1512
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 20160,
+      "tokens": 100800,
+      "all_tokens": 2419200,
+      "cost": 1.4112
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.2016
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4500,
+      "tokens": 22500,
+      "all_tokens": 540000,
+      "cost": 0.0068
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-03T01:04:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 7000,
+      "tokens": 35000,
+      "all_tokens": 840000,
+      "cost": 0.49
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2400,
+      "tokens": 12000,
+      "all_tokens": 288000,
+      "cost": 0.168
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 22400,
+      "tokens": 112000,
+      "all_tokens": 2688000,
+      "cost": 1.568
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 28000,
+      "all_tokens": 672000,
+      "cost": 0.224
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 5000,
+      "tokens": 25000,
+      "all_tokens": 600000,
+      "cost": 0.0075
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-04T01:00:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 6300,
+      "tokens": 31500,
+      "all_tokens": 756000,
+      "cost": 0.441
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2160,
+      "tokens": 10800,
+      "all_tokens": 259200,
+      "cost": 0.1512
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 20160,
+      "tokens": 100800,
+      "all_tokens": 2419200,
+      "cost": 1.4112
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.2016
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4500,
+      "tokens": 22500,
+      "all_tokens": 540000,
+      "cost": 0.0068
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-04T01:01:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 7000,
+      "tokens": 35000,
+      "all_tokens": 840000,
+      "cost": 0.49
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2400,
+      "tokens": 12000,
+      "all_tokens": 288000,
+      "cost": 0.168
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 22400,
+      "tokens": 112000,
+      "all_tokens": 2688000,
+      "cost": 1.568
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 28000,
+      "all_tokens": 672000,
+      "cost": 0.224
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 5000,
+      "tokens": 25000,
+      "all_tokens": 600000,
+      "cost": 0.0075
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-04T01:02:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 7700,
+      "tokens": 38500,
+      "all_tokens": 924000,
+      "cost": 0.539
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2640,
+      "tokens": 13200,
+      "all_tokens": 316800,
+      "cost": 0.1848
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 24640,
+      "tokens": 123200,
+      "all_tokens": 2956800,
+      "cost": 1.7248
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 30800,
+      "all_tokens": 739200,
+      "cost": 0.2464
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 5500,
+      "tokens": 27500,
+      "all_tokens": 660000,
+      "cost": 0.0082
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-05T01:00:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 6300,
+      "tokens": 31500,
+      "all_tokens": 756000,
+      "cost": 0.441
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2160,
+      "tokens": 10800,
+      "all_tokens": 259200,
+      "cost": 0.1512
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 20160,
+      "tokens": 100800,
+      "all_tokens": 2419200,
+      "cost": 1.4112
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.2016
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4500,
+      "tokens": 22500,
+      "all_tokens": 540000,
+      "cost": 0.0068
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-05T01:01:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 7000,
+      "tokens": 35000,
+      "all_tokens": 840000,
+      "cost": 0.49
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2400,
+      "tokens": 12000,
+      "all_tokens": 288000,
+      "cost": 0.168
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 22400,
+      "tokens": 112000,
+      "all_tokens": 2688000,
+      "cost": 1.568
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 28000,
+      "all_tokens": 672000,
+      "cost": 0.224
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 5000,
+      "tokens": 25000,
+      "all_tokens": 600000,
+      "cost": 0.0075
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-06T01:00:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 6300,
+      "tokens": 31500,
+      "all_tokens": 756000,
+      "cost": 0.441
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2160,
+      "tokens": 10800,
+      "all_tokens": 259200,
+      "cost": 0.1512
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 20160,
+      "tokens": 100800,
+      "all_tokens": 2419200,
+      "cost": 1.4112
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.2016
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4500,
+      "tokens": 22500,
+      "all_tokens": 540000,
+      "cost": 0.0068
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-07T01:00:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 6300,
+      "tokens": 31500,
+      "all_tokens": 756000,
+      "cost": 0.441
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2160,
+      "tokens": 10800,
+      "all_tokens": 259200,
+      "cost": 0.1512
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 20160,
+      "tokens": 100800,
+      "all_tokens": 2419200,
+      "cost": 1.4112
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.2016
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4500,
+      "tokens": 22500,
+      "all_tokens": 540000,
+      "cost": 0.0068
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-07T01:01:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 7000,
+      "tokens": 35000,
+      "all_tokens": 840000,
+      "cost": 0.49
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2400,
+      "tokens": 12000,
+      "all_tokens": 288000,
+      "cost": 0.168
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 22400,
+      "tokens": 112000,
+      "all_tokens": 2688000,
+      "cost": 1.568
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 28000,
+      "all_tokens": 672000,
+      "cost": 0.224
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 5000,
+      "tokens": 25000,
+      "all_tokens": 600000,
+      "cost": 0.0075
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-07T01:02:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 7700,
+      "tokens": 38500,
+      "all_tokens": 924000,
+      "cost": 0.539
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2640,
+      "tokens": 13200,
+      "all_tokens": 316800,
+      "cost": 0.1848
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 24640,
+      "tokens": 123200,
+      "all_tokens": 2956800,
+      "cost": 1.7248
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 30800,
+      "all_tokens": 739200,
+      "cost": 0.2464
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 5500,
+      "tokens": 27500,
+      "all_tokens": 660000,
+      "cost": 0.0082
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-07T01:03:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 6300,
+      "tokens": 31500,
+      "all_tokens": 756000,
+      "cost": 0.441
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2160,
+      "tokens": 10800,
+      "all_tokens": 259200,
+      "cost": 0.1512
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 20160,
+      "tokens": 100800,
+      "all_tokens": 2419200,
+      "cost": 1.4112
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.2016
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4500,
+      "tokens": 22500,
+      "all_tokens": 540000,
+      "cost": 0.0068
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-08T01:00:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 6300,
+      "tokens": 31500,
+      "all_tokens": 756000,
+      "cost": 0.441
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2160,
+      "tokens": 10800,
+      "all_tokens": 259200,
+      "cost": 0.1512
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 20160,
+      "tokens": 100800,
+      "all_tokens": 2419200,
+      "cost": 1.4112
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.2016
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4500,
+      "tokens": 22500,
+      "all_tokens": 540000,
+      "cost": 0.0068
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-08T01:01:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 7000,
+      "tokens": 35000,
+      "all_tokens": 840000,
+      "cost": 0.49
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2400,
+      "tokens": 12000,
+      "all_tokens": 288000,
+      "cost": 0.168
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 22400,
+      "tokens": 112000,
+      "all_tokens": 2688000,
+      "cost": 1.568
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 28000,
+      "all_tokens": 672000,
+      "cost": 0.224
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 5000,
+      "tokens": 25000,
+      "all_tokens": 600000,
+      "cost": 0.0075
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-08T01:02:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 7700,
+      "tokens": 38500,
+      "all_tokens": 924000,
+      "cost": 0.539
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2640,
+      "tokens": 13200,
+      "all_tokens": 316800,
+      "cost": 0.1848
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 24640,
+      "tokens": 123200,
+      "all_tokens": 2956800,
+      "cost": 1.7248
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 30800,
+      "all_tokens": 739200,
+      "cost": 0.2464
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 5500,
+      "tokens": 27500,
+      "all_tokens": 660000,
+      "cost": 0.0082
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-09T01:00:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 6300,
+      "tokens": 31500,
+      "all_tokens": 756000,
+      "cost": 0.441
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2160,
+      "tokens": 10800,
+      "all_tokens": 259200,
+      "cost": 0.1512
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 20160,
+      "tokens": 100800,
+      "all_tokens": 2419200,
+      "cost": 1.4112
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.2016
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4500,
+      "tokens": 22500,
+      "all_tokens": 540000,
+      "cost": 0.0068
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-09T01:01:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-5": {
+      "output": 7000,
+      "tokens": 35000,
+      "all_tokens": 840000,
+      "cost": 0.49
+     }
+    },
+    "designer": {
+     "claude-opus-5-5": {
+      "output": 2400,
+      "tokens": 12000,
+      "all_tokens": 288000,
+      "cost": 0.168
+     }
+    },
+    "worker": {
+     "claude-opus-5-5": {
+      "output": 22400,
+      "tokens": 112000,
+      "all_tokens": 2688000,
+      "cost": 1.568
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 28000,
+      "all_tokens": 672000,
+      "cost": 0.224
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 5000,
+      "tokens": 25000,
+      "all_tokens": 600000,
+      "cost": 0.0075
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-10T01:00:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5040,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.3528
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1728,
+      "tokens": 8640,
+      "all_tokens": 207360,
+      "cost": 0.121
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 16128,
+      "tokens": 80640,
+      "all_tokens": 1935360,
+      "cost": 1.129
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 20160,
+      "all_tokens": 483840,
+      "cost": 0.1613
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 3600,
+      "tokens": 18000,
+      "all_tokens": 432000,
+      "cost": 0.0054
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-10T01:01:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5600,
+      "tokens": 28000,
+      "all_tokens": 672000,
+      "cost": 0.392
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1920,
+      "tokens": 9600,
+      "all_tokens": 230400,
+      "cost": 0.1344
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 17920,
+      "tokens": 89600,
+      "all_tokens": 2150400,
+      "cost": 1.2544
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 22400,
+      "all_tokens": 537600,
+      "cost": 0.1792
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4000,
+      "tokens": 20000,
+      "all_tokens": 480000,
+      "cost": 0.006
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-10T01:02:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 6160,
+      "tokens": 30800,
+      "all_tokens": 739200,
+      "cost": 0.4312
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 2112,
+      "tokens": 10560,
+      "all_tokens": 253440,
+      "cost": 0.1478
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 19712,
+      "tokens": 98560,
+      "all_tokens": 2365440,
+      "cost": 1.3798
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 24640,
+      "all_tokens": 591360,
+      "cost": 0.1971
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4400,
+      "tokens": 22000,
+      "all_tokens": 528000,
+      "cost": 0.0066
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-10T01:03:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5040,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.3528
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1728,
+      "tokens": 8640,
+      "all_tokens": 207360,
+      "cost": 0.121
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 16128,
+      "tokens": 80640,
+      "all_tokens": 1935360,
+      "cost": 1.129
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 20160,
+      "all_tokens": 483840,
+      "cost": 0.1613
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 3600,
+      "tokens": 18000,
+      "all_tokens": 432000,
+      "cost": 0.0054
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-10T01:04:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5600,
+      "tokens": 28000,
+      "all_tokens": 672000,
+      "cost": 0.392
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1920,
+      "tokens": 9600,
+      "all_tokens": 230400,
+      "cost": 0.1344
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 17920,
+      "tokens": 89600,
+      "all_tokens": 2150400,
+      "cost": 1.2544
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 22400,
+      "all_tokens": 537600,
+      "cost": 0.1792
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4000,
+      "tokens": 20000,
+      "all_tokens": 480000,
+      "cost": 0.006
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-11T01:00:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5040,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.3528
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1728,
+      "tokens": 8640,
+      "all_tokens": 207360,
+      "cost": 0.121
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 16128,
+      "tokens": 80640,
+      "all_tokens": 1935360,
+      "cost": 1.129
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 20160,
+      "all_tokens": 483840,
+      "cost": 0.1613
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 3600,
+      "tokens": 18000,
+      "all_tokens": 432000,
+      "cost": 0.0054
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-11T01:01:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5600,
+      "tokens": 28000,
+      "all_tokens": 672000,
+      "cost": 0.392
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1920,
+      "tokens": 9600,
+      "all_tokens": 230400,
+      "cost": 0.1344
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 17920,
+      "tokens": 89600,
+      "all_tokens": 2150400,
+      "cost": 1.2544
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 22400,
+      "all_tokens": 537600,
+      "cost": 0.1792
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4000,
+      "tokens": 20000,
+      "all_tokens": 480000,
+      "cost": 0.006
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-11T01:02:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 6160,
+      "tokens": 30800,
+      "all_tokens": 739200,
+      "cost": 0.4312
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 2112,
+      "tokens": 10560,
+      "all_tokens": 253440,
+      "cost": 0.1478
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 19712,
+      "tokens": 98560,
+      "all_tokens": 2365440,
+      "cost": 1.3798
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 24640,
+      "all_tokens": 591360,
+      "cost": 0.1971
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4400,
+      "tokens": 22000,
+      "all_tokens": 528000,
+      "cost": 0.0066
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-11T01:03:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5040,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.3528
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1728,
+      "tokens": 8640,
+      "all_tokens": 207360,
+      "cost": 0.121
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 16128,
+      "tokens": 80640,
+      "all_tokens": 1935360,
+      "cost": 1.129
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 20160,
+      "all_tokens": 483840,
+      "cost": 0.1613
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 3600,
+      "tokens": 18000,
+      "all_tokens": 432000,
+      "cost": 0.0054
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-12T01:00:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5040,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.3528
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1728,
+      "tokens": 8640,
+      "all_tokens": 207360,
+      "cost": 0.121
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 16128,
+      "tokens": 80640,
+      "all_tokens": 1935360,
+      "cost": 1.129
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 20160,
+      "all_tokens": 483840,
+      "cost": 0.1613
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 3600,
+      "tokens": 18000,
+      "all_tokens": 432000,
+      "cost": 0.0054
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-12T01:01:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5600,
+      "tokens": 28000,
+      "all_tokens": 672000,
+      "cost": 0.392
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1920,
+      "tokens": 9600,
+      "all_tokens": 230400,
+      "cost": 0.1344
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 17920,
+      "tokens": 89600,
+      "all_tokens": 2150400,
+      "cost": 1.2544
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 22400,
+      "all_tokens": 537600,
+      "cost": 0.1792
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4000,
+      "tokens": 20000,
+      "all_tokens": 480000,
+      "cost": 0.006
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-12T01:02:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 6160,
+      "tokens": 30800,
+      "all_tokens": 739200,
+      "cost": 0.4312
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 2112,
+      "tokens": 10560,
+      "all_tokens": 253440,
+      "cost": 0.1478
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 19712,
+      "tokens": 98560,
+      "all_tokens": 2365440,
+      "cost": 1.3798
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 24640,
+      "all_tokens": 591360,
+      "cost": 0.1971
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4400,
+      "tokens": 22000,
+      "all_tokens": 528000,
+      "cost": 0.0066
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-13T01:00:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5040,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.3528
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1728,
+      "tokens": 8640,
+      "all_tokens": 207360,
+      "cost": 0.121
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 16128,
+      "tokens": 80640,
+      "all_tokens": 1935360,
+      "cost": 1.129
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 20160,
+      "all_tokens": 483840,
+      "cost": 0.1613
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 3600,
+      "tokens": 18000,
+      "all_tokens": 432000,
+      "cost": 0.0054
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-14T01:00:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5040,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.3528
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1728,
+      "tokens": 8640,
+      "all_tokens": 207360,
+      "cost": 0.121
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 16128,
+      "tokens": 80640,
+      "all_tokens": 1935360,
+      "cost": 1.129
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 20160,
+      "all_tokens": 483840,
+      "cost": 0.1613
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 3600,
+      "tokens": 18000,
+      "all_tokens": 432000,
+      "cost": 0.0054
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-14T01:01:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5600,
+      "tokens": 28000,
+      "all_tokens": 672000,
+      "cost": 0.392
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1920,
+      "tokens": 9600,
+      "all_tokens": 230400,
+      "cost": 0.1344
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 17920,
+      "tokens": 89600,
+      "all_tokens": 2150400,
+      "cost": 1.2544
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 22400,
+      "all_tokens": 537600,
+      "cost": 0.1792
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4000,
+      "tokens": 20000,
+      "all_tokens": 480000,
+      "cost": 0.006
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-14T01:02:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 6160,
+      "tokens": 30800,
+      "all_tokens": 739200,
+      "cost": 0.4312
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 2112,
+      "tokens": 10560,
+      "all_tokens": 253440,
+      "cost": 0.1478
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 19712,
+      "tokens": 98560,
+      "all_tokens": 2365440,
+      "cost": 1.3798
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 24640,
+      "all_tokens": 591360,
+      "cost": 0.1971
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4400,
+      "tokens": 22000,
+      "all_tokens": 528000,
+      "cost": 0.0066
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-14T01:03:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5040,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.3528
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1728,
+      "tokens": 8640,
+      "all_tokens": 207360,
+      "cost": 0.121
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 16128,
+      "tokens": 80640,
+      "all_tokens": 1935360,
+      "cost": 1.129
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 20160,
+      "all_tokens": 483840,
+      "cost": 0.1613
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 3600,
+      "tokens": 18000,
+      "all_tokens": 432000,
+      "cost": 0.0054
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-14T01:04:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5600,
+      "tokens": 28000,
+      "all_tokens": 672000,
+      "cost": 0.392
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1920,
+      "tokens": 9600,
+      "all_tokens": 230400,
+      "cost": 0.1344
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 17920,
+      "tokens": 89600,
+      "all_tokens": 2150400,
+      "cost": 1.2544
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 22400,
+      "all_tokens": 537600,
+      "cost": 0.1792
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4000,
+      "tokens": 20000,
+      "all_tokens": 480000,
+      "cost": 0.006
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-15T01:00:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5040,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.3528
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1728,
+      "tokens": 8640,
+      "all_tokens": 207360,
+      "cost": 0.121
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 16128,
+      "tokens": 80640,
+      "all_tokens": 1935360,
+      "cost": 1.129
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 20160,
+      "all_tokens": 483840,
+      "cost": 0.1613
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 3600,
+      "tokens": 18000,
+      "all_tokens": 432000,
+      "cost": 0.0054
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-15T01:01:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5600,
+      "tokens": 28000,
+      "all_tokens": 672000,
+      "cost": 0.392
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1920,
+      "tokens": 9600,
+      "all_tokens": 230400,
+      "cost": 0.1344
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 17920,
+      "tokens": 89600,
+      "all_tokens": 2150400,
+      "cost": 1.2544
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 22400,
+      "all_tokens": 537600,
+      "cost": 0.1792
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4000,
+      "tokens": 20000,
+      "all_tokens": 480000,
+      "cost": 0.006
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-15T01:02:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 6160,
+      "tokens": 30800,
+      "all_tokens": 739200,
+      "cost": 0.4312
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 2112,
+      "tokens": 10560,
+      "all_tokens": 253440,
+      "cost": 0.1478
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 19712,
+      "tokens": 98560,
+      "all_tokens": 2365440,
+      "cost": 1.3798
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 24640,
+      "all_tokens": 591360,
+      "cost": 0.1971
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4400,
+      "tokens": 22000,
+      "all_tokens": 528000,
+      "cost": 0.0066
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-16T01:00:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5040,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.3528
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1728,
+      "tokens": 8640,
+      "all_tokens": 207360,
+      "cost": 0.121
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 16128,
+      "tokens": 80640,
+      "all_tokens": 1935360,
+      "cost": 1.129
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 20160,
+      "all_tokens": 483840,
+      "cost": 0.1613
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 3600,
+      "tokens": 18000,
+      "all_tokens": 432000,
+      "cost": 0.0054
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-16T01:01:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5600,
+      "tokens": 28000,
+      "all_tokens": 672000,
+      "cost": 0.392
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1920,
+      "tokens": 9600,
+      "all_tokens": 230400,
+      "cost": 0.1344
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 17920,
+      "tokens": 89600,
+      "all_tokens": 2150400,
+      "cost": 1.2544
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 22400,
+      "all_tokens": 537600,
+      "cost": 0.1792
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4000,
+      "tokens": 20000,
+      "all_tokens": 480000,
+      "cost": 0.006
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-17T01:00:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5040,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.3528
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1728,
+      "tokens": 8640,
+      "all_tokens": 207360,
+      "cost": 0.121
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 16128,
+      "tokens": 80640,
+      "all_tokens": 1935360,
+      "cost": 1.129
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 20160,
+      "all_tokens": 483840,
+      "cost": 0.1613
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 3600,
+      "tokens": 18000,
+      "all_tokens": 432000,
+      "cost": 0.0054
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-18T01:00:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5040,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.3528
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1728,
+      "tokens": 8640,
+      "all_tokens": 207360,
+      "cost": 0.121
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 16128,
+      "tokens": 80640,
+      "all_tokens": 1935360,
+      "cost": 1.129
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 20160,
+      "all_tokens": 483840,
+      "cost": 0.1613
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 3600,
+      "tokens": 18000,
+      "all_tokens": 432000,
+      "cost": 0.0054
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-18T01:01:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5600,
+      "tokens": 28000,
+      "all_tokens": 672000,
+      "cost": 0.392
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1920,
+      "tokens": 9600,
+      "all_tokens": 230400,
+      "cost": 0.1344
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 17920,
+      "tokens": 89600,
+      "all_tokens": 2150400,
+      "cost": 1.2544
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 22400,
+      "all_tokens": 537600,
+      "cost": 0.1792
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4000,
+      "tokens": 20000,
+      "all_tokens": 480000,
+      "cost": 0.006
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-18T01:02:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 6160,
+      "tokens": 30800,
+      "all_tokens": 739200,
+      "cost": 0.4312
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 2112,
+      "tokens": 10560,
+      "all_tokens": 253440,
+      "cost": 0.1478
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 19712,
+      "tokens": 98560,
+      "all_tokens": 2365440,
+      "cost": 1.3798
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 24640,
+      "all_tokens": 591360,
+      "cost": 0.1971
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4400,
+      "tokens": 22000,
+      "all_tokens": 528000,
+      "cost": 0.0066
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-18T01:03:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5040,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.3528
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1728,
+      "tokens": 8640,
+      "all_tokens": 207360,
+      "cost": 0.121
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 16128,
+      "tokens": 80640,
+      "all_tokens": 1935360,
+      "cost": 1.129
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 20160,
+      "all_tokens": 483840,
+      "cost": 0.1613
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 3600,
+      "tokens": 18000,
+      "all_tokens": 432000,
+      "cost": 0.0054
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-19T01:00:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5040,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.3528
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1728,
+      "tokens": 8640,
+      "all_tokens": 207360,
+      "cost": 0.121
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 16128,
+      "tokens": 80640,
+      "all_tokens": 1935360,
+      "cost": 1.129
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 20160,
+      "all_tokens": 483840,
+      "cost": 0.1613
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 3600,
+      "tokens": 18000,
+      "all_tokens": 432000,
+      "cost": 0.0054
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-19T01:01:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5600,
+      "tokens": 28000,
+      "all_tokens": 672000,
+      "cost": 0.392
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1920,
+      "tokens": 9600,
+      "all_tokens": 230400,
+      "cost": 0.1344
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 17920,
+      "tokens": 89600,
+      "all_tokens": 2150400,
+      "cost": 1.2544
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 22400,
+      "all_tokens": 537600,
+      "cost": 0.1792
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4000,
+      "tokens": 20000,
+      "all_tokens": 480000,
+      "cost": 0.006
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-19T01:02:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 6160,
+      "tokens": 30800,
+      "all_tokens": 739200,
+      "cost": 0.4312
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 2112,
+      "tokens": 10560,
+      "all_tokens": 253440,
+      "cost": 0.1478
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 19712,
+      "tokens": 98560,
+      "all_tokens": 2365440,
+      "cost": 1.3798
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 24640,
+      "all_tokens": 591360,
+      "cost": 0.1971
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4400,
+      "tokens": 22000,
+      "all_tokens": 528000,
+      "cost": 0.0066
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-20T01:00:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5040,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.3528
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1728,
+      "tokens": 8640,
+      "all_tokens": 207360,
+      "cost": 0.121
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 16128,
+      "tokens": 80640,
+      "all_tokens": 1935360,
+      "cost": 1.129
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 20160,
+      "all_tokens": 483840,
+      "cost": 0.1613
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 3600,
+      "tokens": 18000,
+      "all_tokens": 432000,
+      "cost": 0.0054
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-20T01:01:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5600,
+      "tokens": 28000,
+      "all_tokens": 672000,
+      "cost": 0.392
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1920,
+      "tokens": 9600,
+      "all_tokens": 230400,
+      "cost": 0.1344
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 17920,
+      "tokens": 89600,
+      "all_tokens": 2150400,
+      "cost": 1.2544
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 22400,
+      "all_tokens": 537600,
+      "cost": 0.1792
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4000,
+      "tokens": 20000,
+      "all_tokens": 480000,
+      "cost": 0.006
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-21T01:00:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5040,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.3528
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1728,
+      "tokens": 8640,
+      "all_tokens": 207360,
+      "cost": 0.121
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 16128,
+      "tokens": 80640,
+      "all_tokens": 1935360,
+      "cost": 1.129
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 20160,
+      "all_tokens": 483840,
+      "cost": 0.1613
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 3600,
+      "tokens": 18000,
+      "all_tokens": 432000,
+      "cost": 0.0054
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-21T01:01:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5600,
+      "tokens": 28000,
+      "all_tokens": 672000,
+      "cost": 0.392
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1920,
+      "tokens": 9600,
+      "all_tokens": 230400,
+      "cost": 0.1344
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 17920,
+      "tokens": 89600,
+      "all_tokens": 2150400,
+      "cost": 1.2544
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 22400,
+      "all_tokens": 537600,
+      "cost": 0.1792
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4000,
+      "tokens": 20000,
+      "all_tokens": 480000,
+      "cost": 0.006
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-21T01:02:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 6160,
+      "tokens": 30800,
+      "all_tokens": 739200,
+      "cost": 0.4312
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 2112,
+      "tokens": 10560,
+      "all_tokens": 253440,
+      "cost": 0.1478
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 19712,
+      "tokens": 98560,
+      "all_tokens": 2365440,
+      "cost": 1.3798
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 24640,
+      "all_tokens": 591360,
+      "cost": 0.1971
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4400,
+      "tokens": 22000,
+      "all_tokens": 528000,
+      "cost": 0.0066
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-21T01:03:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5040,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.3528
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1728,
+      "tokens": 8640,
+      "all_tokens": 207360,
+      "cost": 0.121
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 16128,
+      "tokens": 80640,
+      "all_tokens": 1935360,
+      "cost": 1.129
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 20160,
+      "all_tokens": 483840,
+      "cost": 0.1613
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 3600,
+      "tokens": 18000,
+      "all_tokens": 432000,
+      "cost": 0.0054
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-21T01:04:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5600,
+      "tokens": 28000,
+      "all_tokens": 672000,
+      "cost": 0.392
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1920,
+      "tokens": 9600,
+      "all_tokens": 230400,
+      "cost": 0.1344
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 17920,
+      "tokens": 89600,
+      "all_tokens": 2150400,
+      "cost": 1.2544
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 22400,
+      "all_tokens": 537600,
+      "cost": 0.1792
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4000,
+      "tokens": 20000,
+      "all_tokens": 480000,
+      "cost": 0.006
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-22T01:00:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5040,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.3528
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1728,
+      "tokens": 8640,
+      "all_tokens": 207360,
+      "cost": 0.121
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 16128,
+      "tokens": 80640,
+      "all_tokens": 1935360,
+      "cost": 1.129
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 20160,
+      "all_tokens": 483840,
+      "cost": 0.1613
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 3600,
+      "tokens": 18000,
+      "all_tokens": 432000,
+      "cost": 0.0054
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-22T01:01:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5600,
+      "tokens": 28000,
+      "all_tokens": 672000,
+      "cost": 0.392
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1920,
+      "tokens": 9600,
+      "all_tokens": 230400,
+      "cost": 0.1344
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 17920,
+      "tokens": 89600,
+      "all_tokens": 2150400,
+      "cost": 1.2544
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 22400,
+      "all_tokens": 537600,
+      "cost": 0.1792
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4000,
+      "tokens": 20000,
+      "all_tokens": 480000,
+      "cost": 0.006
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-22T01:02:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 6160,
+      "tokens": 30800,
+      "all_tokens": 739200,
+      "cost": 0.4312
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 2112,
+      "tokens": 10560,
+      "all_tokens": 253440,
+      "cost": 0.1478
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 19712,
+      "tokens": 98560,
+      "all_tokens": 2365440,
+      "cost": 1.3798
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 24640,
+      "all_tokens": 591360,
+      "cost": 0.1971
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4400,
+      "tokens": 22000,
+      "all_tokens": 528000,
+      "cost": 0.0066
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-22T01:03:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5040,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.3528
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1728,
+      "tokens": 8640,
+      "all_tokens": 207360,
+      "cost": 0.121
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 16128,
+      "tokens": 80640,
+      "all_tokens": 1935360,
+      "cost": 1.129
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 20160,
+      "all_tokens": 483840,
+      "cost": 0.1613
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 3600,
+      "tokens": 18000,
+      "all_tokens": 432000,
+      "cost": 0.0054
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-23T01:00:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5040,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.3528
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1728,
+      "tokens": 8640,
+      "all_tokens": 207360,
+      "cost": 0.121
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 16128,
+      "tokens": 80640,
+      "all_tokens": 1935360,
+      "cost": 1.129
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 20160,
+      "all_tokens": 483840,
+      "cost": 0.1613
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 3600,
+      "tokens": 18000,
+      "all_tokens": 432000,
+      "cost": 0.0054
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-23T01:01:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5600,
+      "tokens": 28000,
+      "all_tokens": 672000,
+      "cost": 0.392
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1920,
+      "tokens": 9600,
+      "all_tokens": 230400,
+      "cost": 0.1344
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 17920,
+      "tokens": 89600,
+      "all_tokens": 2150400,
+      "cost": 1.2544
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 22400,
+      "all_tokens": 537600,
+      "cost": 0.1792
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4000,
+      "tokens": 20000,
+      "all_tokens": 480000,
+      "cost": 0.006
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-23T01:02:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 6160,
+      "tokens": 30800,
+      "all_tokens": 739200,
+      "cost": 0.4312
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 2112,
+      "tokens": 10560,
+      "all_tokens": 253440,
+      "cost": 0.1478
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 19712,
+      "tokens": 98560,
+      "all_tokens": 2365440,
+      "cost": 1.3798
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 24640,
+      "all_tokens": 591360,
+      "cost": 0.1971
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 4400,
+      "tokens": 22000,
+      "all_tokens": 528000,
+      "cost": 0.0066
+     }
+    }
+   }
+  },
+  {
+   "at": "2026-12-24T01:00:00+00:00",
+   "models": {
+    "planner": {
+     "claude-opus-5-6": {
+      "output": 5040,
+      "tokens": 25200,
+      "all_tokens": 604800,
+      "cost": 0.3528
+     }
+    },
+    "designer": {
+     "claude-opus-5-6": {
+      "output": 1728,
+      "tokens": 8640,
+      "all_tokens": 207360,
+      "cost": 0.121
+     }
+    },
+    "worker": {
+     "claude-opus-5-6": {
+      "output": 16128,
+      "tokens": 80640,
+      "all_tokens": 1935360,
+      "cost": 1.129
+     },
+     "claude-sonnet-5-5": {
+      "output": 0,
+      "tokens": 20160,
+      "all_tokens": 483840,
+      "cost": 0.1613
+     }
+    },
+    "reviewer": {
+     "opencode-go/deepseek-v4.1-flash": {
+      "output": 3600,
+      "tokens": 18000,
+      "all_tokens": 432000,
+      "cost": 0.0054
+     }
+    }
+   }
+  }
  ]
 } satisfies DailyReport as DailyReport;
 
@@ -1861,16 +6758,16 @@ export const limitsEdge = {
    "status": "error",
    "reason": "network",
    "note": "Не удалось связаться с opencode: показаны данные двухчасовой давности.",
-   "fetched_at": "2026-12-23T08:05:03+00:00",
+   "fetched_at": "2026-12-24T14:53:59+00:00",
    "state": "ok",
    "windows": [
     {
      "id": "five_hour",
      "state": "ok",
      "used_percent": 22,
-     "resets_at": "2026-12-23T12:40:03+00:00",
+     "resets_at": "2026-12-24T19:28:59+00:00",
      "window_seconds": 18000,
-     "started_at": "2026-12-23T07:40:03+00:00",
+     "started_at": "2026-12-24T14:28:59+00:00",
      "elapsed": 0.5,
      "target_percent": 50,
      "runs_out_at": null
@@ -1879,9 +6776,9 @@ export const limitsEdge = {
      "id": "week",
      "state": "ok",
      "used_percent": 41,
-     "resets_at": "2026-12-26T05:22:03+00:00",
+     "resets_at": "2026-12-27T12:10:59+00:00",
      "window_seconds": 604800,
-     "started_at": "2026-12-19T05:22:03+00:00",
+     "started_at": "2026-12-20T12:10:59+00:00",
      "elapsed": 0.6,
      "target_percent": 60,
      "runs_out_at": null

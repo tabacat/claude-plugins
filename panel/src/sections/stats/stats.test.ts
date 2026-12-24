@@ -4,7 +4,7 @@ import { json } from "../../fixtures/index.ts";
 import { openSection, press, settle, testPage } from "../../fixtures/testing.ts";
 import type { Project } from "../../lib/types.ts";
 import { StatsPage } from "./index.ts";
-import { chartShape, compact, dayShort, hours, stageTimes, totals, usd, type DailyRow } from "./stats.ts";
+import { axisTicks, change, chartShape, compact, dayShort, hours, modelUses, REST, spendOf, stageTimes, topModels, totals, usd, type DailyRow, type ModelUse, type TaskUse } from "./stats.ts";
 
 testPage();
 const row = (date: string, more: Partial<DailyRow> = {}): DailyRow => ({ date, created: 0, finished: 0, cancelled: 0, ...more });
@@ -26,6 +26,54 @@ test("numbers of the charts", () => {
   expect([0, 950, 1234, 34_400, 5_600_000, 2e9].map(compact)).toEqual(["0", "950", "1.2K", "34K", "5.6M", "2B"]);
   expect([1.5, 150.4, 2500].map(usd)).toEqual(["$1.50", "$150", "$2.5K"]);
   expect([null, 0.5, 30].map(hours)).toEqual(["—", "30 min", "30.0 h"]);
+});
+
+test("the tokens with cache are the ones without it and the cache reads", () => {
+  expect(totals([row("2026-12-14", { tokens: { worker: 100, planner: 20 }, cache: { input: 30, cache_read: 1000, cache_write: 5 } })])).toMatchObject({ tokens: 120, allTokens: 1120 });
+});
+
+test("the marks of the axis start at 0, reach the peak and have round steps", () => {
+  expect(axisTicks(0)).toEqual([0]);
+  expect(axisTicks(Number.NaN)).toEqual([0]);
+  expect(axisTicks(0.9)).toEqual([0, 0.2, 0.4, 0.6, 0.8, 1]);
+  expect(axisTicks(23)).toEqual([0, 5, 10, 15, 20, 25]);
+  expect(axisTicks(2, true)).toEqual([0, 1, 2]);
+  expect(axisTicks(100)).toEqual([0, 20, 40, 60, 80, 100]);
+});
+
+describe("by model", () => {
+  const spent = (tokens: number) => ({ tokens, cost: tokens / 100 });
+
+  test("six models have their own place, the rest are one, whatever roles are chosen", () => {
+    const days = [{ worker: Object.fromEntries(["a", "b", "c", "d", "e", "f", "g", "h"].map((model, at) => [model, spent(800 - at * 100)])) }, { coordinator: { h: spent(5000) } }];
+    const models = topModels(days);
+    expect(models).toEqual(["h", "a", "b", "c", "d", "e", REST]);
+    expect(spendOf(days[0]!, ["worker"], models, "tokens")).toEqual([100, 800, 700, 600, 500, 400, 500]);
+    expect(spendOf(days[0]!, ["planner"], models, "tokens")).toEqual(Array(7).fill(0));
+  });
+
+  const use = (output: number, tokens: number, cost: number | null = 1) => ({ output, tokens, all_tokens: tokens * 10, cost });
+  const task = (at: string, models: TaskUse["models"]): TaskUse => ({ at, models });
+
+  test("a task counts for the model that wrote the most in the chosen roles, with all its tokens there", () => {
+    const tasks = [
+      task("2026-12-10", { planner: { old: use(50, 500) }, worker: { old: use(10, 100), sub: use(0, 900) } }),
+      task("2026-12-12", { worker: { fresh: use(30, 300, null) } }),
+      task("2026-12-11", { worker: { old: use(20, 200, 2) } }),
+    ];
+    expect(modelUses(tasks, ["planner", "worker"])).toEqual([
+      { model: "fresh", tasks: 1, tokens: 300, all_tokens: 3000, cost: null },
+      { model: "old", tasks: 2, tokens: 850, all_tokens: 8500, cost: 2.5 },
+    ]);
+    expect(modelUses(tasks, ["planner"])).toEqual([{ model: "old", tasks: 1, tokens: 500, all_tokens: 5000, cost: 1 }]);
+    expect(modelUses(tasks, ["reviewer"])).toEqual([]);
+  });
+
+  test("a change is against the nearest earlier model with enough tasks", () => {
+    const one = (model: string, tasks: number, tokens: number): ModelUse => ({ model, tasks, tokens, all_tokens: tokens, cost: null });
+    const uses = [one("c", 5, 80), one("b", 4, 500), one("a", 9, 100)];
+    expect([0, 1, 2].map((index) => change(uses, index))).toEqual([-20, null, null]);
+  });
 });
 
 describe("the shape of a chart", () => {
@@ -72,7 +120,7 @@ describe("on the page", () => {
     const panel = await openSection(StatsPage, { "GET /api/daily": ({ url }) => { asked.push(url); return answer(url); } }, { tab: "stats" });
     return { panel, asked };
   };
-  const tile = (label: string) => screen.getByText(label).parentElement!.textContent;
+  const tile = (label: string) => screen.getByText(label, { selector: ".label" }).parentElement!.textContent;
 
   test("zero tiles before the first answer, then the sums", async () => {
     let come = (_: object) => {};
@@ -107,9 +155,64 @@ describe("on the page", () => {
     expect(panel.ui.project).toBe("");
   });
 
+  const model = "opencode-go/some-model";
+  const answer = {
+    days: 7,
+    rows: week.map((one) => ({ ...one, cache: { input: 0, cache_read: 1000, cache_write: 0 }, models: { worker: { [model]: { tokens: 4000, cost: 2 } }, planner: { "?": { tokens: 1000, cost: 0 } } } })),
+    finished_tasks: [{ at: "2026-12-11", models: { worker: { [model]: { output: 10, tokens: 4000, all_tokens: 9000, cost: 2 } }, planner: { "?": { output: 1, tokens: 1000, all_tokens: 1000, cost: null } } } }],
+  };
+  const region = (name: string) => screen.getByRole("region", { name });
+
+  test("tokens with and without cache: two tiles and two columns of the table", async () => {
+    await open(() => answer);
+    expect(tile("All tokens")).toContain("42K");
+    expect(tile("Without cache reads")).toContain("35K");
+    const table = screen.getByText("Table by day").closest("details")!;
+    const headers = [...table.querySelectorAll("th")].map((header) => header.textContent);
+    const at = headers.indexOf("All tokens");
+    expect(headers[at + 1]).toBe("Without cache reads");
+    const cells = table.querySelectorAll("tbody tr")[0]!.querySelectorAll("td");
+    expect([cells[at]!.textContent, cells[at + 1]!.textContent]).toEqual(["6,000", "5,000"]);
+  });
+
+  test("every chart by day has an axis with its unit", async () => {
+    await open(() => answer);
+    const units = {
+      "Tasks by day": "tasks", "Cost by role": "$", "Tokens by role": "tokens", "Cost by model": "$", "Tokens by model": "tokens",
+      "Cache hit rate by day": "%", "Lines of code by day": "lines",
+    };
+    for (const [name, unit] of Object.entries(units)) expect(region(name).querySelector(".unit")?.textContent, name).toBe(unit);
+    expect(screen.getAllByRole("region", { name: "Tokens per task" })[0]!.querySelector(".unit")?.textContent).toBe("tokens");
+  });
+
+  test("a choice of roles changes the charts and the medians at once and is remembered", async () => {
+    const { asked } = await open(() => answer);
+    const card = () => screen.getAllByRole("region", { name: "Tokens per task" }).at(-1)!;
+    const legend = () => region("Tokens by model").textContent;
+    expect(card().textContent).toContain("5K");
+    expect(card().textContent).toContain("some model");
+    expect(card().textContent).not.toContain("opencode-go");
+    expect(legend()).toContain("unknown model");
+    const before = asked.length;
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Planner" }));
+    expect(card().textContent).toContain("4K");
+    expect(legend()).not.toContain("unknown model");
+    expect(asked).toHaveLength(before);
+    expect(localStorage.getItem("aiflow.statsRoles")).toBe("designer,worker,reviewer,coordinator");
+  });
+
+  test("the stored roles are read; with none there is nothing to count", async () => {
+    localStorage.setItem("aiflow.statsRoles", "");
+    await open(() => answer);
+    expect(screen.getByText("Choose at least one role")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Cost by model" })).toBeNull();
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Coordinator" }));
+    expect(screen.getByText("No finished tasks with these roles in this period")).toBeTruthy();
+  });
+
   test("the numbers of a day show while the pointer is over it and stay through a new answer", async () => {
     await open(() => ({ days: 7, rows: week }));
-    const chart = screen.getByRole("region", { name: "Tokens per task" });
+    const chart = screen.getAllByRole("region", { name: "Tokens per task" })[0]!;
     const day = chart.querySelector("[data-day='2026-12-12']")!;
     await fireEvent.pointerEnter(day);
     expect(within(chart).getByRole("tooltip").textContent).toMatch(/1tasks finished/);

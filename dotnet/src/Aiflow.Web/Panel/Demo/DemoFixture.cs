@@ -515,11 +515,20 @@ public static class DemoFixture
             ? DemoShare(project) / keys.Sum(DemoShare)
             : 1.0;
         var rows = new JsonArray();
+        var finished = new JsonArray();
         if (projects.Count > 0)
         {
             for (var i = days - 1; i >= 0; i--)
             {
-                rows.Add(DailyRow(now.UtcDateTime.Date.AddDays(-i), i, share));
+                var date = now.UtcDateTime.Date.AddDays(-i);
+                var fresh = i < days / 2;  // the later half of the period works on the newer model
+                var row = DailyRow(date, i, share, fresh);
+                for (var n = 0; n < (int)row["finished"]!; n++)
+                {
+                    finished.Add(DemoFinishedTask(date, n, fresh));
+                }
+
+                rows.Add(row);
             }
         }
 
@@ -533,6 +542,7 @@ public static class DemoFixture
                 ["key"] = p["key"]?.DeepClone(),
                 ["name"] = p["name"]?.DeepClone(),
             })]),
+            ["finished_tasks"] = finished,
         };
     }
 
@@ -1880,7 +1890,7 @@ public static class DemoFixture
     };
 
     // a day of the charts: numbers that vary from day to day but are the same on every request; share — one project's part
-    private static JsonObject DailyRow(DateTime date, int daysAgo, double share)
+    private static JsonObject DailyRow(DateTime date, int daysAgo, double share, bool fresh)
     {
         var k = ((daysAgo * 7) + 3) % 11;
         int Part(int v) => (int)Math.Round(v * share);
@@ -1897,25 +1907,92 @@ public static class DemoFixture
             ["coordinator"] = coordinator,
         };
         JsonObject Cache(long input, long read, long write) => new() { ["input"] = PartL(input), ["cache_read"] = PartL(read), ["cache_write"] = PartL(write) };
+        var cost = Roles(Money(0.4 + (k * 0.05)), Money(k * 0.03), Money(1.2 + (k * 0.15)), Money(0.3 + (k * 0.04)), Money(0.1));
+        var tokens = Roles(PartL(40_000 + (k * 3_000)), PartL(k * 4_000), PartL(160_000 + (k * 12_000)), PartL(30_000 + (k * 2_500)), PartL(8_000));
+        // the same numbers by model: a fifth of the worker is its subagents on a smaller one
+        var models = new JsonObject();
+        foreach (var role in cost.Select(p => p.Key))
+        {
+            var (n, c) = ((long)(double)tokens[role]!, (double)cost[role]!);
+            if (n == 0 && c == 0)
+            {
+                continue;
+            }
+
+            var byModel = new JsonObject();
+            var (part, partCost) = role == "worker" ? (n / 5, Math.Round(c / 5, 4)) : (0L, 0.0);
+            var main = role switch
+            {
+                "reviewer" => DemoReviewerModel,
+                "coordinator" => DemoSmallModel,
+                _ => DemoModel(fresh),
+            };
+            byModel[main] = new JsonObject { ["tokens"] = n - part, ["cost"] = Math.Round(c - partCost, 4) };
+            if (part > 0)
+            {
+                byModel[DemoSmallModel] = new JsonObject { ["tokens"] = part, ["cost"] = partCost };
+            }
+
+            models[role] = byModel;
+        }
+
         return new JsonObject
         {
             ["date"] = date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
             ["created"] = created,
             ["finished"] = finished,
             ["cancelled"] = k == 4 && share >= 0.2 ? 1 : 0,
-            ["cost"] = Roles(Money(0.4 + (k * 0.05)), Money(k * 0.03), Money(1.2 + (k * 0.15)), Money(0.3 + (k * 0.04)), Money(0.1)),
-            ["tokens"] = Roles(PartL(40_000 + (k * 3_000)), PartL(k * 4_000), PartL(160_000 + (k * 12_000)), PartL(30_000 + (k * 2_500)), PartL(8_000)),
+            ["cost"] = cost,
+            ["tokens"] = tokens,
             ["finished_tokens"] = new JsonObject
             {
-                ["planner"] = 35_000 * finished,
-                ["designer"] = 12_000 * finished,
-                ["worker"] = 140_000 * finished,
-                ["reviewer"] = 25_000 * finished,
+                ["planner"] = DemoTaskTokens(35_000, fresh) * finished,
+                ["designer"] = DemoTaskTokens(12_000, fresh) * finished,
+                ["worker"] = DemoTaskTokens(140_000, fresh) * finished,
+                ["reviewer"] = DemoTaskTokens(25_000, fresh) * finished,
             },
+            ["models"] = models,
             ["cache"] = Cache(20_000 + (k * 1_000), 900_000 + (k * 40_000), 60_000),
             ["cache_claude"] = Cache(15_000 + (k * 800), 700_000 + (k * 30_000), 45_000),
             ["cache_reviewer"] = Cache(5_000 + (k * 200), 200_000 + (k * 10_000), 15_000),
             ["lines"] = new JsonObject { ["added"] = Part(300 + (k * 60)), ["deleted"] = Part(80 + (k * 15)), ["prs"] = finished },
+        };
+    }
+
+    private const string DemoSmallModel = "claude-sonnet-5-5";
+
+    private const string DemoReviewerModel = "opencode-go/deepseek-v4.1-flash";
+
+    private static string DemoModel(bool fresh) => fresh ? "claude-opus-5-6" : "claude-opus-5-5";
+
+    // the newer model takes fewer tokens for the same task
+    private static long DemoTaskTokens(long tokens, bool fresh) => fresh ? tokens * 4 / 5 : tokens;
+
+    // a finished task: what each model used in each role, a little different from task to task
+    private static JsonObject DemoFinishedTask(DateTime date, int n, bool fresh)
+    {
+        JsonObject Use(long tokens, double rate, bool led = true) => new()
+        {
+            ["output"] = led ? tokens / 5 : 0,
+            ["tokens"] = tokens,
+            ["all_tokens"] = tokens * 24,
+            ["cost"] = Math.Round(tokens * rate / 1_000_000, 4),
+        };
+        long Tokens(long tokens) => DemoTaskTokens(tokens, fresh) * (9 + (n % 3)) / 10;
+        return new JsonObject
+        {
+            ["at"] = date.AddHours(1).AddMinutes(n).ToString("yyyy-MM-dd'T'HH:mm:ss'+00:00'", System.Globalization.CultureInfo.InvariantCulture),
+            ["models"] = new JsonObject
+            {
+                ["planner"] = new JsonObject { [DemoModel(fresh)] = Use(Tokens(35_000), 14) },
+                ["designer"] = new JsonObject { [DemoModel(fresh)] = Use(Tokens(12_000), 14) },
+                ["worker"] = new JsonObject
+                {
+                    [DemoModel(fresh)] = Use(Tokens(112_000), 14),
+                    [DemoSmallModel] = Use(Tokens(28_000), 8, led: false),
+                },
+                ["reviewer"] = new JsonObject { [DemoReviewerModel] = Use(Tokens(25_000), 0.3) },
+            },
         };
     }
 

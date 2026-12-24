@@ -52,6 +52,10 @@ export const rowMoney = (value: unknown): string =>
 
 export const shortModel = (model: string | null | undefined): string => (model || "?").replace(/^claude-/, "");
 
+/** "claude-opus-5-5" as "opus 5.5", "deepseek-v4 · opencode" as "deepseek v4 · opencode". */
+export const modelName = (model: string): string =>
+  model.replace(/(^|\s)claude-/g, "$1").replace(/-(\d+)-(\d+)(?=$|\s|-)/g, " $1.$2").replace(/(\S)-(?=\S)/g, "$1 ");
+
 export interface InputTokens {
   input?: number;
   cache_read?: number;

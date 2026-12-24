@@ -33,7 +33,8 @@ public static class Daily
     /// <summary>
     /// The statistics by day for the last <paramref name="days"/> days: tasks (created, finished, cancelled), the price
     /// and the tokens by role (planner, designer, worker, reviewer, coordinator). The price is by the API prices as in the token
-    /// usage; the tokens are input + output + cache write, as on the board.
+    /// usage; the tokens are input + output + cache write, as on the board. <c>models</c> of a day has both by role and
+    /// model, <c>finished_tasks</c> what each model used in each task finished in the period.
     /// </summary>
     public static JsonObject Build(Store store, int days = 30, IReadOnlyList<JsonObject>? tasks = null,
         TimeProvider? clock = null)
@@ -71,8 +72,16 @@ public static class Daily
             }
 
             var i = Roles.ToList().IndexOf(role);
+            var tokens = Formats.Count(u["input"]) + Formats.Count(u["output"]) + Formats.Count(u["cache_write"]);
             r.Cost[i] += cost.Value;
-            r.Tokens[i] += Formats.Count(u["input"]) + Formats.Count(u["output"]) + Formats.Count(u["cache_write"]);
+            r.Tokens[i] += tokens;
+            if (tokens > 0 || cost.Value > 0)
+            {
+                var key = (i, Usage.ModelName(model));
+                var had = r.Models.GetValueOrDefault(key);
+                r.Models[key] = (had.Tokens + tokens, had.Cost + cost.Value);
+            }
+
             foreach (var part in (string[])["cache", role == "reviewer" ? "cache_reviewer" : "cache_claude"])
             {
                 for (var k = 0; k < CacheKinds.Length; k++)
@@ -93,6 +102,7 @@ public static class Daily
             }
         }
 
+        var finished = new JsonArray();
         foreach (var t in tasks ?? store.Tasks())
         {
             var kind = JsonRead.AsString(t["kind"]);
@@ -116,6 +126,7 @@ public static class Daily
                 else
                 {
                     ended.Finished++;
+                    finished.Add(FinishedTask(t, endAt!, prices));
                     foreach (var (role, n) in Usage.TaskTokensByRole(t))  // all the tokens of the task: on the day it ended
                     {
                         ended.FinishedTokens[role] += Formats.Count(n);
@@ -172,7 +183,38 @@ public static class Daily
             ["days"] = dates.Count,
             ["rows"] = output,
             ["unpriced"] = new JsonArray(TextTools.Sorted(unpriced).Select(m => (JsonNode?)m).ToArray()),
+            ["finished_tasks"] = finished,
         };
+    }
+
+    // a finished task without its id and title: what each model used in each role
+    private static JsonObject FinishedTask(JsonObject t, string at, IReadOnlyDictionary<string, Price> prices)
+    {
+        var roles = new JsonObject();
+        var byModel = Usage.TaskByModel(t, prices);
+        foreach (var role in Roles)
+        {
+            if (!byModel.TryGetValue(role, out var used))
+            {
+                continue;
+            }
+
+            var models = new JsonObject();
+            foreach (var (model, use) in used)
+            {
+                models[model] = new JsonObject
+                {
+                    ["output"] = use.Output,
+                    ["tokens"] = use.Tokens,
+                    ["all_tokens"] = use.AllTokens,
+                    ["cost"] = use.Cost is { } c ? JsonValue.Create(ExactNumbers.Round(c, 4)) : null,
+                };
+            }
+
+            roles[role] = models;
+        }
+
+        return new JsonObject { ["at"] = at, ["models"] = roles };
     }
 
     private static Row? At(Dictionary<string, Row> rows, string? day) => day is not null && rows.TryGetValue(day, out var r) ? r : null;
@@ -206,6 +248,9 @@ public static class Daily
 
         public Dictionary<string, long> FinishedTokens { get; } = new() { ["planner"] = 0, ["designer"] = 0, ["worker"] = 0, ["reviewer"] = 0 };
 
+        /// <summary>By the index of the role and the model.</summary>
+        public Dictionary<(int Role, string Model), (long Tokens, double Cost)> Models { get; } = [];
+
         public Dictionary<string, long[]> Caches { get; } = Daily.Cache.ToDictionary(c => c, _ => new long[3]);
 
         public long Added { get; set; }
@@ -230,6 +275,17 @@ public static class Daily
                 finishedTokens[role] = n;
             }
 
+            var models = new JsonObject();
+            foreach (var ((i, model), (n, c)) in Models.OrderBy(p => p.Key.Role))
+            {
+                if (models[Roles[i]] is not JsonObject byModel)
+                {
+                    models[Roles[i]] = byModel = [];
+                }
+
+                byModel[model] = new JsonObject { ["tokens"] = n, ["cost"] = ExactNumbers.Round(c, 4) };
+            }
+
             var row = new JsonObject
             {
                 ["date"] = date,
@@ -239,6 +295,7 @@ public static class Daily
                 ["cost"] = cost,
                 ["tokens"] = tokens,
                 ["finished_tokens"] = finishedTokens,
+                ["models"] = models,
             };
             foreach (var part in Daily.Cache)
             {

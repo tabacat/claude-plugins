@@ -146,6 +146,74 @@ public sealed class LocalRoutesTests() : LocalCase("en"), IDisposable
         Assert.Equal("""{"added":3,"deleted":1,"prs":1}""", one.GetProperty("lines").GetRawText());
     }
 
+    // a session of a task with its log: one message of 1000 input and 100 output tokens, now
+    private JsonObject Chat(string session, string model)
+    {
+        Env.Transcript(session + ".jsonl", new JsonObject
+        {
+            ["type"] = "assistant",
+            ["timestamp"] = Time.Iso(),
+            ["message"] = new JsonObject
+            {
+                ["id"] = "m-" + session,
+                ["model"] = model,
+                ["role"] = "assistant",
+                ["content"] = new JsonArray(),
+                ["usage"] = new JsonObject { ["input_tokens"] = 1000, ["output_tokens"] = 100 },
+            },
+        }.ToJsonString() + "\n");
+        return new JsonObject { ["id"] = session, ["session_id"] = session };
+    }
+
+    [Fact]
+    public async Task The_panel_sums_the_models_of_the_projects()
+    {
+        var now = Time.Iso();
+        static JsonObject Session(string role, string model) => new() { ["role"] = role, ["model"] = model, ["input"] = 40, ["output"] = 2, ["cache_write"] = 0 };
+        foreach (var p in new[] { _one, _two })
+        {
+            var usage = new JsonObject { ["s"] = Session("worker", "common") };
+            if (p == _two)
+            {
+                usage["t"] = Session("worker", "other");
+                usage["u"] = Session("planner", "common");
+            }
+
+            var sessions = new JsonObject { ["worker"] = new JsonArray(Chat(p == _one ? "s-one" : "s-two", "claude-sonnet-5-5")) };
+            if (p == _two)
+            {
+                sessions["planner"] = new JsonArray(Chat("s-plan", "claude-opus-5-5"));  // a role only the second project has
+            }
+
+            Save(p.Store, NewTask("a", "merged", new JsonObject
+            {
+                ["history"] = new JsonArray(new JsonObject { ["at"] = now, ["to"] = "merged" }),
+                ["sessions"] = sessions,
+                ["usage"] = usage,
+            }));
+            Directory.CreateDirectory(Path.Combine(p.Store.Runs, "a"));
+            var run = new JsonObject { ["at"] = now, ["model"] = p == _one ? "go/x" : "go/y", ["input"] = 100, ["output"] = 10, ["cost"] = 0.25 };
+            AiflowJson.Write(Path.Combine(p.Store.Runs, "a", "reviewer.json"), new JsonObject { ["runs"] = new JsonArray(run, run.DeepClone()) });
+        }
+
+        await using var host = await StartAsync(roots: [_one.Root, _two.Root]);
+
+        var all = (await host.GetAsync("/api/daily?days=3")).Json;
+        var models = all.GetProperty("rows")[2].GetProperty("models");
+        Assert.Equal("""{"go/x":{"tokens":220,"cost":0.5},"go/y":{"tokens":220,"cost":0.5}}""", models.GetProperty("reviewer").GetRawText());
+        var worker = models.GetProperty("worker").GetProperty("claude-sonnet-5-5");  // the same model in both: summed
+        var planner = models.GetProperty("planner").GetProperty("claude-opus-5-5");
+        Assert.Equal((2200, 1100), (worker.GetProperty("tokens").GetInt32(), planner.GetProperty("tokens").GetInt32()));
+        var one = (await host.GetAsync("/api/daily?days=3&project=" + Key(_one))).Json.GetProperty("rows")[2].GetProperty("models");
+        var cost = one.GetProperty("worker").GetProperty("claude-sonnet-5-5").GetProperty("cost").GetDouble();
+        Assert.True(cost > 0);
+        Assert.Equal(2 * cost, worker.GetProperty("cost").GetDouble(), 4);
+        Assert.True(planner.GetProperty("cost").GetDouble() > 0);
+        var tasks = all.GetProperty("finished_tasks");
+        Assert.Equal(2, tasks.GetArrayLength());
+        Assert.Equal(84, tasks.EnumerateArray().Sum(t => t.GetProperty("models").GetProperty("worker").GetProperty("common").GetProperty("tokens").GetInt32()));
+    }
+
     [Fact]
     public async Task Usage_sums_the_projects_and_filters_by_one()
     {

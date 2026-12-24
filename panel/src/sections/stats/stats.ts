@@ -15,6 +15,8 @@ export interface DailyReport {
   projects?: { key: string; name: string }[];
   unpriced?: string[];
   rows: DailyRow[];
+  /** The tasks finished in the period. */
+  finished_tasks?: TaskUse[];
 }
 
 export interface DailyRow {
@@ -26,6 +28,8 @@ export interface DailyRow {
   cost?: ByRole;
   tokens?: ByRole;
   finished_tokens?: ByRole;
+  /** The spending of the day by role and model. */
+  models?: ByModel<ModelSpend>;
   cache?: InputTokens;
   cache_claude?: InputTokens;
   cache_reviewer?: InputTokens;
@@ -35,11 +39,16 @@ export interface DailyRow {
 export const total = (values: ByRole | undefined): number => Object.values(values ?? {}).reduce((all, value) => all + finite(value), 0);
 const over = (rows: DailyRow[], value: (row: DailyRow) => number | undefined): number => rows.reduce((all, row) => all + finite(value(row)), 0);
 
+/** The tokens of a day with the cache reads. */
+export const allTokens = (row: DailyRow): number => total(row.tokens) + finite(row.cache?.cache_read);
+
 export interface Totals {
   cost: number;
   /** Days on which something was spent. */
   workingDays: number;
   tokens: number;
+  /** With cache reads. */
+  allTokens: number;
   created: number;
   finished: number;
   cancelled: number;
@@ -61,6 +70,7 @@ export function totals(rows: DailyRow[]): Totals {
     cost: over(rows, (row) => total(row.cost)),
     workingDays: rows.filter((row) => total(row.cost) > 0).length,
     tokens: over(rows, (row) => total(row.tokens)),
+    allTokens: over(rows, allTokens),
     created: over(rows, (row) => row.created),
     finished: over(rows, (row) => row.finished),
     cancelled: over(rows, (row) => row.cancelled),
@@ -120,10 +130,24 @@ export interface ChartShape {
   week: boolean;
 }
 
+/** The highest bar. */
+export const peakOf = (values: (number | null)[][], stacked: boolean): number =>
+  Math.max(0, ...values.map((day) => (stacked ? day.reduce<number>((all, value) => all + (value ?? 0), 0) : Math.max(0, ...day.map((value) => value ?? 0)))));
+
+/** The marks of the Y axis from 0: at most six, a step of 1, 2 or 5 with zeros; the last one is not below the peak. `whole`: no fractions. */
+export function axisTicks(peak: number, whole = false): number[] {
+  if (!(peak > 0)) return [0];
+  const raw = peak / 5;
+  const power = 10 ** Math.floor(Math.log10(raw));
+  const nice = [1, 2, 5, 10].map((times) => times * power).find((step) => step >= raw * (1 - 1e-9))!;
+  const step = whole ? Math.max(1, nice) : nice;
+  return Array.from({ length: Math.ceil(peak / step - 1e-9) + 1 }, (_, index) => Number((index * step).toPrecision(12)));
+}
+
 /** `max`: the top of the scale, else the highest bar is. A value that is not zero is at least 2 px high. */
 export function chartShape(values: (number | null)[][], stacked: boolean, height: number, max?: number): ChartShape {
   const n = values.length;
-  const peak = max ?? Math.max(1e-9, ...values.map((day) => (stacked ? day.reduce<number>((all, value) => all + (value ?? 0), 0) : Math.max(...day.map((value) => value ?? 0)))));
+  const peak = max ?? Math.max(1e-9, peakOf(values, stacked));
   const step = n <= 14 ? 1 : n <= 30 ? 5 : 14;
   return {
     heights: values.map((day) => day.map((value) => (value ? Math.max(2, Math.round((value / peak) * height)) : 0))),
@@ -132,6 +156,96 @@ export function chartShape(values: (number | null)[][], stacked: boolean, height
     gap: n <= 7 ? 10 : n <= 30 ? 3 : 1,
     week: n <= 7,
   };
+}
+
+// ---------- models ----------
+
+/** Role, then model. */
+export type ByModel<V> = Partial<Record<Role, Record<string, V>>>;
+
+export interface ModelSpend {
+  /** Input + output + cache write. */
+  tokens: number;
+  cost: number;
+}
+
+/** A finished task: what each model used in each role. */
+export interface TaskUse {
+  /** When it finished. */
+  at: string;
+  /** `all_tokens`: with cache reads; `cost`: null without a price. */
+  models: ByModel<{ output: number; tokens: number; all_tokens: number; cost: number | null }>;
+}
+
+/** The key of all the models that have no colour of their own. */
+export const REST = "";
+const COLOURS = 6;
+
+/** The models with the most tokens of the period in all the roles: a filter by role does not change their colours. */
+export function topModels(days: ByModel<ModelSpend>[]): string[] {
+  const sums = new Map<string, number>();
+  for (const [model, { tokens }] of days.flatMap((day) => Object.values(day).flatMap((models) => Object.entries(models)))) sums.set(model, (sums.get(model) ?? 0) + tokens);
+  const models = [...sums].sort((a, b) => b[1] - a[1]).map(([model]) => model);
+  return models.length > COLOURS ? [...models.slice(0, COLOURS), REST] : models;
+}
+
+/** The spending of a day in these roles, for each of `models`. */
+export function spendOf(day: ByModel<ModelSpend>, roles: Role[], models: string[], key: keyof ModelSpend): number[] {
+  const sums = models.map(() => 0);
+  for (const [model, spend] of roles.flatMap((role) => Object.entries(day[role] ?? {}))) {
+    const at = models.indexOf(model);
+    const place = at < 0 ? models.indexOf(REST) : at;
+    if (place >= 0) sums[place]! += spend[key];
+  }
+  return sums;
+}
+
+/** The finished tasks in which `model` did most of the work of the chosen roles. The numbers are medians per task, for all the work in these roles. */
+export interface ModelUse {
+  model: string;
+  tasks: number;
+  tokens: number;
+  all_tokens: number;
+  cost: number | null;
+}
+
+const median = (values: number[]): number | null => {
+  const sorted = values.toSorted((a, b) => a - b);
+  const middle = sorted.length >> 1;
+  return sorted.length ? (sorted.length % 2 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2) : null;
+};
+
+/** The model whose last task finished latest is the first. */
+export function modelUses(tasks: TaskUse[], roles: Role[]): ModelUse[] {
+  const found = new Map<string, { at: string; tokens: number; all_tokens: number; cost: number | null }[]>();
+  for (const { at, models } of tasks) {
+    const used = roles.flatMap((role) => Object.entries(models[role] ?? {}));
+    if (!used.length) continue;
+    const outputs = new Map<string, number>();
+    for (const [model, { output }] of used) outputs.set(model, (outputs.get(model) ?? 0) + output);
+    const main = [...outputs].reduce((best, one) => (one[1] > best[1] ? one : best))[0];
+    const sum = (key: "tokens" | "all_tokens") => used.reduce((all, [, use]) => all + use[key], 0);
+    const cost = used.reduce<number | null>((all, [, use]) => (all === null || use.cost === null ? null : all + use.cost), 0);
+    found.set(main, [...(found.get(main) ?? []), { at, tokens: sum("tokens"), all_tokens: sum("all_tokens"), cost }]);
+  }
+  const last = (list: { at: string }[]) => list.reduce((latest, { at }) => (at > latest ? at : latest), "");
+  return [...found].sort((a, b) => last(b[1]).localeCompare(last(a[1]))).map(([model, list]) => ({
+    model,
+    tasks: list.length,
+    tokens: median(list.map(({ tokens }) => tokens))!,
+    all_tokens: median(list.map(({ all_tokens }) => all_tokens))!,
+    cost: median(list.flatMap(({ cost }) => (cost === null ? [] : [cost]))),
+  }));
+}
+
+/** With fewer tasks a median says little: no comparison. */
+export const ENOUGH_TASKS = 5;
+
+/** The change of the tokens from the nearest model before it that has enough tasks, in percent; null when there is nothing to compare. */
+export function change(uses: ModelUse[], index: number): number | null {
+  const now = uses[index]!;
+  const before = uses.slice(index + 1).find(({ tasks }) => tasks >= ENOUGH_TASKS);
+  return now.tasks >= ENOUGH_TASKS && before?.tokens ? Math.round((now.tokens / before.tokens - 1) * 100) : null;
 }
 
 // ---------- where tasks spend their time ----------

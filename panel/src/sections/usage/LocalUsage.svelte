@@ -3,7 +3,7 @@
   import Button from "../../kit/Button.svelte";
   import DataTable from "../../kit/DataTable.svelte";
   import Segments from "../../kit/Segments.svelte";
-  import { cacheHit, clock, finite, number } from "../../lib/format.ts";
+  import { cacheHit, clock, finite, modelName, number } from "../../lib/format.ts";
   import { pl, plRu, T } from "../../lib/lang.svelte.ts";
   import { getPanel } from "../../lib/panel.svelte.ts";
   import { Polled } from "../../lib/polled.svelte.ts";
@@ -12,7 +12,7 @@
   import type { Usage } from "../../lib/types.ts";
   import { ProviderCards } from "../limits/index.ts";
   import { usageColumns } from "./columns.ts";
-  import { cents, longTokens, modelName, projectModels, sum, unpricedText, type Period, type UsageReport } from "./usage.ts";
+  import { cents, longTokens, projectModels, sum, unpricedText, type Period, type UsageReport } from "./usage.ts";
 
   const PERIODS: Period[] = ["week", "month", "all"];
   const STORED = "aiflow.usagePeriod";
