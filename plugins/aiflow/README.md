@@ -106,7 +106,9 @@ The plugin needs a minimum app version: when the app is older, every new session
 4. **Settings.** Pick the reviewer's tool and model in the project settings of the panel (section
    «Модели») or write `reviewer_tool` (default `opencode`; also `claude`, `codex`, `qwen`
    or an added CLI connected in «Инструменты») and `reviewer_model` in `.aiflow/config.json`
-   (for opencode: `opencode models deepseek`). The reviewer on opencode, Claude Code and Qwen Code is a
+   (for opencode: an id from `opencode models`). The model is optional: without it the reviewer runs the
+   default model of its CLI. For opencode that is `model` of your opencode config, else opencode chooses,
+   and it can take the model you used last. The reviewer on opencode, Claude Code and Qwen Code is a
    read-only session that the panel shows as a chat; on Codex and an added CLI it is one non-interactive, read-only
    process per round, and a malformed answer is repaired by a new run. Claude Code must be 2.1.354 or newer for this
    (`npm install -g @anthropic-ai/claude-code`). The reviewer on opencode and Claude Code runs with

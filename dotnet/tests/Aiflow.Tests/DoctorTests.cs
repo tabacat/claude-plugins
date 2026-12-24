@@ -106,6 +106,16 @@ public sealed class DoctorTests : CliCase
     }
 
     [Fact]
+    public void OpencodeReviewerWithoutAModelRunsItsDefaultAndPasses()
+    {
+        SetConfig(new() { ["reviewer_model"] = string.Empty });
+        var (code, stdout, _) = Run("doctor", "--quick");
+        Assert.Equal(0, code);
+        Assert.Equal("✓ reviewer_model не задан: ревьюер возьмёт модель OpenCode по умолчанию", Lines(stdout)[^1]);
+        Assert.Equal((0, string.Empty, string.Empty), Run("doctor", "--hook"));
+    }
+
+    [Fact]
     public void ReviewerOnAnotherCliIsLookedUpAndNeedsNoModel()
     {
         SetConfig(new() { ["reviewer_tool"] = "codex", ["reviewer_model"] = string.Empty });
@@ -179,11 +189,11 @@ public sealed class DoctorTests : CliCase
     public void HookPrintsTheFailedQuickChecksAsOneJsonLine()
     {
         Tools.Remove("claude");
-        SetConfig(new() { ["reviewer_model"] = string.Empty });
+        SetConfig(new() { ["review_identity"] = "robot" });
         var (code, stdout, stderr) = Run("doctor", "--hook");
         Assert.Equal((0, string.Empty), (code, stderr));
         Assert.Equal("{\"systemMessage\": \"aiflow: среда не готова\\n✗ claude — не найден в PATH\\n"
-            + "✗ reviewer_model в .aiflow/config.json — впишите id модели из opencode models\"}\n", stdout);
+            + "✗ review_identity: robot — ожидается self или bot\"}\n", stdout);
         Assert.Empty(Runner.Calls); // quick: no process
     }
 

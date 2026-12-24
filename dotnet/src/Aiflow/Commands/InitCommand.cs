@@ -27,13 +27,15 @@ public static class InitCommand
         c.Print(L("Готово:", "Done:") + "\n  " + string.Join("\n  ", created));
         var b = JsonRead.Str(store.Config()["base_branch"]);
         c.Print(L("\nДальше:\n"
-            + "  1. Впишите модель ревьюера в .aiflow/config.json → reviewer_model (opencode models deepseek).\n"
+            + "  1. По желанию выберите модель ревьюера: .aiflow/config.json → reviewer_model (список — opencode models).\n"
+            + "     Без неё ревьюер возьмёт модель OpenCode по умолчанию.\n"
             + $"  2. Заполните .github/workflows/ci.yml и сделайте job обязательной проверкой для {b}.\n"
             + "  3. Добавьте в .claude/settings.json allow-правила для сборки и тестов проекта.\n"
             + "  4. Закоммитьте .claude/settings.json, .github/, docs/.\n"
             + "  5. aiflow doctor",
             "\nNext:\n"
-            + "  1. Write the reviewer model in .aiflow/config.json → reviewer_model (opencode models deepseek).\n"
+            + "  1. Optional: choose the reviewer model in .aiflow/config.json → reviewer_model (the list: opencode models).\n"
+            + "     Without it the reviewer runs the default model of OpenCode.\n"
             + $"  2. Fill in .github/workflows/ci.yml and make the job a required check for {b}.\n"
             + "  3. Add allow rules for the project build and tests to .claude/settings.json.\n"
             + "  4. Commit .claude/settings.json, .github/, docs/.\n"
