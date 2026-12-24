@@ -158,11 +158,16 @@ public sealed class HandoverTests : IDisposable
     [InlineData(CliCatalog.Qwen)]
     [InlineData(CliCatalog.Antigravity)]
     [InlineData(CliCatalog.Claude)]
+    [InlineData(CliCatalog.Codex)]
+    [InlineData(CliCatalog.Cursor)]
     public void The_new_record_is_that_of_a_launch_but_nothing_runs(string tool)
     {
         _env.Trust(_root);
-        var fake = new FakeAgentCli(tool, _root);
-        var cli = (HolderCli)fake.Cli;
+        var old = tool == CliCatalog.Cursor ? "qwen-0000abcd" : Old;
+        var spawned = new List<string>();
+        var cli = tool == CliCatalog.Codex
+            ? new FakeCodex(_root) { Spawning = spawned.Add }.Cli
+            : (HolderCli)new FakeAgentCli(tool, _root) { Tracked = false, Spawning = spawned.Add }.Cli;
         var spec = new LaunchSpec
         {
             Agent = "aiflow:worker",
@@ -176,12 +181,12 @@ public sealed class HandoverTests : IDisposable
             WindowSetting = "worker_context",
         };
         var launched = Record(cli.Launch(spec with { Prompt = "go" }).Sid!);
-        fake.Turns.Clear();
-        Talk(Old, User("hello"));
+        Assert.Single(spawned);
+        Talk(old, User("hello"));
 
-        var record = Record(Receive(cli, Old, spec with { Model = "openai/gpt-5", Effort = "high" }));
+        var record = Record(Receive(cli, old, spec with { Model = "openai/gpt-5", Effort = "high" }));
 
-        Assert.Empty(fake.Turns);
+        Assert.Single(spawned);
         Assert.Equal(HostedSessions.Idle, JsonRead.Str(record["status"]));
         Assert.Null(record["holder"]);
         foreach (var key in new[] { "tool", "root", "cwd", "name", "agent", "runner", "format", "mode", "dirs", "window", "window_default", "window_setting" })
@@ -191,7 +196,7 @@ public sealed class HandoverTests : IDisposable
 
         Assert.Contains("the rules of the chat", JsonRead.Str(record["instructions"]), StringComparison.Ordinal);
         Assert.Equal(launched["thread_id"] is null || tool != CliCatalog.Claude, record["thread_id"] is null); // Claude Code gets its id from aiflow
-        Assert.Equal(("openai/gpt-5", "high", "session", Old),
+        Assert.Equal(("openai/gpt-5", "high", "session", old),
             (JsonRead.Str(record["model"]), JsonRead.Str(record["effort"]), JsonRead.Str(record["model_source"]), JsonRead.Str(record["previous"])));
         Assert.Contains("hello", File.ReadAllText(JsonRead.Str(record["handover"]!["path"])), StringComparison.Ordinal);
     }

@@ -453,7 +453,7 @@ export class Chat {
   }
 
   /**
-   * From the next turn on, for this chat only. Another CLI takes the chat over in a new session. When the service refuses it, the
+   * From the next turn on, for this chat only. Another CLI takes the chat over in a new session. When it did not happen, the
    * window stays open with what is picked. True: the session is the same and the window is closed.
    */
   async setModel(model: string, effort: string): Promise<boolean> {
@@ -472,8 +472,12 @@ export class Chat {
       this.wantsFocus = true; // the button of the window is gone until the new session is here
       return false;
     }
-    // a move without a new session is one that the demo did not run
-    if (this.status && !tool) this.status = { ...this.status, model, effort, model_source: "session" };
+    if (tool) {
+      // no new session: the demo did not run the move
+      toastError(failure + (done.notice ?? T("новой сессии нет", "there is no new session")));
+      return false;
+    }
+    if (this.status) this.status = { ...this.status, model, effort, model_source: "session" };
     this.modelOpen = false;
     return true;
   }

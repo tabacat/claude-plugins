@@ -14,6 +14,7 @@ public sealed class ChatMoveTests : ProjectCase
     private const string Model = "openai/gpt-5";
 
     private readonly Dictionary<string, FakeAgentCli> _fakes;
+    private readonly FakeCodex _codex;
 
     public ChatMoveTests()
     {
@@ -21,9 +22,10 @@ public sealed class ChatMoveTests : ProjectCase
         Opencode.ForgetMajors();
         _fakes = new[] { CliCatalog.Claude, CliCatalog.Opencode, CliCatalog.Qwen, CliCatalog.Antigravity, CliCatalog.Cursor }
             .ToDictionary(t => t, t => new FakeAgentCli(t, Store.Root) { Tracked = false });
+        _codex = new FakeCodex(Store.Root);
     }
 
-    protected override SessionClis Clis => new(_fakes.Values.Select(f => f.Cli));
+    protected override SessionClis Clis => new([.. _fakes.Values.Select(f => f.Cli), _codex.Cli]);
 
     private FakeAgentCli Old => _fakes[CliCatalog.Claude];
 
@@ -48,26 +50,38 @@ public sealed class ChatMoveTests : ProjectCase
         return Sid(tid, JsonRead.AsString(fields?["kind"]) == "session" ? "worker" : "planner");
     }
 
+    private IReadOnlyList<JsonObject> Turns(string tool) => tool == CliCatalog.Codex ? _codex.Turns : _fakes[tool].Turns;
+
     [Theory]
-    [InlineData(CliCatalog.Opencode)]
-    [InlineData(CliCatalog.Qwen)]
-    [InlineData(CliCatalog.Antigravity)]
-    [InlineData(CliCatalog.Cursor)]
-    public void The_queue_goes_on_with_the_new_session_on_its_cli_and_model(string tool)
+    [InlineData(CliCatalog.Claude, CliCatalog.Opencode)]
+    [InlineData(CliCatalog.Claude, CliCatalog.Codex)]
+    [InlineData(CliCatalog.Claude, CliCatalog.Qwen)]
+    [InlineData(CliCatalog.Claude, CliCatalog.Antigravity)]
+    [InlineData(CliCatalog.Claude, CliCatalog.Cursor)]
+    [InlineData(CliCatalog.Opencode, CliCatalog.Claude)]
+    [InlineData(CliCatalog.Codex, CliCatalog.Claude)]
+    public void The_queue_goes_on_with_the_new_session_on_its_cli_and_model(string from, string to)
     {
+        SetConfig(new JsonObject { ["planner_tool"] = from });
         var old = Planner();
+        Assert.Equal(from, HostedSessions.ToolOf(old));
         Patch("a", new JsonObject
         {
             ["waits"] = new JsonObject { ["sid"] = old, ["text"] = "?" },
             ["limit_hits"] = new JsonObject { ["sid"] = old, ["n"] = 1 },
             ["api_retries"] = new JsonObject { [old] = 2, ["claude-ffffffff"] = 1 },
         });
+        var target = (HolderCli)Clis.For(to);
 
-        var sid = Move(old, _fakes[tool]);
+        var sid = ChatMove.Project(Store, (HolderCli)Clis.For(from), target, old, Model, null, waitSeconds: 0.2);
 
         var entry = Last("a", "planner");
-        Assert.Equal((sid, sid, tool, Model, old, "planner: a"), (JsonRead.Str(entry["id"]), JsonRead.Str(entry["session_id"]), JsonRead.Str(entry["tool"]),
+        Assert.Equal((sid, to, Model, old, "planner: a"), (JsonRead.Str(entry["id"]), JsonRead.Str(entry["tool"]),
             JsonRead.Str(entry["model"]), JsonRead.Str(entry["continues"]), JsonRead.Str(entry["name"])));
+        // the transcript of Claude Code has the name of the conversation, which aiflow gives before the start
+        var conversation = JsonRead.Str(entry["session_id"]);
+        Assert.Equal(to == CliCatalog.Claude ? JsonRead.Str(Record(sid)["thread_id"]) : sid, conversation);
+        Assert.NotEmpty(conversation);
         Assert.NotNull(Time.ParseIso(JsonRead.Str(entry["started_at"])));
         Assert.Equal(2, ((JsonArray)Task("a")["sessions"]!["planner"]!).Count);
         Assert.Equal((HostedSessions.Stopped, HostedSessions.Idle), (Status(old), Status(sid)));
@@ -75,18 +89,26 @@ public sealed class ChatMoveTests : ProjectCase
         Assert.Null(Task("a")["waits"]);
         Assert.Null(Task("a")["limit_hits"]);
         Assert.Equal(["claude-ffffffff"], ((JsonObject)Task("a")["api_retries"]!).Select(x => x.Key));
-        Assert.Empty(_fakes[tool].Turns);
+        Assert.Empty(Turns(to));
 
         // the wake is the first message of the new session: it brings the conversation
         string? note = null;
-        _fakes[tool].Spawning = s => note = HolderStart.Pending(Record(s))[0].Note;
-        var turns = Old.Turns.Count;
+        void Spawning(string s) => note = HolderStart.Pending(Record(s))[0].Note;
+        _codex.Spawning = Spawning;
+        foreach (var fake in _fakes.Values)
+        {
+            fake.Spawning = Spawning;
+        }
+
+        var turns = Turns(from).Count;
         Assert.True(NewDispatcher().Wake(Task("a"), "planner", "go on with it", why: "nudge"));
 
-        var turn = Assert.Single(_fakes[tool].Turns);
+        var turn = Assert.Single(Turns(to));
         Assert.Equal((sid, "go on with it", Model), (JsonRead.Str(turn["sid"]), JsonRead.Str(turn["prompt"]), JsonRead.Str(Record(sid)["model"])));
+        Assert.Contains(Model, turn["launch"]!.ToJsonString(), StringComparison.Ordinal);
         Assert.Contains("сделать a", note, StringComparison.Ordinal);
-        Assert.Equal(turns, Old.Turns.Count);
+        Assert.Equal(conversation, target.SessionId(sid));
+        Assert.Equal(turns, Turns(from).Count);
         Assert.Equal(HostedSessions.Stopped, Status(old));
     }
 

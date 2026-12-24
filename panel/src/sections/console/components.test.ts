@@ -930,14 +930,17 @@ describe("the chat", () => {
           expect(service.actions.at(-1)).toMatchObject({ action: "session_model", value: { sid: "s1", model: "sonnet", effort: "high" } });
         });
 
-      test("a refusal leaves the chat in its session and the window with what is picked", async () => {
-        await openWindow({}, (body) => (body.action === "session_model" ? refuse("a message waits") : lists(body)));
+      test.each([
+        ["a refusal", () => refuse("a message waits"), "a message waits"],
+        ["the demo", () => ({ notice: "the action was not run" }), "the action was not run"],
+      ] as const)("%s leaves the chat in its session and the window with what is picked", async (_, answer, why) => {
+        await openWindow({}, (body) => (body.action === "session_model" ? answer() : lists(body)));
         await pick("Harness", "opencode");
         await settle();
         await pick("Effort", "max");
         await fireEvent.click(change());
         await settle();
-        expect(toasts.text).toBe("The chat did not move to the other harness: a message waits");
+        expect(toasts.text).toBe(`The chat did not move to the other harness: ${why}`);
         expect(chat.sid).toBe("s1");
         expect(["Harness", "Effort"].map(picked)).toEqual(["opencode", "max"]);
         expect(change().disabled).toBe(false);

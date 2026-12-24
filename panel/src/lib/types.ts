@@ -435,6 +435,8 @@ export interface ActionResult {
   /** On the server: the action goes to a node, and this is the command to wait for. In a cancel: the queue does it later. */
   queued?: boolean;
   command?: string;
+  /** The demo did not run the action: why. */
+  notice?: string;
   undo?: string;
   cmd?: string;
   /** `serve_ready`: the process answers on its port. */
