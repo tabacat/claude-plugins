@@ -29,7 +29,8 @@ export type Event =
     }
   // the line's own `kind` is "ask", so the kind of the ask is `ask_kind`
   | { kind: "ask"; id: string; ask_kind: "permission" | "question"; text: string; options: string[]; questions?: Question[] }
-  | { kind: "answer"; id?: string; ask_id: string; reply: string; text?: string }
+  // `replies`: the answer to each question of the ask, in their order, when it has several
+  | { kind: "answer"; id?: string; ask_id: string; reply: string; replies?: string[]; text?: string }
   // the agent's list of steps, always the whole list; `text` is the plan in words when the agent wrote one
   | { kind: "plan"; id: "plan"; entries: PlanEntry[]; text?: string }
   | { kind: "system"; id?: string; code: string; text: string }

@@ -61,3 +61,10 @@ export function answerText({ reply, text }: AnswerEvent): string {
     .map((one) => PERMISSIONS.find((permission) => permission.reply === one)?.label() ?? one);
   return [...words, ...(text ? [text] : [])].join(", ");
 }
+
+/** The answer to each question of the ask, in their order; null when the log does not say which answer is for which question. */
+export function answersByQuestion(ask: AskEvent, answer: AnswerEvent): string[] | null {
+  const { length } = questionsOf(ask);
+  if (length === 1) return [answerText(answer)];
+  return answer.replies?.length === length ? answer.replies : null;
+}

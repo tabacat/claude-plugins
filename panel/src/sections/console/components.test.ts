@@ -353,9 +353,21 @@ describe("the chat", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Answer" }));
     await settle();
     expect(service.actions[0]).toMatchObject({ action: "session_answer", value: { reply: ["По алфавиту", "Товары, Бренды"] } });
-    await come(event({ kind: "answer", ask_id: "que_1", reply: ["По алфавиту", "Товары, Бренды"], seq: 1000 }));
+    await come(event({ kind: "answer", ask_id: "que_1", reply: "По алфавиту, Товары, Бренды", replies: ["По алфавиту", "Товары, Бренды"], seq: 1000 }));
     expect(screen.queryByRole("button", { name: "Answer" })).toBeNull();
-    expect(screen.getByText("Answer: По алфавиту, Товары, Бренды")).toBeTruthy();
+    expect(screen.getAllByText(/^Answer: /).map((one) => one.textContent)).toEqual(["Answer: По алфавиту", "Answer: Товары, Бренды"]);
+  });
+
+  test("each answer stands under its own question; an older log has one line with all the answers under the questions", async () => {
+    const part = (text: string) => ({ key: text, text, options: ["A", "B"], multiple: false, custom: true });
+    const asked = (id: string, first: string, second: string) =>
+      event({ kind: "ask", id, ask_kind: "question", text: `${first}\n${second}`, options: [], questions: [part(first), part(second)] });
+    await open(history([
+      asked("q1", "Sort?", "Show?"), event({ kind: "answer", ask_id: "q1", reply: "A, B", replies: ["A", "B"] }),
+      asked("q2", "Color?", "Size?"), event({ kind: "answer", ask_id: "q2", reply: "B, A" }),
+    ]));
+    const lines = screen.getAllByText(/^(Sort|Show|Color|Size)\?$|^Answer: /).map((one) => one.textContent);
+    expect(lines).toEqual(["Sort?", "Answer: A", "Show?", "Answer: B", "Color?", "Size?", "Answer: B, A"]);
   });
 
   test("the options of a question show their explanations, and the answer is still the label", async () => {
