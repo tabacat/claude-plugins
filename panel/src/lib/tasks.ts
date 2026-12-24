@@ -17,16 +17,17 @@ const LAST_STAGE = 7;
 export const shownStep = (task: Task): number => Math.max(0, Math.min(task.stage ?? 0, LAST_STAGE));
 
 /**
- * The session that a task opens when the user names none. The task's own session goes first while it waits for the user:
- * the question is there. Else the last one of the step. A step can have none, as the discussion of a plan: then the task's
- * own session again, because the last one that started can be the reviewer of the plan.
+ * The session that a task opens when the user names none. The task's own session goes first while it waits for the user
+ * and while the task needs a human: the question is there, also when the session reported it and ended its turn. The chat
+ * of a reviewer takes no answer. Else the last one of the step. A step can have none, as the discussion of a plan: then
+ * the task's own session again, because the last one that started can be the reviewer of the plan.
  */
 export function currentSession(task: Task | undefined): SessionStep | null {
   if (!task) return null;
   const items = task.session_steps?.items ?? [];
   const id = task.session?.id;
   const own = id ? items.findLast((item) => item.kind === "claude" && item.sid === id) : undefined;
-  if (own?.state === "waiting") return own;
+  if (own && (own.state === "waiting" || task.state === "needs_human")) return own;
   return items.findLast((item) => item.step === shownStep(task)) ?? own ?? items.at(-1) ?? null;
 }
 

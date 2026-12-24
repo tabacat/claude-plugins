@@ -157,6 +157,15 @@ describe("steps and sessions", () => {
     expect(headSession(task, local)?.key).toBe("r1");
   });
 
+  test("a task that needs a human opens its own session, also after the turn of that session ended", () => {
+    const items = [session("code", 3, { state: "idle" }), session("r2", 5, { kind: "reviewer", role: "reviewer", half: "review", round: 2, state: "failed" })];
+    const own = { role: "worker", id: "sid-code", state: "done", waiting: false };
+    const task = makeTask("a", { state: "needs_human", stage: 5, session: own, session_steps: steps(items) });
+    expect(headSession(task, local)?.key).toBe("code");
+    expect(stepCard(task, local).session?.key).toBe("code");
+    expect(headSession({ ...task, session: null }, local)?.key).toBe("r2");
+  });
+
   test("the card names the model that works on the step, not the one of a finished earlier step", () => {
     const model = (fields: Partial<Task>, ...items: SessionStep[]) => stepCard(makeTask("a", { session_steps: steps(items), ...fields }), local).model;
     const planner = session("p", 1, { role: "planner", model: "opus" });
