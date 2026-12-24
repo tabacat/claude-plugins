@@ -50,6 +50,48 @@ describe("the console on the page", () => {
     expect(terminals.map((term) => term.host.offsetParent !== null)).toEqual([false, true, false]);
   });
 
+  describe("the message field of a chat that the user opens", () => {
+    const field = () => screen.getByRole("textbox", { name: "Message to the session" });
+    async function openChat(status = {}) {
+      await open();
+      service.histories.s1 = history([], status);
+      service.action = () => ({ kind: "chat", sid: "s1" });
+    }
+
+    test("takes the focus by the button that gives a task, also when the chat is open already", async () => {
+      await openChat();
+      const button = screen.getAllByRole("button", { name: "Give a task to shop-api" })[0]!;
+      for (let i = 0; i < 2; i++) {
+        button.focus();
+        await fireEvent.click(button);
+        await settle();
+        expect(document.activeElement).toBe(field());
+      }
+    });
+
+    test("takes the focus in the chat of the shared coordinator, whose tab shows before its chat", async () => {
+      await openChat();
+      openCoordinator(service.panel);
+      await settle();
+      expect(document.activeElement).toBe(field());
+    });
+
+    test("takes no focus later: an ended session that goes on does not call the user back", async () => {
+      await openChat({ status: "stopped" });
+      for (let i = 0; i < 2; i++) { // the second time it is known that the session has ended: there is no field
+        openProjectChat(service.panel, "shop-api");
+        await settle();
+      }
+      expect(screen.queryByRole("textbox", { name: "Message to the session" })).toBeNull();
+      const elsewhere = tabs()[0]!;
+      elsewhere.focus();
+      service.connections.openStreams[0]!.event("session", { status: "running" });
+      await settle();
+      expect(field()).toBeTruthy();
+      expect(document.activeElement).toBe(elsewhere);
+    });
+  });
+
   test("the menu of a tab, by mouse and by keyboard", async () => {
     await open();
     await fireEvent.contextMenu(tabs()[2]!);

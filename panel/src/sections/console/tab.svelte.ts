@@ -127,6 +127,8 @@ export class Tab {
     if (this.kind === "chat") {
       this.screen?.disconnect();
       this.bindChat(sid ?? null);
+      if (this.#wantsFocus && this.#owner.isShown(this)) this.focus(); // the tab was on screen before it had its chat
+      this.#wantsFocus = false;
       this.#owner.log.add("bind", this);
       return;
     }
@@ -225,10 +227,10 @@ export class Tab {
     await closeTerminal(this.#owner.panel, id);
   }
 
-  /** The user opened the tab: the terminal takes the focus, also one that is not ready yet. */
+  /** The user opened the tab: the terminal or the message field takes the focus, also one that is not ready yet. */
   focus(): void {
-    if (this.kind === "chat") return;
-    if (this.hasScreen) this.screen?.focus();
+    if (this.kind === "chat" && this.chat) this.chat.wantsFocus = true;
+    else if (this.hasScreen) this.screen?.focus();
     else this.#wantsFocus = true;
   }
 

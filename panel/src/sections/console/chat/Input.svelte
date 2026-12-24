@@ -9,6 +9,13 @@
   /** The message to the session. An ended session has a button that continues it instead; a read-only one, a line that says so. */
   let { chat }: { chat: Chat } = $props();
   let picker = $state<HTMLInputElement>();
+  let box = $state<HTMLElement>();
+  // Without a field to write in the wish is dropped: a field that comes later must not take the focus from where the user is then.
+  $effect(() => {
+    if (!chat.wantsFocus) return;
+    chat.wantsFocus = false;
+    box?.querySelector("textarea")?.focus();
+  });
   const none = $derived(chat.phase === "none");
   const placeholder = $derived(none ? T("Сессии ещё нет — писать можно, когда она начнётся", "No session yet — you can write once it starts")
     : chat.pending ? T("Свой ответ на вопрос сессии…", "Your own answer to the session's question…")
@@ -42,7 +49,7 @@
     <Button size="s" disabled={chat.sending} onclick={() => void chat.resume()}>{T("Продолжить сессию", "Continue the session")}</Button>
   </div>
 {:else if chat.phase !== "gone"}
-  <div class="box">
+  <div class="box" bind:this={box}>
     {#if chat.files.length}
       <div class="files">
         {#each chat.files as file (file)}
