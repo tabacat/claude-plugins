@@ -119,6 +119,84 @@ public sealed class QuestionTests : ProjectCase
         Assert.Contains(Question, JsonRead.Str(LiveRow()["needs"]));
     }
 
+    [Fact]
+    public void TheEndOfTheTurnThatAnsweredIsNotAFollowUp()
+    {
+        Add("a", new JsonObject { ["kind"] = "ask" });
+        Tick();
+        var session = Claude.Sessions[Sid("a", "planner")];
+        session["turnAt"] = Ago(5);
+        Report("a", "planner", "answered", summary: "ответ");
+        Tick();
+        Assert.Equal("answered", State("a"));
+
+        Tick(); // the session still writes its last message
+        Assert.Equal("answered", State("a"));
+
+        Claude.FinishTurn(Sid("a", "planner"));
+        var events = Tick();
+
+        Assert.Equal("answered", State("a"));
+        Assert.Empty(Texts(events, "needs_input"));
+    }
+
+    [Fact]
+    public void ANewTurnAfterTheAnswerIsAFollowUp()
+    {
+        Add("a", new JsonObject { ["kind"] = "ask" });
+        Tick();
+        var session = Claude.Sessions[Sid("a", "planner")];
+        session["turnAt"] = Ago(5);
+        Report("a", "planner", "answered", summary: "ответ");
+        Claude.FinishTurn(Sid("a", "planner"));
+        Tick();
+
+        session["state"] = "working";
+        session["turnAt"] = Ago(-1);
+        Tick();
+        Assert.Equal("discussing", State("a"));
+
+        Claude.FinishTurn(Sid("a", "planner"));
+        var events = Tick();
+
+        Assert.Equal("discussing", State("a"));
+        Assert.Single(Texts(events, "needs_input"));
+    }
+
+    [Fact]
+    public void ATurnThatStartedBeforeThePassReadTheAnswerIsAFollowUp()
+    {
+        Add("a", new JsonObject { ["kind"] = "ask" });
+        Tick();
+        Report("a", "planner", "answered", summary: "ответ");
+        var report = (JsonObject)Store.Report("a")!;
+        report["at"] = Ago(3);
+        AiflowJson.Write(Path.Combine(Project.Root, ".aiflow", "a", "report.json"), report);
+        Claude.Sessions[Sid("a", "planner")]["turnAt"] = Ago(1); // the user wrote before the queue read the report
+        Tick();
+
+        Tick();
+
+        Assert.Equal("discussing", State("a"));
+    }
+
+    [Fact]
+    public void ATaskLeftInTheDiscussionAfterItsAnswerGoesBackToAnswered()
+    {
+        Add("a", new JsonObject { ["kind"] = "ask" });
+        Tick();
+        Claude.Sessions[Sid("a", "planner")]["turnAt"] = Ago(5);
+        Report("a", "planner", "answered", summary: "ответ");
+        Claude.FinishTurn(Sid("a", "planner"));
+        Tick();
+        Patch("a", new JsonObject { ["state"] = "discussing" });
+
+        var events = Tick();
+
+        Assert.Equal("answered", State("a"));
+        Assert.Empty(Texts(events, "needs_input"));
+    }
+
     private void Asks(string tid)
     {
         var session = Claude.Sessions[Sid(tid, "planner")];

@@ -96,6 +96,24 @@ public sealed class CodexSessionTests : ProjectCase
     }
 
     [Fact]
+    public void An_answered_question_waits_for_a_turn_that_started_after_the_answer()
+    {
+        SetConfig(new JsonObject { ["ask_tool"] = "codex", ["planner_tool"] = "codex" });
+        Add("a", new JsonObject { ["kind"] = "ask" });
+        Tick();
+        var sid = JsonRead.Str(Entry("a", "planner")["id"]);
+        HostedSessions.Update(sid, r => r["turn_at"] = Ago(5));
+        Report("a", "planner", "answered", summary: "ответ");
+        Tick();
+        Tick(); // the record still says "running": the turn writes its last message
+        Assert.Equal("answered", State("a"));
+
+        HostedSessions.Update(sid, r => r["turn_at"] = Ago(-1));
+        Tick();
+        Assert.Equal("discussing", State("a"));
+    }
+
+    [Fact]
     public void A_wake_resumes_the_thread_on_the_cli_of_the_entry_after_a_config_change()
     {
         SetConfig(new JsonObject { ["worker_tool"] = "codex" });
