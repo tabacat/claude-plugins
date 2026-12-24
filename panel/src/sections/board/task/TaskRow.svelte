@@ -42,29 +42,33 @@
 
 <div class={["row", board.emphasis(ref), { hover: board.hovered === ref, raised: board.isPopupOpen("steps", ref) }]} data-row={ref}>
   <div class="line">
-    <span class={["dot", look.dot, { working }]}></span>
-    <TaskHead id={task.id} title={task.title} tip={headTip} opened={!!openedSession(panel, project.key, task.id)}
-      onopen={opens ? () => openSession(panel, project.key, task.id, session?.key) : null} />
+    <div class="lead">
+      <span class={["dot", look.dot, { working }]}></span>
+      <TaskHead id={task.id} title={task.title} tip={headTip} opened={!!openedSession(panel, project.key, task.id)}
+        onopen={opens ? () => openSession(panel, project.key, task.id, session?.key) : null} />
+    </div>
+    <div class="right">
+      <ServeChips {task} />
+      <PrChip {task} />
+      <TaskMenu {project} {task} />
+    </div>
+  </div>
+  <div class="info">
+    <span class={["word", look.tone]} {@attach tip(() => task.label)}>{look.word}</span>
+    {#if step}
+      <span class="step" {@attach tip(() => T(`Шаг ${step?.n} из ${step?.total}: `, `Step ${step?.n} of ${step?.total}: `) + stepNames()[task.stage])}>{step.n}/{step.total}</span>
+    {/if}
     {#if goal}<Chip kind="goal">{goal}</Chip>{/if}
     {#if held.length}
       <Chip kind="holds" on={board.highlight === ref} onclick={() => board.toggleHighlight(ref, ref)}
         {@attach tip(() => T("Ждут эту задачу: ", "Waiting for this task: ") + held.map((one) => one.task.id).join(", "))}>{T(`держит ${held.length}`, `holds ${held.length}`)}</Chip>
     {/if}
-    <span class={["word", look.tone]} {@attach tip(() => task.label)}>{look.word}</span>
-    {#if step}
-      <span class="step" {@attach tip(() => T(`Шаг ${step?.n} из ${step?.total}: `, `Step ${step?.n} of ${step?.total}: `) + stepNames()[task.stage])}>{step.n}/{step.total}</span>
-    {/if}
     <TaskDates {task} />
-    <div class="right">
-      <ServeChips {task} />
-      {#if task.tokens}
-        <span class="spent" {@attach tip(() => (cycles ? T(`Всего циклов: ${number(cycles)}. `, `Total cycles: ${number(cycles)}. `) + cyclesTip(task) : ""))}>
-          {tokens(task.tokens)}{T(" токенов", " tokens")}{task.cost ? ` · ${rowMoney(task.cost)}` : ""}
-        </span>
-      {/if}
-      <PrChip {task} />
-      <TaskMenu {project} {task} />
-    </div>
+    {#if task.tokens}
+      <span class="spent" {@attach tip(() => (cycles ? T(`Всего циклов: ${number(cycles)}. `, `Total cycles: ${number(cycles)}. `) + cyclesTip(task) : ""))}>
+        {tokens(task.tokens)}{T(" токенов", " tokens")}{task.cost ? ` · ${rowMoney(task.cost)}` : ""}
+      </span>
+    {/if}
   </div>
   <div class="work">
     <div class="bricks"><StepBrick {project} {task} {look} /><AllSteps {project} {task} {look} /></div>
@@ -81,7 +85,10 @@
   .focus, .hover { background: var(--focus-bg); }
   /* The open window of the row stands over the dots and cards of the next ones. */
   .raised { position: relative; z-index: 13; }
+  /* A long title gets shorter, the PR and the menu keep their place; they go down only when less than the basis of the title is left. */
   .line { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; min-height: 28px; }
+  .lead { display: flex; align-items: center; gap: 10px; flex: 1 1 220px; min-width: 0; }
+  .info { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; margin-top: -7px; padding-left: 22px; }
   .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--w-idle); }
   .dot.moving { background: var(--run); }
   .dot.waiting { background: var(--w-wait); }
@@ -101,7 +108,7 @@
   .word.merged { color: var(--w-merged); }
   .step { font-size: 11.5px; color: var(--faint); white-space: nowrap; font-variant-numeric: tabular-nums; margin-left: -6px; }
   .right { margin-left: auto; display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; justify-content: flex-end; }
-  .spent { font-size: 12.5px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .spent { font-size: 11.5px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
   .work { position: relative; padding-left: 20px; --popup-left: 20px; --popup-right: 0; }
   .bricks { display: flex; align-items: stretch; gap: 4px; flex-wrap: wrap; min-width: 0; }
   /* The card whose session a click on the head opens. */
@@ -111,7 +118,6 @@
     overflow: hidden; overflow-wrap: anywhere;
   }
   @media (max-width: 860px) {
-    .right { margin-left: 20px; width: 100%; justify-content: flex-start; }
     .work { padding-left: 0; --popup-left: 0; }
   }
 </style>

@@ -35,17 +35,17 @@
 
 <div class={["row", board.emphasis(ref), { hover: board.hovered === ref, raised: board.isPopupOpen("rounds", ref) }]} data-row={ref}>
   <div class="line">
-    <span class="lead">
-      <button type="button" class="toggle" aria-expanded={open} aria-label={open ? T("Свернуть задачи цели", "Collapse the goal's tasks") : T("Показать задачи цели", "Show the goal's tasks")}
-        onclick={() => board.toggleGoal(goal, ref)}><Icon name="chevron" size={12} /></button>
-      <TaskHead id={goal.id} title={goal.title} strong tip={T("Открыть сессию цели в консоли", "Open the goal session in the console")}
-        opened={!!openedSession(panel, project.key, goal.id)}
-        onopen={session || hasSession ? () => openSession(panel, project.key, goal.id, session?.key) : null} />
-      <Chip kind="goal">{goalLabel(goal)}</Chip>
-      <span class={["word", word.tone]} title={T("Сессия цели: ", "The goal session: ") + word.word}>{word.word}</span>
-    </span>
-    <span class="dates"><TaskDates task={goal} /></span>
+    <button type="button" class="toggle" aria-expanded={open} aria-label={open ? T("Свернуть задачи цели", "Collapse the goal's tasks") : T("Показать задачи цели", "Show the goal's tasks")}
+      onclick={() => board.toggleGoal(goal, ref)}><Icon name="chevron" size={12} /></button>
+    <TaskHead id={goal.id} title={goal.title} strong tip={T("Открыть сессию цели в консоли", "Open the goal session in the console")}
+      opened={!!openedSession(panel, project.key, goal.id)}
+      onopen={session || hasSession ? () => openSession(panel, project.key, goal.id, session?.key) : null} />
     <span class="menu"><TaskMenu {project} task={goal} /></span>
+  </div>
+  <div class="info">
+    <span class={["word", word.tone]} title={T("Сессия цели: ", "The goal session: ") + word.word}>{word.word}</span>
+    <Chip kind="goal">{goalLabel(goal)}</Chip>
+    <TaskDates task={goal} />
   </div>
   <div class="work">
     <div class="bricks">
@@ -75,10 +75,9 @@
   .row:only-child { border-radius: 12px; }
   .dim { opacity: .32; }
   .raised { z-index: 13; }
-  .line { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; min-height: 28px; }
-  /* One line: without room for it the title gets shorter, and the dates with the menu go down. */
-  .lead { display: flex; align-items: center; gap: 10px; flex: 0 1 auto; min-width: 0; }
-  .lead > :global(.chip), .word { flex: none; }
+  /* One line: a long title gets shorter, the menu keeps its place. */
+  .line { display: flex; align-items: center; gap: 10px; min-height: 28px; }
+  .info { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; margin-top: -7px; padding-left: 32px; }
   .toggle {
     flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px;
     background: transparent; color: var(--goal-text); cursor: pointer;
@@ -90,7 +89,6 @@
   .word.waiting { color: var(--w-wait); }
   .word.fail { color: var(--w-fail); }
   .word.ok { color: var(--ok-text); }
-  .dates { display: flex; margin-left: auto; }
   .work { position: relative; padding-left: 26px; --popup-left: 26px; --popup-width: min(460px, 100vw - 32px); }
   .bricks { display: flex; align-items: stretch; gap: 4px; flex-wrap: wrap; min-width: 0; }
   .brick {
@@ -113,6 +111,5 @@
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4;
   }
   .buttons { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
-  .menu { display: flex; }
-  @media (max-width: 860px) { .menu { width: 100%; } }
+  .menu { flex: none; display: flex; margin-left: auto; }
 </style>
