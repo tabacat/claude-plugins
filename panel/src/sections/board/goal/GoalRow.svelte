@@ -77,7 +77,7 @@
   .raised { z-index: 13; }
   /* One line: a long title gets shorter, the menu keeps its place. */
   .line { display: flex; align-items: center; gap: 10px; min-height: 28px; }
-  .info { display: flex; align-items: baseline;gap: 4px 10px; flex-wrap: wrap; margin-top: -7px; padding-left: 32px; }
+  .info { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; margin-top: -7px; padding-left: 32px; }
   .toggle {
     flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px;
     background: transparent; color: var(--goal-text); cursor: pointer;

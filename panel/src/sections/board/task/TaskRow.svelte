@@ -88,7 +88,7 @@
   /* A long title gets shorter, the PR and the menu keep their place; they go down only when less than the basis of the title is left. */
   .line { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; min-height: 28px; }
   .lead { display: flex; align-items: center; gap: 10px; flex: 1 1 220px; min-width: 0; }
-  .info { display: flex; align-items: baseline;gap: 4px 10px; flex-wrap: wrap; margin-top: -7px; padding-left: 22px; }
+  .info { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; margin-top: -7px; padding-left: 22px; }
   .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--w-idle); }
   .dot.moving { background: var(--run); }
   .dot.waiting { background: var(--w-wait); }
