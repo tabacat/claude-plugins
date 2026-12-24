@@ -211,6 +211,8 @@ export interface Task {
   sessions: TaskSession[];
   session_steps: { items: SessionStep[]; rounds: ReviewRound[] };
   session_now: { role: string; label: string } | null;
+  /** The error that stopped the current session; gone when it works again. */
+  session_error?: { text: string; at: string | null } | null;
   /** Actions that the queue has accepted but not done yet. */
   pending: string[];
   needs: string | null;

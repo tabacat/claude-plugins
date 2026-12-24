@@ -1,4 +1,5 @@
 // What a task is now: one decision for the dot, the word in the row and the colour of the card of its step.
+import { isLostConnection } from "../../../lib/connection.ts";
 import { time } from "../../../lib/format.ts";
 import { T } from "../../../lib/lang.svelte.ts";
 import type { Project, Task } from "../../../lib/types.ts";
@@ -34,13 +35,34 @@ export function lookOf(deps: Deps, project: Project, task: Task): TaskLook {
   if (task.needs) return look("wait", T("ждёт вас", "waiting for you"), "waiting");
   if (blockers.length) return look("blocked", T("ждёт задачу", "waiting for a task"), worst === "fail" ? "fail" : "idle", "blocked");
   if (waiting) return look("queue", T("в очереди", "queued"), "idle");
+  // In other states (ready, in_review) the reviewer works without this session: only the line of `describe` tells.
+  if (OWN_SESSION.has(state) && isLostConnection(task.session_error?.text)) return look("run", T("нет связи", "no connection"), "fail");
   return look("run", T("идёт", "running"), "moving");
 }
 
+/** The states in which the work is the current session itself. */
+const OWN_SESSION = new Set(["designing", "planning", "in_progress", "discussing"]);
+
 export const capital = (text: string): string => text.slice(0, 1).toUpperCase() + text.slice(1);
 
-/** What happens to the task, in plain words. Empty: a state that this panel does not know. */
+/** The error that stopped the session of the task, in plain words; empty without one. */
+export function sessionErrorLine({ session_error: error }: Task): string {
+  if (!error) return "";
+  const at = time(error.at);
+  if (isLostConnection(error.text))
+    return T(`Связь с API пропала в ${at}, сессия агента остановилась`, `The connection to the API was lost at ${at}, the agent's session stopped`);
+  return T(`Ход агента в ${at} закончился ошибкой: ${error.text}`, `The agent's turn ended with an error at ${at}: ${error.text}`);
+}
+
+/**
+ * What happens to the task, in plain words. Empty: a state that this panel does not know. A session error comes first: the
+ * card cuts off a long text.
+ */
 export function describe(task: Task, look: TaskLook): string {
+  return [sessionErrorLine(task), stateText(task, look)].filter(Boolean).join("\n");
+}
+
+function stateText(task: Task, look: TaskLook): string {
   if (task.state === "needs_human")
     return capital(task.needs || T("нужен человек", "needs you")) + (task.action ? "\n" + T("Что сделать: ", "What to do: ") + task.action : "");
   if (task.needs) return capital(task.needs);

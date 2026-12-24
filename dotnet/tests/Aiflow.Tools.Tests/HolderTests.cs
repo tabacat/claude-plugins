@@ -325,6 +325,39 @@ public sealed class HolderTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_message_continues_a_failed_session(bool holderLives)
+    {
+        try
+        {
+            var fake = Fake();
+            fake.KeepHolder = true;
+            var cli = (HolderCli)fake.Cli;
+            var sid = Reviewer(fake);
+            cli.Send(sid, "go", "queue");
+            if (!holderLives)
+            {
+                cli.Close(sid);
+            }
+
+            HostedSessions.Update(sid, r =>
+            {
+                r["status"] = HostedSessions.Failed;
+                r["error"] = "API Error: Connection refused";
+            }, fake.Seams.Home);
+
+            Assert.Equal(sid, cli.Send(sid, "again", "panel").Sid);
+            Assert.Equal(["go", "again"], fake.Turns.Select(t => JsonRead.Str(t["prompt"])));
+            Assert.Null(JsonRead.AsString(HostedSessions.Read(sid, fake.Seams.Home)!["error"]));
+        }
+        finally
+        {
+            Opencode.ForgetMajors();
+        }
+    }
+
     [Fact]
     public void Close_ends_a_live_holder_and_keeps_the_session()
     {

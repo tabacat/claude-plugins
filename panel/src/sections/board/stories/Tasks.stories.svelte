@@ -3,7 +3,7 @@
   import CurrentSteps from "../CurrentSteps.svelte";
   import TaskRow from "../task/TaskRow.svelte";
   import BoardStage from "./BoardStage.svelte";
-  import { brickProject } from "./examples.ts";
+  import { brickProject, lostProject } from "./examples.ts";
   import { inRow, press } from "./press.ts";
 
   const { Story } = defineMeta({ title: "Board/Task" });
@@ -14,6 +14,7 @@
 {/snippet}
 
 <Story name="Rows" asChild><BoardStage data={brickProject} children={rows} /></Story>
+<Story name="Lost connection" asChild><BoardStage data={lostProject} children={rows} /></Story>
 <Story name="All steps" asChild>
   <BoardStage data={brickProject} children={rows} prepare={() => press(inRow("reviewing", "button.steps"))} />
 </Story>

@@ -76,19 +76,19 @@ describe("the console on the page", () => {
       expect(document.activeElement).toBe(field());
     });
 
-    test("takes no focus later: an ended session that goes on does not call the user back", async () => {
-      await openChat({ status: "stopped" });
-      for (let i = 0; i < 2; i++) { // the second time it is known that the session has ended: there is no field
+    test.each(["stopped", "failed"])("an ended session (%s) has the field too: it takes the focus and a message goes to it", async (status) => {
+      await openChat({ status });
+      for (let i = 0; i < 2; i++) { // the second time it is known that the session has ended
         openProjectChat(service.panel, "shop-api");
         await settle();
       }
-      expect(screen.queryByRole("textbox", { name: "Message to the session" })).toBeNull();
-      const elsewhere = tabs()[0]!;
-      elsewhere.focus();
-      service.connections.openStreams[0]!.event("session", { status: "running" });
+      expect(document.activeElement).toBe(field());
+      expect(screen.getByRole("button", { name: "Continue the session" })).toBeTruthy();
+      await fireEvent.input(field(), { target: { value: "go on" } });
+      expect(screen.queryByRole("button", { name: "Continue the session" })).toBeNull();
+      await fireEvent.click(screen.getByRole("button", { name: "Send" }));
       await settle();
-      expect(field()).toBeTruthy();
-      expect(document.activeElement).toBe(elsewhere);
+      expect(service.actions).toContainEqual(expect.objectContaining({ action: "session_send" }));
     });
   });
 

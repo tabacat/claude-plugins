@@ -9,7 +9,7 @@
   import Markdown from "../Markdown.svelte";
   import { prChip, scriptsChip } from "../model/ci.ts";
   import type { LiveTask } from "../model/live.ts";
-  import { describe } from "../model/look.ts";
+  import { describe, sessionErrorLine } from "../model/look.ts";
   import { AWAITING_REVIEW, REVIEW, stepNames, stepNumber, stepSince } from "../model/steps.ts";
   import { questionsOf, waitActions } from "../model/tasks.ts";
   import { boardOf } from "../state.svelte.ts";
@@ -64,6 +64,7 @@
     <div class="text">
       <div class={["box", { expanded, clipped }]}>
         <div {@attach measure}>
+          {#if task.needs && task.session_error}<div>{sessionErrorLine(task)}</div>{/if}
           <Markdown text={task.needs || text} />
           <div class="faint">· {task.title}</div>
           {#if questions.length}<ol>{#each questions as question, index (index)}<li><Markdown text={question} /></li>{/each}</ol>{/if}

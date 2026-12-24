@@ -202,6 +202,22 @@ public sealed class ViewStateTests : ViewCase
             (string?)Row(sessions: J("""{"w-a": {"state": "done"}}"""))["activity"]);
     }
 
+    [Fact]
+    public void SessionErrorShowsWhileTheSessionIsFailed()
+    {
+        Ready("a", 1);
+        const string Failed = """{"w-a": {"state": "blocked", "error": "fetch failed", "updatedAt": "2026-12-14T08:00:00Z"}}""";
+
+        Assert.Equal("""{"text":"fetchfailed","at":"2026-12-14T08:00:00Z"}""", Compact(Row(sessions: J(Failed))["session_error"]));
+        Assert.Null(Row(sessions: J("""{"w-a": {"state": "working"}}"""))["session_error"]);
+
+        Patch("a", new JsonObject { ["limit_stopped"] = J("""{"at": "2026-12-14T08:00:00Z"}""") });
+        Assert.Null(Row(sessions: J(Failed))["session_error"]);
+
+        Patch("a", new JsonObject { ["limit_stopped"] = null, ["state"] = "merged" });
+        Assert.Null(Row(sessions: J(Failed))["session_error"]);
+    }
+
     // the dispatcher writes review_wait when a PR with the same files is in review
     [Fact]
     public void PanelSaysWhichReviewAPrWithSharedFilesWaitsFor()

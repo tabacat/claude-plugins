@@ -1,4 +1,5 @@
 // The rows of the feed, made from the events of the session.
+import { isLostConnection } from "../../../lib/connection.ts";
 import { T } from "../../../lib/lang.svelte.ts";
 import type { AnswerEvent, AskEvent, SessionEvent, SessionStatus, ToolEvent } from "./types.ts";
 
@@ -101,6 +102,16 @@ function versioned(stretches: Stretch[]): Row[] {
   });
 }
 
+/** A lost connection says what broke and what to do; another error stays as the agent gave it. */
+function errorText(error: string | null | undefined): string {
+  if (!error) return T("Ход закончился ошибкой", "The turn ended with an error");
+  if (!isLostConnection(error)) return error;
+  return T(
+    `Пропала связь с API модели, ход агента оборвался. Проверьте интернет, VPN или прокси и напишите в сессию, чтобы продолжить. (${error})`,
+    `The connection to the model's API was lost and the agent's turn broke off. Check the internet, VPN or proxy and write to the session to continue. (${error})`,
+  );
+}
+
 /** `active`: the last turn still runs, so its call without a result runs too. `prefix`: keeps the keys of two sessions apart. */
 export function feedRows(events: SessionEvent[], active = false, prefix = ""): Row[] {
   const answers = answersOf(events);
@@ -174,8 +185,7 @@ export function feedRows(events: SessionEvent[], active = false, prefix = ""): R
         break;
       case "turn_end":
         if (event.reason === "interrupted") now.rows.push({ key, kind: "pill", text: T("Ход остановлен", "Turn stopped"), tone: "" });
-        else if (event.reason === "error")
-          now.rows.push({ key, kind: "pill", text: event.error || T("Ход закончился ошибкой", "The turn ended with an error"), tone: "error" });
+        else if (event.reason === "error") now.rows.push({ key, kind: "pill", text: errorText(event.error), tone: "error" });
         else for (const one of stretches) one.settled ||= one.turn === turn;
     }
   }

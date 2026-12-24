@@ -50,6 +50,19 @@ test("the agent is named once until the user writes, also when its model changes
   expect(feedRows(events).map(short)).toEqual(["a", "head", "one", "two", "b", "head", "three"]);
 });
 
+describe("the notice of a turn that broke", () => {
+  const notice = (error: string) => shown([start(), event({ kind: "turn_end", reason: "error", error, at: at(0) })]).at(-1);
+
+  test("a lost connection says what broke and what to do, then the original text", () => {
+    const original = "API Error: Connection refused (ECONNREFUSED)";
+    expect(notice(original)).toMatch(/connection to the model's API was lost.*write to the session.*ECONNREFUSED\)\)$/);
+  });
+
+  test("another error stays as it is", () => {
+    expect(notice("The provider answered 529: overloaded")).toBe("The provider answered 529: overloaded");
+  });
+});
+
 describe("the fold of a turn", () => {
   test("a finished turn keeps its last words, also with a call after them", () => {
     const work = [start(), user("do it"), text("I look"), tool("Read"), text("done"), tool("Bash")];

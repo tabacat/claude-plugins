@@ -50,6 +50,19 @@ export function brickTasks(): Task[] {
 
 export const brickProject = (): Project[] => [makeProject({ key: "webshop", name: "webshop", monitor_pid: 1, tasks: brickTasks() })];
 
+/** Tasks whose session a lost connection has stopped: the work itself, and one that the reviewer goes on with. */
+export const lostProject = (): Project[] => {
+  const session = { id: "s1", role: "worker", state: "blocked", waiting: false };
+  const session_error = { text: "API Error: Connection refused (ECONNREFUSED)", at: minutesAgo(5) };
+  return [makeProject({
+    key: "webshop", name: "webshop", monitor_pid: 1,
+    tasks: [
+      makeTask("lost", { title: T("Связь пропала: код", "Lost connection: the code"), state_at: minutesAgo(12), session, session_error }),
+      makeTask("lost-review", { title: T("Связь пропала: PR ждёт ревьюера", "Lost connection: the PR waits for the reviewer"), state: "ready", stage: 4, ...PR, session, session_error }),
+    ],
+  })];
+};
+
 /** A pull request with every state of its checks, and the scripts after a merge. */
 export function checkTasks(): Task[] {
   const review = { state: "in_review", stage: 5, ...PR };
