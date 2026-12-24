@@ -313,7 +313,7 @@ function Stop-Tray {
 
 # "No" is the default button: an accidental click or Enter stops nothing
 function Confirm-Stop {
-  $text = T "Остановить aiflow?`n`nОчередь всех проектов остановится, и этот значок исчезнет. Уже запущенные сессии агентов продолжат работу. Снова запустить: откройте aiflow из меню «Пуск»." "Stop aiflow?`n`nThe queue of all projects stops and this icon goes away. Agent sessions that already run keep working. To start again, open aiflow from the Start menu."
+  $text = T "Остановить aiflow?`n`nОчередь всех проектов остановится, и этот значок исчезнет. Запущенные сессии агентов продолжат работу, прервётся только текущий ход CLI, которые вы добавили сами. Снова запустить: откройте aiflow из меню «Пуск»." "Stop aiflow?`n`nThe queue of all projects stops and this icon goes away. Running agent sessions keep working, only the current turn of a CLI that you added yourself is interrupted. To start again, open aiflow from the Start menu."
   $owner = New-Object System.Windows.Forms.Form
   $owner.TopMost = $true # never shown: it keeps the question above the other windows
   try {

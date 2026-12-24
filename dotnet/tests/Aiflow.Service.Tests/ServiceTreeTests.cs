@@ -47,12 +47,28 @@ public sealed class ServiceTreeTests
             UseShellExecute = false,
             RedirectStandardOutput = true,
         })!;
-        Assert.StartsWith("P", parent.StandardOutput.ReadLine() + parent.StandardOutput.ReadLine(), StringComparison.Ordinal); // ping runs
-        var child = Aiflow.Queue.Dispatch.ServeProcesses.ParentPids().Where(p => p.Value == parent.Id).Select(p => p.Key)
-            .Single(pid => Process.GetProcessById(pid).ProcessName.Equals("PING", StringComparison.OrdinalIgnoreCase));
+        // by the process and not by the text of ping: the text is in the language of Windows
+        var child = 0;
+        Assert.True(SpinWait.SpinUntil(() => (child = Ping(parent.Id)) != 0, TimeSpan.FromSeconds(10)), "ping did not start");
 
         Assert.True(ServiceState.KillProcess(parent.Id, tree: true));
 
         Assert.True(SpinWait.SpinUntil(() => !ProcessInfo.PidAlive(child), TimeSpan.FromSeconds(10)));
+    }
+
+    // the ping that the process started, or 0
+    private static int Ping(int parent)
+    {
+        var parents = Aiflow.Queue.Dispatch.ServeProcesses.ParentPids();
+        var found = 0;
+        foreach (var process in Process.GetProcessesByName("PING"))
+        {
+            using (process)
+            {
+                if (parents.GetValueOrDefault(process.Id) == parent) found = process.Id;
+            }
+        }
+
+        return found;
     }
 }
