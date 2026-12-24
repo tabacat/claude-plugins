@@ -32,6 +32,7 @@ public static class SessionRoutes
                 return NoSessions();
             }
 
+            var status = feed.Status(sid); // before the events, as in the stream
             if (feed.Events(sid, 0) is not { } events)
             {
                 return Unknown();
@@ -40,7 +41,7 @@ public static class SessionRoutes
             return Results.Json(new JsonObject
             {
                 ["sid"] = sid,
-                ["status"] = feed.Status(sid),
+                ["status"] = status,
                 ["events"] = new JsonArray([.. events.Select(e => (JsonNode)e.DeepClone())]),
             });
         });
@@ -82,6 +83,9 @@ public static class SessionRoutes
             while (!cancellation.IsCancellationRequested)
             {
                 var sent = false;
+                // read before the events and sent after them: the holder logs a message first, so a page that learns of a
+                // running turn has its message already
+                var status = feed.Status(sid)?.ToJsonString();
                 foreach (var e in feed.Events(sid, after) ?? [])
                 {
                     var seq = e["seq"]?.GetValue<long>() ?? after + 1;
@@ -90,7 +94,6 @@ public static class SessionRoutes
                     sent = true;
                 }
 
-                var status = feed.Status(sid)?.ToJsonString();
                 if (status is not null && status != lastStatus)
                 {
                     await response.WriteAsync($"event: session\ndata: {status}\n\n", Encoding.UTF8, cancellation);

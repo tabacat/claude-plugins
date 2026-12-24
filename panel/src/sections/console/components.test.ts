@@ -695,6 +695,22 @@ describe("the chat", () => {
     expect(screen.getByText("second")).toBeTruthy();
   });
 
+  test("while the agent starts, its messages stand above the line of its work; in the log they show once", async () => {
+    const arriving = [{ id: "p1", text: "look at the tests", source: "panel" }, { id: "p2", text: "the plan is approved", source: "queue" }];
+    await open(history([], { status: "running", arriving }));
+    const feed = within(screen.getByRole("log"));
+    const above = (text: string) => feed.getByText(text).compareDocumentPosition(feed.getByText("Thinking…")) & Node.DOCUMENT_POSITION_FOLLOWING;
+    expect(above("look at the tests")).toBeTruthy();
+    expect(above("the plan is approved")).toBeTruthy();
+    expect(feed.queryByRole("button", { name: "Take back" })).toBeNull();
+    const stream = service.connections.openStreams[0]!;
+    stream.event("event", event({ kind: "turn_start" }));
+    stream.event("event", event({ kind: "user", text: "look at the tests", source: "panel", messages: ["p1"] }));
+    await tick();
+    expect(above("look at the tests")).toBeTruthy();
+    expect(feed.getByText("the plan is approved")).toBeTruthy();
+  });
+
   test("the feed names the agent without its model, which stays under the message field", async () => {
     await open(history([event({ kind: "turn_start", model: "opus", effort: "high" }), event({ kind: "text", text: "hello" })], { model: "opus", effort: "high" }));
     expect(screen.getByRole("log").textContent).toContain("hello");

@@ -116,6 +116,24 @@ public sealed class SessionActionsTests : PanelCase
     }
 
     [Fact]
+    public void The_status_has_the_messages_of_a_start_in_progress()
+    {
+        string[] Arriving() => [.. ((JsonArray)new SessionFeed().Status(Sid)!["arriving"]!).Select(m => $"{m!["id"]} {m["text"]} {m["source"]}")];
+        Session(HostedSessions.Running, live: false);
+        HostedSessions.Update(Sid, r =>
+        {
+            HolderStart.Claim(r, "s1");
+            r["pending"] = new JsonArray(Message("m1"), Message("m2", "queue"));
+        });
+        Assert.Equal(["m1 text m1 panel", "m2 text m2 queue"], Arriving());
+        // on their way to the agent: nothing to take back
+        Assert.Empty((JsonArray)new SessionFeed().Status(Sid)!["queued"]!);
+
+        HostedSessions.Update(Sid, r => r["starting"] = null);
+        Assert.Empty(Arriving());
+    }
+
+    [Fact]
     public void Without_a_holder_a_waiting_message_leaves_the_record()
     {
         Session(HostedSessions.Idle, live: false);

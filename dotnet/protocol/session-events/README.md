@@ -36,6 +36,9 @@ Only then it is in the log as a `user` line. During a compaction every message w
 
 - `queued` of the record: the messages that wait, `{ id, text, source }`, in order. What waited in a holder that was killed
   goes to the next one first.
+- `pending` of the record: the messages for a holder that starts, `{ id, text, source }`. The record is `running` from the start
+  on, so a reader shows them before the log has them. The `user` line of such messages has their ids in `messages`; it is
+  written before they leave `pending`, and a reader that knows the ids shows none of them twice.
 - The command `{ "cmd": "unsend", "id": … }` takes one back; the reply has its `text`. When the message is on its way, the
   reply is an error.
 

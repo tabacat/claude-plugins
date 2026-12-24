@@ -6,7 +6,7 @@
   import AskCard from "./AskCard.svelte";
   import type { Chat } from "./chat.svelte.ts";
   import Dots from "./Dots.svelte";
-  import { feedRows, pastRows, runKey, toolArgument, type ToolItem } from "./feed.ts";
+  import { arriving, feedRows, pastRows, runKey, toolArgument, type ToolItem } from "./feed.ts";
   import Markdown from "./Markdown.svelte";
   import OwnMessage from "./OwnMessage.svelte";
   import SessionBreak from "./SessionBreak.svelte";
@@ -26,6 +26,8 @@
   const changeable = $derived(change && all.findLast((row) => row.kind === "user" && row.own && row.turn === change.turn)?.key);
   /** The agent takes them between two steps or after its turn. */
   const queued = $derived(chat.status?.queued ?? []);
+  /** The agent starts and gets them then: they stand above the line that says what it does. */
+  const coming = $derived(arriving(chat.events, chat.status));
   const older = $derived(chat.earlier[0]?.previous);
   const who = $derived(ROLES[role] ? role : "worker");
   const name = $derived(ROLES[who]!());
@@ -62,8 +64,9 @@
   /** The user has sent one more message that waits: the feed goes to its end, where the message is. */
   let waiting = 0;
   $effect.pre(() => {
-    if (queued.length > waiting) atEnd = true;
-    waiting = queued.length;
+    const own = queued.length + coming.filter(({ source }) => source !== "queue").length;
+    if (own > waiting) atEnd = true;
+    waiting = own;
   });
 
   /** Earlier messages come above what the user reads: that stays where it is. */
@@ -117,6 +120,12 @@
   {/if}
 {/snippet}
 {#snippet markdown(text: string)}<Markdown {text} onlink={(href, outside) => chat.openLink(href, outside)} />{/snippet}
+{#snippet fromQueue(text: string)}
+  <div class="user">
+    <span class="from">{senderOf(role)}</span>
+    <div>{@render markdown(text)}</div>
+  </div>
+{/snippet}
 {#snippet pill(text: string, tone: string)}<div class={["pill", tone]}><span>{text}</span></div>{/snippet}
 
 <div class="feed" role="log" aria-live="polite" {@attach followEnd} bind:this={box} onscroll={({ currentTarget: feed }) => (atEnd = nearEnd(feed))}>
@@ -150,10 +159,7 @@
               <OwnMessage text={row.text} replaces={row.replaces} />
             {/if}
           {:else if row.kind === "user"}
-            <div class="user">
-              <span class="from">{senderOf(role)}</span>
-              <div>{@render markdown(row.text)}</div>
-            </div>
+            {@render fromQueue(row.text)}
           {:else if row.kind === "text"}
             <div class="said">{@render markdown(row.text)}</div>
           {:else if row.kind === "fold"}
@@ -174,6 +180,9 @@
             {@render pill(row.text, row.tone)}
           {/if}
         </div>
+      {/each}
+      {#each coming as message (message.id)}
+        <div class="row">{#if message.source === "queue"}{@render fromQueue(message.text)}{:else}<OwnMessage text={message.text} />{/if}</div>
       {/each}
       {#each queued as message (message.id)}
         <div class="row">
