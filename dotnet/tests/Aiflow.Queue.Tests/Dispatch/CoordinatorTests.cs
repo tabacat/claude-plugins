@@ -52,6 +52,7 @@ public sealed class CoordinatorTests : ProjectCase
         Assert.Equal("aiflow:orchestrator", JsonRead.Str(run["agent"]));
         Assert.Null(run["prompt"]);
         Assert.Contains("aiflow status --intake-rules", JsonRead.Str(run["system"]));
+        Assert.Contains("aiflow search", JsonRead.Str(run["system"])); // the past is answered here, not queued
         Assert.Contains($"project {Path.GetFileName(Project.Root)}", JsonRead.Str(run["system"]));
         Claude.Sessions[sid]["name"] = "db-schema-cache"; // Claude Code renamed the chat itself
         Claude.Sessions[sid]["state"] = "done";

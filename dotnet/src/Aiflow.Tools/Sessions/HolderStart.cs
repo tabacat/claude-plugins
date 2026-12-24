@@ -94,6 +94,9 @@ public static class HolderStart
     public static bool AnotherWaits(JsonObject record, long turn) =>
         Messages(record["queued"]).Concat(Pending(record)).Any(m => m.Edits?.Turn != turn);
 
+    /// <summary>A message of any source is not with the agent yet.</summary>
+    public static bool AnyWaits(JsonObject record) => Messages(record["queued"]).Any() || Pending(record).Count > 0;
+
     /// <summary>The messages the agent has not accepted, the oldest first.</summary>
     public static List<PendingMessage> Pending(JsonObject record)
     {

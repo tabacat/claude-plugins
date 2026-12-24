@@ -17,7 +17,7 @@ public static class Cli
     {
         "doctor", "statusline", "service", "up", "app", "url", "intake-rules", "down", "notify", "projects", "forget",
         "gh-env", "node", "update", "plugin", "mcp", "ui", "stop", "agent-host", "session-view",
-        "session-events",
+        "session-events", "search",
     };
 
     private static readonly Dictionary<string, Func<CliContext, int>> Handlers = new(StringComparer.Ordinal)
@@ -66,6 +66,7 @@ public static class Cli
         ["down"] = ServiceCommands.Down,
         ["ui"] = ServiceCommands.Ui,
         ["stop"] = ServiceCommands.Stop,
+        ["search"] = SearchCommand.Run,
         ["projects"] = ServiceCommands.Projects,
         ["forget"] = ServiceCommands.Forget,
         ["app"] = ServiceCommands.App,

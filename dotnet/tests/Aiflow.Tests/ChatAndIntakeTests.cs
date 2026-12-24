@@ -261,6 +261,7 @@ public sealed class ChatAndIntakeTests : CliCase
         Assert.False(stdout.StartsWith("---", StringComparison.Ordinal));
         Assert.DoesNotContain("$ARGUMENTS", stdout, StringComparison.Ordinal);
         Assert.Contains("(the user's last message in this chat)", stdout, StringComparison.Ordinal);
+        Assert.Contains("aiflow search", stdout, StringComparison.Ordinal); // a question about past work is not a task
         Assert.Equal((1, string.Empty, "aiflow: запустите aiflow внутри git-репозитория\n"), Run("status", "--intake-rules"));
     }
 }

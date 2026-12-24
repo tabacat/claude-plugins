@@ -82,6 +82,9 @@ public sealed class FakeCodex
     /// <summary>A turn ends with a failed <c>turn/completed</c>.</summary>
     public bool FailTurn { get; set; }
 
+    /// <summary>Runs when a holder of the session is spawned, before anything else of it.</summary>
+    public Action<string>? Spawning { get; set; }
+
     /// <summary>Every turn started: sid, the holder command and the launch at a start, prompt, environment, folder.</summary>
     public List<JsonObject> Turns { get; } = [];
 
@@ -117,6 +120,7 @@ public sealed class FakeCodex
     private long? Spawn(IReadOnlyList<string> cmd, string cwd, ProcessWatch watch)
     {
         var sid = cmd[^1];
+        Spawning?.Invoke(sid);
         var record = HostedSessions.Read(sid, Seams.Home)!;
         var launch = record["launch"] as JsonObject;
         var (prompt, source) = FakeAgentCli.Joined(HolderStart.Pending(record));

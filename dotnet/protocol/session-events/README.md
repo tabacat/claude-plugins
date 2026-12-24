@@ -94,6 +94,18 @@ the agent to compact once. A message that comes meanwhile waits and starts the n
 A holder keeps the model that it started with. To change it, the service closes an idle holder (`close` with `if_idle`),
 writes the record, and the next message starts a holder that resumes the same conversation.
 
+## A chat from another CLI
+
+The user can move a chat to another CLI between turns. It goes on in a new session there, and the old one is `stopped`: no
+CLI reads the conversation of another one.
+
+- `previous` of the new record: the old session, whose events a reader shows above its own.
+- `handover` of the new record: `{ from, path }`, the sid of the old session and the file with the conversation as text
+  (`conversation.md` in the job folder of the new session). The new session starts with its first message, whoever sends it:
+  the service puts the end of that text (60,000 characters at most) and the path into the `note` of this message.
+- The service removes `handover` before the next start after the agent has answered. Until then (the start failed, the turn
+  ended without a word) each start carries the text again. The holder does not read the field.
+
 ## The launch
 
 The service writes `launch` into the record, the holder reads it: `serve_argv`, `cwd` and `env` start the agent,

@@ -108,7 +108,7 @@ export class StoryService {
       "GET /api/session/*": ({ url }) => {
         const sid = decodeURIComponent(url.split("/")[3]!);
         const task = this.#state().projects.flatMap((project) => project.tasks ?? []).find((one) => sidsOf(one).includes(sid));
-        return task || sid.startsWith(COORDINATOR) ? this.#chats.history(sid, task) : json({ error: "no session" }, 404);
+        return task || sid.startsWith(COORDINATOR) || this.#chats.has(sid) ? this.#chats.history(sid, task) : json({ error: "no session" }, 404);
       },
       "POST /api/panel-log": () => ({}),
       "POST /api/logout": () => ({}),

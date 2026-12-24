@@ -115,6 +115,7 @@ export function resetPage(): void {
   Object.assign(page, { cols: 100, rows: 30, fails: false });
   vi.stubGlobal("innerWidth", 1920);
   vi.stubGlobal("matchMedia", () => ({ addEventListener: () => undefined, removeEventListener: () => undefined }));
+  Element.prototype.scrollIntoView = () => undefined; // jsdom has none
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   vi.spyOn(document, "hasFocus").mockReturnValue(true);
 }

@@ -622,7 +622,7 @@ public static partial class Transcripts
         new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
 
     // the file as UTF-8 (a broken sequence becomes U+FFFD), line by line (\n, \r and \r\n)
-    private static IEnumerable<string> ReadLines(string path)
+    internal static IEnumerable<string> ReadLines(string path)
     {
         using var reader = new StreamReader(Open(path), Utf8, detectEncodingFromByteOrderMarks: false);
         while (reader.ReadLine() is { } line)
@@ -633,7 +633,7 @@ public static partial class Transcripts
 
     // the logs of the session in projects/*/<id>.jsonl. The folders are scanned once in a few seconds, not globbed per
     // session: a glob over hundreds of project folders per session made the daily stats take 10-20 s.
-    private static List<string> TranscriptFiles(string sessionId, TimeProvider? clock)
+    internal static List<string> TranscriptFiles(string sessionId, TimeProvider? clock)
     {
         clock ??= TimeProvider.System;
         var root = IOPath.Combine(ClaudeDir(), "projects");
