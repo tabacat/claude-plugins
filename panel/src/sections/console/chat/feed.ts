@@ -185,6 +185,13 @@ export function feedRows(events: SessionEvent[], active = false, prefix = ""): R
   return versioned(stretches);
 }
 
+/** The messages that the agent gets when it has started and that the log does not have yet. */
+export function arriving(events: SessionEvent[], status: SessionStatus | null): NonNullable<SessionStatus["arriving"]> {
+  if (!status?.arriving?.length) return [];
+  const logged = new Set(events.flatMap((event) => (event.kind === "user" ? (event.messages ?? []) : [])));
+  return status.arriving.filter(({ id }) => !logged.has(id));
+}
+
 /** The text that the user starts from when they change the message of this turn. A rewind takes all their messages of it away, so all come back. */
 export function editText(events: SessionEvent[], { turn, rewind }: { turn: number; rewind: boolean }): string {
   const own = events.flatMap((event) => (event.kind === "user" && event.turn === turn && event.source !== "queue" && event.source !== "answer" ? [event.text] : []));

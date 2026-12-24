@@ -71,6 +71,12 @@ public static class HolderStart
         return [.. all.Where(m => m.Source == "panel")];
     }
 
+    /// <summary>
+    /// The messages of any source that a start in progress is about to give the agent. The holder writes one to the log
+    /// (a <c>user</c> line with its id in <c>messages</c>) before it leaves this list.
+    /// </summary>
+    public static List<PendingMessage> Arriving(JsonObject record) => record["starting"] is JsonObject ? Pending(record) : [];
+
     /// <summary>Removes a message from <see cref="Waiting"/>; null when it is not there.</summary>
     public static PendingMessage? Remove(JsonObject record, string id)
     {

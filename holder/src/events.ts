@@ -14,7 +14,8 @@ export interface Diff {
 
 /** One event of a session, without the fields that the writer adds (`v`, `seq`, `at`, `turn`). */
 export type Event =
-  | { kind: "user"; id?: string; text: string; source: "queue" | "panel" | "answer" }
+  // `messages`: the ids that the messages of this line had in `pending` of the record
+  | { kind: "user"; id?: string; text: string; source: "queue" | "panel" | "answer"; messages?: string[] }
   | { kind: "text"; id?: string; text: string }
   | { kind: "reasoning"; id?: string; text: string }
   | {

@@ -21,22 +21,41 @@ public sealed class SessionRoutesTests() : LocalCase("en")
             Event(3, "text", "done"),
         ];
 
-        public IReadOnlyList<JsonObject>? Events(string sid, long after) =>
-            sid == Sid ? [.. Lines.Where(e => e["seq"]!.GetValue<long>() > after).Select(e => e.DeepClone().AsObject())] : null;
+        /// <summary>A turn with the message 4 starts right after this many reads of the events; 0: never.</summary>
+        public int TurnAfterReads { get; init; }
 
-        public JsonObject? Status(string sid) => sid == Sid ? new JsonObject { ["status"] = "waiting", ["live"] = true } : null;
+        private int _reads;
+
+        public IReadOnlyList<JsonObject>? Events(string sid, long after)
+        {
+            if (sid != Sid)
+            {
+                return null;
+            }
+
+            List<JsonObject> found = [.. Lines.Where(e => e["seq"]!.GetValue<long>() > after).Select(e => e.DeepClone().AsObject())];
+            if (++_reads == TurnAfterReads)
+            {
+                Lines.Add(Event(4, "user", "more"));
+            }
+
+            return found;
+        }
+
+        public JsonObject? Status(string sid) =>
+            sid == Sid ? new JsonObject { ["status"] = Lines.Count > 3 ? "running" : "waiting", ["live"] = true } : null;
 
         private static JsonObject Event(long seq, string kind, string? text = null) =>
             new() { ["v"] = 1, ["seq"] = seq, ["turn"] = 1, ["kind"] = kind, ["text"] = text };
     }
 
-    private static Task<LocalHost> StartAsync(bool feed = true) => LocalHost.StartAsync(s =>
+    private static Task<LocalHost> StartAsync(bool feed = true, int turnAfterReads = 0) => LocalHost.StartAsync(s =>
     {
         s.AddSingleton<IProjectSource>(new FakeSource());
         s.AddSingleton<IActionTarget>(new FakeTarget());
         if (feed)
         {
-            s.AddSingleton<ISessionFeed>(new FakeFeed());
+            s.AddSingleton<ISessionFeed>(new FakeFeed { TurnAfterReads = turnAfterReads });
         }
     });
 
@@ -99,6 +118,18 @@ public sealed class SessionRoutesTests() : LocalCase("en")
 
         Assert.Equal([2L, 3L], ids);
         Assert.Equal("waiting", status);
+    }
+
+    [Fact]
+    public async Task A_running_status_does_not_come_before_the_message_of_its_turn()
+    {
+        // the turn starts between the two reads of one poll; the first read only checks that the session is there
+        await using var host = await StartAsync(turnAfterReads: 2);
+
+        var (ids, status) = await StreamAsync(host, $"/api/session/{Sid}/events?after=1");
+
+        Assert.Equal([2L, 3L], ids);
+        Assert.Equal("waiting", status); // the next poll sends the message, then `running`
     }
 
     [Fact]

@@ -22,7 +22,8 @@
         "required": ["text", "source"],
         "properties": {
           "text": { "type": "string" },
-          "source": { "enum": ["queue", "panel", "answer"] }
+          "source": { "enum": ["queue", "panel", "answer"] },
+          "messages": { "type": "array", "items": { "type": "string" }, "description": "The ids that the messages of this line had in pending of the record; absent when they came over the channel." }
         }
       }
     },

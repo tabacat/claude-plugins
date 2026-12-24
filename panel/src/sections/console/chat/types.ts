@@ -31,6 +31,8 @@ export interface SessionStatus {
   live?: boolean;
   /** The messages of the user that wait until the agent can take them. */
   queued?: QueuedMessage[];
+  /** The messages, also those of the queue, that an agent gets as soon as it has started. One can be in the log already. */
+  arriving?: (QueuedMessage & { source: string })[];
   /**
    * The user has stopped the answer of the last turn and can change its message. `turn`: its number in the log. `rewind`: the agent
    * forgets the old message; else the new text goes to it as a correction.
@@ -123,7 +125,8 @@ export interface UsageEvent {
 type EventBody =
   /** `replaces`: the stopped turn whose message the user has changed. `rewound`: the agent forgot that turn and all after it. */
   | { kind: "turn_start"; model?: string | null; effort?: string | null; agent?: string | null; replaces?: number; rewound?: boolean }
-  | { kind: "user"; text: string; source?: string }
+  /** `messages`: the ids that it had in `arriving`. */
+  | { kind: "user"; text: string; source?: string; messages?: string[] }
   | { kind: "text" | "reasoning"; text: string }
   | ToolEvent
   | AskEvent

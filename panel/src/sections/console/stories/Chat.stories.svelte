@@ -118,6 +118,12 @@
     queued: [{ id: "m1", text: "And check the empty query" }, { id: "m2", text: "Then write what has changed in the docs, the page about the search needs it" }],
   }),
 }} />
+<Story name="Agent starts" args={{
+  history: after([], {
+    status: "running", turn_at: new Date(Date.now() - 4_000).toISOString(),
+    arriving: [{ id: "p1", text: "The reviewer has left two remarks, look at them.", source: "queue" }, { id: "p2", text: "Start with the second one", source: "panel" }],
+  }),
+}} />
 <Story name="Permission" args={{ history: after([{ kind: "ask", id: "q1", ask_kind: "permission", text: "Run `rm -r build`?" }], { status: "waiting" }) }} />
 <Story name="Answered question" args={{ history: after([QUESTION, { kind: "answer", ask_id: "q2", reply: ["The new one"], text: "and drop the old one" }]) }} />
 <Story name="Answered question of several parts" args={{ history: after([PARTS, { kind: "answer", ask_id: "q4", reply: "By popularity, Title, Price", replies: ["By popularity", "Title, Price"] }]) }} />

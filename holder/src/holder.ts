@@ -116,7 +116,7 @@ export const defaultDeps: HolderDeps = {
 };
 
 /** A message for the agent: what the log gets (`text`) and what only the agent gets (`note`, the words of a correction). */
-type Message = Omit<PendingMessage, "id" | "source"> & { source: Source };
+type Message = Omit<PendingMessage, "id" | "source"> & { source: Source; /** Its id in `pending` of the record. */ pendingId?: string };
 
 /** A message that waits until the agent can take it. */
 interface Queued extends Message {
@@ -457,7 +457,7 @@ export class Holder implements Sink {
           await this.compacted; // the agent has not accepted a text that waits in the queue
           continue;
         }
-        await this.pass(batch.map((m) => ({ ...m, source: m.source as Source })));
+        await this.pass(batch.map(({ id, ...m }) => ({ ...m, source: m.source as Source, pendingId: id })));
         for (const m of batch) {
           this.accepted.add(m.id);
         }
@@ -570,6 +570,7 @@ export class Holder implements Sink {
     const text = messages.map((m) => m.text).join("\n\n");
     const full = messages.map(forAgent).join("\n\n");
     const source = messages[0].source;
+    const ids = messages.flatMap((m) => m.pendingId ?? []);
     if (this.pendingAsk) {
       const ask = this.pendingAsk;
       if (ask.kind === "permission" || source !== "queue") {
@@ -587,7 +588,7 @@ export class Holder implements Sink {
     if (busy) {
       // into the running turn, or queued by the adapter: then it is logged when the agent takes it (`delivered`)
       if ((await adapter.send(full, busy, source)) === "sent") {
-        this.said(text, source);
+        this.said(text, source, ids);
       }
       return;
     }
@@ -596,7 +597,7 @@ export class Holder implements Sink {
     for (const m of messages) {
       this.sources.add(m.source); // the log names only the first one
     }
-    this.said(text, source);
+    this.said(text, source, ids);
     try {
       if ((await adapter.send(full, busy, source)) === "queued") {
         process.stderr.write("the adapter queued a message to an idle session\n");
@@ -609,10 +610,10 @@ export class Holder implements Sink {
     }
   }
 
-  /** The agent has a message of a person or of the queue. */
-  private said(text: string, source: Source): void {
+  /** The agent has a message of a person or of the queue. `ids`: those of `pending`, by which the panel knows that it is in the log. */
+  private said(text: string, source: Source, ids: string[] = []): void {
     this.sources.add(source);
-    this.write({ kind: "user", text, source });
+    this.write({ kind: "user", text, source, ...(ids.length ? { messages: ids } : {}) });
   }
 
   private enqueue(messages: Message[]): void {

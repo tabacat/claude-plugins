@@ -128,7 +128,10 @@ describe("the messages of a start", () => {
     expect(r.fake.calls("turn/steer").map(textOf)).toEqual(["three"]);
     expect(holders).toEqual([undefined, undefined]);
     expect(r.record()).toMatchObject({ status: "running", starting: null, pending: [], holder: { pid: process.pid } });
-    expect(r.lines().filter((l) => l.kind === "user").map((l) => [l.text, l.source])).toEqual([["one\n\ntwo", "panel"], ["three", "queue"]]);
+    expect(r.lines().filter((l) => l.kind === "user").map((l) => [l.text, l.source, l.messages])).toEqual([
+      ["one\n\ntwo", "panel", ["a", "b"]],
+      ["three", "queue", ["c"]],
+    ]);
     await r.holder.end("test");
   });
 
