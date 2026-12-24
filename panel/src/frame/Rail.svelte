@@ -30,8 +30,9 @@
 {/if}
 
 <style>
+  /* The margin: see LeftColumn. */
   aside {
-    position: sticky; top: var(--head-h); height: calc(100vh - var(--head-h)); display: flex; flex-direction: column; align-items: center; gap: 4px;
+    position: sticky; top: var(--head-h); height: calc(100vh - var(--head-h)); margin-bottom: -1px; display: flex; flex-direction: column; align-items: center; gap: 4px;
     padding: 8px 0; overflow: hidden; background: var(--surface); border-left: 1px solid var(--rule);
   }
   .offline { opacity: .6; }
