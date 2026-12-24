@@ -306,6 +306,21 @@ describe("the two modes", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  test("the CI chip in the list of projects opens the checks of the branch and does not select the project; the CD chip selects it", async () => {
+    const base_ci = { state: "fail", branch: "master", sha: "abc", url: null, workflows: [{ name: "nightly", state: "fail", url: null, at: null }] } as unknown as Project["base_ci"];
+    const { panel } = await open([webshop([makeTask("a")], { base_ci, cd: "ok" })]);
+    const row = document.querySelector<HTMLElement>(".project-row")!;
+    const chip = within(row).getByRole("button", { name: /^CI master/ });
+    expect(chip.closest(".pick")).toBeNull();
+    await click(chip);
+    expect(dialog().getByText("nightly")).toBeTruthy();
+    expect(panel.ui.project).toBeFalsy();
+    await click(chip);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await click(within(row).getByRole("img", { name: /^CD after/ }));
+    expect(panel.ui.project).toBe("shop");
+  });
+
   test("the window of the checks closes when its chip leaves the page", async () => {
     const { update } = await open([webshop([makeTask("a", checks)])]);
     await click(rowOf("a").querySelector<HTMLElement>("button.ci")!);
