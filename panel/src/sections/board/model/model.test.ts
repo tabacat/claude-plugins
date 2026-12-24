@@ -372,6 +372,8 @@ describe("counts and the order of the current steps", () => {
     expect(summary({ error: "no folder", tasks, paused }).text).toBe("no folder");
     expect(summary({ tasks, paused, review_hold: hold }).text).toBe("queue paused");
     expect(summary({ tasks, review_hold: hold })).toEqual({ tone: "fail", text: "main is red" });
+    const offline = { ...hold, reasons: ["runners_offline"], title: "all CI runners are offline" };
+    expect(summary({ tasks, review_hold: offline })).toEqual({ tone: "wait", text: "all CI runners are offline" });
     expect(summary({ tasks })).toEqual({ tone: "wait", text: "waiting for you: 1 of 2" });
     expect(summary({ tasks: [makeTask("b")] }).text).toBe("tasks: 1");
     expect(summary({})).toEqual({ tone: "none", text: "no tasks" });
@@ -380,6 +382,13 @@ describe("counts and the order of the current steps", () => {
   test("the summary of a group names its red branches", () => {
     const red = makeProject({ name: "api", review_hold: { reasons: [], at: "", rerun: false, lifts: "", url: null } });
     expect(groupSummary([red, makeProject()], countTasks([])).text).toBe("api: the branch is red");
+  });
+
+  test("a group whose runners are offline is not red; a red branch comes first", () => {
+    const held = (name: string, title?: string) => makeProject({ name, review_hold: { reasons: [], at: "", rerun: false, lifts: "", url: null, title } });
+    const offline = [held("api", "all CI runners are offline"), held("shop", "all CI runners are offline"), held("web", "GitHub Actions outage")];
+    expect(groupSummary(offline, countTasks([]))).toEqual({ tone: "wait", text: "api, shop: all CI runners are offline; web: GitHub Actions outage" });
+    expect(groupSummary([...offline, held("lib")], countTasks([]))).toEqual({ tone: "fail", text: "lib: the branch is red" });
   });
 });
 

@@ -631,9 +631,15 @@ public static partial class ViewState
         }
 
         if (st == "ready" && JsonRead.Truthy(q["review_hold"]) && !JsonRead.Truthy(q["paused"])
-            && TaskStates.BlockingPauses(Obj(q["pauses"]), t).Count > 0)
+            && TaskStates.BlockingPauses(Obj(q["pauses"]), t) is { Count: > 0 } blocking)
         {
-            return Lang.L("ревью начнётся, когда базовая ветка позеленеет", "the review starts when the base branch turns green");
+            if (blocking.Contains("integration_red"))
+            {
+                return Lang.L("ревью начнётся, когда базовая ветка позеленеет", "the review starts when the base branch turns green");
+            }
+
+            var why = string.Join(", ", blocking.Select(r => TaskStates.PauseNames.TryGetValue(r, out var name) ? name : r));
+            return Lang.L($"ревью ждёт: {why}", $"the review waits: {why}");
         }
 
         return ReviewActivity(store, t, curState, maxRounds, clock, reviews);

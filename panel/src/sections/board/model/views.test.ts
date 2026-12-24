@@ -50,6 +50,14 @@ describe("the queue of a project", () => {
     expect(repoUrl(makeProject({ repo_url: "javascript:alert(1)" }))).toBe("");
   });
 
+  test("runners that are offline are not a red branch: no failed build and no fix task", () => {
+    const hold = { reasons: ["runners_offline"], title: "all CI runners are offline", lifts: "bring the runners back", url: "", rerun: false } as unknown as Project["review_hold"];
+    const offline = view({ base: "main", review_hold: hold, repo_url: "https://github.com/acme/webshop" });
+    expect(offline.chip).toEqual({ kind: "queue-paused", text: "Review and merge wait: all CI runners are offline", tip: "bring the runners back" });
+    expect(offline.alerts.map((alert) => alert.text).join()).not.toContain("red");
+    expect(offline.red).toBeNull();
+  });
+
   test("the link to the repository names its owner; only github.com has a picture of the owner", () => {
     const link = (repo_url: string | null) => repoLink(makeProject({ repo_url }));
     expect(link("https://github.com/acme/webshop")).toEqual({
