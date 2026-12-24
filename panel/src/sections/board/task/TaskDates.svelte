@@ -19,5 +19,5 @@
 {/if}
 
 <style>
-  .dates { font-size: 11.5px; color: var(--faint); white-space: nowrap; }
+  .dates { font-size: 11.5px; color: var(--faint); }
 </style>
