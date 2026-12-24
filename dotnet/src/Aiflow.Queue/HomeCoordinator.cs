@@ -44,7 +44,7 @@ public static class HomeCoordinator
     /// <summary>
     /// The coordinator chat, ready for the user: the running chat of the mark, the stopped one resumed, or a new one.
     /// Writes the skill <c>aiflow-home</c> into the home folder first. The CLI is <c>coordinator_tool</c> of the defaults:
-    /// the chat of the mark keeps its CLI while that setting stays; another CLI starts a new chat. Returns the short id
+    /// the chat of the mark keeps its CLI while that setting stays; another setting starts a new chat. Returns the short id
     /// and whether a session was started (a resume or a launch). <paramref name="fresh"/>: a new chat in any case
     /// (<see cref="Coordinator.BusyError"/> during a turn of the current one); the old one stops after the new one has
     /// started.
@@ -52,7 +52,7 @@ public static class HomeCoordinator
     public static (string Sid, bool Started) Open(string home, SessionClis clis, bool fresh = false)
     {
         var skill = AppFiles.HomeSkillPath(home);
-        var gate = new FileLock(Path.Combine(home, "coordinator_chat.lock"));
+        var gate = Gate(home);
         if (!gate.Acquire(30))
         {
             throw new AiflowError(Lang.L("координатор aiflow уже открывается, попробуйте ещё раз",
@@ -69,6 +69,16 @@ public static class HomeCoordinator
         }
     }
 
+    /// <summary>The lock of the mark.</summary>
+    internal static FileLock Gate(string home) => new(Path.Combine(home, "coordinator_chat.lock"));
+
+    // Claude Code finds the skill by itself; the other CLIs get its text in the instructions
+    internal static string System(string home, string tool)
+    {
+        var rules = Prompt(AppFiles.HomeSkillPath(home));
+        return tool == CliCatalog.Claude ? rules : rules + "\n\n" + AppFiles.Text(AppFiles.HomeSkill);
+    }
+
     private static (string Sid, bool Started) OpenLocked(string home, string skill, SessionClis clis, bool fresh)
     {
         var markPath = Path.Combine(home, MarkFile);
@@ -79,15 +89,15 @@ public static class HomeCoordinator
         var markSid = JsonRead.AsString(JsonRead.Or(mark["sid"], null));
         // the session id of Claude Code has no tool in it: the short id says which CLI the chat is on
         var markTool = HostedSessions.ToolOf(markSid) ?? HostedSessions.ToolOf(markSession) ?? CliCatalog.Claude;
-        // Claude Code finds the skill by itself; the other CLIs get its text in the instructions
-        var system = tool == CliCatalog.Claude ? Prompt(skill) : Prompt(skill) + "\n\n" + AppFiles.Text(AppFiles.HomeSkill);
+        // a chat that the user moved to another CLI stays while the setting is the one it was opened under
+        var setting = JsonRead.AsString(JsonRead.Or(mark[SettingField], null));
         if (fresh && markSid is not null && clis.Sessions().TryGetValue(markSid, out var current)
             && JsonRead.AsString(current["state"]) == "working")
         {
             throw new Coordinator.BusyError();
         }
 
-        if (!fresh && markSession is not null && markTool == tool)
+        if (!fresh && markSession is not null && (setting ?? markTool) == tool)
         {
             if (markSid is not null && clis.Sessions().TryGetValue(markSid, out var live) && JsonRead.AsString(live["state"]) != "stopped")
             {
@@ -101,10 +111,10 @@ public static class HomeCoordinator
             }
 
             // stopped or gone from the list: the conversation is kept, resume it
-            var (resumed, why) = cli.Resume(markSession, null, new LaunchSpec { Cwd = home, Name = Name, System = system });
+            var (resumed, why) = cli.Resume(markSession, null, new LaunchSpec { Cwd = home, Name = Name, System = System(home, markTool) });
             if (!string.IsNullOrEmpty(resumed))
             {
-                Write(markPath, resumed, cli.SessionId(resumed) ?? markSession);
+                Write(markPath, resumed, cli.SessionId(resumed) ?? markSession, setting);
                 return (resumed, true);
             }
 
@@ -115,7 +125,7 @@ public static class HomeCoordinator
         string output;
         try
         {
-            (sid, output) = clis.For(tool).Launch(new LaunchSpec { Name = Name, Cwd = home, System = system });
+            (sid, output) = clis.For(tool).Launch(new LaunchSpec { Name = Name, Cwd = home, System = System(home, tool) });
         }
         catch (AiflowError e)
         {
@@ -155,8 +165,15 @@ public static class HomeCoordinator
         }
     }
 
-    private static void Write(string markPath, string sid, string? sessionId) =>
-        AiflowJson.Write(markPath, new JsonObject
+    /// <summary>
+    /// The field of the mark of a chat that the user moved to another CLI (<see cref="ChatMove"/>): the
+    /// <c>coordinator_tool</c> it was opened under.
+    /// </summary>
+    internal const string SettingField = "setting";
+
+    internal static void Write(string markPath, string sid, string? sessionId, string? setting = null)
+    {
+        var mark = new JsonObject
         {
             ["sid"] = sid,
             ["session_id"] = sessionId,
@@ -164,5 +181,12 @@ public static class HomeCoordinator
             ["model"] = null,
             ["effort"] = null,
             ["at"] = Time.Iso(TimeProvider.System),
-        });
+        };
+        if (setting is not null)
+        {
+            mark[SettingField] = setting;
+        }
+
+        AiflowJson.Write(markPath, mark);
+    }
 }

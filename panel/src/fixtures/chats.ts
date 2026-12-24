@@ -1,5 +1,5 @@
 // The chats of StoryService: a history for each session, and what the user sends stays in it.
-import type { SessionModels, Task } from "../lib/types.ts";
+import type { SessionModels, SessionTools, Task } from "../lib/types.ts";
 import type { History, SessionEvent, SessionStatus } from "../sections/console/chat/types.ts";
 import type { FakeConnections } from "./connections.ts";
 import { chatFixture } from "./index.ts";
@@ -39,12 +39,24 @@ function taskHistory(sid: string, task: Task): History {
   };
 }
 
-/** What the CLI of the session offers for `session_models`. */
-export function sessionModels(sid: string): SessionModels {
+const HARNESSES = [{ id: "claude", name: "Claude Code" }, { id: "opencode", name: "opencode" }];
+const harnessOf = (sid: string): string => (sid.startsWith("opencode-") ? "opencode" : "claude");
+
+/** The CLIs that can take the chat for `session_tools`: that of the session first. */
+export function sessionTools(sid: string): SessionTools {
+  const tool = harnessOf(sid);
+  return { tool, tools: HARNESSES.toSorted((a, b) => Number(b.id === tool) - Number(a.id === tool)) };
+}
+
+/** What a CLI, without `tool` that of the session, offers for `session_models`. */
+export function sessionModels(sid: string, tool = harnessOf(sid)): SessionModels {
   const list = (...models: string[]) => models.map((one) => ({ value: one, label: one }));
-  return sid.startsWith("opencode-")
-    ? { tool: "opencode", name: "opencode", models: list("deepseek-v4", "deepseek-chat", "gpt-5"), efforts: ["low", "medium", "high"] }
-    : { tool: "claude", name: "Claude Code", models: list("opus", "sonnet", "haiku", "fable"), efforts: ["low", "medium", "high", "xhigh", "max"] };
+  return tool === "opencode"
+    ? {
+      tool, name: "opencode", efforts: ["low", "medium", "high"],
+      models: list("deepseek-v4", "deepseek-chat", "gpt-5", "gpt-5-mini", "qwen3-coder", "qwen3-max", "kimi-k2", "glm-5", "grok-code"),
+    }
+    : { tool, name: "Claude Code", models: list("opus", "sonnet", "haiku", "fable"), efforts: ["low", "medium", "high", "xhigh", "max"] };
 }
 
 export class StoryChats {
@@ -54,6 +66,8 @@ export class StoryChats {
   constructor(connections: FakeConnections) {
     this.#connections = connections;
   }
+
+  has = (sid: string): boolean => this.#histories.has(sid);
 
   /** Without a task it is the chat of a coordinator. */
   history(sid: string, task?: Task): History {
@@ -87,14 +101,29 @@ export class StoryChats {
       return this.#add(sid, { kind: "user", text });
     },
     session_continue: ({ value }) => this.#add((value as { sid: string }).sid, { kind: "turn_start" }, "running"),
-    session_models: ({ value }) => sessionModels((value as { sid: string }).sid),
+    session_tools: ({ value }) => sessionTools((value as { sid: string }).sid),
+    session_models: ({ value }) => {
+      const { sid, tool } = value as { sid: string; tool?: string };
+      return sessionModels(sid, tool);
+    },
     session_model: ({ value }) => {
-      const { sid, model, effort } = value as { sid: string; model: string; effort: string };
+      const { sid, tool, model, effort } = value as { sid: string; tool?: string; model: string; effort: string };
+      if (tool && tool !== harnessOf(sid)) return this.#move(sid, tool, model, effort);
       const history = this.#histories.get(sid);
       if (history) history.status = { ...history.status, model, effort, model_source: "session" };
       return this.#add(sid, { kind: "system", code: "holder_end", text: `Модель чата изменена: ${[model || "модель по умолчанию", effort].filter(Boolean).join(" · ")}` });
     },
   };
+
+  /** The chat goes on in a new session, which has no messages yet and shows those of the old one above. */
+  #move(from: string, tool: string, model: string, effort: string): object {
+    const sid = `${tool}-moved-${this.#histories.size}`;
+    const old = this.#histories.get(from);
+    if (old) old.status = { ...old.status, status: "stopped" };
+    const status = { ...old?.status, status: "idle", model, effort, model_source: "session" as const, previous: from, started_at: new Date().toISOString(), turn_at: null, edit: null };
+    this.#histories.set(sid, { sid, status, events: [] });
+    return { sid, moved: from, tool, model, effort };
+  }
 
   /** With a new status the message that the user can change is `edit`, or none. */
   #add(sid: string, body: object, status?: string, edit: SessionStatus["edit"] = null): object {

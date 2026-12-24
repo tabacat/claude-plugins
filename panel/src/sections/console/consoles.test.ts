@@ -469,6 +469,27 @@ describe("chats", () => {
     expect(service.connections.sockets).toHaveLength(0);
   });
 
+  test("a chat that moves to another CLI stays in its tab, also after a reload", async () => {
+    service.histories["opencode-5e1a2b3c"] = history([]);
+    service.histories["claude-2"] = history([]);
+    save([savedTab("search-suggest", chatTab)], { active: "t|shop-api|search-suggest" });
+    await start();
+    const { chat } = tabOf("search-suggest");
+    service.action = () => ({ sid: "claude-2", moved: "opencode-5e1a2b3c" });
+    chat!.text = "look";
+    chat!.pickHarness("claude");
+    await chat!.setModel("", "");
+    await settle();
+    expect(consoles.tabs).toHaveLength(1);
+    expect(tabOf("search-suggest")).toMatchObject({ kind: "chat", state: "chat", sid: "claude-2", role: "worker" });
+    expect(chat).toMatchObject({ sid: "claude-2", text: "look" });
+    expect(service.connections.openStreams.map((stream) => stream.path.split("/")[3])).toEqual(["claude-2"]);
+
+    stop!();
+    await start();
+    expect(tabOf("search-suggest").sid).toBe("claude-2");
+  });
+
   test("a reviewer with a chat opens as a read-only chat, also by “Continue” and after a reload", async () => {
     const sid = "opencode-000000a2";
     const round = {...service.items("search-suggest")[0]!, kind: "reviewer" as const, role: "reviewer", sid, chat: true, state: "ended" as const };

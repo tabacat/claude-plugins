@@ -31,8 +31,10 @@
     warn?: boolean;
     /** The list opens over the button: for a place at the bottom of the screen. */
     up?: boolean;
+    /** The button and the list are as wide as the place, a flex row. */
+    fill?: boolean;
   }
-  let { label, options, value, onchange, placeholder = "", search, free = false, empty = "", note = "", mono = false, warn = false, up = false }: Props = $props();
+  let { label, options, value, onchange, placeholder = "", search, free = false, empty = "", note = "", mono = false, warn = false, up = false, fill = false }: Props = $props();
 
   let open = $state(false);
   let query = $state("");
@@ -111,7 +113,7 @@
 {/snippet}
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="wrap" bind:this={wrap} onkeydown={keydown}>
+<div class={["wrap", { fill }]} bind:this={wrap} onkeydown={keydown}>
   <button type="button" class={["button", mono && "mono", warn && "warn"]} aria-haspopup="listbox" aria-expanded={open} aria-label="{label}: {text}" bind:this={button}
     onclick={() => (open ? hide(true) : show())}><span>{text}</span><i><Icon name="chevron" size={10} /></i></button>
   {#if open}
@@ -145,6 +147,10 @@
     border-radius: 10px; box-shadow: var(--sh-pop); padding: 6px;
   }
   .pop.up { top: auto; bottom: calc(100% + 4px); }
+  .fill { flex: 1; min-width: 0; }
+  .fill .button { width: 100%; min-width: 0; max-width: none; }
+  .fill .pop { width: 100%; }
+  .fill .list { max-height: 196px; }
   input { width: 100%; height: 32px; padding: 0 10px; margin-bottom: 4px; }
   .list { max-height: 280px; overflow-y: auto; outline: none; }
   .group { font-size: 11.5px; font-weight: 600; color: var(--faint); padding: 8px 8px 4px; text-transform: uppercase; letter-spacing: .04em; }
