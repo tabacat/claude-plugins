@@ -20,8 +20,11 @@
     onedit?: () => void;
     oncancel?: () => void;
     onsave?: () => void;
+    /** The agent has not got the message yet: the user can take it back. `taking`: a message is on its way back. */
+    ontakeback?: (() => void) | undefined;
+    taking?: boolean;
   }
-  let { text, edit, replaces, draft = $bindable(null), saving = false, onedit, oncancel, onsave }: Props = $props();
+  let { text, edit, replaces, draft = $bindable(null), saving = false, onedit, oncancel, onsave, ontakeback, taking = false }: Props = $props();
   const ready = $derived(!saving && !!draft?.trim());
 
   function keydown(event: KeyboardEvent) {
@@ -60,10 +63,14 @@
 {:else}
   <div class="message">
     <div class="bubble"><Typed {text} /></div>
-    {#if edit || replaces}
+    {#if edit || replaces || ontakeback}
       <div class="under">
         {#if replaces}<span>{replaces === "rewind" ? T("Изменено", "Edited") : T("Поправка к прежнему сообщению", "Corrects the earlier message")}</span>{/if}
         {#if edit}<button type="button" onclick={onedit}>{T("Изменить", "Edit")}</button>{/if}
+        {#if ontakeback}
+          <button type="button" disabled={taking} onclick={ontakeback}
+            title={T("Вернуть текст в поле ввода", "Return the text into the input field")}>{T("Отозвать", "Take back")}</button>
+        {/if}
       </div>
     {/if}
   </div>
@@ -77,7 +84,8 @@
   }
   .under { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--muted); }
   .under button { border: 0; padding: 2px 6px; margin-right: -2px; border-radius: 6px; background: transparent; color: var(--ink-2); font: inherit; font-size: 12px; cursor: pointer; }
-  .under button:hover { background: var(--soft-hover); color: var(--ink); }
+  .under button:hover:enabled { background: var(--soft-hover); color: var(--ink); }
+  .under button:disabled { opacity: .5; cursor: default; }
   .editor {
     align-self: flex-end; box-sizing: border-box; width: 100%; max-width: 640px; display: flex; flex-direction: column; gap: 8px; padding: 10px 8px 8px;
     background: var(--surface); border-radius: 14px; box-shadow: 0 0 0 1px var(--line-strong);

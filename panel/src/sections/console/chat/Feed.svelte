@@ -15,7 +15,7 @@
   import { workSummary, workTime } from "./work.ts";
   import WorkRow from "./WorkRow.svelte";
 
-  /** What was said and done in the session, then `children`. It follows its end while the user has not scrolled up. */
+  /** What was said and done in the session, the messages that the agent has not got yet, then `children`. It follows its end while the user has not scrolled up. */
   let { chat, role, note, children }: { chat: Chat; role: string; note: string; children?: Snippet } = $props();
   const NEAR = 40;
   const all = $derived(feedRows(chat.events, chat.status?.status === "running" || chat.status?.status === "waiting"));
@@ -24,6 +24,8 @@
   /** The user's last message of the stopped turn: it has the button, or the editor. An open editor stays also while a start is on its way. */
   const change = $derived(chat.editing ?? chat.editable);
   const changeable = $derived(change && all.findLast((row) => row.kind === "user" && row.own && row.turn === change.turn)?.key);
+  /** The agent takes them between two steps or after its turn. */
+  const queued = $derived(chat.status?.queued ?? []);
   const older = $derived(chat.earlier[0]?.previous);
   const who = $derived(ROLES[role] ? role : "worker");
   const name = $derived(ROLES[who]!());
@@ -55,6 +57,13 @@
     const fold = all.findLast((row) => row.kind === "fold")?.key;
     if (fold && fold !== lastFold && !atEnd) chat.open.add(fold);
     lastFold = fold;
+  });
+
+  /** The user has sent one more message that waits: the feed goes to its end, where the message is. */
+  let waiting = 0;
+  $effect.pre(() => {
+    if (queued.length > waiting) atEnd = true;
+    waiting = queued.length;
   });
 
   /** Earlier messages come above what the user reads: that stays where it is. */
@@ -165,6 +174,11 @@
           {:else}
             {@render pill(row.text, row.tone)}
           {/if}
+        </div>
+      {/each}
+      {#each queued as message (message.id)}
+        <div class="row">
+          <OwnMessage text={message.text} taking={chat.unsending !== null} ontakeback={chat.readOnly ? undefined : () => void chat.unsend(message)} />
         </div>
       {/each}
       {#if chat.phase === "error"}{@render pill(T("Нет связи со службой — переподключаюсь…", "No connection to the service — reconnecting…"), "error")}{/if}
