@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import type { HTMLAttributes } from "svelte/elements";
   import CheckChip from "../ci/CheckChip.svelte";
-  import type { ChipView } from "../model/ci.ts";
+  import type { ChipView, CiTarget } from "../model/ci.ts";
   import type { Counts, Summary } from "../model/live.ts";
   import TaskBar from "./TaskBar.svelte";
 
@@ -12,7 +12,8 @@
     selected: boolean;
     summary: Summary;
     counts: Counts;
-    chips?: (ChipView | null)[];
+    /** With `target` a chip opens the window of the checks and does not select the row. */
+    chips?: { view: ChipView | null; target?: CiTarget }[];
     /** What a drop here does; it stands in place of the summary. */
     drop?: { text: string; tip: string } | null;
     /** In an open group. */
@@ -23,39 +24,49 @@
   }
   let { name, selected, summary, counts, chips = [], drop, place = "", onpick, grip, buttons, class: extra, ...rest }: Props = $props();
   const line = $derived(drop?.text ? { tone: "drop", text: drop.text } : summary);
+
+  /** The chips lie over the main button: a press on one without a window is a press on the row. */
+  function pressed({ target }: MouseEvent): void {
+    if (!(target as Element).closest("button")) onpick();
+  }
 </script>
 
 <div {...rest} class={["row", place && "inside", place === "last" && "last", { selected, drop, grip }, extra]} title={drop?.tip}>
   {@render grip?.()}
   <button type="button" class="pick" aria-pressed={selected} onclick={onpick}>
     <b class={{ short: buttons }} title={name}>{name}</b>
-    <span class="line">
-      <span class={["summary", line.tone]} title={line.text}>{line.text}</span>
-      {#each chips as chip, index (index)}{#if chip}<CheckChip view={chip} />{/if}{/each}
-    </span>
-    <TaskBar {counts} />
+    <span class={["summary", line.tone]} title={line.text}>{line.text}</span>
+    <span class="bar"><TaskBar {counts} /></span>
   </button>
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <span class="chips" onclick={pressed}>
+    {#each chips as { view, target }, index (index)}{#if view}<CheckChip {view} {target} />{/if}{/each}
+  </span>
   {#if buttons}<span class="buttons">{@render buttons()}</span>{/if}
 </div>
 
 <style>
-  .row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; flex: none; border-radius: 8px; color: var(--ink); }
+  /* The name, the summary with the chips, the bar. The main button takes the whole row; the chips stand over it, in its second line. */
+  .row {
+    position: relative; display: grid; grid-template: auto auto auto / minmax(0, 1fr) auto; row-gap: 2px; flex: none; border-radius: 8px; color: var(--ink);
+  }
   .row:hover { background: var(--surface-2); }
   .pick {
-    grid-area: 1 / 1 / 2 / 3; display: flex; flex-direction: column; align-items: stretch; gap: 2px; width: 100%; padding: 8px 10px 9px 12px; border: 0;
+    grid-area: 1 / 1 / 4 / 3; display: grid; grid-template: subgrid / subgrid; width: 100%; padding: 8px 10px 9px 12px; border: 0;
     border-radius: 8px; background: transparent; color: inherit; font: inherit; line-height: normal; text-align: left; cursor: pointer;
   }
   .pick:focus-visible { outline: none; box-shadow: var(--ring); }
-  .buttons { grid-area: 1 / 2 / 2 / 3; align-self: start; display: flex; gap: 2px; padding: 8px 10px 0 0; position: relative; z-index: 1; }
+  .chips { grid-area: 2 / 2; align-self: center; display: flex; gap: 6px; padding: 0 10px 0 6px; cursor: pointer; }
+  .chips > :global(.ci) { margin-top: 2px; }
+  .buttons { position: absolute; z-index: 1; top: 8px; right: 10px; display: flex; gap: 2px; }
   .buttons :global(.btn) { width: 24px; height: 24px; padding: 0; color: var(--faint); }
   .row:hover .buttons :global(.btn), .selected .buttons :global(.btn) { color: var(--ink); }
   .buttons :global(.btn:hover) { background: var(--surface); }
+  b, .bar { grid-column: 1 / -1; min-width: 0; }
   b { min-height: 24px; line-height: 24px; font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .short { padding-right: 52px; }
   .grip b { padding-left: 10px; }
-  .line { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 22px; }
-  .line > :global(.ci) { margin-top: 2px; }
-  .summary { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .summary { align-self: center; min-width: 0; line-height: 22px; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .summary.wait { color: var(--w-wait); }
   .summary.fail { color: var(--w-fail); }
   .summary.none { color: var(--ahead); }
