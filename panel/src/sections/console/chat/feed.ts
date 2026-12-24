@@ -227,12 +227,6 @@ export function modelParts(events: SessionEvent[], status: SessionStatus | null)
   return { model: status?.model || turn?.model || "", effort: status?.effort || turn?.effort || "" };
 }
 
-/** The two in one line. */
-export function modelOf(events: SessionEvent[], status: SessionStatus | null): string {
-  const { model, effort } = modelParts(events, status);
-  return [model, effort].filter(Boolean).join(" · ");
-}
-
 /** What the session has spent. */
 export function totals(events: SessionEvent[]): { cost: number; tokens: number } {
   let cost = 0;

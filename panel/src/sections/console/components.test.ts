@@ -128,16 +128,6 @@ describe("the console on the page", () => {
     expect(service.connections.openSockets).toHaveLength(2);
   });
 
-  test("the header names the model: that of the task's session for a terminal, that of the chat for a chat", async () => {
-    await open();
-    expect(screen.getByTitle("The model of the session").textContent).toBe("claude-sonnet-5-5");
-    service.histories.s1 = history([], { model: "opus", effort: "high" });
-    service.action = () => ({ kind: "chat", sid: "s1" });
-    openProjectChat(service.panel, "shop-api");
-    await settle();
-    expect(screen.getByTitle("The model of the session").textContent).toBe("opus · high");
-  });
-
   test("the chat of a project has the name of the project, the shared one is the coordinator", async () => {
     await open();
     service.state.projects.find(({ key }) => key === "shop-api")!.name = "Web shop";
