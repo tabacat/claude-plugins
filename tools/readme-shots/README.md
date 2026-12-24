@@ -1,7 +1,11 @@
 # README screenshots
 
-`readme-shots.mjs` retakes `panel.png`, `stats.png`, `console.png` and `settings.png` in `docs/img/` (1920×1080,
-stats 1800×1308, light theme, English interface). Take them again after a change of how the panel looks.
+`readme-shots.mjs` retakes `panel.png`, `stats.png`, `console.png`, `chat.png`, `chat-model.png` and `settings.png` in
+`docs/img/` (light theme, English interface): 1920×1080, stats 1800×1308; `chat` and `chat-model` are only the chat
+column of a 1920×800 window. Take them again after a change of how the panel looks.
+
+For the two chat shots the script patches the history of the demo chat (`/api/session/<sid>/history`): no question, the
+session idle, and a second turn that the user has stopped, so that its message has the “Edit” button.
 
 1. Install Playwright (pinned in `package.json`): `npm ci --prefix tools/readme-shots`. It uses the installed Edge, no
    browser download is needed.
@@ -9,7 +13,7 @@ stats 1800×1308, light theme, English interface). Take them again after a chang
 3. Run:
 
 ```
-node tools/readme-shots/readme-shots.mjs [--panel http://127.0.0.1:8766] [--only panel,console] [--out <dir>]
+node tools/readme-shots/readme-shots.mjs [--panel http://127.0.0.1:8766] [--only panel,chat] [--out <dir>]
 ```
 
 The demo has Russian task titles and questions, so every JSON answer and the terminal stream pass through a

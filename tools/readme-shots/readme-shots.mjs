@@ -120,7 +120,8 @@ async function english(page) {
     });
     ws.onMessage(m => server.send(m));
   });
-  await page.route(u => /\/api\/(?!wait)/.test(u.pathname), async route => {
+  // not the event stream of a chat either: it never ends, so route.fetch() would not return
+  await page.route(u => /\/api\/(?!wait)/.test(u.pathname) && !u.pathname.endsWith('/events'), async route => {
     const r = await route.fetch();
     if (!(r.headers()['content-type'] || '').includes('json')) return route.fulfill({ response: r });
     await route.fulfill({ response: r, json: deep(await r.json()) });
@@ -141,16 +142,80 @@ async function noCyrillic(page, name) {
 
 // The task rows of the board: they are there once the first state came.
 const BOARD = `document.querySelector('button[data-head]')`;
+// The chat of the demo's session, in the console next to the board.
+async function openChat(page) {
+  await page.locator('[data-row$="search-suggest"] button[data-head]').click();
+  await page.locator('.chat:visible .box textarea').waitFor();
+  await page.getByTitle(/^Change the model/).waitFor();
+}
+
+// The demo session waits for the answer to its question. The chat shots show another moment of it: the user has stopped
+// the answer to a second message (so it can be edited) and writes the next one.
+const SESSION = '/api/session/opencode-5e1a2b3c';
+function stoppedTurn({ status, events, ...rest }) {
+  const last = events.at(-1);
+  let seq = last.seq;
+  const at = new Date().toISOString();
+  const E = (kind, fields) => ({ v: 1, seq: ++seq, at, turn: 2, kind, ...fields });
+  return {
+    ...rest,
+    status: { ...status, status: 'idle', waiting_for: null, edit: { turn: 2, rewind: true } },
+    events: [
+      ...events.filter(e => e.kind !== 'ask'),
+      E('turn_start', { model: status.model, effort: status.effort, agent: 'build' }),
+      E('user', { id: 'msg_u2', source: 'panel', text: 'Sort the suggestions by popularity and add the brands.' }),
+      E('text', { id: 'prt_x3', text: 'Adding a popularity rank to `search/suggest.py` first.' }),
+      E('turn_end', { reason: 'interrupted' }),
+    ],
+  };
+}
+
+async function patchChat(page) {
+  await page.route(u => u.pathname === SESSION + '/history', async route => {
+    const r = await route.fetch();
+    await route.fulfill({ response: r, json: stoppedTurn(deep(await r.json())) });
+  });
+  // never answered: the stream would bring the original status and question back
+  await page.route(u => u.pathname === SESSION + '/events', () => {});
+}
+
+async function typeMessage(page) {
+  const field = page.locator('.chat:visible .box textarea');
+  await field.click();
+  await page.keyboard.type('Sort by **popularity**, and keep `limit` at 8.');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('> New products first');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('That is for later: popular ones go first.');
+}
+
 const SHOTS = {
   panel: { url: '/?demo=board', ready: BOARD, viewport: [1920, 1080] },
   stats: { url: '/?demo=board#stats', ready: `document.querySelectorAll('[data-day]').length > 20`, viewport: [1800, 1308] },
   console: {
     url: '/?demo=console', viewport: [1920, 1080], ready: BOARD,
     async setup(page) {
-      const task = page.locator('[data-row$="api-pagination-fix"] button[data-head]');
-      await task.click();
-      await page.locator('.xterm-screen').first().waitFor();
+      await openChat(page);
       await page.waitForTimeout(1200);
+      await page.mouse.move(5, 5);
+    },
+  },
+  chat: {
+    url: '/?demo=console', viewport: [1920, 800], ready: BOARD, element: '.place.chat:visible', before: patchChat,
+    async setup(page) {
+      await openChat(page);
+      await page.getByRole('button', { name: 'Edit', exact: true }).waitFor();
+      await typeMessage(page);
+      await page.mouse.move(5, 5);
+    },
+  },
+  'chat-model': {
+    url: '/?demo=console', viewport: [1920, 800], ready: BOARD, element: '.place.chat:visible', before: patchChat,
+    async setup(page) {
+      await openChat(page);
+      await page.getByRole('button', { name: 'Edit', exact: true }).waitFor();
+      await page.locator('[aria-haspopup="dialog"][title^="Change the model"]').click();
+      await page.getByRole('dialog').getByText('deepseek/deepseek-v4-lite').first().waitFor();
       await page.mouse.move(5, 5);
     },
   },
@@ -170,6 +235,7 @@ for (const name of only) {
   const page = await ctx.newPage();
   await english(page);
   try {
+    if (sc.before) await sc.before(page); // after english(): the later route wins
     await page.goto(PANEL + sc.url);
     await page.waitForFunction(sc.ready, null, { timeout: 20000 });
     if (sc.setup) await sc.setup(page);
@@ -182,7 +248,9 @@ for (const name of only) {
     if (name !== 'settings') await page.evaluate(() => window.scrollTo(0, 0));
     await noCyrillic(page, name);
     fs.mkdirSync(OUT, { recursive: true });
-    await page.screenshot({ path: path.join(OUT, `${name}.png`) });
+    const file = path.join(OUT, `${name}.png`);
+    if (sc.element) await page.locator(sc.element).screenshot({ path: file });
+    else await page.screenshot({ path: file });
     console.log('written ' + name + '.png');
   } catch (e) { failed = true; console.error(e.message); }
   await page.unrouteAll({ behavior: 'ignoreErrors' });

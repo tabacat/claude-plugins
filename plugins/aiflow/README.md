@@ -459,12 +459,12 @@ The **Tasks** tab:
     many checks passed; the opencode reviewer is working (what it reads or runs, which step, how many
     tokens, how many CI checks passed meanwhile); the reviewer answered and CI is still running;
     merging; the worker is fixing the code.
-  - Clicking the task name opens its session in a terminal; “Reviewer” in the menu opens the reviewer's
-    session (`opencode -s <id>`). “Cancel” stops the task's sessions and closes the PR.
+  - Clicking the task name opens its session; “Reviewer” in the menu opens the reviewer's session, which you
+    can only read. “Cancel” stops the task's sessions and closes the PR.
   - A session of the task (the planner, the worker, earlier attempts) opens in a console tab of the
     panel from the step brick (it shows ×N when the step has several sessions) or from the “All steps”
-    window. A tab is a live terminal of the session; the picker in its header switches between the
-    sessions of the task.
+    window. A tab is the chat of the session (a terminal for a CLI that you added yourself); the picker in
+    its header switches between the sessions of the task.
   - The arrow next to a project's name collapses the project to its header line: the board is hidden,
     the line shows how many tasks are in progress and how many wait for you. The panel remembers it.
 The **Usage** tab:
