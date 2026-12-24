@@ -230,6 +230,40 @@ describe("what the user sends", () => {
     expect(chat.text).toBe("and this");
   });
 
+  test("a key pressed right after Enter does not leave the sent message in the field", async () => {
+    await start();
+    service.action = () => { chat.text += "\\"; return {}; };
+    chat.text = "look";
+    await chat.send();
+    expect(chat.text).toBe("\\");
+  });
+
+  test("a refused message returns before what the user has written meanwhile", async () => {
+    await start();
+    service.action = () => { chat.text += "and this"; return json({ error: "the session is busy" }, 409); };
+    const file = new File(["abc"], "a.txt");
+    chat.text = "look";
+    chat.files = [file];
+    const sending = chat.send();
+    expect([chat.text, chat.files]).toEqual(["", []]);
+    await settle(100); // the file reader of jsdom has timers
+    await sending;
+    expect([chat.text, chat.files]).toEqual(["look\nand this", [file]]);
+  });
+
+  test("a refused message goes along into the new session of a coordinator, not into that of a task", async () => {
+    for (const [task, left] of [[null, "look"], ["search-suggest", ""]] as const) {
+      chat.stop();
+      chat = new Chat(service.panel, "shop-api", task);
+      await start();
+      service.histories.s2 = history([]);
+      service.action = () => { chat.bind("s2"); return json({ error: "the session is closed" }, 409); };
+      chat.text = "look";
+      await chat.send();
+      expect([chat.sid, chat.text]).toEqual(["s2", left]);
+    }
+  });
+
   test("stop and continue", async () => {
     await start([], { status: "running" });
     expect(chat.running).toBe(true);
