@@ -48,6 +48,16 @@ public static class AiflowArgs
         var sts = ap.AddParser(sub, "stats", "statistics: why tasks went to a human, review rounds, time by stage, cost", Queue);
         sts.Add("--days", "tasks created in this many days; 0 for all time", type: ArgType.Int, @default: (long)Aiflow.View.Stats.DefaultDays);
         sts.Add("--json", "print JSON", ArgKind.StoreTrue);
+        var se = ap.AddParser(sub, "search", "find past work by the words of the tasks and their chats", Queue);
+        se.Add("words", "all of them must occur in a task; '\"exact words\"' is a phrase; give the options after the words",
+            nargs: Nargs.ZeroOrMore);
+        se.Add("--project", "another project of the service (a name from aiflow projects); default: the current one");
+        se.Add("--all", "every project of the service", ArgKind.StoreTrue);
+        se.Add("--task", "only this task: id or project/id", metavar: "ID");
+        se.Add("--days", "only messages of the last DAYS days", type: ArgType.Int);
+        se.Add("--limit", "how many tasks to show", type: ArgType.Int, @default: Commands.SearchCommand.DefaultLimit);
+        se.Add("--around", "in place of words: the messages around a hit; REF is in square brackets in the output", metavar: "REF");
+        se.Add("--json", "print JSON", ArgKind.StoreTrue);
         ap.AddParser(sub, "tick", "one pass of the queue", Queue);
         ap.AddParser(sub, "fix-base", "add a task that fixes the red base branch", Queue);
 
@@ -227,10 +237,10 @@ public static class AiflowArgs
         ah.Add("sid");
         var vw = ap.AddParser(sub, "session-view", S); // the console of a hosted session
         vw.Add("sid");
-        var se = ap.AddParser(sub, "session-events", S); // the event log of a hosted session as text
-        se.Add("sid");
-        se.Add("--follow", "keep printing new events", ArgKind.StoreTrue);
-        se.Add("--chat", "keep printing new events and send the typed lines to the session", ArgKind.StoreTrue);
+        var ev = ap.AddParser(sub, "session-events", S); // the event log of a hosted session as text
+        ev.Add("sid");
+        ev.Add("--follow", "keep printing new events", ArgKind.StoreTrue);
+        ev.Add("--chat", "keep printing new events and send the typed lines to the session", ArgKind.StoreTrue);
         return ap;
     }
 }
