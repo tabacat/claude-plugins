@@ -127,7 +127,7 @@ An interactive session (`kind: session`) goes from `new` straight to `in_progres
 | `planning` | `ready` | planner report `ready_for_review` (did it itself) | its session becomes the worker session: into the review queue |
 | `planning` | `done` | planner report `done` (no repository change) | task done |
 | `discussing` | `answered` | planner report `answered`; also the end of the turn that gave the last answer | keep the answer; without a follow-up the task closes after `answered_ttl_hours` |
-| `answered` | `discussing` | a new report, a question of the session, or a turn that started after the answer. The rest of the turn that gave the answer does not count | follow the session again |
+| `answered` | `discussing` | a new report, a question of the session, or a working session whose turn started after the answer. The rest of the turn that gave the answer does not count | follow the session again |
 | `plan_review` | `plan_review` | a new human comment in the PR | wake the planner with the comments |
 | `plan_review` | `approved` | label `plan-approved` | the task waits for a worker slot. Approval is refused while the plan has "Open questions" or an amendment the plan does not include yet |
 | `approved` | `in_progress` | free slot | start the worker on the PR branch |

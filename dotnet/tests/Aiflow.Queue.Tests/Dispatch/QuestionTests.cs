@@ -164,6 +164,23 @@ public sealed class QuestionTests : ProjectCase
     }
 
     [Fact]
+    public void ATurnThatStartedBeforeThePassReadTheAnswerIsAFollowUp()
+    {
+        Add("a", new JsonObject { ["kind"] = "ask" });
+        Tick();
+        Report("a", "planner", "answered", summary: "ответ");
+        var report = (JsonObject)Store.Report("a")!;
+        report["at"] = Ago(3);
+        AiflowJson.Write(Path.Combine(Project.Root, ".aiflow", "a", "report.json"), report);
+        Claude.Sessions[Sid("a", "planner")]["turnAt"] = Ago(1); // the user wrote before the queue read the report
+        Tick();
+
+        Tick();
+
+        Assert.Equal("discussing", State("a"));
+    }
+
+    [Fact]
     public void ATaskLeftInTheDiscussionAfterItsAnswerGoesBackToAnswered()
     {
         Add("a", new JsonObject { ["kind"] = "ask" });
