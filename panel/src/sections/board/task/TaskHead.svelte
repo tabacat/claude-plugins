@@ -34,7 +34,8 @@
   button:hover { background: var(--soft-hover); }
   button:hover .title { text-decoration: underline; text-decoration-color: var(--soft-line); text-underline-offset: 3px; }
   button:focus-visible { outline: none; box-shadow: var(--ring); }
-  .id { font-size: 14.5px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+  /* The title gives up its room first; the id is cut only when it alone does not fit next to the gaps and the icon. */
+  .id { flex: none; max-width: calc(100% - 33px); font-size: 14.5px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .strong { font-weight: 650; }
   .title { font-size: 13.5px; color: var(--ink-2); min-width: 0; max-width: 64ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .short { max-width: 56ch; }
