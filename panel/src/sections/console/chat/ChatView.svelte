@@ -46,8 +46,8 @@
   <Footer {chat} bind:modelButton bind:contextButton />
   {#if shown && chat.contextOpen && chat.context}<ContextWindow {chat} info={chat.context} button={contextButton} />{/if}
   {#if shown && chat.modelOpen && chat.ownsModel}
-    <ModelWindow tools={chat.models && [{ value: chat.models.tool, label: chat.models.name }]} tool={chat.models?.tool ?? ""} picked={chat.models?.tool ?? ""}
-      onpick={() => undefined} model={chat.status?.model ?? ""} effort={chat.status?.effort ?? ""}
+    <ModelWindow tools={chat.harnesses?.map(({ id, name }) => ({ value: id, label: name })) ?? null} tool={chat.harness} picked={chat.pickedHarness ?? chat.harness}
+      onpick={(tool) => chat.pickHarness(tool)} model={chat.status?.model ?? ""} effort={chat.status?.effort ?? ""}
       models={chat.models?.models ?? null} efforts={chat.models?.efforts ?? null} error={chat.modelsError} tokens={chat.context?.used ?? null}
       busy={chat.atWork} saving={chat.modelSaving} button={modelButton} onretry={() => void chat.loadModels()}
       onapply={async (model, effort) => { if (await chat.setModel(model, effort)) modelButton?.focus(); }}

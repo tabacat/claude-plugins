@@ -360,6 +360,13 @@ public static partial class HostedSessions
     /// </summary>
     public static bool Chat(string? sid, string? home = null) => ToolOf(sid) is not null && Unified(sid!, home);
 
+    /// <summary>
+    /// The <c>previous</c> of a session that replaces <paramref name="sid"/>: that one, or without a message in it, the
+    /// one that it has replaced itself.
+    /// </summary>
+    public static string? Past(string sid, string? home = null) =>
+        Events(sid, home).Any(e => JsonRead.AsString(e["kind"]) == "user") ? sid : JsonRead.AsString(Read(sid, home)?["previous"]);
+
     // the events to read: a unified log keeps each id only at its last line
     private static IEnumerable<JsonObject> Logged(string sid, string? home) =>
         Unified(sid, home) ? HolderEvents.Latest(Events(sid, home)) : Events(sid, home);

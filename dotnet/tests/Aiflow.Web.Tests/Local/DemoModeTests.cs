@@ -519,6 +519,25 @@ public sealed class DemoModeTests() : LocalCase("ru")
         Assert.Equal(("openai/gpt-5", "", "session"),
             (chosen.GetProperty("model").GetString(), chosen.GetProperty("effort").GetString(), chosen.GetProperty("model_source").GetString()));
 
+        // the CLIs that the window offers, each with models; the demo has no session that could take the chat over
+        var tools = (await host.SendAsync(HttpMethod.Post, "/api/action",
+            $$$"""{"action":"session_tools","value":{"sid":"{{{DemoFixture.ChatSid}}}"}}""")).Json;
+        Assert.Equal(tools.GetProperty("tool").GetString(), tools.GetProperty("tools")[0].GetProperty("id").GetString());
+        foreach (var id in tools.GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("id").GetString()))
+        {
+            var offered = (await host.SendAsync(HttpMethod.Post, "/api/action",
+                $$$"""{"action":"session_models","value":{"sid":"{{{DemoFixture.ChatSid}}}","tool":"{{{id}}}"}}""")).Json;
+            Assert.Equal(id, offered.GetProperty("tool").GetString());
+            Assert.NotEmpty(offered.GetProperty("models").EnumerateArray());
+        }
+
+        var move = (await host.SendAsync(HttpMethod.Post, "/api/action",
+            $$$"""{"action":"session_model","value":{"sid":"{{{DemoFixture.ChatSid}}}","tool":"claude","model":"opus","effort":""}}""")).Json;
+        Assert.False(move.TryGetProperty("sid", out _));
+        Assert.NotEmpty(move.GetProperty("notice").GetString()!);
+        chosen = (await host.SendAsync(HttpMethod.Get, $"/api/session/{DemoFixture.ChatSid}/history", null)).Json.GetProperty("status");
+        Assert.Equal("openai/gpt-5", chosen.GetProperty("model").GetString());
+
         // the stream sends the events after ?after= and then the status
         using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var client = new HttpClient { BaseAddress = host.Address };

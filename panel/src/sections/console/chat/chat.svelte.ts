@@ -7,7 +7,7 @@ import type { Connection } from "../../../lib/connections.ts";
 import { T } from "../../../lib/lang.svelte.ts";
 import type { Panel } from "../../../lib/panel.svelte.ts";
 import { parseJson } from "../../../lib/storage.ts";
-import type { SessionFile, SessionModels, SessionRequest } from "../../../lib/types.ts";
+import type { ActionResult, SessionFile, SessionModels, SessionRequest, SessionTools } from "../../../lib/types.ts";
 import { getPreviews } from "../../preview/index.ts";
 import { openLink } from "../links.ts";
 import { readUrl } from "../read-url.ts";
@@ -56,10 +56,16 @@ export class Chat {
   wantedWindow = $state<number | null>(null);
   /** The window of the model. Of this one and that of the context only one is open. */
   modelOpen = $state(false);
-  /** What the CLI of the session offers; null: not here yet, or `modelsError` says why not. */
+  /** What the picked CLI offers; null: not here yet, or `modelsError` says why not. */
   models = $state.raw<SessionModels | null>(null);
   modelsError = $state("");
   modelSaving = $state(false);
+  /** Another CLI that the user has picked in the window; null: that of the session. */
+  pickedHarness = $state<string | null>(null);
+  /** The CLIs that can take the chat; null: not here yet, or the service did not tell them. */
+  #tools = $state.raw<SessionTools | null>(null);
+  /** The CLI of the session, as its lists of models name it. */
+  #own = $state.raw<SessionTools["tools"][number] | null>(null);
 
   #drafts = $state<Record<string, Draft>>({});
   readonly pending = $derived(this.phase === "ready" || this.phase === "error" ? pendingAsk(this.events, this.status) : null);
@@ -77,11 +83,18 @@ export class Chat {
   #bound = 0;
   #stream: Connection | null = null;
   #retry: ReturnType<typeof setTimeout> | undefined;
+  /** Grows with each question for the lists of models: only the last one is of the picked CLI. */
+  #asked = 0;
+  /** The sessions that the user has moved into this one: what was written for them is for this one too. */
+  #movedFrom = new Set<string>();
+  readonly #onmoved: (sid: string) => void;
 
-  constructor(panel: Panel, project: string, task: string | null) {
+  /** `onmoved`: the user has moved the chat to another CLI, and the new session `sid` goes on with it. */
+  constructor(panel: Panel, project: string, task: string | null, onmoved?: (sid: string) => void) {
     this.#panel = panel;
     this.#project = project;
     this.#task = task;
+    this.#onmoved = onmoved ?? ((sid) => this.bind(sid, true));
   }
 
   get running(): boolean {
@@ -110,13 +123,15 @@ export class Chat {
 
   /**
    * Another session, or the same one after `stop`, starts from its history. What the user has written is for one session;
-   * a coordinator (no task) takes it along into its new session.
+   * a coordinator (no task) takes it along into its new session, and so does a chat that the user has moved there (`keep`).
    */
-  bind(sid: string | null): void {
+  bind(sid: string | null, keep = false): void {
     if (this.sid === sid && this.phase !== "gone" && this.phase !== "stopped" && (sid || this.phase === "none")) return;
     this.#cut();
     if (this.sid !== sid) {
-      if (this.#task !== null || !sid) {
+      if (!keep) this.#movedFrom.clear();
+      else if (this.sid) this.#movedFrom.add(this.sid);
+      if (!sid || (this.#task !== null && !keep)) {
         this.text = "";
         this.files = [];
       }
@@ -127,7 +142,8 @@ export class Chat {
     }
     this.#bound++;
     Object.assign(this, { earlier: [], loadingEarlier: false, staleClosed: null });
-    Object.assign(this, { modelOpen: false, models: null, modelsError: "", modelSaving: false });
+    Object.assign(this, { modelOpen: false, models: null, modelsError: "", modelSaving: false, pickedHarness: null });
+    this.#tools = this.#own = null;
     Object.assign(this, { sid, events: [], status: null, contextOpen: false, wantedWindow: null, phase: sid ? "loading" : "none" });
     this.#at.clear();
     this.#seq = 0;
@@ -322,10 +338,13 @@ export class Chat {
     return this.#act({ action: "session_continue", value: { sid: this.sid! } }, T("Сессия не продолжена: ", "The session was not continued: "));
   }
 
-  /** The text of the input field. With a question of several parts open it is the user's own answer to the current part. */
+  /**
+   * The text of the input field. With a question of several parts open it is the user's own answer to the current part. While the
+   * chat moves to another CLI it stays in the field: the old session takes nothing any more.
+   */
   async send(): Promise<void> {
     const { text, files, sid } = this;
-    if (this.sending || !sid || (!text.trim() && !files.length)) return;
+    if (this.sending || this.modelSaving || !sid || (!text.trim() && !files.length)) return;
     const ask = this.pending;
     if (ask && questionsOf(ask).length > 1) {
       const questions = questionsOf(ask);
@@ -359,7 +378,7 @@ export class Chat {
 
   /** A message that was not sent returns into the field, before what is written there now. Into another session only where `bind` takes the text along. */
   #giveBack(sid: string, text: string, files: File[]): void {
-    if (this.sid !== sid && (this.#task !== null || !this.sid)) return;
+    if (this.sid !== sid && (!this.sid || (this.#task !== null && !this.#movedFrom.has(sid)))) return;
     this.text = this.text.trim() ? `${text}\n${this.text}` : text;
     this.files = [...files, ...this.files];
   }
@@ -384,36 +403,77 @@ export class Chat {
   toggleModel(): void {
     this.contextOpen = false;
     this.modelOpen = !this.modelOpen;
-    if (this.modelOpen) void this.loadModels();
+    if (!this.modelOpen) return;
+    this.pickedHarness = null;
+    void this.loadModels();
+    void this.#loadTools();
   }
 
-  async loadModels(): Promise<void> {
+  /** The CLI of the session; an empty string: not known yet. */
+  get harness(): string {
+    return this.#tools?.tool ?? this.#own?.id ?? "";
+  }
+
+  /** The CLIs that the window offers. Without an answer of the service only that of the session. */
+  get harnesses(): SessionTools["tools"] | null {
+    return this.#tools?.tools ?? (this.#own && [this.#own]);
+  }
+
+  async #loadTools(): Promise<void> {
     const { sid } = this;
     if (!sid) return;
     const bound = this.#bound;
+    const answer = await this.#panel.api.action<SessionTools>(this.#addressed({ action: "session_tools", value: { sid } })).catch(() => null);
+    if (this.#bound === bound && answer?.tools) this.#tools = answer;
+  }
+
+  pickHarness(tool: string): void {
+    this.pickedHarness = tool === this.harness ? null : tool;
+    void this.loadModels();
+  }
+
+  /** The lists of the picked CLI. */
+  async loadModels(): Promise<void> {
+    const { sid, pickedHarness: tool } = this;
+    if (!sid) return;
+    const bound = this.#bound;
+    const asked = ++this.#asked;
+    const late = () => this.#bound !== bound || this.#asked !== asked;
     this.models = null;
     this.modelsError = "";
     try {
-      const answer = await this.#panel.api.action<SessionModels>(this.#addressed({ action: "session_models", value: { sid } }));
-      if (this.#bound !== bound) return;
+      const answer = await this.#panel.api.action<SessionModels>(this.#addressed({ action: "session_models", value: { sid, ...(tool ? { tool } : {}) } }));
+      if (late()) return;
+      if (!tool) this.#own = { id: answer.tool, name: answer.name };
       if (answer.error && !answer.models.length) this.modelsError = answer.error;
       else this.models = answer;
     } catch (error) {
-      if (this.#bound === bound) this.modelsError = (error as Error).message;
+      if (!late()) this.modelsError = (error as Error).message;
     }
   }
 
-  /** From the next turn on, for this chat only. When the service refuses it, the window stays open with what is picked. */
+  /**
+   * From the next turn on, for this chat only. Another CLI takes the chat over in a new session. When the service refuses it, the
+   * window stays open with what is picked. True: the session is the same and the window is closed.
+   */
   async setModel(model: string, effort: string): Promise<boolean> {
-    const { sid } = this;
+    const { sid, pickedHarness: tool } = this;
     if (this.modelSaving || !sid) return false;
     const bound = this.#bound;
     this.modelSaving = true;
-    const done = await this.#post({ action: "session_model", value: { sid, model, effort } }, T("Модель не изменена: ", "The model was not changed: "));
+    const move = tool ? { tool, ...(this.#task ? { task: this.#task } : {}) } : {};
+    const failure = tool ? T("Чат не перешёл в другой харнесс: ", "The chat did not move to the other harness: ") : T("Модель не изменена: ", "The model was not changed: ");
+    const done = await this.#post({ action: "session_model", value: { sid, ...move, model, effort } }, failure);
     if (this.#bound !== bound) return false;
     this.modelSaving = false;
-    if (!done) return false;
-    if (this.status) this.status = { ...this.status, model, effort, model_source: "session" };
+    if (!done || this.phase === "stopped") return false;
+    if (done.sid && done.sid !== sid) {
+      this.#onmoved(done.sid);
+      this.wantsFocus = true; // the button of the window is gone until the new session is here
+      return false;
+    }
+    // a move without a new session is one that the demo did not run
+    if (this.status && !tool) this.status = { ...this.status, model, effort, model_source: "session" };
     this.modelOpen = false;
     return true;
   }
@@ -423,17 +483,17 @@ export class Chat {
     this.sending = true;
     const done = await this.#post(request, failure);
     if (this.sid === sid) this.sending = false;
-    return done;
+    return !!done;
   }
 
-  async #post(request: SessionRequest, failure: string): Promise<boolean> {
-    if (this.readOnly) return false;
+  /** Null: the service refused it, and the user knows why. */
+  async #post(request: SessionRequest, failure: string): Promise<ActionResult | null> {
+    if (this.readOnly) return null;
     try {
-      await this.#panel.api.action(this.#addressed(request));
-      return true;
+      return await this.#panel.api.action(this.#addressed(request));
     } catch (error) {
       if (!isSilent(error)) toastError(failure + (error as Error).message);
-      return false;
+      return null;
     }
   }
 

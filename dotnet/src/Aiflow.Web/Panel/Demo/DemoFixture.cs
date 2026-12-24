@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Aiflow.Core;
+using Aiflow.Core.CliTools;
 using Aiflow.View;
 
 namespace Aiflow.Server.Panel.Demo;
@@ -624,16 +625,30 @@ public static class DemoFixture
     /// <summary>A model and an effort chosen in the page; empty: the default of the CLI.</summary>
     public sealed record ChatChoice(string Model, string Effort);
 
-    /// <summary>What the action <c>session_models</c> answers for <see cref="ChatSid"/>.</summary>
-    public static JsonObject ChatModels() => new()
+    /// <summary>What the action <c>session_tools</c> answers for <see cref="ChatSid"/>.</summary>
+    public static JsonObject ChatTools() => new()
     {
         ["ok"] = true,
-        ["tool"] = "opencode",
-        ["name"] = "opencode",
-        ["models"] = new JsonArray([.. ((string[])[ChatModel, "deepseek/deepseek-v4-lite", "openai/gpt-5"])
-            .Select(m => (JsonNode?)new JsonObject { ["value"] = m, ["label"] = m })]),
-        ["efforts"] = new JsonArray("low", "medium", "high"),
+        ["tool"] = CliCatalog.Opencode,
+        ["tools"] = new JsonArray([.. ((string[])[CliCatalog.Opencode, CliCatalog.Claude])
+            .Select(t => (JsonNode?)new JsonObject { ["id"] = t, ["name"] = CliCatalog.Find(t)!.Name })]),
     };
+
+    /// <summary>What the action <c>session_models</c> answers for <see cref="ChatSid"/> and <paramref name="tool"/>.</summary>
+    public static JsonObject ChatModels(string? tool = null)
+    {
+        var claude = tool == CliCatalog.Claude;
+        var models = claude ? ProjectOptions.ClaudeModels
+            : ((string[])[ChatModel, "deepseek/deepseek-v4-lite", "openai/gpt-5"]).Select(m => (Id: m, Label: m));
+        return new JsonObject
+        {
+            ["ok"] = true,
+            ["tool"] = claude ? CliCatalog.Claude : CliCatalog.Opencode,
+            ["name"] = CliCatalog.Find(claude ? CliCatalog.Claude : CliCatalog.Opencode)!.Name,
+            ["models"] = new JsonArray([.. models.Select(m => (JsonNode?)new JsonObject { ["value"] = m.Id, ["label"] = m.Label })]),
+            ["efforts"] = new JsonArray([.. (claude ? Models.Efforts : ["low", "medium", "high"]).Select(e => (JsonNode?)e)]),
+        };
+    }
 
     /// <summary>The task whose worker runs in the holder.</summary>
     public const string ChatTask = "search-suggest";

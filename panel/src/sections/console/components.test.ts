@@ -724,74 +724,81 @@ describe("the chat", () => {
     const LISTS = { tool: "claude", name: "Claude Code", models: [{ value: "opus", label: "Opus" }, { value: "sonnet", label: "Sonnet" }], efforts: ["low", "high"] };
     const footer = (name: RegExp) => screen.getByRole("button", { name });
     const dialog = () => screen.getByRole("dialog", { name: "The model of this chat" });
-    const radio = (group: string, name: string) => within(within(dialog()).getByRole("radiogroup", { name: group })).getByRole("radio", { name });
+    /** The button of a list, by the name of the list; it says what is picked. */
+    const list = (name: string) => within(dialog()).getByRole("button", { name: new RegExp(`^${name}: `) });
+    const picked = (name: string) => list(name).getAttribute("aria-label")!.slice(name.length + 2);
+    const offered = () => within(dialog()).getAllByRole("option").map((option) => option.textContent!.trim());
+    async function pick(name: string, option: string) {
+      await fireEvent.click(list(name));
+      await fireEvent.click(within(dialog()).getByRole("option", { name: option }));
+    }
     const change = () => within(dialog()).getByRole<HTMLButtonElement>("button", { name: "Change" });
     const context = () => event({ kind: "usage", id: "u1", context: 128_000, window: 200_000 });
+    const TOOLS = { tool: "claude", tools: [{ id: "claude", name: "Claude Code" }, { id: "opencode", name: "opencode" }] };
+    type Answer = (body: { action: string; value: { tool?: string } }) => object | Promise<object>;
 
     /** An idle chat on `opus · high` with its window open. */
-    async function openWindow(status = {}, answer: (body: Record<string, unknown>) => object = () => LISTS) {
+    async function openWindow(status = {}, answer: Answer = ({ action }) => (action === "session_tools" ? TOOLS : LISTS)) {
       await open(history([event({ kind: "turn_start", model: "opus", effort: "high" }), event({ kind: "turn_end", reason: "stop" }), context()], { model: "opus", effort: "high", ...status }));
-      service.action = answer;
+      service.action = answer as typeof service.action;
       await fireEvent.click(footer(/^opus · high$/));
       await settle();
     }
 
     test("the button opens the window, the warning comes with a pick, and both values are sent", async () => {
       await openWindow();
-      expect(within(dialog()).getByText(/^Claude Code\./)).toBeTruthy();
-      expect(radio("Model", "Opus").getAttribute("aria-checked")).toBe("true");
-      expect(radio("effort", "high").getAttribute("aria-checked")).toBe("true");
+      expect(["Harness", "Model", "Effort"].map(picked)).toEqual(["Claude Code", "Opus", "high"]);
       expect(change().disabled).toBe(true);
       expect(within(dialog()).queryByText(/cache of the context/)).toBeNull();
 
-      await fireEvent.click(radio("Model", "Sonnet"));
+      await pick("Model", "Sonnet");
       expect(within(dialog()).getByText(/cache of the context will be lost/).parentElement!.textContent).toContain("128K tokens");
       await fireEvent.click(change());
       await settle();
-      expect(service.actions.at(-1)).toMatchObject({ action: "session_model", project: "shop-api", value: { sid: "s1", model: "sonnet", effort: "high" } });
+      expect(service.actions.at(-1)).toEqual({ action: "session_model", project: "shop-api", value: { sid: "s1", model: "sonnet", effort: "high" } });
       expect(screen.queryByRole("dialog")).toBeNull();
       expect(document.activeElement).toBe(footer(/^sonnet · high$/));
     });
 
     test("the default of the CLI hides the model of the last turn, and the way back stays", async () => {
       await openWindow();
-      await fireEvent.click(radio("Model", "default"));
-      await fireEvent.click(radio("effort", "default"));
+      await pick("Model", "default");
+      await pick("Effort", "default");
       await fireEvent.click(change());
       await settle();
       expect(service.actions.at(-1)).toMatchObject({ value: { model: "", effort: "" } });
       await fireEvent.click(footer(/^default model$/));
       await settle();
-      expect(radio("Model", "default").getAttribute("aria-checked")).toBe("true");
+      expect(picked("Model")).toBe("default");
     });
 
     test("a refusal keeps the window with what is picked and says why", async () => {
       await openWindow({}, ({ action }) => (action === "session_models" ? LISTS : new Response(JSON.stringify({ error: "the agent is at work" }), { status: 409 })));
-      await fireEvent.click(radio("effort", "low"));
+      await pick("Effort", "low");
       await fireEvent.click(change());
       await settle();
       expect(toasts.text).toContain("the agent is at work");
-      expect(radio("effort", "low").getAttribute("aria-checked")).toBe("true");
+      expect(picked("Effort")).toBe("low");
       expect(change().disabled).toBe(false);
       expect(footer(/^opus · high$/)).toBeTruthy();
     });
 
     test("a turn that starts takes the button away, not the pick", async () => {
       await openWindow();
-      await fireEvent.click(radio("Model", "Sonnet"));
+      await pick("Model", "Sonnet");
       chat.status = { ...chat.status!, status: "running" };
       await tick();
       expect(change().disabled).toBe(true);
       expect(within(dialog()).getByText(/The agent is working now/)).toBeTruthy();
       chat.status = { ...chat.status, status: "idle" };
       await tick();
-      expect(radio("Model", "Sonnet").getAttribute("aria-checked")).toBe("true");
+      expect(picked("Model")).toBe("Sonnet");
       expect(change().disabled).toBe(false);
     });
 
     test("a compaction blocks the change only while its holder lives", async () => {
       await openWindow({ status: "failed", compacting: true, live: false });
-      await fireEvent.click(radio("Model", "Sonnet"));
+      await pick("Model", "Sonnet");
       expect(change().disabled).toBe(false);
       chat.status = { ...chat.status!, status: "idle", live: true };
       await tick();
@@ -828,7 +835,111 @@ describe("the chat", () => {
       fails = false;
       await fireEvent.click(within(dialog()).getByRole("button", { name: "Try again" }));
       await settle();
-      expect(radio("Model", "Opus")).toBeTruthy();
+      expect(picked("Model")).toBe("Opus");
+    });
+
+    test("more than eight models have a search field", async () => {
+      const models = (count: number) => Array.from({ length: count }, (_, i) => ({ value: `m${i + 1}`, label: `Model ${i + 1}` }));
+      let count = 8;
+      await openWindow({}, ({ action }) => (action === "session_tools" ? TOOLS : { ...LISTS, models: models(count) }));
+      await fireEvent.click(list("Model"));
+      expect(within(dialog()).queryByRole("combobox")).toBeNull();
+      await fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      expect(document.activeElement).toBe(list("Model")); // Escape closes the list, not the window
+
+      count = 9;
+      for (let i = 0; i < 2; i++) await fireEvent.click(footer(/^opus · high$/));
+      await settle();
+      await fireEvent.click(list("Model"));
+      await fireEvent.input(within(dialog()).getByRole("combobox", { name: "Find a model" }), { target: { value: "model 9" } });
+      expect(offered()).toEqual(["Model 9"]);
+      await fireEvent.keyDown(document.activeElement!, { key: "Enter" });
+      expect(picked("Model")).toBe("Model 9");
+    });
+
+    describe("another harness", () => {
+      const OPENCODE = { tool: "opencode", name: "opencode", models: [{ value: "acme/large", label: "acme/large" }], efforts: ["max"] };
+      const lists: Answer = ({ action, value }) => (action === "session_tools" ? TOOLS : value.tool ? OPENCODE : LISTS);
+      const refuse = (error: string, status = 409) => new Response(JSON.stringify({ error }), { status });
+
+      test("its own lists come with it, what was picked before goes, and the choice is sent", async () => {
+        await openWindow({}, (body) => (body.action === "session_model" ? { sid: "opencode-2", moved: "s1", tool: "opencode", model: "acme/large", effort: "" } : lists(body)));
+        await pick("Model", "Sonnet");
+        await pick("Harness", "opencode");
+        await settle();
+        expect(service.actions.at(-1)).toEqual({ action: "session_models", project: "shop-api", value: { sid: "s1", tool: "opencode" } });
+        expect(["Harness", "Model", "Effort"].map(picked)).toEqual(["opencode", "default", "default"]);
+        expect(within(dialog()).getByText("The chat goes on in a new session of opencode.")).toBeTruthy();
+        expect(within(dialog()).queryByText(/cache of the context/)).toBeNull();
+        await pick("Model", "acme/large");
+
+        service.histories["opencode-2"] = history([], { model: "acme/large", previous: "s1" });
+        chat.text = "and one more thing";
+        await fireEvent.click(change());
+        await settle();
+        expect(service.actions.at(-1)).toEqual(
+          { action: "session_model", project: "shop-api", value: { sid: "s1", tool: "opencode", task: "search-suggest", model: "acme/large", effort: "" } });
+        expect([chat.sid, chat.text]).toEqual(["opencode-2", "and one more thing"]);
+        expect(chat.earlier.map(({ sid }) => sid)).toEqual(["s1"]);
+        expect(screen.queryByRole("dialog")).toBeNull();
+        expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Message to the session" }));
+      });
+
+      test("the way back to the own one shows what is in force", async () => {
+        await openWindow({}, lists);
+        await pick("Harness", "opencode");
+        await settle();
+        await pick("Harness", "Claude Code");
+        await settle();
+        expect(["Harness", "Model", "Effort"].map(picked)).toEqual(["Claude Code", "Opus", "high"]);
+        expect(change().disabled).toBe(true);
+      });
+
+      test("a late answer for a harness that is no longer picked changes nothing", async () => {
+        let answer = (_: object) => undefined as void;
+        await openWindow({}, (body) => (body.action === "session_models" && body.value.tool ? new Promise((resolve) => (answer = resolve)) : lists(body)));
+        await pick("Harness", "opencode");
+        expect(within(dialog()).getByText(/Loading the list of models/)).toBeTruthy();
+        await pick("Harness", "Claude Code");
+        await settle();
+        answer(OPENCODE);
+        await settle();
+        expect(["Harness", "Model"].map(picked)).toEqual(["Claude Code", "Opus"]);
+      });
+
+      test("its lists do not come: the own one can still be picked", async () => {
+        await openWindow({}, (body) => (body.value.tool ? refuse("exit code 1", 500) : lists(body)));
+        await pick("Harness", "opencode");
+        await settle();
+        expect(within(dialog()).getByRole("alert").textContent).toContain("exit code 1");
+        await pick("Harness", "Claude Code");
+        await settle();
+        expect(picked("Model")).toBe("Opus");
+      });
+
+      test.each([["has not come yet", () => new Promise<object>(() => undefined)], ["has failed", () => refuse("no such action", 400)]] as const)(
+        "the list of harnesses %s: the model of this one can be changed", async (_, tools) => {
+          await openWindow({}, (body) => (body.action === "session_tools" ? tools() : lists(body)));
+          await fireEvent.click(list("Harness"));
+          expect(offered()).toEqual(["Claude Code"]);
+          await pick("Model", "Sonnet");
+          await fireEvent.click(change());
+          await settle();
+          expect(service.actions.at(-1)).toMatchObject({ action: "session_model", value: { sid: "s1", model: "sonnet", effort: "high" } });
+        });
+
+      test("a refusal leaves the chat in its session and the window with what is picked", async () => {
+        await openWindow({}, (body) => (body.action === "session_model" ? refuse("a message waits") : lists(body)));
+        await pick("Harness", "opencode");
+        await settle();
+        await pick("Effort", "max");
+        await fireEvent.click(change());
+        await settle();
+        expect(toasts.text).toBe("The chat did not move to the other harness: a message waits");
+        expect(chat.sid).toBe("s1");
+        expect(["Harness", "Effort"].map(picked)).toEqual(["opencode", "max"]);
+        expect(change().disabled).toBe(false);
+      });
     });
 
     test("a chat that never had a model has the button; a read-only one shows only the text", async () => {

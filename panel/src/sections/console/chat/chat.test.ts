@@ -264,6 +264,27 @@ describe("what the user sends", () => {
     }
   });
 
+  test("a chat that the user moves to another CLI takes the text and the files along, also in a task", async () => {
+    await start();
+    service.histories.s2 = history([]);
+    const file = new File(["abc"], "a.txt");
+    chat.toggleModel();
+    chat.pickHarness("opencode");
+    let answer = (_: object) => undefined as void;
+    service.action = () => new Promise((resolve) => (answer = resolve));
+    chat.text = "look";
+    chat.files = [file];
+    const moving = chat.setModel("", "");
+    await chat.send(); // the old session takes nothing any more
+    await settle();
+    expect(service.actions.filter(({ action }) => action === "session_send")).toEqual([]);
+    answer({ sid: "s2", moved: "s1" });
+    await moving;
+    expect([chat.sid, chat.text, chat.files]).toEqual(["s2", "look", [file]]);
+    chat.bind("s3");
+    expect([chat.text, chat.files]).toEqual(["", []]);
+  });
+
   test("stop and continue", async () => {
     await start([], { status: "running" });
     expect(chat.running).toBe(true);

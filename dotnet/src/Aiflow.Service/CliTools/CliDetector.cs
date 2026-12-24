@@ -156,6 +156,24 @@ public sealed partial class CliDetector(ServiceSeams seams)
         }
     }
 
+    /// <summary>
+    /// The CLIs of the catalogue on which a session can start now: enabled, installed, signed in. Only those with an old
+    /// detection are probed, all at the same time; nothing asks for their models.
+    /// </summary>
+    public IReadOnlyList<CliToolSpec> Ready()
+    {
+        var config = GlobalSettings.ReadTools();
+        lock (_gate)
+        {
+            var now = seams.Clock.GetUtcNow();
+            var specs = CliCatalog.All.Where(s => s.Session).ToList();
+            var stale = specs.Where(s => !_probes.TryGetValue(s.Id, out var p) || now - p.At >= CacheFor).ToList();
+            stale.ForEach(s => _models.Remove(s.Id));
+            RunAll([.. stale.Select(s => (Action)(() => Keep(s.Id, Probe(s))))]);
+            return [.. specs.Where(s => JsonRead.AsString(Item(s, config)["state"]) == CliStates.Ok)];
+        }
+    }
+
     // the CLI was found, but its models were not asked for yet
     private bool Unlisted(CliToolSpec spec) =>
         spec.ModelsArgs is not null && !_models.ContainsKey(spec.Id) && _probes[spec.Id].Probe is { Path: not null, Error: null };

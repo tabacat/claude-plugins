@@ -111,7 +111,7 @@
       {#if models.length}
         <!-- Another CLI has another list. -->
         {#key picked}
-          <ListBox up fill mono={picked !== "claude"} label={modelTitle} {options} value={nextModel} search={options.length > FEW ? T("Найти модель", "Find a model") : undefined}
+          <ListBox up fill mono={picked !== "claude"} label={modelTitle} {options} value={nextModel} search={models.length > FEW ? T("Найти модель", "Find a model") : undefined}
             empty={(query) => T(`Нет моделей по запросу «${query}»`, `No models match “${query}”`)} onchange={(value) => (pickedModel = value)} />
         {/key}
       {:else}

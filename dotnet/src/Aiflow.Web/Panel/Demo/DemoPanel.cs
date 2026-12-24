@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Aiflow.Core;
+using Aiflow.Core.CliTools;
 using Aiflow.Server.Modes;
 
 namespace Aiflow.Server.Panel.Demo;
@@ -222,9 +223,13 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
                 && chosen.TryGetProperty("tokens", out var size) && size.ValueKind == JsonValueKind.Number && size.TryGetInt64(out var tokens):
                 Interlocked.Exchange(ref chatWindow, tokens);
                 return Json(new JsonObject { ["ok"] = true, ["sid"] = DemoFixture.ChatSid, ["window"] = tokens });
+            case "session_tools" when console:
+                return Json(DemoFixture.ChatTools());
             case "session_models" when console:
-                return Json(DemoFixture.ChatModels());
-            case "session_model" when console && body.TryGetProperty("value", out var picked) && Str(picked, "sid") == DemoFixture.ChatSid:
+                return Json(DemoFixture.ChatModels(body.TryGetProperty("value", out var asked) ? Str(asked, "tool") : null));
+            // no session of the demo can take the chat over: a move is an action that the demo does not run
+            case "session_model" when console && body.TryGetProperty("value", out var picked) && Str(picked, "sid") == DemoFixture.ChatSid
+                && Str(picked, "tool") is null or CliCatalog.Opencode:
                 var choice = new DemoFixture.ChatChoice(Str(picked, "model") ?? string.Empty, Str(picked, "effort") ?? string.Empty);
                 chatModel = choice;
                 return Json(new JsonObject { ["ok"] = true, ["sid"] = DemoFixture.ChatSid, ["model"] = choice.Model, ["effort"] = choice.Effort });

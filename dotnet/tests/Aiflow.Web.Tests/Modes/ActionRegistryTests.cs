@@ -88,6 +88,7 @@ public sealed class ActionRegistryTests
         ("session_interrupt", LocalOnly, ActionNeed.None),
         ("session_continue", LocalOnly, ActionNeed.None),
         ("session_window", LocalOnly, ActionNeed.None),
+        ("session_tools", LocalOnly, ActionNeed.None),
         ("session_models", LocalOnly, ActionNeed.None),
         ("session_model", LocalOnly, ActionNeed.None),
         ("session_edit", LocalOnly, ActionNeed.None),
@@ -96,7 +97,7 @@ public sealed class ActionRegistryTests
     [Fact]
     public void Registry_has_every_action_in_order_with_its_rights_and_needs()
     {
-        Assert.Equal(80, ActionRegistry.All.Count);
+        Assert.Equal(81, ActionRegistry.All.Count);
         Assert.Equal(Expected, ActionRegistry.All.Select(a => (a.Name, a.RemoteOk, a.Need)));
         Assert.Equal(21, ActionRegistry.All.Count(a => a.RemoteOk));
     }

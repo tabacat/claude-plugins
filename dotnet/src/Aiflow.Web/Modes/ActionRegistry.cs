@@ -108,6 +108,7 @@ public static class ActionRegistry
         new("session_interrupt", false, ActionNeed.None),
         new("session_continue", false, ActionNeed.None),
         new("session_window", false, ActionNeed.None),
+        new("session_tools", false, ActionNeed.None),
         new("session_models", false, ActionNeed.None),
         new("session_model", false, ActionNeed.None),
         new("session_edit", false, ActionNeed.None),

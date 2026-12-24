@@ -149,12 +149,16 @@ export class Tab {
     void this.connect();
   }
 
-  /** Without `sid` the chat waits for the session. */
-  bindChat(sid: string | null): void {
+  /** Without `sid` the chat waits for the session. `keep`: the same chat goes on in it, and what the user has written goes along. */
+  bindChat(sid: string | null, keep = false): void {
     Object.assign(this, { sid, terminal: null, conn: "", state: sid ? "chat" : "none" });
-    this.chat ??= new Chat(this.#owner.panel, this.project, this.task);
+    this.chat ??= new Chat(this.#owner.panel, this.project, this.task, (next) => {
+      if (this.closed || this.kind !== "chat") return;
+      this.bindChat(next, true);
+      this.#owner.log.add("bind", this);
+    });
     this.chat.readOnly = this.role === "reviewer";
-    this.chat.bind(sid);
+    this.chat.bind(sid, keep);
   }
 
   /** A terminal of the list of the service. */

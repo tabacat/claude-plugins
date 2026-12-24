@@ -297,7 +297,7 @@ public partial class Dispatcher
     }
 
     // the project setting the window of the session comes from; empty when the task names its own size
-    private static string WindowSetting(JsonObject t, string role) =>
+    internal static string WindowSetting(JsonObject t, string role) =>
         JsonRead.Truthy(t[$"{role}_context"]) ? string.Empty : role + "_context";
 
     // Claude Code was not started in an untrusted folder: the queue waits for the user

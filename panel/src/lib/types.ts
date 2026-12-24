@@ -400,9 +400,18 @@ export type SessionRequest = { project?: string } & (
   | { action: "session_interrupt" | "session_continue"; value: { sid: string } }
   | { action: "session_answer"; value: { sid: string; ask_id: string; reply: string | string[]; text?: string } }
   | { action: "session_window"; value: { sid: string; tokens: number } }
-  | { action: "session_models"; value: { sid: string } }
-  | { action: "session_model"; value: { sid: string; model: string; effort: string } }
+  | { action: "session_tools"; value: { sid: string } }
+  /** `tool`: another CLI than that of the session. */
+  | { action: "session_models"; value: { sid: string; tool?: string } }
+  /** With another `tool` the chat goes on in a new session of that CLI. */
+  | { action: "session_model"; value: { sid: string; tool?: string; model: string; effort: string; task?: string } }
 );
+
+/** The answer to `session_tools`: the CLIs that can take the chat, that of the session (`tool`) first. */
+export interface SessionTools {
+  tool: string;
+  tools: { id: string; name: string }[];
+}
 
 /** The answer to `session_models`: what the CLI of the session offers. */
 export interface SessionModels {

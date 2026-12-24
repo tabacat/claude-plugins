@@ -34,6 +34,15 @@ public static class Coordinator
         + "(these are the rules of /aiflow:intake; the user's message is the task text). You are the coordinator "
         + "(orchestrator) of this project; do not write to other sessions or to the chat aiflow-home, it is the user's.";
 
+    /// <summary>
+    /// The mark of the chat: <c>sid</c> and <c>session_id</c>, and the settings it was opened under (<c>rev</c>,
+    /// <c>version</c>, <c>model</c>, <c>effort</c>, <c>tool</c>). A chat that the user moved to another CLI
+    /// (<see cref="ChatMove"/>) keeps those settings: only a change of them replaces it.
+    /// </summary>
+    internal static string MarkPath(Store store) => Path.Combine(store.Runs, "orchestrator_chat.json");
+
+    internal static string System(Store store) => Prompt(Path.GetFileName(store.Root));
+
     /// <summary>A new session was asked for while the coordinator is in a turn.</summary>
     public sealed class BusyError() : AiflowError(Lang.L("координатор сейчас работает: дождитесь конца хода",
         "the coordinator is working now: wait until its turn ends"));
@@ -48,7 +57,7 @@ public static class Coordinator
     public static (string Sid, bool Started) Open(Store store, SessionClis clis, bool fresh = false)
     {
         var sessions = clis.Sessions();
-        var markPath = Path.Combine(store.Runs, "orchestrator_chat.json");
+        var markPath = MarkPath(store);
         var mark = AiflowJson.Read(markPath) as JsonObject ?? [];
         var markSid = JsonRead.AsString(JsonRead.Or(mark["sid"], null));
         var mine = markSid is not null && sessions.TryGetValue(markSid, out var chat) && JsonRead.AsString(chat["state"]) != "stopped"
@@ -112,7 +121,7 @@ public static class Coordinator
                 Model = model,
                 Effort = effort,
                 Mode = JsonRead.AsString(JsonRead.Or(cfg["permission_mode"], null)),
-                System = Prompt(Path.GetFileName(store.Root)),
+                System = System(store),
             });
         }
         catch (AiflowError e)
@@ -163,10 +172,7 @@ public static class Coordinator
             return;
         }
 
-        var previous = HostedSessions.Events(replaced, home).Any(e => JsonRead.AsString(e["kind"]) == "user")
-            ? replaced
-            : JsonRead.AsString(HostedSessions.Read(replaced, home)?["previous"]);
-        if (previous is not null)
+        if (HostedSessions.Past(replaced, home) is { } previous)
         {
             HostedSessions.TryUpdate(sid, r => r["previous"] = previous, home);
         }

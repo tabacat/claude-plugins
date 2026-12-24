@@ -269,19 +269,117 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
         }
 
         return written ? (true, null) : (false, record is null ? NoSession(sid) : AtWorkError());
+    }
 
-        static void Set(JsonObject r, string key, string value)
+    private static void Set(JsonObject r, string key, string? value)
+    {
+        if (value is { Length: > 0 })
         {
-            if (value.Length > 0)
-            {
-                r[key] = value;
-            }
-            else
-            {
-                r.Remove(key);
-            }
+            r[key] = value;
+        }
+        else
+        {
+            r.Remove(key);
         }
     }
+
+    /// <summary>Why a new session cannot start on this CLI; null: it can.</summary>
+    public string? StartError() => LaunchError();
+
+    /// <summary>
+    /// The record of a session that goes on with the chat of <paramref name="old"/>, a session of another CLI: like that of
+    /// a launch with <paramref name="spec"/>, whose model and effort are the choice of the user for this chat, but nothing
+    /// starts. The first message does it, and brings the conversation along (<see cref="Handover"/>).
+    /// </summary>
+    public (string? Sid, string Output) Receive(JsonObject old, LaunchSpec spec)
+    {
+        var record = NewRecord(spec, spec.Cwd ?? Root);
+        var sid = JsonRead.Str(record["sid"]);
+        Set(record, "model", spec.Model);
+        Set(record, "effort", spec.Effort);
+        record["model_source"] = "session";
+        Set(record, "previous", HostedSessions.Past(JsonRead.Str(old["sid"]), Home));
+        try
+        {
+            Directory.CreateDirectory(HostedSessions.JobDir(sid, Home));
+            if (Handover.Write(old, sid, Home) is { } handover)
+            {
+                record[Handover.Field] = handover;
+            }
+
+            HostedSessions.Write(record, Home);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Rm(sid);
+            return (null, Lang.L("не удалось записать файлы сессии: ", "could not write the files of the session: ") + e.Message);
+        }
+
+        return (sid, string.Empty);
+    }
+
+    /// <summary>
+    /// Why the chat of the session cannot go to another CLI now: the agent is at work, or a message waits for it, which
+    /// would stay behind. Null: it can.
+    /// </summary>
+    public string? LeaveError(string sid) =>
+        HostedSessions.Read(sid, Home) is { } record ? LeaveError(record) : NoSession(sid);
+
+    private string? LeaveError(JsonObject record) =>
+        AtWork(record) ? Lang.L("агент сейчас работает: харнесс меняется только между ходами",
+            "the agent is at work: the harness changes only between turns")
+        : HolderStart.AnyWaits(record) ? Lang.L("сообщение ещё ждёт отправки: отзовите его или продолжите сессию",
+            "a message still waits to be sent: take it back or continue the session")
+        : null;
+
+    /// <summary>
+    /// Closes the idle holder of a session whose chat goes to another CLI; the error, null: no holder is left.
+    /// <paramref name="why"/>: what the feed says about the close.
+    /// </summary>
+    public string? CloseToLeave(string sid, string why)
+    {
+        if (HostedSessions.Read(sid, Home) is not { } record)
+        {
+            return NoSession(sid);
+        }
+
+        return LeaveError(record) ?? CloseIdle(sid, record, why, LeaveBusyError());
+    }
+
+    /// <summary>
+    /// Marks the session stopped: its chat goes on in another one. Refused, with the error, when a message came or a holder
+    /// started since <see cref="CloseToLeave"/>.
+    /// </summary>
+    public string? Retire(string sid)
+    {
+        string? late = null;
+        try
+        {
+            var record = HostedSessions.UpdateIf(sid, r =>
+            {
+                late = LeaveError(r) ?? (Live(r) ? LeaveBusyError() : null);
+                if (late is not null)
+                {
+                    return false;
+                }
+
+                HolderStart.Clear(r);
+                r["status"] = HostedSessions.Stopped;
+                r["holder"] = null;
+                r["server_pid"] = null;
+                r["waiting_for"] = null;
+                return true;
+            }, Home, Seams.LockWaitSeconds);
+            return record is null ? NoSession(sid) : late;
+        }
+        catch (AiflowError e)
+        {
+            return e.Message;
+        }
+    }
+
+    private static string LeaveBusyError() => Lang.L("сессия только что получила сообщение: дождитесь ответа и повторите",
+        "the session has just got a message: wait for the answer and try again");
 
     /// <summary>
     /// The user changed the message of the stopped turn number <paramref name="turn"/>: <paramref name="text"/> takes its
@@ -525,6 +623,9 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
 
         /// <summary>No holder: the claim of a new one is in the record now.</summary>
         Claimed,
+
+        /// <summary>A moved chat without a message for its new agent: the session is idle, the first message starts it.</summary>
+        Early,
     }
 
     // what a holder start needs; made before the claim, because it takes time and writes files
@@ -544,7 +645,15 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
             {
                 record = HostedSessions.UpdateIf(sid, r =>
                 {
-                    found = Live(r) ? Found.Holder : Starting(r) ? Found.Start : ready is null ? Found.Nothing : Found.Claimed;
+                    found = Live(r) ? Found.Holder : Starting(r) ? Found.Start : Early(r) ? Found.Early : ready is null ? Found.Nothing : Found.Claimed;
+                    if (found == Found.Early)
+                    {
+                        r["status"] = HostedSessions.Idle;
+                        r["error"] = null;
+                        r.Remove(HostedSessions.CrashedMark);
+                        return true;
+                    }
+
                     if (found == Found.Claimed)
                     {
                         Claim(r, ready!, claim, message);
@@ -597,6 +706,10 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
                         : (sid, string.Empty);
             }
         }
+
+        // only the message that starts a holder can bring the conversation of the old session: a holder without a message
+        // would get the first one over its channel
+        bool Early(JsonObject r) => message is null && HolderStart.Pending(r).Count == 0 && Handover.Due(r, Home);
     }
 
     private (Prepared? Ready, string Error) Prepare(string sid, JsonObject current)
@@ -666,6 +779,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
             messages.Add(message);
         }
 
+        Handover.Attach(r, messages, Home);
         HolderStart.SetPending(r, messages);
         r["launch"] = ready.Launch;
         r["error"] = null;
