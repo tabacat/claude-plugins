@@ -164,10 +164,12 @@ public static class DoctorCommand
             res.Add(ReviewerToolCheck(cfg, seams.Which));
             if (Queue.Review.ReviewerTools.Id(cfg) == Core.CliTools.CliCatalog.Opencode)
             {
-                // only OpenCode needs a model: another CLI runs its own when none is chosen
-                res.Add(Check(L("reviewer_model в .aiflow/config.json", "reviewer_model in .aiflow/config.json"),
-                    JsonRead.Truthy(cfg["reviewer_model"]),
-                    L("впишите id модели из opencode models", "write a model id from opencode models")));
+                // not an error without a model: OpenCode then runs its own default, as every other CLI does. The line says
+                // so, because that default can be the model the user ran last
+                res.Add(Check(JsonRead.Truthy(cfg["reviewer_model"])
+                    ? L("reviewer_model в .aiflow/config.json", "reviewer_model in .aiflow/config.json")
+                    : L("reviewer_model не задан: ревьюер возьмёт модель OpenCode по умолчанию",
+                        "reviewer_model is not set: the reviewer runs the default model of OpenCode"), true));
             }
         }
 
