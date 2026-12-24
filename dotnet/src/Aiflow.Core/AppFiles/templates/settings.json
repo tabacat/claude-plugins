@@ -6,6 +6,7 @@
       "Bash(aiflow review:*)",
       "Bash(aiflow reply:*)",
       "Bash(aiflow status:*)",
+      "Bash(aiflow search:*)",
       "Bash(aiflow run --events)",
       "Bash(aiflow run --events --detach)",
       "Bash(aiflow up)",

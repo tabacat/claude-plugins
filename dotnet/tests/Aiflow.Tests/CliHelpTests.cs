@@ -36,7 +36,7 @@ public sealed class CliHelpTests() : CliCase("en")
         var stdout = Run("-h").Out;
         var expected = new Dictionary<string, string[]>
         {
-            ["Queue"] = ["enqueue", "status", "stats", "tick", "fix-base"],
+            ["Queue"] = ["enqueue", "status", "stats", "search", "tick", "fix-base"],
             ["Tasks"] = ["after", "report", "start-pr", "hold", "unhold", "cancel", "approve", "allow-path", "amend", "notify", "model", "attach", "reply", "review", "serve"],
             ["Service"] = ["up", "ui", "app", "down", "stop", "run", "projects", "forget", "chat", "statusline"],
             ["Setup"] = ["init", "doctor", "update", "plugin", "mcp", "node"],
@@ -68,7 +68,7 @@ public sealed class CliHelpTests() : CliCase("en")
     public void HelpStaysEnglishWhateverTheLanguage()
     {
         SetLang("ru");
-        foreach (var args in new[] { new[] { "-h" }, ["report", "-h"], ["node", "-h"], ["status", "-h"] })
+        foreach (var args in new[] { new[] { "-h" }, ["report", "-h"], ["node", "-h"], ["status", "-h"], ["search", "-h"] })
         {
             var stdout = Run(args).Out;
             Assert.DoesNotMatch("[А-Яа-яЁё]", stdout);

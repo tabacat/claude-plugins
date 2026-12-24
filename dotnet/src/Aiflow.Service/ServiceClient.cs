@@ -60,6 +60,15 @@ public sealed class ServiceClient
         return output;
     }
 
+    /// <summary>
+    /// The roots in the registry for a caller that deletes what is not in it: null when the file is missing or damaged, and
+    /// then nothing is known about the projects.
+    /// </summary>
+    public static List<string>? RegisteredRoots() =>
+        (AiflowJson.Read(RegistryPath()) as JsonObject)?["projects"] is JsonArray items && items.All(e => JsonRead.Truthy((e as JsonObject)?["root"]))
+            ? [.. items.Select(e => Norm(JsonRead.Str(e!["root"])))]
+            : null;
+
     /// <summary>Adds the project to the registry; true when it was not there.</summary>
     public bool Register(string root)
     {
