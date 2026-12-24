@@ -298,13 +298,22 @@ public static class ServiceCommands
             c.Print(Lang.L("Автозапуск выключен: ", "Start at sign-in is off: ") + SetAutostart(c, false));
         }
 
-        var state = new ServiceState(SeamsOf(c));
-        c.Print(state.Stop()
+        var stopped = new ServiceState(SeamsOf(c)).Stop();
+        if (!stopped && ServiceState.Info() is { } alive)
+        {
+            throw NotStopped(alive);
+        }
+
+        c.Print(stopped
             ? Lang.L("Служба aiflow остановлена. Фоновые сессии Claude продолжают работать; продолжить очередь — aiflow up или /aiflow:resume.",
                 "The aiflow service is stopped. Background Claude sessions keep working; to continue the queue: aiflow up or /aiflow:resume.")
             : Lang.L("Служба aiflow не запущена.", "The aiflow service is not running."));
         return 0;
     }
+
+    private static AiflowError NotStopped(JsonObject service) =>
+        new(Lang.L($"не удалось остановить службу aiflow (pid {JsonRead.Str(service["pid"])}): она продолжает работать",
+            $"could not stop the aiflow service (pid {JsonRead.Str(service["pid"])}): it is still running"));
 
     /// <summary>The service state and its projects with the tasks in work.</summary>
     public static int Projects(RootlessContext r)
@@ -594,6 +603,10 @@ public static class ServiceCommands
         if (new ServiceState(seams).Stop())
         {
             stopped.Add(Lang.L("служба (все проекты)", "service (all projects)"));
+        }
+        else if (ServiceState.Info() is { } alive)
+        {
+            throw NotStopped(alive);
         }
 
         if (store is not null)

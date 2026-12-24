@@ -270,13 +270,15 @@ function Get-Tray {
   } catch { return $null }
 }
 
+function Show-Warning([string]$text) { $script:ni.ShowBalloonTip(5000, 'aiflow', $text, [System.Windows.Forms.ToolTipIcon]::Warning) }
+
 # `aiflow url` opens the chat where the setting session_open says and shows the window: the click lets it take the foreground
 function Open-Address([string]$address) {
   try {
     if ($Exe -and (Test-Path $Exe)) { Start-Process -FilePath $Exe -ArgumentList 'desktop', 'url', $address -WindowStyle Hidden -ErrorAction Stop }
     else { Start-Process $address -ErrorAction Stop }
   } catch {
-    $script:ni.ShowBalloonTip(5000, 'aiflow', (T 'Не получилось: ' 'Failed: ') + $_.Exception.Message, [System.Windows.Forms.ToolTipIcon]::Warning)
+    Show-Warning ((T 'Не получилось: ' 'Failed: ') + $_.Exception.Message)
   }
 }
 
@@ -307,6 +309,32 @@ function Stop-Tray {
   try { $mutex.ReleaseMutex() } catch { }
   # the process ends for sure: it does not depend on Run returning
   [Environment]::Exit(0)
+}
+
+# "No" is the default button: an accidental click or Enter stops nothing
+function Confirm-Stop {
+  $text = T "Остановить aiflow?`n`nОчередь всех проектов остановится, и этот значок исчезнет. Уже запущенные сессии агентов продолжат работу. Снова запустить: откройте aiflow из меню «Пуск»." "Stop aiflow?`n`nThe queue of all projects stops and this icon goes away. Agent sessions that already run keep working. To start again, open aiflow from the Start menu."
+  $owner = New-Object System.Windows.Forms.Form
+  $owner.TopMost = $true # never shown: it keeps the question above the other windows
+  try {
+    $answer = [System.Windows.Forms.MessageBox]::Show($owner, $text, 'aiflow', [System.Windows.Forms.MessageBoxButtons]::YesNo,
+      [System.Windows.Forms.MessageBoxIcon]::Warning, [System.Windows.Forms.MessageBoxDefaultButton]::Button2)
+    return $answer -eq [System.Windows.Forms.DialogResult]::Yes
+  } finally { $owner.Dispose() }
+}
+
+# the icon stays until the service is gone (Update-Tray): without it a stop that failed looks like a stop
+function Stop-Aiflow {
+  if ($script:down -or $script:asking) { return }
+  $script:asking = $true
+  try { $yes = Confirm-Stop } finally { $script:asking = $false }
+  if (-not $yes) { return }
+  try {
+    $script:down = Start-Process -FilePath $Exe -ArgumentList 'down' -WindowStyle Hidden -PassThru -ErrorAction Stop
+    $script:timer.Interval = 500
+  } catch {
+    Show-Warning ((T 'Не получилось: ' 'Failed: ') + $_.Exception.Message)
+  }
 }
 
 function Short([string]$s, [int]$n) { if ($s.Length -gt $n) { return $s.Substring(0, $n - 1) + '…' } return $s }
@@ -344,10 +372,7 @@ function Build-Menu {
   }
   [void]$menu.Items.Add('-')
   $stop = $menu.Items.Add((T 'Остановить aiflow' 'Stop aiflow'))
-  $stop.add_Click({
-    Start-Process -FilePath $Exe -ArgumentList 'down' -WindowStyle Hidden
-    Stop-Tray
-  })
+  $stop.add_Click({ Stop-Aiflow })
   if ($script:look) {
     try { [Aiflow.MenuLook]::Apply($menu) } catch { [Aiflow.MenuLook]::Reset($menu) }
   }
@@ -355,7 +380,14 @@ function Build-Menu {
 
 $script:count = -1
 function Update-Tray {
+  $ended = $script:down -and $script:down.HasExited # before the look at the service: `down` ends after it
   if (-not (Get-Process -Id $ServicePid)) { Stop-Tray; return }
+  if ($ended) {
+    $script:down = $null
+    $script:timer.Interval = 5000
+    Show-Warning (T 'Не удалось остановить aiflow: служба продолжает работать.' 'Could not stop aiflow: the service is still running.')
+  }
+  if ($script:down) { return } # the service is stopping: do not wait for its answer
   $state = Get-Tray
   if (-not $state) { return }
   $script:lang = Get-Lang
