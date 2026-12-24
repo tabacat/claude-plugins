@@ -1,7 +1,6 @@
 // The words and the colour of a tab, the same in the strip, in the header and in the collapsed column.
 import { T } from "../../lib/lang.svelte.ts";
-import type { Panel } from "../../lib/panel.svelte.ts";
-import { projectName, findProject } from "../../lib/tasks.ts";
+import { projectName } from "../../lib/tasks.ts";
 import type { SessionStep, Task } from "../../lib/types.ts";
 import type { Chat } from "./chat/chat.svelte.ts";
 import { modelOf } from "./chat/feed.ts";
@@ -19,7 +18,10 @@ export interface TabInfo {
 /** The state of a session in the list of the task. */
 export const itemTone = ({ state }: SessionStep): Tone => (state === "working" ? "run" : state === "waiting" ? "wait" : state === "failed" ? "fail" : "");
 
-export const tabName = (tab: Tab): string => tab.task ?? T("Координатор", "Coordinator");
+/** A chat of a project has the name of the project: several of them can be open at once. The shared one is the coordinator. */
+export function tabName({ task, projectData: project }: Tab): string {
+  return task ?? (project ? projectName(project) : T("Координатор", "Coordinator"));
+}
 
 const waitsForTurn = () => T("ждёт хода", "idle");
 const running = () => T("идёт", "running");
@@ -72,15 +74,14 @@ export const tabDot = (tab: Tab, { tone }: TabInfo): DotTone => (tab.kind === "c
 export const tabSession = (tab: Tab): string => (tab.item ? itemLabel(tab.taskData, tab.item) : "");
 
 /** The role in the header; a task without a session has the role of its first one. */
-export function headRole(panel: Panel, tab: Tab, { role }: TabInfo): string {
+export function headRole(tab: Tab, { role }: TabInfo): string {
   if (tab.project === HOME) return T("общий чат aiflow · все проекты", "the shared aiflow chat · all projects");
   if (tab.task && tab.state === "none") {
     const state = tab.taskData?.state ?? "";
     const first = state === "designing" ? "designer" : ["new", "planning"].includes(state) ? "planner" : "worker";
     return (role || roleName(first)) + T(" · ещё не начат", " · not started yet");
   }
-  const project = tab.task ? undefined : findProject(panel.store.state, tab.project);
-  return [role, project && projectName(project)].filter(Boolean).join(" · ");
+  return role;
 }
 
 export interface Note {
