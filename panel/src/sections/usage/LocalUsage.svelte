@@ -25,7 +25,6 @@
   const project = $derived(ui.project ? findProject(store.state, ui.project) : undefined);
   const rows = $derived(report.data?.rows ?? []);
   const totals = $derived(report.data?.totals);
-  const narrow = $derived(ui.columnKind === "con" && !ui.consoleWide);
 
   /** What the user opened or closed; else the selected project or the first two are open. */
   const chosen = new SvelteMap<string, boolean>();
@@ -80,7 +79,7 @@
   {#if limits !== undefined}
     <section>
       <h2>{T("Лимиты", "Limits")}</h2>
-      <ProviderCards {limits} {narrow} />
+      <ProviderCards {limits} />
     </section>
   {/if}
 

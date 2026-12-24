@@ -19,7 +19,7 @@
 </section>
 
 <style>
-  section { background: var(--surface); border-radius: 12px; padding: 18px 22px 20px; display: flex; flex-direction: column; gap: 12px; scroll-margin-top: 96px; }
+  section { background: var(--surface); border-radius: 12px; padding: 18px 22px 20px; display: flex; flex-direction: column; gap: 12px; scroll-margin-top: calc(var(--head-h, 64px) + 32px); }
   .current { box-shadow: inset 0 0 0 1px var(--line-strong); }
   .head { display: flex; align-items: baseline; gap: 8px; }
   h2 { margin: 0; font-size: 15px; font-weight: 650; }

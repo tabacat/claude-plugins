@@ -68,7 +68,8 @@ export class StoryService {
       this.#draw(path);
       return opened;
     };
-    // The tabs of an earlier story are in localStorage.
+    // The tabs and the layout of an earlier story are in localStorage.
+    localStorage.removeItem("aiflow.dock");
     localStorage.setItem("aiflow.consoles", JSON.stringify({
       tabs: terminals ? [] : openChats(this.#state(), preview), active: preview ? tabKey(preview.project, preview.task) : null, wide: false, mode: preview ? "tabs" : "steps",
     }));

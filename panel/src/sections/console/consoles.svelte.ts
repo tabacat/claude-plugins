@@ -1,4 +1,4 @@
-// The open consoles of one panel. They run while the column is hidden, and the board opens them from outside: so they live
+// The open consoles of one panel. They run while the panel "Tabs" is hidden, and the board opens them from outside: so they live
 // here and not in a component. `ConsoleWindows` starts and stops them.
 import { untrack } from "svelte";
 import { toast, toastError } from "../../kit/toast.svelte.ts";
@@ -63,11 +63,9 @@ export class Consoles implements TabOwner {
   image = $state.raw<{ src: string; name: string } | null>(null);
   /** /terminal/<id>: this page is the window of one console. */
   readonly window: DetachedWindow | null;
-  /** The last shown tab: the column comes back to it. */
+  /** The last shown tab: the panel comes back to it. */
   #last = $state<string | null>(null);
   #restored = $state(false);
-  /** What the column showed at the last look: a change that is not ours is a press in the frame. */
-  #consoleShown = false;
   #windows: Windows | null = null;
   #saved = "";
   /** The question whether the tabs of finished tasks close is on its way. */
@@ -75,7 +73,7 @@ export class Consoles implements TabOwner {
   /** By the key of a tab: the openings without an answer yet, and the terminals that came for a tab that was closed meanwhile. */
   readonly #openings = new Map<string, { waiting: number; late: Set<string> }>();
 
-  /** The console on screen; null while the column shows the current steps or no console is open. */
+  /** The console on top in its panel; null while another panel covers this one or no console is open. */
   readonly active = $derived.by((): Tab | null => {
     if (this.window) return this.tabs[0] ?? null;
     return this.panel.ui.console ? (this.get(this.#last) ?? this.tabs[0] ?? null) : null;
@@ -152,11 +150,6 @@ export class Consoles implements TabOwner {
       ui.coordinator = this.active?.key === "h";
     });
     $effect(() => {
-      if (!ui.console) ui.consoleWide = false;
-      if (ui.console && !this.#consoleShown) this.active?.focus();
-      this.#consoleShown = ui.console;
-    });
-    $effect(() => {
       if (this.#restored) this.#save();
     });
   }
@@ -190,11 +183,8 @@ export class Consoles implements TabOwner {
   show(tab: Tab): void {
     this.#last = tab.key;
     if (!this.window) {
-      const { ui } = this.panel;
-      ui.console = true;
-      getPreviews(this.panel).picked(tab); // before the rest: next to a preview the column needs less room
-      ui.setRail(false);
-      if (!ui.beside) ui.drawer = true;
+      getPreviews(this.panel).picked(tab); // before the rest: next to a preview the panels of a narrow window need no drawer
+      this.panel.ui.showPanel("tabs");
     }
     tab.focus();
   }
@@ -455,12 +445,11 @@ export class Consoles implements TabOwner {
     const docked = this.get(takeDockedKey()); // the window of a console became this panel: no other one was open
     const active = docked ?? this.get(saved.active ?? null);
     if (!this.#last || docked) this.#last = active?.key ?? this.#last;
-    if (active || saved.mode === "tabs") {
-      this.#consoleShown = ui.console = true;
-      ui.consoleWide = !!saved.wide;
+    if (active || saved.mode === "tabs") ui.restoreConsole(!!saved.wide);
+    if (docked) {
+      ui.showPanel("tabs"); // the user pressed "Back to the panel": the console must be on screen
+      docked.focus();
     }
-    if (docked && !ui.beside) ui.drawer = true; // the user pressed "Back to the panel": the console must be on screen
-    docked?.focus();
     this.#restored = true;
     if (this.panel.store.state) this.#tick();
   }

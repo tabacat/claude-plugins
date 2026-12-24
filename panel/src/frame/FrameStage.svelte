@@ -2,6 +2,7 @@
   import { stage } from "../../.storybook/stage.svelte.ts";
   import { fakePanel, fixture as state, json, type FixtureName, type Routes } from "../fixtures/index.ts";
   import { StoryService, terminal as terminalOf, terminalId } from "../fixtures/service.ts";
+  import type { DockNode } from "../kit/dock.ts";
   import type { Mode } from "../lib/types.ts";
   import type { Ui } from "../lib/ui.svelte.ts";
   import Frame from "./Frame.svelte";
@@ -12,12 +13,16 @@
     /** When the backend answers: always, only the first time, never (it waits), not at all, or with an error. */
     answers?: "always" | "once" | "never" | "nothing" | "error";
     prepare?: (ui: Ui) => void;
+    /** Where the user has docked the panels. */
+    layout?: DockNode;
+    /** The tabs stand in the place of the board. */
+    wide?: boolean;
     /** The page is the window of this task, whose session runs in a terminal. */
     terminal?: string;
     /** The chat of this task is open next to its preview. A story of this Storybook stands for the page of the task. */
     preview?: { project: string; task: string };
   }
-  let { fixture, answers = "always", prepare, terminal, preview }: Props = $props();
+  let { fixture, answers = "always", prepare, layout, wide = false, terminal, preview }: Props = $props();
   const story = new URL("iframe.html?id=kit-button--variants&viewMode=story", location.href).href;
 
   function make(mode: Mode) {
@@ -36,9 +41,12 @@
       if (route === "GET /api/state") asked++;
       return trouble() ?? reply(request);
     }]));
+    // The page finds them as after a reload.
+    if (layout) localStorage.setItem("aiflow.dock", JSON.stringify({ v: 1, layout }));
+    if (wide) localStorage.setItem("aiflow.consoles", JSON.stringify({ ...JSON.parse(localStorage.getItem("aiflow.consoles")!), wide, mode: "tabs" }));
     const panel = fakePanel(routes, { mode, connections: service.connections, ...(terminal && { terminal: terminalId(terminal) }) });
     // The choices of an earlier story are in localStorage.
-    Object.assign(panel.ui, { tab: "tasks", rail: false, project: "", group: "" });
+    Object.assign(panel.ui, { tab: "tasks", project: "", group: "" });
     prepare?.(panel.ui);
     if (answers === "once") panel.store.subscribe(() => void setTimeout(panel.store.load)); // not after the 5 s of the poll
     return panel;

@@ -3,13 +3,13 @@
   import type { Limits } from "../../lib/types.ts";
   import { forecast, hasData, isLive, percent, providers, resetText, scale, status, statusWord, verdict, windowLabel, windowTip } from "./limits.ts";
 
-  /** The usage page: a card for each provider with the verdict and the scale of each window. `narrow`: one under another. */
-  let { limits, narrow = false }: { limits: Limits | null; narrow?: boolean } = $props();
+  /** The usage page: a card for each provider with the verdict and the scale of each window. */
+  let { limits }: { limits: Limits | null } = $props();
   /** The caption of the mark does not go over the ends of the scale. */
   const shift = (target: number) => (target < 12 ? "0" : target > 88 ? "-100%" : "-50%");
 </script>
 
-<div class={["cards", narrow && "narrow"]}>
+<div class="cards">
   {#each providers(limits) as provider (provider.id)}
     {const state = $derived(status(provider))}
     {const data = $derived(hasData(provider))}
@@ -45,9 +45,8 @@
 </div>
 
 <style>
-  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
-  .narrow { grid-template-columns: minmax(0, 1fr); }
-  @media (max-width: 1100px) { .cards { grid-template-columns: minmax(0, 1fr); } }
+  /* One under another where the place has no room for two. */
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 16px; }
   section { background: var(--surface); border-radius: 12px; padding: 16px 20px 18px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
   .head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
   h3 { font-size: 15px; font-weight: 650; margin: 0; }

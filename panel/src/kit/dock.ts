@@ -8,14 +8,14 @@ export interface Stack {
   kind: "stack";
   panels: string[];
   active: string;
-  collapsed?: boolean;
-  size?: number;
+  collapsed?: boolean | undefined;
+  size?: number | undefined;
 }
 export interface Split {
   kind: "split";
   dir: Direction;
   items: DockNode[];
-  size?: number;
+  size?: number | undefined;
 }
 /** What the panels stand around: it takes the space that they leave. A panel can take its place. */
 export interface Centre {
@@ -100,31 +100,27 @@ const without = (node: DockNode, panels: string[]): DockNode =>
     return left.length ? { ...leaf, panels: left, active: left.includes(leaf.active) ? leaf.active : left[0]! } : null;
   })!;
 
-/** The layout without the panels that this page does not have. */
-export const only = (root: DockNode, has: (panel: string) => boolean): DockNode => {
-  const gone: string[] = [];
-  rebuild(root, (leaf) => {
-    if (leaf.kind === "stack") gone.push(...leaf.panels.filter((panel) => !has(panel)));
-    return leaf;
-  });
-  return gone.length ? without(root, gone) : root;
-};
-
 /** Two nodes side by side; `side` is the place of the new one. */
 const join = (node: DockNode, added: Stack, side: Side, size?: number): Split => ({
   kind: "split", dir: directionOf(side), items: isBefore(side) ? [added, node] : [node, added], size,
 });
+const toEdge = (root: DockNode, added: Stack, side: Side): DockNode => rebuild(join(root, added, side), (leaf) => leaf)!;
+
+/** What stands where, without the sizes. */
+const shape = (node: DockNode): unknown => (node.kind === "split" ? [node.dir, ...node.items.map(shape)] : node.kind === "stack" ? node.panels : null);
 
 /** Moves panels of one stack together. A move that changes nothing gives the same tree. */
 export function move(root: DockNode, panels: string[], target: Target): DockNode {
+  const next = moved(root, panels, target);
+  return JSON.stringify(shape(next)) === JSON.stringify(shape(root)) ? root : next;
+}
+
+function moved(root: DockNode, panels: string[], target: Target): DockNode {
   const from = stackOf(root, panels[0]!);
   if (!from) return root;
   const active = panels.includes(from.active) ? from.active : panels[0]!;
   const added: Stack = { kind: "stack", panels, active };
-  if (target.to === "edge") {
-    const rest = without(root, panels);
-    return rebuild({ kind: "split", dir: directionOf(target.side), items: isBefore(target.side) ? [added, rest] : [rest, added] }, (leaf) => leaf)!;
-  }
+  if (target.to === "edge") return toEdge(without(root, panels), added, target.side);
   // The place is known by a panel that stays there: the moved ones leave it first.
   const anchor = target.panel === null ? null : stackOf(root, target.panel)?.panels.find((panel) => !panels.includes(panel));
   if (anchor === undefined) return root;
@@ -134,16 +130,18 @@ export function move(root: DockNode, panels: string[], target: Target): DockNode
     if (anchor === null || !leaf.panels.includes(anchor)) return leaf;
     if (target.to === "stack") {
       const at = target.before === undefined ? -1 : leaf.panels.indexOf(target.before);
-      return { ...leaf, panels: at < 0 ? [...leaf.panels, ...panels] : leaf.panels.toSpliced(at, 0, ...panels), active, collapsed: false };
+      return { ...leaf, panels: at < 0 ? [...leaf.panels, ...panels] : leaf.panels.toSpliced(at, 0, ...panels), active, collapsed: undefined };
     }
     const half = leaf.size === undefined ? undefined : leaf.size / 2;
     // In a split of the other direction the two share the place; in the same direction each takes half of it.
-    return join({ ...leaf, size: half, collapsed: false }, { ...added, size: half }, target.side, leaf.size);
+    return join({ ...leaf, size: half, collapsed: undefined }, { ...added, size: half }, target.side, leaf.size);
   })!;
 }
 
+/** The panel comes on top of its stack, which stays collapsed if it is. */
+export const activate = (root: DockNode, panel: string): DockNode => patch(root, panel, { active: panel });
 /** Shows a panel: its stack opens with it on top. */
-export const show = (root: DockNode, panel: string): DockNode => patch(root, panel, { active: panel, collapsed: false });
+export const show = (root: DockNode, panel: string): DockNode => patch(root, panel, { active: panel, collapsed: undefined });
 export const collapse = (root: DockNode, panel: string): DockNode => patch(root, panel, { collapsed: true });
 const patch = (root: DockNode, panel: string, change: Partial<Stack>): DockNode =>
   rebuild(root, (leaf) => (leaf.kind === "stack" && leaf.panels.includes(panel) ? { ...leaf, ...change } : leaf))!;
@@ -152,19 +150,69 @@ const patch = (root: DockNode, panel: string, change: Partial<Stack>): DockNode 
 export const expand = (root: DockNode, panel: string): DockNode =>
   rebuild(without(root, [panel]), (leaf) => (leaf.kind === "centre" ? { ...leaf, panel } : leaf))!;
 
-/** The two items at a divider take `by` pixels from each other. */
-export function resize(root: DockNode, { path, index, dir, sizes }: Divider, by: number): DockNode {
-  const [step, ...deeper] = path;
+/** The split of a divider changed by `change`, with everything around it. */
+function changeSplit(root: DockNode, [step, ...deeper]: number[], change: (split: Split) => Split): DockNode {
   if (root.kind !== "split") return root;
-  if (step !== undefined)
-    return { ...root, items: root.items.map((item, at) => (at === step ? resize(item, { path: deeper, index, dir, sizes } as Divider, by) : item)) };
-  const least = (at: number) => (hasCentre(root.items[at]!) ? CENTRE_MIN : PANEL_MIN[dir]);
-  const change = Math.max(least(index) - sizes[index]!, Math.min(by, sizes[index + 1]! - least(index + 1)));
-  return {
-    ...root,
-    items: root.items.map((item, at) => (hasCentre(item) || isCollapsed(item) ? item : resized(item, sizes[at]! + (at === index ? change : at === index + 1 ? -change : 0)))),
-  };
+  return step === undefined ? change(root) : { ...root, items: root.items.map((item, at) => (at === step ? changeSplit(item, deeper, change) : item)) };
 }
+
+/** The two items at a divider take `by` pixels from each other. */
+export const resize = (root: DockNode, { path, index, dir, sizes }: Divider, by: number): DockNode =>
+  changeSplit(root, path, (split) => {
+    const spare = (at: number) => sizes[at]! - least(split.items[at]!, dir);
+    const change = Math.max(-spare(index), Math.min(by, spare(index + 1)));
+    return {
+      ...split,
+      items: split.items.map((item, at) =>
+        (hasCentre(item) || isCollapsed(item) ? item : resized(item, Math.round(sizes[at]! + (at === index ? change : at === index + 1 ? -change : 0))))),
+    };
+  });
+
+/** The two items at a divider take the sizes that they had before the user changed them. */
+export const resetSize = (root: DockNode, { path, index }: Divider): DockNode =>
+  changeSplit(root, path, (split) => ({ ...split, items: split.items.map((item, at) => (at === index || at === index + 1 ? resized(item, undefined) : item)) }));
+
+/**
+ * The layout from a saved value, for the panels that the page has: `sides` gives them and the edge where one that is missing goes. An unknown or a
+ * repeated panel is dropped. Null: the value is broken.
+ */
+export function readLayout(value: unknown, sides: Record<string, Side>): DockNode | null {
+  const missing = new Set(Object.keys(sides));
+  let centres = 0;
+  const size = (saved: unknown) => (typeof saved === "number" && Number.isFinite(saved) && saved > 0 ? { size: saved } : {});
+  const read = (saved: unknown): DockNode => {
+    const node = (saved ?? {}) as Partial<Record<string, unknown>>;
+    if (node.kind === "centre") {
+      centres++;
+      return { kind: "centre" };
+    }
+    if (node.kind === "split" && (node.dir === "row" || node.dir === "column") && Array.isArray(node.items)) return { kind: "split", dir: node.dir, items: node.items.map(read), ...size(node.size) };
+    if (node.kind !== "stack" || !Array.isArray(node.panels)) throw new TypeError("not a layout");
+    const panels = node.panels.filter((panel) => missing.delete(panel));
+    return { kind: "stack", panels, active: panels.includes(node.active) ? (node.active as string) : panels[0], ...(node.collapsed === true && { collapsed: true }), ...size(node.size) };
+  };
+  let tree: DockNode;
+  try {
+    tree = read(value);
+  } catch {
+    return null;
+  }
+  if (centres !== 1) return null;
+  const known = rebuild(tree, (leaf) => (leaf.kind === "stack" && !leaf.panels.length ? null : leaf))!;
+  return [...missing].reduce((root, panel) => toEdge(root, { kind: "stack", panels: [panel], active: panel }, sides[panel]!), known);
+}
+
+const closedSize = (dir: Direction): number => (dir === "row" ? STRIP : HEAD);
+
+/** What a node needs along `dir`: also the centre inside of it must keep its place. */
+function least(node: DockNode, dir: Direction): number {
+  if (node.kind === "centre") return CENTRE_MIN;
+  if (isCollapsed(node)) return closedSize(dir);
+  if (node.kind === "stack") return PANEL_MIN[dir];
+  const sizes = node.items.map((item) => least(item, dir));
+  return node.dir === dir ? sum(sizes) : Math.max(...sizes);
+}
+const sum = (sizes: number[]): number => sizes.reduce((all, size) => all + size, 0);
 
 /** The size that nobody has chosen. */
 function natural(node: DockNode, dir: Direction, widthOf: (panel: string) => number): number {
@@ -204,14 +252,16 @@ export function arrange(root: DockNode, box: Box, widthOf: (panel: string) => nu
 function share(items: DockNode[], dir: Direction, total: number, widthOf: (panel: string) => number): number[] {
   // A side column with everything collapsed is a strip: its stacks stand in it one under another.
   if (items.every(isCollapsed)) return items.map(() => total / items.length);
-  const closed = dir === "row" ? STRIP : HEAD;
-  const fixed = items.map((item) => (isCollapsed(item) ? closed : null));
   const centre = items.findIndex(hasCentre);
-  const wanted = items.map((item, at) => fixed[at] ?? (at === centre ? 0 : natural(item, dir, widthOf)));
-  const free = total - fixed.reduce<number>((sum, size) => sum + (size ?? 0), 0) - (centre < 0 ? 0 : Math.min(CENTRE_MIN, total / 2));
-  const asked = wanted.reduce((sum, size, at) => sum + (fixed[at] === null ? size : 0), 0);
+  // In a place too small for everything the panels and the centre go under their least size together.
+  const others = sum(items.filter((_, at) => at !== centre).map((item) => least(item, dir)));
+  const kept = centre < 0 ? 0 : Math.min(least(items[centre]!, dir), Math.max(total / 2, total - others));
+  const fixed = items.map((item) => (isCollapsed(item) ? closedSize(dir) : null));
+  const wanted = items.map((item, at) => (fixed[at] !== null || at === centre ? 0 : natural(item, dir, widthOf)));
+  const free = Math.max(0, total - sum(fixed.map((size) => size ?? 0)) - kept);
+  const asked = sum(wanted);
   const scale = asked && (centre < 0 || asked > free) ? free / asked : 1;
   const sizes = wanted.map((size, at) => fixed[at] ?? size * scale);
-  if (centre >= 0) sizes[centre] = total - sizes.reduce((sum, size) => sum + size, 0);
+  if (centre >= 0) sizes[centre] = Math.max(0, total - sum(sizes));
   return sizes;
 }

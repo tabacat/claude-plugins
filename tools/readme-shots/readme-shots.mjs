@@ -245,7 +245,8 @@ for (const name of only) {
       const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       for (let n; (n = w.nextNode());) if (n.textContent.includes('Язык интерфейса / ')) n.textContent = n.textContent.replace('Язык интерфейса / ', '');
     });
-    if (name !== 'settings') await page.evaluate(() => window.scrollTo(0, 0));
+    // the page itself does not scroll, only the centre of the dock
+    if (name !== 'settings') await page.evaluate(() => document.querySelector('.dock > .centre').scrollTo(0, 0));
     await noCyrillic(page, name);
     fs.mkdirSync(OUT, { recursive: true });
     const file = path.join(OUT, `${name}.png`);

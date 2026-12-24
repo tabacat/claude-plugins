@@ -1,5 +1,6 @@
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { collapse, stackOf } from "../../kit/dock.ts";
 import { toasts } from "../../kit/toast.svelte.ts";
 import { json } from "../../fixtures/index.ts";
 import { setLang } from "../../lib/lang.svelte.ts";
@@ -61,15 +62,16 @@ async function open(task: string) {
 describe("opening from other sections", () => {
   beforeEach(openTerminals);
 
-  test("a session shows in the column, also from the current steps and from the strip", async () => {
+  test("a session shows in its panel, also when this one is collapsed or covered", async () => {
     await start();
     const { ui } = service.panel;
-    ui.rail = true;
+    ui.layout = collapse(ui.layout, "steps");
     await open("cache-cart-totals");
-    expect([ui.console, ui.rail, ui.drawer, ui.consoles]).toEqual([true, false, false, 1]);
+    expect(stackOf(ui.layout, "tabs")).toEqual({ kind: "stack", panels: ["steps", "tabs"], active: "tabs" });
+    expect([ui.console, ui.drawer, ui.consoles]).toEqual([true, false, 1]);
     expect(openedSession(service.panel, "shop-api", "cache-cart-totals")).toBe("work");
     expect(service.actions).toEqual([{ action: "open_session", project: "shop-api", id: "cache-cart-totals", sid: "c-cache-cart-totals-work", target: "panel" }]);
-    ui.console = false;
+    ui.showPanel("steps");
     openSession(service.panel, "shop-api", "cache-cart-totals", "work");
     expect(ui.console).toBe(true);
     expect(service.actions).toHaveLength(1); // it is open already
@@ -209,7 +211,7 @@ describe("the list of tabs", () => {
     await tick();
     expect(service.connections.openSockets).toHaveLength(0);
     expect(terminals.every((term) => term.disposed)).toBe(true);
-    expect(service.panel.ui.console).toBe(true); // the column says that nothing is open
+    expect(service.panel.ui.console).toBe(true); // the panel says that nothing is open
     expect(saved()).toEqual({ tabs: [], active: null, wide: false, mode: "tabs" });
   });
 
@@ -226,7 +228,7 @@ describe("the list of tabs", () => {
     expect(consoles.active?.task).toBe("cache-cart-totals");
   });
 
-  test("the storage follows, also when the frame switches the column", async () => {
+  test("the storage follows, also when another panel covers the tabs", async () => {
     await start();
     await open("cache-cart-totals");
     const { ui } = service.panel;
@@ -236,28 +238,30 @@ describe("the list of tabs", () => {
       tabs: [{ project: "shop-api", task: "cache-cart-totals", sid: "c-cache-cart-totals-work", terminal: "t-cache-cart-totals", kind: "attach", role: null, live: true, pinned: false, unfinished: false }], // until the next state
       active: "t|shop-api|cache-cart-totals", wide: true, mode: "tabs",
     });
-    ui.console = false; // “Current steps” of the frame
+    ui.consoleWide = false;
+    ui.showPanel("steps");
     await tick();
-    expect(ui.consoleWide).toBe(false);
     expect(saved()).toMatchObject({ active: null, wide: false, mode: "steps" });
-    ui.console = true;
+    ui.showPanel("tabs");
     await tick();
     expect(saved()).toMatchObject({ active: "t|shop-api|cache-cart-totals", mode: "tabs" });
   });
 });
 
 describe("after a reload", () => {
-  test("the tabs come back as they were, pinned first; the column and the strip do not move", async () => {
+  test("the tabs come back as they were, pinned first; no panel moves", async () => {
     save([savedTab("cache-cart-totals"), savedTab("csv-export", { pinned: true })], { active: "t|shop-api|cache-cart-totals", wide: true });
     service.terminals = [terminal("t-cache-cart-totals", "cache-cart-totals"), terminal("t-csv-export", "csv-export"), terminal("t-dark-mode", "dark-mode")];
-    service.panel.ui.rail = true;
+    const { ui } = service.panel;
+    ui.layout = collapse(ui.layout, "steps");
+    const { layout } = ui;
     vi.stubGlobal("innerWidth", 800);
     await start();
     expect(keys()).toEqual(["csv-export", "cache-cart-totals", "dark-mode"]); // the last one was opened elsewhere
     expect(consoles.active?.task).toBe("cache-cart-totals");
     expect(service.connections.openSockets).toHaveLength(3);
-    const { ui } = service.panel;
-    expect([ui.console, ui.consoleWide, ui.rail, ui.drawer]).toEqual([true, true, true, false]);
+    expect([ui.console, ui.consoleWide, ui.drawer]).toEqual([true, true, false]);
+    expect(ui.layout).toBe(layout);
     expect(service.actions).toEqual([]);
   });
 
@@ -334,7 +338,7 @@ describe("after a restart of the service", () => {
     await start();
     await open("cache-cart-totals");
     await open("csv-export");
-    service.panel.ui.console = false;
+    service.panel.ui.showPanel("steps");
     service.terminals = [];
     for (const socket of service.connections.openSockets) socket.drop();
     await settle();
@@ -440,7 +444,7 @@ describe("a tab follows its task", () => {
     openSession(service.panel, "shop-api", "cache-cart-totals", "work");
     await settle();
     expect(tabOf("cache-cart-totals").state).toBe("none");
-    service.panel.ui.console = false;
+    service.panel.ui.showPanel("steps");
     await service.tick();
     expect(service.actions).toHaveLength(1);
     service.task("cache-cart-totals").session = session;
@@ -464,7 +468,7 @@ describe("chats", () => {
     consoles.show(tabOf("csv-export"));
     await settle();
     expect(open()).toEqual(["s2"]);
-    service.panel.ui.console = false;
+    service.panel.ui.showPanel("steps");
     await settle();
     expect(open()).toEqual([]);
     consoles.show(tabOf("search-suggest"));

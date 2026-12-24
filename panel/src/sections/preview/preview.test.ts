@@ -377,29 +377,33 @@ describe("links of the chat", () => {
 });
 
 describe("the place on the page", () => {
-  const listShown = () => !document.querySelector<HTMLElement>("[aria-labelledby=projects-title]")!.hidden;
-  const column = () => document.getElementById("steps")!;
-  const drawerButton = () => document.querySelector("[aria-controls=steps]");
+  const listShown = () => !document.getElementById("dock-projects")!.hidden;
+  const chats = () => document.getElementById("dock-tabs")!;
+  const isDrawer = () => !!chats().dataset.drawer;
+  const drawerButton = () => document.querySelector("header [aria-controls=dock-steps]");
+  const showPanel = async (name: RegExp) => {
+    await fireEvent.click(screen.getByRole("tab", { name }));
+    await settle(20);
+  };
 
   test("the column stands beside the preview from 861 px, the list of projects from 1200 px", async () => {
     await open();
     await press("Preview");
     for (const [size, beside, projects] of [[1440, true, true], [1200, true, true], [1199, true, false], [861, true, false], [860, false, false]] as const) {
       await width(size);
-      expect([size, column().classList.contains("beside"), listShown(), !!drawerButton()]).toEqual([size, beside, projects, !beside]);
+      expect([size, !isDrawer(), listShown(), !!drawerButton()]).toEqual([size, beside, projects, !beside]);
       expect(pane()).not.toBeNull();
     }
     await width(1300);
     await press("Collapse the preview");
     expect(listShown()).toBe(true);
-    expect(column().classList).not.toContain("beside");
-    expect(column().classList).toContain("open"); // the chat stays on screen, over the board
+    expect([isDrawer(), chats().hidden]).toEqual([true, false]); // the chat stays on screen, over the board
   });
 
   test("on a small screen the preview takes the page, and the chat of the designer comes over it", async () => {
     await width(800);
     await open([WORKER, DESIGNER], WORKER);
-    service.panel.ui.drawer = true;
+    await fireEvent.click(drawerButton()!);
     await press("Preview");
     expect(pane()).not.toBeNull();
     expect(service.panel.ui.drawer).toBe(false);
@@ -418,14 +422,15 @@ describe("the place on the page", () => {
     expect(board().hidden).toBe(false);
     await goTo(WORKER);
     expect(shownFrame()).toBe("http://localhost:3000/");
-    await press(/^Current steps/);
+    await showPanel(/^Current steps/);
     expect(board().hidden).toBe(false);
-    await press(/^Tabs/);
+    await showPanel(/^Tabs/);
     expect(pane()).not.toBeNull();
     expect(frames()).toEqual([frame]);
-    await press("Collapse the column"); // a strip keeps the preview
+    await fireEvent.click(screen.getAllByRole("button", { name: "Collapse the panel" })[1]!); // a strip keeps the preview
+    expect(chats().hidden).toBe(true);
     expect(pane()).not.toBeNull();
-    await fireEvent.click(screen.getByRole("button", { name: "Expand the column" }));
+    await press("Expand the panel");
     await fireEvent.click(screen.getByRole("button", { name: `Close console ${WORKER}` }));
     await settle(20);
     expect(pane()).toBeNull();
@@ -459,13 +464,14 @@ describe("the place on the page", () => {
   });
 
   test("while the user drags the border the frame does not take the pointer", async () => {
+    await width(1300);
     await open();
+    await fireEvent.click(drawerButton()!);
     await press("Preview");
-    const grip = screen.getByRole("separator", { name: "Panel width" });
+    const grip = screen.getByRole("separator", { name: "Border of the panels" });
     grip.setPointerCapture = () => undefined;
-    vi.spyOn(column(), "getBoundingClientRect").mockReturnValue({ right: 1920 } as DOMRect);
-    await fireEvent.pointerDown(grip, { button: 0, pointerId: 1 });
-    await fireEvent.pointerMove(grip, { clientX: 1400 });
+    await fireEvent.pointerDown(grip, { button: 0, pointerId: 1, clientX: 840 }); // 460 px from the right
+    await fireEvent.pointerMove(grip, { clientX: 780 });
     expect(frames()[0]!.classList).toContain("still");
     await fireEvent(grip, new Event("lostpointercapture"));
     expect(frames()[0]!.classList).not.toContain("still");

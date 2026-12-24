@@ -35,9 +35,12 @@
     if (!box) return;
     const at = anchor.getBoundingClientRect();
     const { offsetWidth: width, offsetHeight: height } = box;
-    // In a list the chips stand one under another: the window goes to the right of them, else it covers the ones below.
+    const last = innerWidth - width - EDGE;
+    // In a list the chips stand one under another: the window goes to the right of them, else it covers the ones below. A list at the right
+    // edge has its room on the left.
     const column = anchor.closest("[data-ci-beside]")?.getBoundingClientRect();
-    left = Math.max(EDGE, Math.min(innerWidth - width - EDGE, column?.right ?? at.left));
+    const beside = column && (column.right > last && column.left - width >= EDGE ? column.left - width : column.right);
+    left = Math.max(EDGE, Math.min(last, beside ?? at.left));
     const below = at.bottom + GAP;
     const above = at.top - GAP - height;
     top = below + height > innerHeight - EDGE && above >= EDGE ? above : Math.max(EDGE, below);
@@ -46,6 +49,21 @@
     void view; // new rows change the height
     place();
   });
+  // The chip moves also without an event: its panel is moved or resized. When it is not on screen any more, the window goes.
+  $effect(() => {
+    let frame = requestAnimationFrame(function follow() {
+      place();
+      frame = requestAnimationFrame(follow);
+    });
+    const seen = new IntersectionObserver((entries) => {
+      if (!entries.at(-1)!.isIntersecting) board.closeCi();
+    });
+    seen.observe(anchor);
+    return () => {
+      cancelAnimationFrame(frame);
+      seen.disconnect();
+    };
+  });
 
   function outside({ target: pressed }: MouseEvent): void {
     if (!board.ci) return; // the chip has just closed it, and `anchor` is gone
@@ -53,8 +71,7 @@
   }
 </script>
 
-<svelte:window onresize={place} onclick={outside} />
-<svelte:document onscrollcapture={(event) => { if (!box?.contains(event.target as Node)) place(); }} />
+<svelte:window onclick={outside} />
 
 {#if view}
   <div class="window" role="dialog" aria-label={view.title} tabindex="-1" style:left="{left}px" style:top="{top}px" bind:this={box}

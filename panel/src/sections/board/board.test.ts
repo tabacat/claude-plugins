@@ -16,6 +16,8 @@ vi.mock("../console/index.ts", async (original) => ({ ...(await original<object>
 vi.mock("../project-settings/index.ts", async (original) => ({ ...(await original<object>()), openProjectSettings: vi.fn() }));
 
 const scrolled = vi.fn();
+/** The chip of the open window of the checks goes off the screen, or comes on it. */
+let seeChip: (isIntersecting: boolean) => void;
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -24,6 +26,13 @@ beforeEach(() => {
   history.replaceState(null, "", "/");
   vi.stubGlobal("matchMedia", () => ({ addEventListener: () => undefined, removeEventListener: () => undefined }));
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} }); // jsdom has none
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor(callback: IntersectionObserverCallback) {
+      seeChip = (isIntersecting) => callback([{ isIntersecting } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+    }
+    observe() {}
+    disconnect() {}
+  });
   vi.stubGlobal("innerWidth", 1920);
   Element.prototype.scrollIntoView = scrolled; // nor this
   scrolled.mockClear();
@@ -357,6 +366,26 @@ describe("the two modes", () => {
     expect(place()).toEqual({ left: "600px", top: "228px" });
   });
 
+  test("with the list at the right edge the window stands to the left of the chips; it follows its chip and goes away with it", async () => {
+    const base_ci = { state: "ok", branch: "master", sha: "abc", url: null, workflows: [{ name: "nightly", state: "ok", url: null, at: null }] } as unknown as Project["base_ci"];
+    const size = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(400);
+    await open([webshop([makeTask("a")], { base_ci })]);
+    const chip = within(document.querySelector<HTMLElement>(".project-row")!).getByRole("button", { name: /^CI master/ });
+    const chips = vi.spyOn(chip.parentElement!, "getBoundingClientRect").mockReturnValue(new DOMRect(1700, 100, 136, 22));
+    await click(chip);
+    expect(screen.getByRole("dialog").style.left).toBe("1300px");
+    chips.mockReturnValue(new DOMRect(174, 100, 136, 22)); // the user docks the list on the left
+    await vi.advanceTimersByTimeAsync(20);
+    expect(screen.getByRole("dialog").style.left).toBe("310px");
+    seeChip(true);
+    await tick();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    seeChip(false);
+    await tick();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    size.mockRestore();
+  });
+
   test("the window of the checks closes when its chip leaves the page", async () => {
     const { update } = await open([webshop([makeTask("a", checks)])]);
     await click(rowOf("a").querySelector<HTMLElement>("button.ci")!);
@@ -631,7 +660,7 @@ describe("groups of projects", () => {
   test("a drop on the head of the column takes a project out", async () => {
     const { sent } = await open(three(), { groups: GROUPS() });
     await grab("one");
-    const head = screen.getByText("Projects");
+    const head = screen.getByRole("combobox", { name: "Project order" });
     await fireEvent.dragOver(head, { dataTransfer: dataTransfer() });
     await fireEvent.drop(head, { dataTransfer: dataTransfer() });
     await settle();
@@ -793,13 +822,11 @@ describe("the way to a task", () => {
   });
 });
 
-test.each(["board", "rows", "goalhuman"] as const)("the header, the column and the strip count the same: %s", async (name) => {
-  const { panel } = await open([], { routes: { "GET /api/state": () => fixture(name) } });
+test.each(["board", "rows", "goalhuman"] as const)("the header, the list and the title of the steps count the same: %s", async (name) => {
+  await open([], { routes: { "GET /api/state": () => fixture(name) } });
   const waiting = screen.getByRole("tab", { name: /^Tasks/ }).textContent!.match(/\d+/)![0];
   expect(screen.getByRole("button", { name: /^All projects/, pressed: true }).textContent).toContain(`waiting for you: ${waiting}`);
-  panel.ui.rail = true;
-  await tick();
-  expect(button(/^Current steps: .* waiting for you/).getAttribute("aria-label")).toContain(`waiting for you: ${waiting}`);
+  expect(within(screen.getByRole("tab", { name: /^Current steps/ })).getByTitle(`Waiting for you: ${waiting}`).textContent).toBe(waiting);
 });
 
 test("a refusal of the backend is shown and the row works again", async () => {
