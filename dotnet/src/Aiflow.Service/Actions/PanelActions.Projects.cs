@@ -64,7 +64,7 @@ public sealed partial class PanelActions
 
     /// <summary>
     /// <c>add_project</c>: the folder of a git repository joins the service. A repository without aiflow gets the steps of
-    /// <c>aiflow init</c> with the chosen base branch and concurrency; one with aiflow gets only what differs. The registry
+    /// <c>aiflow init</c> with the chosen base branch and limits; one with aiflow gets only what differs. The registry
     /// takes the project only after the setup went through.
     /// </summary>
     private (int, JsonObject) AddProject(JsonObject body)
@@ -105,13 +105,17 @@ public sealed partial class PanelActions
             return Error(400, L("недопустимое имя базовой ветки", "the base branch is not a valid git branch name"));
         }
 
-        if (!int.TryParse(JsonRead.Str(JsonRead.Or(form["concurrency"], "1")), System.Globalization.NumberStyles.Integer,
-            System.Globalization.CultureInfo.InvariantCulture, out var concurrency) || concurrency is < 1 or > 16)
+        var store = new Store(root, _c.Clock);
+        if (Count(form["concurrency"] ?? 1) is not { } concurrency)
         {
-            return Error(400, L("число сессий — от 1 до 16", "the number of sessions is 1 to 16"));
+            return Error(400, L("число сессий — целое, не меньше 1", "the number of sessions is a whole number, at least 1"));
         }
 
-        var store = new Store(root, _c.Clock);
+        if (Count(form["review_concurrency"] ?? store.Config()["review_concurrency"]) is not { } reviews)
+        {
+            return Error(400, L("число ревьюеров — целое, не меньше 1", "the number of reviewers is a whole number, at least 1"));
+        }
+
         if (store.Initialized)
         {
             var cfg = store.Config();
@@ -124,6 +128,11 @@ public sealed partial class PanelActions
             {
                 store.SetConfig("concurrency", concurrency);
             }
+
+            if (Count(cfg["review_concurrency"]) != reviews)
+            {
+                store.SetConfig("review_concurrency", reviews);
+            }
         }
         else
         {
@@ -133,7 +142,7 @@ public sealed partial class PanelActions
             // that was left for the user (launch.json with comments) is the error of the dialog, and the project is not added
             var failed = new List<string>();
             ProjectSetup.Init(root, store, new SetupTools(seams.Run, command, seams.Which, seams.Gh), baseBranch, concurrency,
-                failed, failed);
+                reviews, failed, failed);
             if (failed.Count > 0)
             {
                 // the config written by this call goes away: the repository stays "not set up", so the next "Add" runs
@@ -147,4 +156,9 @@ public sealed partial class PanelActions
         _c.Wake();
         return Ok(new JsonObject { ["key"] = PanelLinks.ProjectKey(root) });
     }
+
+    // a whole number of at least 1, or null
+    private static int? Count(JsonNode? value) =>
+        int.TryParse(JsonRead.Str(value), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture,
+            out var count) && count >= 1 ? count : null;
 }
