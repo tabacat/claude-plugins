@@ -876,6 +876,25 @@ public sealed class PanelActionsTests : PanelCase
     }
 
     [Fact]
+    public void Probe_of_a_new_repository_takes_the_number_of_reviewers_from_the_defaults_of_the_machine()
+    {
+        var repo = Folder(git: true);
+        try
+        {
+            AiflowJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["review_concurrency"] = 6 });
+
+            var body = Run("probe_project", new JsonObject { ["value"] = repo }).Body;
+
+            Assert.False(body["initialized"]!.GetValue<bool>());
+            Assert.Equal(6, body["review_concurrency"]!.GetValue<int>());
+        }
+        finally
+        {
+            Drop(repo);
+        }
+    }
+
+    [Fact]
     public void Add_sets_up_a_new_repository_and_then_registers_it()
     {
         var repo = Folder(git: true);
