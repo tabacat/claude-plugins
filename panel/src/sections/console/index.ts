@@ -14,15 +14,20 @@ export { getConsoles, type Consoles } from "./consoles.svelte.ts";
 export type { Tab } from "./tab.svelte.ts";
 
 // Each of these makes the console visible: also from "Current steps", from the collapsed column and in a narrow window.
+// Only the user calls them (a tab that comes back does not go this way), so the desktop app counts them as openings.
 
 /** Shows a session of a task: `session` is the `key` of an item of `session_steps`; without it, the current one. */
 export function openSession(panel: Panel, project: string, task: string, session?: string): void {
-  if (!panel.server) getConsoles(panel).openTask(project, task, session);
+  if (panel.server) return;
+  panel.desktop?.projectOpened?.(project);
+  getConsoles(panel).openTask(project, task, session);
 }
 
 /** Shows the chat of the coordinator of a project. */
 export function openProjectChat(panel: Panel, project: string): void {
-  if (!panel.server) void getConsoles(panel).open("open_orchestrator", project, null);
+  if (panel.server) return;
+  panel.desktop?.projectOpened?.(project);
+  void getConsoles(panel).open("open_orchestrator", project, null);
 }
 
 /** Shows the chat of the shared coordinator. */

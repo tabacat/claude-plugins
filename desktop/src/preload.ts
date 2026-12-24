@@ -25,4 +25,12 @@ contextBridge.exposeInMainWorld("aiflowDesktop", {
     const folder: unknown = await ipcRenderer.invoke("aiflow:pick-folder");
     return typeof folder === "string" && folder.length > 0 ? folder : null;
   },
+  /** The projects of the service, the last changed first: the jump list of the taskbar button shows some of them. */
+  setProjects(projects: unknown): void {
+    if (Array.isArray(projects)) ipcRenderer.send("aiflow:projects", projects);
+  },
+  /** The user opened the project with this key: the jump list shows first what is opened often. */
+  projectOpened(key: unknown): void {
+    if (typeof key === "string") ipcRenderer.send("aiflow:project-opened", key);
+  },
 });

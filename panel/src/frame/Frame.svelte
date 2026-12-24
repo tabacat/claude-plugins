@@ -7,10 +7,10 @@
   import { Links } from "../lib/links.ts";
   import { setPanel, type Panel } from "../lib/panel.svelte.ts";
   import { waitingCount } from "../lib/tasks.ts";
-  import { clampColumn, type ColumnKind, type TabName } from "../lib/ui.svelte.ts";
+  import { clampColumn, type ColumnKind, sortProjects, type TabName } from "../lib/ui.svelte.ts";
   import { AuditPage } from "../sections/audit/index.ts";
-  import { BoardWindows } from "../sections/board/index.ts";
-  import { ConsoleWindow, ConsoleWindows, openSession } from "../sections/console/index.ts";
+  import { BoardWindows, openAddProject } from "../sections/board/index.ts";
+  import { ConsoleWindow, ConsoleWindows, openProjectChat, openSession } from "../sections/console/index.ts";
   import { EventsPage } from "../sections/events/index.ts";
   import { NodesPage } from "../sections/nodes/index.ts";
   import { getPreviews, Preview, PreviewWindow } from "../sections/preview/index.ts";
@@ -59,7 +59,13 @@
 
   onMount(() => {
     const stops = [panel.start(), followExternalLinks(panel)];
-    if (!detached) stops.push(new Links({ ...panel, openSession: (project, task) => openSession(panel, project, task) }).start());
+    if (!detached)
+      stops.push(new Links({
+        ...panel,
+        openSession: (project, task) => openSession(panel, project, task),
+        openProjectChat: (project) => openProjectChat(panel, project),
+        openAddProject: () => openAddProject(panel),
+      }).start());
     return () => stops.forEach((stop) => stop());
   });
 
@@ -79,6 +85,12 @@
   const waiting = $derived(store.state && waitingCount(store.state));
   $effect(() => {
     if (waiting !== null) setBadge(panel.desktop, waiting);
+  });
+
+  // As text: a new state with the same projects in the same order is no change.
+  const projects = $derived(!detached && store.state?.service ? JSON.stringify(sortProjects(store.state.projects, "status").map(({ key, name }) => ({ key, name }))) : null);
+  $effect(() => {
+    if (projects) panel.desktop?.setProjects?.(JSON.parse(projects));
   });
 
   async function openDrawer(): Promise<void> {

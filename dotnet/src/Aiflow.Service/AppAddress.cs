@@ -12,8 +12,8 @@ public delegate (bool Ok, string Error, JsonObject Data) PanelActionCall(string 
     JsonObject? extra);
 
 /// <summary>
-/// An <c>aiflow://…</c> address from a system notification (the command <c>aiflow url</c>): <c>panel</c> opens the
-/// panel, the action addresses (approve, retry, open, undo, fixbase, acceptred) are done by the service on behalf of
+/// An <c>aiflow://…</c> address from a system notification or the tray menu (the command <c>aiflow url</c>): <c>panel</c>
+/// opens the panel, <c>chat</c> the coordinator chat of a project, the action addresses (approve, retry, open, undo, fixbase, acceptred) are done by the service on behalf of
 /// the user and the result is said by a notification, so no window is needed. Anything that changes a task needs the
 /// panel token (<c>k</c>): a page of a browser can open such an address too, and only a notification of this service
 /// knows the token. <c>show</c> opens a window
@@ -115,6 +115,11 @@ public sealed class AppAddress(ServiceSeams seams, Func<string> panelBase, Panel
             return ok ? 0 : 1;
         }
 
+        if (action == "chat")
+        {
+            return project.Length > 0 ? OpenChat(panel, project, link) : 2;
+        }
+
         if (!TaskActions.TryGetValue(action, out var forTask) || q.GetValueOrDefault("id") is not { Length: > 0 } tid)
         {
             return 2;
@@ -145,9 +150,8 @@ public sealed class AppAddress(ServiceSeams seams, Func<string> panelBase, Panel
             return 1;
         }
 
-        if (action == "open" && data.ContainsKey("terminal"))
+        if (action == "open" && InPanel(data))
         {
-            // the session opened in a terminal of the panel (or found none to open there): the panel window shows it
             _show(PanelLinks.TaskOpenUrl(project, tid, panel, app: false));
             return 0;
         }
@@ -169,6 +173,28 @@ public sealed class AppAddress(ServiceSeams seams, Func<string> panelBase, Panel
 
         return 0;
     }
+
+    // the coordinator chat of a project: the setting session_open says where it opens
+    private int OpenChat(string panel, string project, string link)
+    {
+        var (ok, error, data) = panelAction(panel, "open_orchestrator", string.Empty, project, null);
+        if (!ok)
+        {
+            Say(Lang.L($"чат не открылся — {error}", $"the chat did not open: {error}"), link);
+            return 1;
+        }
+
+        if (InPanel(data))
+        {
+            _show(PanelLinks.ChatOpenUrl(project, panel));
+        }
+
+        return 0;
+    }
+
+    // the session opened in the panel: a chat, or a terminal of the panel (null: it found none to open there). The
+    // panel window shows it; a session in an external terminal needs no window
+    private static bool InPanel(JsonObject data) => data.ContainsKey("terminal") || JsonRead.AsString(data["kind"]) == "chat";
 
     // a pid that is missing or not of a running service: no grant, the action still runs
     private void GrantForeground()

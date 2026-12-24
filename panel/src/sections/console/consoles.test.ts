@@ -261,6 +261,23 @@ describe("after a reload", () => {
     expect(service.actions).toEqual([]);
   });
 
+  test("the desktop app counts what the user opens, not the tabs that come back", async () => {
+    const projectOpened = vi.fn();
+    service = new Service({ desktop: { projectOpened } });
+    openTerminals();
+    save([savedTab("csv-export")]);
+    service.terminals = [terminal("t-csv-export", "csv-export")];
+    await start();
+    expect(keys()).toEqual(["csv-export"]);
+    expect(projectOpened).not.toHaveBeenCalled();
+    openProjectChat(service.panel, "shop-api");
+    openSession(service.panel, "shop-api", "cache-cart-totals");
+    await settle();
+    openCoordinator(service.panel); // it belongs to no project
+    await settle();
+    expect(projectOpened.mock.calls).toEqual([["shop-api"], ["shop-api"]]);
+  });
+
   test("the current steps stay shown, and consoles that appear do not take the column", async () => {
     save([savedTab("cache-cart-totals")], { mode: "steps" });
     service.terminals = [terminal("t-cache-cart-totals", "cache-cart-totals")];

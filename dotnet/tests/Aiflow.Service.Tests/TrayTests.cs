@@ -65,7 +65,7 @@ public sealed class TrayTests : ServiceCase
     {
         foreach (var en in new[]
                  {
-                     "'Open panel'", "'Stop aiflow'", "\"Give a task: ", "'Waiting for you: open the task chat'",
+                     "'Open panel'", "'Stop aiflow'", "'Coordinator chats'", "'Waiting for you'",
                      "'aiflow: queue is empty'", "\"aiflow: waiting for you: $n\"",
                  })
         {
@@ -117,6 +117,107 @@ public sealed class TrayTests : ServiceCase
         Assert.Equal("http://127.0.0.1:8765", Run(42, 0)); // the panel is off: the old address stays
     }
 
+    // runs the functions of the script (without its icon, mutex and loop) and then `tail`; → the lines that it prints
+    private string[] RunFunctions(string tail, Func<string, string>? change = null)
+    {
+        var script = Tray.TrayPs.Replace("\r\n", "\n");
+        var start = script.IndexOf("function Start-MenuLook", StringComparison.Ordinal);
+        var end = script.IndexOf("$script:count = -1", start, StringComparison.Ordinal);
+        Assert.True(start > 0 && end > start, "the functions were not found in the tray script");
+        var functions = script[start..end];
+        var probe = Path.Combine(Home, "probe.ps1");
+        File.WriteAllText(probe, """
+            param([string]$HomeDir, [string]$Exe)
+            [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
+            Add-Type -AssemblyName System.Windows.Forms
+            Add-Type -AssemblyName System.Drawing
+
+            """ + (change?.Invoke(functions) ?? functions) + tail, new System.Text.UTF8Encoding(true));
+        var info = new System.Diagnostics.ProcessStartInfo(Tray.PowerShell()!)
+        {
+            RedirectStandardOutput = true,
+            StandardOutputEncoding = System.Text.Encoding.UTF8,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        info.Environment.Remove("AIFLOW_LANG");
+        foreach (var a in new[] { "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", probe, "-HomeDir", Home, "-Exe", "aiflow.exe" })
+        {
+            info.ArgumentList.Add(a);
+        }
+
+        using var p = System.Diagnostics.Process.Start(info)!;
+        var output = p.StandardOutput.ReadToEnd();
+        Assert.True(p.WaitForExit(60000), "the script did not end");
+        return output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    }
+
+    // the menu for an answer of /api/tray, each click written as the address it opens
+    private static string ShowMenu(string? state) => $$"""
+        function Get-Tray { return ('{{state ?? "null"}}' | ConvertFrom-Json) }
+        function Open-Address([string]$address) { "click $address" | Out-Host }
+        $script:look = Start-MenuLook
+        "look $script:look"
+        $script:menu = New-Object System.Windows.Forms.ContextMenuStrip
+        Build-Menu
+        "renderer $($script:menu.Renderer.GetType().FullName)"
+        foreach ($item in $script:menu.Items) {
+          if ($item -is [System.Windows.Forms.ToolStripSeparator]) { '-'; continue }
+          "$($item.Text)|$($item.Enabled)"
+          if ($item.Tag) { $item.PerformClick() }
+        }
+
+        """;
+
+    private const string BusyState =
+        """{"waiting":[{"key":"p1","project":"R&D","id":"fix cart","needs":"approve the plan"}],"projects":[{"key":"p1","name":"R&D"},{"key":"p2","name":"webshop"}]}""";
+
+    [SkippableTheory]
+    [InlineData("en", "Open panel", "Waiting for you", "Coordinator chats", "Stop aiflow")]
+    [InlineData("ru", "Открыть панель", "Ждут вас", "Чаты координаторов", "Остановить aiflow")]
+    public void Menu_shows_what_waits_and_the_chats_and_opens_them_by_the_address_of_aiflow(string lang, string open, string waiting, string chats, string stop)
+    {
+        Skip.IfNot(OperatingSystem.IsWindows(), "the tray exists on Windows only");
+        Skip.If(Tray.PowerShell() is null, "no PowerShell");
+        AiflowJson.Write(Path.Combine(Home, "config.json"), new JsonObject { ["lang"] = lang });
+
+        var lines = RunFunctions(ShowMenu(BusyState));
+
+        Assert.Equal(
+            [
+                "look True", "renderer Aiflow.MenuLook",
+                $"{open}|True", "-",
+                $"{waiting}|False", "R&&D · fix cart — approve the plan|True", "click aiflow://open?id=fix%20cart&project=p1", "-",
+                $"{chats}|False", "R&&D|True", "click aiflow://chat?project=p1", "webshop|True", "click aiflow://chat?project=p2", "-",
+                $"{stop}|True",
+            ],
+            lines);
+    }
+
+    [SkippableTheory]
+    [InlineData(null)] // the service does not answer
+    [InlineData("""{"waiting":[],"projects":[]}""")]
+    public void Empty_sections_of_the_menu_are_left_out(string? state)
+    {
+        Skip.IfNot(OperatingSystem.IsWindows(), "the tray exists on Windows only");
+        Skip.If(Tray.PowerShell() is null, "no PowerShell");
+
+        Assert.Equal(["Open panel|True", "-", "Stop aiflow|True"], RunFunctions(ShowMenu(state))[2..]);
+    }
+
+    [SkippableFact]
+    public void Menu_keeps_the_default_look_when_the_drawing_does_not_compile()
+    {
+        Skip.IfNot(OperatingSystem.IsWindows(), "the tray exists on Windows only");
+        Skip.If(Tray.PowerShell() is null, "no PowerShell");
+
+        var lines = RunFunctions(ShowMenu(BusyState), s => s.Replace("public sealed class MenuLook", "public sealed class MenuLook broken", StringComparison.Ordinal));
+
+        Assert.Equal("look False", lines[0]);
+        Assert.DoesNotContain("Aiflow", lines[1], StringComparison.Ordinal);
+        Assert.Contains("webshop|True", lines);
+    }
+
     [SkippableFact]
     public void Tray_reads_the_state_with_the_panel_token()
     {
@@ -124,12 +225,12 @@ public sealed class TrayTests : ServiceCase
         Skip.If(Tray.PowerShell() is null, "no PowerShell");
         var script = Tray.TrayPs;
         var start = script.IndexOf("function Get-Tray", StringComparison.Ordinal);
-        var end = script.IndexOf("function Send-Action", start, StringComparison.Ordinal);
+        var end = script.IndexOf("function Open-Address", start, StringComparison.Ordinal);
         Assert.True(start > 0 && end > start, "Get-Tray was not found in the tray script");
         var probe = Path.Combine(Home, "probe.ps1");
         // the function of the script with a request that only says what it was asked for
         File.WriteAllText(probe, "param([string]$Url, [string]$HomeDir)\nfunction Sync-Url { }\n"
-            + "function Invoke-Web([string]$Method, [string]$Uri, [string]$Body, [string]$Token) { return (@{ asked = \"$Method $Uri $Token\" } | ConvertTo-Json) }\n"
+            + "function Read-Web([string]$Uri, [string]$Token) { return (@{ asked = \"$Uri $Token\" } | ConvertTo-Json) }\n"
             + script[start..end] + "[Console]::Out.Write((Get-Tray).asked)\n", new System.Text.UTF8Encoding(true));
         var token = ServiceClient.PanelToken();
         var info = new System.Diagnostics.ProcessStartInfo(Tray.PowerShell()!) { RedirectStandardOutput = true, UseShellExecute = false };
@@ -142,7 +243,7 @@ public sealed class TrayTests : ServiceCase
         var output = p.StandardOutput.ReadToEnd();
         p.WaitForExit(30000);
 
-        Assert.Equal($"GET http://127.0.0.1:8765/api/tray {token}", output.Trim());
+        Assert.Equal($"http://127.0.0.1:8765/api/tray {token}", output.Trim());
     }
 
     [Fact]

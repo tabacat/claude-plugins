@@ -6,16 +6,18 @@
 // the title bar: the native window controls sit over its right edge. A console tab torn off the panel opens in a
 // window of its own (/terminal/<id>), and so does the preview of the interface of a task (/preview): frameless as
 // well, they outlive the main window. The close button of the main window hides it with the panel loaded; the shell
-// quits when the service stops.
+// quits when the service stops. The jump list of the taskbar button (./jumplist) starts the shell with a link of the
+// panel: the coordinator chat of a project, or "Add project".
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, screen, session, shell } from "electron";
-import { parseArgs } from "./args";
+import { panelLink, parseArgs } from "./args";
 import { parseBadge } from "./badge";
 import { placement } from "./bounds";
 import { nextStep, ping, ReadyLink, signInLink } from "./channel";
+import { JumpList, texts } from "./jumplist";
 import { isHexColor, isPanel, isPreviewWindow, isTerminalWindow, outside } from "./nav";
 
 const OVERLAY_HEIGHT = 40;
@@ -44,6 +46,9 @@ function aiflowExe(given: string | undefined): string | undefined {
 const ready = new ReadyLink();
 // always the plain address of the panel, never a sign-in link
 let target = args.url ? ready.accept(args.url) : undefined;
+// the `#…` of a click on the jump list until the panel is there to get it. Not a part of `target`: that address is
+// loaded again after a restart of the service, and the chat must open once
+let link = panelLink(args);
 let exe = aiflowExe(args.aiflowExe);
 let win: BrowserWindow | null = null;
 let retry: NodeJS.Timeout | null = null;
@@ -89,7 +94,39 @@ function saveBounds(w: BrowserWindow): void {
   }
 }
 
-/** The interface language of aiflow (`lang` of config.json) for the waiting page. */
+/** The jump list of the installed app; null elsewhere: a shell from the sources would replace the list of that app. */
+function jumpList(): JumpList | null {
+  if (process.platform !== "win32" || !app.isPackaged) return null;
+  const file = join(app.getPath("userData"), "projects.json");
+  return new JumpList({
+    shell: {
+      program: process.execPath,
+      home,
+      // the package keeps this icon outside of its archive (scripts/package.mjs)
+      plusIcon: join(`${app.getAppPath()}.unpacked`, "assets", "plus.ico"),
+    },
+    texts: () => texts(lang()),
+    now: Date.now,
+    read: () => {
+      try {
+        return readFileSync(file, "utf8");
+      } catch {
+        return undefined;
+      }
+    },
+    write: (text) => {
+      try {
+        writeFileSync(file, text);
+      } catch {
+        // not saved: the next shell counts without this opening
+      }
+    },
+    removedArgs: () => app.getJumpListSettings().removedItems.map((item) => item.args ?? ""),
+    set: (list) => String(app.setJumpList(list)),
+  });
+}
+
+/** The interface language of aiflow (`lang` of config.json) for the waiting page and the jump list. */
 function lang(): string {
   try {
     const cfg = JSON.parse(readFileSync(join(home, "config.json"), "utf8")) as { lang?: unknown };
@@ -136,6 +173,14 @@ function show(address: string): void {
   win?.loadURL(address).catch(() => {
     // did-fail-load shows the waiting page
   });
+}
+
+/** Gives the panel the link of the jump list, once: only its `#…` changes, so the page and its consoles stay. */
+function openLink(): void {
+  if (!link || !win || page !== "panel") return;
+  const hash = link;
+  link = undefined;
+  show(`${origin()}/${hash}`);
 }
 
 /** Loads the panel signed in: with the ready link of `--url`, else with a link that the service gives. */
@@ -196,6 +241,7 @@ async function check(): Promise<void> {
       startedUp = false;
       if (!win) createWindow(step.url);
       else if (waiting || changed || page === "refused") load(step.url);
+      else openLink();
       return;
     }
     if (step.startUp) startUp();
@@ -353,6 +399,7 @@ function createWindow(url: string | undefined): BrowserWindow {
   contents.on("did-navigate", (_event, url, code) => {
     if (isPanel(url, origin())) page = code === 401 ? "refused" : "panel";
   });
+  contents.on("did-finish-load", openLink);
   contents.on("before-input-event", (event, input) => {
     if (input.type !== "keyDown") return;
     const key = input.key.toLowerCase();
@@ -414,6 +461,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on("second-instance", (_event, argv) => {
     const next = parseArgs(argv);
     if (next.aiflowExe) exe = next.aiflowExe;
+    link = panelLink(next) ?? link;
     reopen(next.url);
   });
 
@@ -447,6 +495,15 @@ if (!app.requestSingleInstanceLock()) {
     if (!sender || sender.isDestroyed() || !isPanel(event.senderFrame?.url ?? "", origin())) return null;
     const picked = await dialog.showOpenDialog(sender, { properties: ["openDirectory"] });
     return picked.canceled || picked.filePaths.length === 0 ? null : picked.filePaths[0];
+  });
+
+  // the projects of the panel and what the user opens there: the jump list
+  const jump = jumpList();
+  ipcMain.on("aiflow:projects", (event, value: unknown) => {
+    if (isPanel(event.senderFrame?.url ?? "", origin())) jump?.setProjects(value);
+  });
+  ipcMain.on("aiflow:project-opened", (event, key: unknown) => {
+    if (isPanel(event.senderFrame?.url ?? "", origin())) jump?.opened(key);
   });
 
   // torn-off console windows outlive the main window: the app quits when the last window closes (a hidden main

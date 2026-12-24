@@ -84,7 +84,19 @@ describe("the tasks of a project", () => {
     const project = makeProject({
       tasks: [goal, makeTask("done", { goal: "g", goal_round: 1, state: "merged" }), makeTask("late", { goal: "g", goal_round: 1 }), makeTask("now", { goal: "g", goal_round: 2 })],
     });
-    expect(ids(goalTasks(project, goal).tasks).sort()).toEqual(["late", "now"]);
+    expect(ids(goalTasks(project, goal).active).sort()).toEqual(["late", "now"]);
+    expect(goalTasks(project, goal).ended).toEqual([]);
+  });
+
+  test("the finished tasks of the current round are apart; a merged one with running scripts is not finished", () => {
+    const goal = makeGoal("g", { round: 2 });
+    const inRound = (id: string, fields: Partial<Task>) => makeTask(id, { goal: "g", goal_round: 2, ...fields });
+    const rows = goalTasks(makeProject({
+      tasks: [goal, inRound("a", { state: "merged", updated_at: "2026-01-02T00:00:00Z" }), inRound("b", { state: "cancelled", updated_at: "2026-01-03T00:00:00Z" }), inRound("scripts", { state: "merged", scripts_pending: true }), inRound("live", {})],
+    }), goal);
+    expect(ids(rows.active).sort()).toEqual(["live", "scripts"]);
+    expect(ids(rows.ended)).toEqual(["b", "a"]);
+    expect(rows.endedText).toBe("Finished tasks: 2 (merged 1, cancelled 1)");
   });
 
   test("a round without tasks says why", () => {
