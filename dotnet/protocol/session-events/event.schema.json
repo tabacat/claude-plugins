@@ -94,6 +94,11 @@
         "properties": {
           "ask_id": { "type": "string" },
           "reply": { "type": "string", "description": "once, always, reject, or the chosen labels of a question." },
+          "replies": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "The answer to each question of the ask, in their order; only when the ask has several questions and each has its own answer."
+          },
           "text": { "type": "string" }
         }
       }

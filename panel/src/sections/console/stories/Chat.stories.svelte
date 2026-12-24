@@ -32,7 +32,14 @@
       multiple: false, custom: true,
     }],
   };
-  const LONG = Array.from({ length: 600 }, (_, i) => `test ${i + 1} passed`).join("\n");
+  const PARTS: AskEvent = {
+    kind: "ask", id: "q4", ask_kind: "question", text: "How do I sort the suggestions?\nWhat does a row show?",
+    questions: [
+      { key: "sort", header: "Order", text: "How do I sort the suggestions?", options: ["By popularity", "By name"], multiple: false, custom: true },
+      { key: "show", header: "Row", text: "What does a row show?", options: ["Title", "Price", "Picture"], multiple: true, custom: true },
+    ],
+  };
+  const LONG =Array.from({ length: 600 }, (_, i) => `test ${i + 1} passed`).join("\n");
   const MARKDOWN = "## What I did\n\nThe suggestions are in `search/suggest.py`, **sorted by popularity**.\n\n- two letters or more\n- at most eight rows\n\n```python\n"
     + "def suggest(prefix, limit=8):\n    return rank(index.prefix(prefix))[:limit]\n```\n\n1. tests\n2. docs, see [the guide](https://example.com)\n\n<b>Markup stays text</b>";
   const TABLE = "| Query | Rows | Time | Note |\n|---|--:|:-:|---|\n| `te` | 8 | 12 ms | from the index |\n| **tea** | 3 | 9 ms | [the guide](https://example.com) |\n| a long query with many words | 0 | 31 ms | falls back to `search/index.py` |";
@@ -113,6 +120,8 @@
 }} />
 <Story name="Permission" args={{ history: after([{ kind: "ask", id: "q1", ask_kind: "permission", text: "Run `rm -r build`?" }], { status: "waiting" }) }} />
 <Story name="Answered question" args={{ history: after([QUESTION, { kind: "answer", ask_id: "q2", reply: ["The new one"], text: "and drop the old one" }]) }} />
+<Story name="Answered question of several parts" args={{ history: after([PARTS, { kind: "answer", ask_id: "q4", reply: "By popularity, Title, Price", replies: ["By popularity", "Title, Price"] }]) }} />
+<Story name="Answered question of several parts, older log" args={{ history: after([PARTS, { kind: "answer", ask_id: "q4", reply: "By popularity, Title, Price" }]) }} />
 <Story name="Read only (reviewer)" args={{ readOnly: true, history: after([QUESTION], { status: "waiting" }) }} />
 <Story name="Error of a turn" args={{ history: after([{ kind: "turn_end", reason: "error", error: "The provider answered 529: overloaded" }], { status: "failed" }) }} />
 <Story name="No connection" args={{ answers: "error" }} />

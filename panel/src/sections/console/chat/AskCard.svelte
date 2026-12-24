@@ -1,7 +1,7 @@
 <script lang="ts">
   import Button from "../../../kit/Button.svelte";
   import { T } from "../../../lib/lang.svelte.ts";
-  import { answerText, isReady, PERMISSIONS, questionsOf, stepOf } from "./answers.ts";
+  import { answersByQuestion, answerText, isReady, PERMISSIONS, questionsOf, stepOf } from "./answers.ts";
   import type { Chat } from "./chat.svelte.ts";
   import Field from "./Field.svelte";
   import type { AnswerEvent, AskEvent } from "./types.ts";
@@ -10,6 +10,7 @@
   let { chat, ask, answer, past = false }: { chat: Chat; ask: AskEvent; answer: AnswerEvent | undefined; past?: boolean | undefined } = $props();
   const uid = $props.id();
   const questions = $derived(questionsOf(ask));
+  const answers = $derived(answer && answersByQuestion(ask, answer));
   const waits = $derived(!past && !answer && chat.pending?.id === ask.id);
   const draft = $derived(chat.draftOf(ask));
   const step = $derived(stepOf(ask, draft));
@@ -31,11 +32,18 @@
   }
 </script>
 
+{#snippet given(text: string | undefined)}<div class="answer">{T("Ответ: ", "Answer: ")}{text || "—"}</div>{/snippet}
+
 <div class={["card", { done: !waits }]}>
   <div class="mark">{T("Сессия спрашивает", "The session asks")}</div>
   {#if !waits || chat.readOnly}
-    {#each questions as one, i (i)}<div class="question">{one.text || one.header}</div>{/each}
-    {#if answer}<div class="answer">{T("Ответ: ", "Answer: ")}{answerText(answer) || "—"}</div>{/if}
+    {#each questions as one, i (i)}
+      <div class="part">
+        <div class="question">{one.text || one.header}</div>
+        {#if answers}{@render given(answers[i])}{/if}
+      </div>
+    {/each}
+    {#if answer && !answers}{@render given(answerText(answer))}{/if}
   {:else}
     {#if questions.length > 1}
       <div class="step">{T(`${step + 1} из ${questions.length}`, `${step + 1} of ${questions.length}`)}{question.header ? ` · ${question.header}` : ""}</div>
@@ -76,6 +84,7 @@
   .mark { align-self: flex-start; background: var(--wait-fill); color: var(--wait-text); border-radius: 4px; padding: 1px 6px; font-size: 11.5px; font-weight: 600; }
   .done .mark { background: var(--surface-2); color: var(--muted); }
   .step { font-size: 11.5px; color: var(--muted); }
+  .part { display: flex; flex-direction: column; gap: 2px; }
   .question { font-weight: 600; }
   .options { display: flex; flex-direction: column; gap: 4px; }
   label { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }

@@ -620,6 +620,8 @@ test("questions go back as answers by the text of the question", async () => {
     behavior: "allow",
     updatedInput: { questions, answers: { "Which color?": "Blue", "Which size?": "L" } },
   });
+  await until(() => r.of("answer").length === 1);
+  expect(r.of("answer")[0]).toMatchObject({ reply: "Blue, L", replies: ["Blue", "L"] });
 
   const own = r.fake.ask("AskUserQuestion", { questions: [{ ...questions[0], multiSelect: true }] });
   await asked(r, 2);

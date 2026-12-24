@@ -85,6 +85,8 @@ export interface AnswerEvent {
   kind: "answer";
   ask_id: string;
   reply?: string | string[] | null;
+  /** The answer to each question of the ask, when it has several; older logs have only `reply`. */
+  replies?: string[] | null;
   text?: string | null;
 }
 
