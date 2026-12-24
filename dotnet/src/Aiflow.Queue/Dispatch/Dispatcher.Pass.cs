@@ -309,8 +309,10 @@ public partial class Dispatcher
         }
         else
         {
-            Emit(null, "unpaused", text + (pauses.Count > 0
-                ? Lang.L("; ревью и мерж ждут: базовая ветка красная", "; review and merge wait: the base branch is red")
+            // what is left holds only review and merge: a red base branch, runners offline, a GitHub outage
+            var why = string.Join(", ", pauses.Select(p => TaskStates.PauseNames.TryGetValue(p.Key, out var name) ? name : p.Key));
+            Emit(null, "unpaused", text + (why.Length > 0
+                ? Lang.L($"; ревью и мерж ждут: {why}", $"; review and merge wait: {why}")
                 : string.Empty));
         }
     }

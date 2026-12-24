@@ -35,13 +35,14 @@ function pausedChip(paused: Paused, keptText: string): QueueView["chip"] {
 }
 
 function holdChip(project: Project, hold: ReviewHold): QueueView["chip"] {
+  const wait = T("Ревью и мерж ждут: ", "Review and merge wait: ");
+  // The server names each cause that is not a red branch (runners offline, a GitHub outage): there is no failed build then.
+  if (hold.title) return { kind: "queue-paused", text: wait + hold.title, tip: hold.lifts };
   // An old record has no address of the build: then the builds of the branch.
   const url = isWeb(hold.url) ? hold.url : isWeb(project.repo_url) ? `${project.repo_url}/actions?query=${encodeURIComponent("branch:" + project.base)}` : "";
   return {
     kind: "queue-paused",
-    text:
-      T("Ревью и мерж ждут: ", "Review and merge wait: ") +
-      (hold.rerun ? T(`перезапуск сборки ${project.base}`, `rerun of the ${project.base} build`) : T(`ветка ${project.base} красная`, `${project.base} is red`)),
+    text: wait + (hold.rerun ? T(`перезапуск сборки ${project.base}`, `rerun of the ${project.base} build`) : T(`ветка ${project.base} красная`, `${project.base} is red`)),
     tip: hold.lifts,
     ...(url && { link: { url, text: hold.rerun ? T("сборка", "build") : T("упавшая сборка", "failed build") } }),
   };

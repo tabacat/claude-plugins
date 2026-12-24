@@ -412,6 +412,25 @@ public sealed class BaseFixTests : BaseCase
     }
 
     [Fact]
+    public void OfflineRunnersAreNotCalledARedBranch()
+    {
+        ToReady("a", 5);
+        Gh.RunnerState = (0, ["home-server-1"]);
+        ToQueue(q => q["runners_offline_since"] = Ago(Dispatcher.RunnersOfflineMinutes + 1));
+        Tick();
+        Assert.Equal(["runners_offline"], Pauses());
+        Assert.Equal("ready", State("a"));
+        Assert.Equal("ревью ждёт: все раннеры CI офлайн", JsonRead.Str(Row("a")["activity"]));
+
+        Store.Command(new JsonObject { ["cmd"] = "pause" });
+        Tick();
+        Store.Command(new JsonObject { ["cmd"] = "resume" });
+        var text = Texts(Tick(), "unpaused")[0];
+        Assert.Contains("ревью и мерж ждут: все раннеры CI офлайн", text);
+        Assert.DoesNotContain("красная", text);
+    }
+
+    [Fact]
     public void RunnerThatDropsOutForAMinuteDoesNotPauseTheQueue()
     {
         // it happened: the only runner vanished for GitHub for a minute or two at the start of the builds after a
