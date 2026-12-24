@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { fixture } from "../fixtures/index.ts";
+import { collapse, move, stackOf } from "../kit/dock.ts";
 import { toHex } from "./desktop.ts";
 import { cacheHit, duration, money, number, rowMoney, shortModel, time, tokens } from "./format.ts";
 import { pl, plRu, setLang, T } from "./lang.svelte.ts";
@@ -36,13 +37,98 @@ describe("tabs", () => {
   });
 });
 
-describe("right column", () => {
-  test("the width leaves 360 px for the board in a wide window and is never under 300 px", () => {
-    expect(clampColumn(900, 1920, "con")).toBe(900);
-    expect(clampColumn(1500, 1920, "con")).toBe(1920 - 312 - 360);
-    expect(clampColumn(900, 1440, "steps")).toBe(1440 - 312 - 360);
-    expect(clampColumn(900, 800, "con")).toBe(800);
-    expect(clampColumn(100, 1920, "con")).toBe(300);
+describe("the layout of the panels", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const wide = () => vi.stubGlobal("innerWidth", 1920);
+  const narrow = () => vi.stubGlobal("innerWidth", 1200);
+  const right = (ui: Ui) => stackOf(ui.layout, "steps")!;
+  const saved = () => localStorage.getItem("aiflow.dock");
+
+  test("the first start takes the width and the strip of the earlier column", () => {
+    expect(right(new Ui("local"))).toEqual({ kind: "stack", panels: ["steps", "tabs"], active: "steps" });
+    localStorage.setItem("aiflow.sideW", '{"steps":420}');
+    expect(right(new Ui("local"))).toMatchObject({ size: 420 });
+    localStorage.setItem("aiflow.sideW", '{"steps":420,"con":700}');
+    localStorage.setItem("aiflow.stepsRail", "1");
+    const ui = new Ui("local");
+    expect(right(ui)).toMatchObject({ size: 700, collapsed: true });
+    expect(ui.defaultLayout).toEqual({ kind: "split", dir: "row", items: [
+      { kind: "stack", panels: ["projects"], active: "projects" }, { kind: "centre" }, { kind: "stack", panels: ["steps", "tabs"], active: "steps" },
+    ] });
+    expect(saved()).toBeNull();
+  });
+
+  test("it is saved with its version; another version and a broken value give the default", () => {
+    wide();
+    const ui = new Ui("local");
+    ui.layout = move(ui.layout, ["steps"], { to: "edge", side: "bottom" });
+    expect(JSON.parse(saved()!)).toMatchObject({ v: 1 });
+    expect(new Ui("local").layout).toEqual(ui.layout);
+    localStorage.setItem("aiflow.dock", saved()!.replace('"v":1', '"v":2'));
+    expect(new Ui("local").layout).toEqual(ui.defaultLayout);
+    localStorage.setItem("aiflow.dock", "{");
+    expect(new Ui("local").layout).toEqual(ui.defaultLayout);
+  });
+
+  test("a panel that something asks for shows from a collapsed and from a covered place", () => {
+    wide();
+    const ui = new Ui("local");
+    ui.layout = collapse(ui.layout, "steps");
+    ui.showPanel("tabs");
+    expect(right(ui)).toEqual({ kind: "stack", panels: ["steps", "tabs"], active: "tabs" });
+    expect(ui).toMatchObject({ console: true, drawer: false });
+    ui.showPanel("steps");
+    expect(ui.console).toBe(false);
+  });
+
+  test("in a narrow window it opens the drawer, and the places of the wide one stay", () => {
+    wide();
+    const ui = new Ui("local");
+    ui.layout = collapse(ui.layout, "steps");
+    narrow();
+    ui.showPanel("tabs");
+    expect(ui).toMatchObject({ console: true, drawer: true });
+    expect(ui.column).toMatchObject({ active: "tabs", size: 760 });
+    expect(right(ui)).toMatchObject({ active: "tabs", collapsed: true });
+    ui.consoleWide = true;
+    expect(ui.column.size).toBeUndefined();
+    ui.column = { ...ui.column, active: "steps" };
+    expect(ui).toMatchObject({ console: false, consoleWide: false });
+    ui.column = { ...ui.column, size: 5000 };
+    expect(ui.column.size).toBe(1200);
+    ui.column = { ...ui.column, size: undefined };
+    expect(ui.column.size).toBe(400);
+  });
+
+  test("the expanded tabs are not a part of it, and they come back on top", () => {
+    wide();
+    const ui = new Ui("local");
+    ui.showPanel("tabs");
+    ui.consoleWide = true;
+    const before = saved();
+    ui.showPanel("tabs");
+    expect(ui).toMatchObject({ console: true, consoleWide: true });
+    expect(saved()).toBe(before);
+    ui.showPanel("steps");
+    ui.consoleWide = false;
+    expect(right(ui).active).toBe("tabs");
+  });
+
+  test("after a load the last time decides what is on top only without a saved layout", () => {
+    wide();
+    const ui = new Ui("local");
+    ui.restoreConsole(false);
+    expect([ui.console, saved()]).toEqual([true, null]);
+    ui.showPanel("steps");
+    const next = new Ui("local");
+    next.restoreConsole(false);
+    expect(next.console).toBe(false);
+  });
+
+  test("the drawer is never under 300 px and not wider than the window", () => {
+    expect(clampColumn(900, 1200, "con")).toBe(900);
+    expect(clampColumn(1500, 1200, "con")).toBe(1200);
+    expect(clampColumn(100, 1200, "con")).toBe(300);
     expect(clampColumn(500, 280, "steps")).toBe(300);
   });
 
@@ -63,7 +149,7 @@ describe("right column", () => {
       vi.stubGlobal("innerWidth", width);
       return [ui.beside, ui.projectsShown, ui.columnKind];
     };
-    ui.console = true;
+    ui.showPanel("tabs");
     expect(at(1440)).toEqual([true, true, "preview"]);
     expect(at(1200)).toEqual([true, true, "preview"]);
     expect(at(1199)).toEqual([true, false, "preview"]);
@@ -76,7 +162,6 @@ describe("right column", () => {
     expect(ui).toMatchObject({ beside: false, projectsShown: true, columnKind: "con", drawer: false });
     expect(at(1439)[0]).toBe(false);
     expect(at(1440)[0]).toBe(true);
-    vi.unstubAllGlobals();
   });
 
   test("the widths of steps and consoles are separate and saved; a broken value gives the default", () => {
@@ -91,19 +176,6 @@ describe("right column", () => {
     localStorage.setItem("aiflow.sideW", "{");
     expect(new Ui("local").widths).toEqual({});
   });
-
-  test("the strip is a choice of the wide window and gives the board its place back", () => {
-    const ui = new Ui("local");
-    ui.consoleWide = true;
-    vi.stubGlobal("innerWidth", 1200);
-    ui.setRail(true);
-    expect(ui.rail).toBe(false);
-    vi.stubGlobal("innerWidth", 1920);
-    ui.setRail(true);
-    expect(ui).toMatchObject({ rail: true, consoleWide: false });
-    expect(new Ui("local").rail).toBe(true);
-    vi.unstubAllGlobals();
-  });
 });
 
 test("without localStorage the page has its defaults", () => {
@@ -111,7 +183,7 @@ test("without localStorage the page has its defaults", () => {
   vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("denied"); });
   const ui = new Ui("local");
   ui.showTab("events");
-  expect(ui).toMatchObject({ tab: "events", project: "", rail: false, projectSort: "name" });
+  expect(ui).toMatchObject({ tab: "events", project: "", console: false, projectSort: "name", layout: ui.defaultLayout });
 });
 
 test("a project and a group exclude each other; a lost one gives all projects", () => {

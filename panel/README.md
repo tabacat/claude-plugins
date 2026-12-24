@@ -42,7 +42,7 @@ except the avatars of GitHub (images only).
 | `src/styles`, `src/fonts` | colour, shadow and font tokens, reset, fonts. The only global styles |
 | `src/kit` | components without any knowledge of aiflow |
 | `src/lib` | language, API client, store, actions, notification links, UI state, formats, the bridge of the desktop app |
-| `src/frame` | the page: header, three columns, tabs, drawer, strip, banner, first load, no projects |
+| `src/frame` | the page: header, the dock with the panels around the page of the tab, drawer, banner, first load, no projects |
 | `src/sections/<name>` | the content; one entry point `index.ts` for each section |
 | `src/fixtures` | captured states and answers, and a panel without a backend, for stories and tests |
 | `dev`, `scripts`, `.storybook` | dev server; build for the app, build check, licences and capture; Storybook |
@@ -55,22 +55,22 @@ except the avatars of GitHub (images only).
    argument in an entry function (`openSession(panel, project, task)`). No other singletons: only the language (`T`) and the toast are
    page-wide.
 3. State that outlives a component or that an entry function changes: `const legend = perPanel(() => new Legend())`, then `legend(panel)`.
-4. A section changes the frame only through `panel.ui`: the tab, the selected project, `console`, `consoles`, `coordinator`, `consoleWide`,
-   `drawer`, `rail`, `previewShown` and `leavePreview` (only the preview section sets these two).
+4. A section changes the frame only through `panel.ui`: the tab, the selected project, `showPanel`, `consoles`, `coordinator`, `consoleWide`,
+   `drawer`, `previewShown` and `leavePreview` (only the preview section sets these two).
 5. `store.state` is replaced as a whole. Give every `{#each}` a key: then an update leaves the DOM of unchanged rows, with their
    focus, selection and scroll.
 6. Types of `/api/state`, the actions of the queue and commands are in `src/lib/types.ts`. The request and the answer of a route or an action
    that only one section uses have their types in that section: `api.action` takes any request with an `action`.
 7. The names and formats of the `localStorage` keys must not change: browsers of the users have them. Read and write them with `src/lib/storage.ts`.
-8. Windows of a section go into its `…Windows` component: the frame keeps it mounted over every tab. A component inside a tab or the right
-   column can be hidden together with its place.
+8. Windows of a section go into its `…Windows` component: the frame keeps it mounted over every tab. A component inside a tab or a
+   panel of the dock can be hidden together with its place.
 
 | Section | Entry point |
 | --- | --- |
 | `board` | `ProjectList`, `Board`, `CurrentSteps`, `BoardWindows`, `stepCounts`, `openLegend`, `openAddProject`, `goToTask` |
 | `usage`, `stats`, `events`, `nodes`, `audit` | the page of the tab |
 | `settings` | `SettingsPage`; `SettingsWindows` for the wizard of the first run |
-| `limits` | `LimitsCard`, at the bottom of the left column; `ProviderCards`, the same limits in detail on the usage page |
+| `limits` | `LimitsCard`, at the bottom of the projects panel; `ProviderCards`, the same limits in detail on the usage page |
 | `project-settings` | `ProjectSettingsWindow`; `openProjectSettings(panel, project)`, where `null` is the defaults for all projects |
 | `console` | `ConsoleTabs`, `ConsoleBody`, `ConsoleRail`, `ConsoleWindows`, `ConsoleWindow` for `/terminal/<id>`, `openSession`, `openProjectChat`, `openCoordinator`, `openedSession`, `getConsoles` |
 | `preview` | `Preview`, in the place of the board; `PreviewWindow` for `/preview?…`; `getPreviews`: the button of a tab, a link in a chat. Only without `panel.server` |
@@ -80,16 +80,24 @@ Good to know:
 - A page is mounted when its tab opens for the first time and then stays, hidden. To load something only while the page is visible, look at
   `ui.tab`.
 - `Polled` (`src/lib/polled.svelte.ts`) is the data of a page that loads when its tab opens and then once a minute while the user can see it.
-- `stepCounts` gives the numbers in the header, over the right column and on the strip. It must count what `CurrentSteps` shows.
-- `openSession`, `openProjectChat` and `openCoordinator` make the console visible from everywhere: `ui.console = true`, the strip expands, and in
+- The user docks the three panels, `projects`, `steps` and `tabs`, around the centre: the page of the tab or the preview of a task. `src/kit/dock.ts` has
+  the tree of rows, columns and stacks, `src/kit/Dock.svelte` draws it. The body of a panel never moves in the document, only its coordinates change:
+  a terminal keeps its picture and a frame does not load again. Do not put a body into an `{#if}` or under another parent.
+- A panel can have any width and stand on any side: use `@container dock` (the projects and the steps have it) and `auto-fit`, not the width of
+  the window. The body with the tabs is no container: in some browsers a fixed menu inside of one stands in the wrong place. The centre scrolls by itself, the
+  window does not, so `--head-h` is 0 in it.
+- `ui.layout` is the layout of a window from 1440 px (`ui.docked`). A change is saved in `aiflow.dock` as `{ "v": 1, "layout": <tree> }`. In a narrower window the frame
+  computes a layout that is not saved: steps and tabs are `ui.column`, in the drawer or beside the preview, with the widths of `aiflow.sideW`.
+- `stepCounts` gives the numbers in the header and on the title of the steps. It must count what `CurrentSteps` shows.
+- `openSession`, `openProjectChat` and `openCoordinator` make the console visible from everywhere with `ui.showPanel("tabs")`: its stack expands with it on top, and in
   a narrow window the drawer opens. A tab that opens by itself (after a reload, after a restart of the service) changes none of these.
 - With the setting `console_close_finished` a tab closes when its task becomes `merged`, `done` or `cancelled`. A tab opened after that, a pinned
   one and one with an unsent message stay.
 - `openedSession(panel, project, task)` is reactive: the `key` of the session that the tab of the task shows, or "".
-- `ui.console` has two writers: the buttons of the frame and the console section. The section follows a change of the frame: it saves it, takes
-  the console off the place of the board and gives it the focus.
-- `ui.preview` is true while the preview of a task stands in the place of the board. `ui.beside` says whether the right column stands in the grid:
-  from 1440 px, and next to the preview from 861 px. Use it, not a media query. The list of projects goes below 1200 px while the preview is open.
+- `ui.console` is read-only: the tabs are on top of their stack, also while this is collapsed or the drawer is closed. `ui.consoleWide` puts them in the
+  centre in place of the board; it is not a part of the layout.
+- `ui.preview` is true while the preview of a task stands in the place of the board. `ui.beside` says whether steps and tabs stand on the page and not in the
+  drawer: from 1440 px, and next to the preview from 861 px. Use it, not a media query. The list of projects goes below 1200 px while the preview is open.
 - The preview never opens without the user: a press on the button, the chat of the designer, a link in the chat. Its frames stay loaded while the
   tab of their task is open. It asks `serve_ready` only while it is on screen and the process has not answered yet.
 - `actions.act({ action: "open_session", … })` opens the external terminal, not the console of the panel.

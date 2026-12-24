@@ -47,7 +47,7 @@
       active: tabs[0] ? (tabs[0].task ? `t|shop-api|${tabs[0].task}` : "h") : null, wide: false, mode: "tabs",
     }));
     const panel = fakePanel(service.routes, { connections: service.connections, ...(detached && tabs[0] ? { terminal: terminalId(tabs[0].task) } : {}) });
-    panel.ui.console = true;
+    panel.ui.showPanel("tabs");
     return panel;
   }
   const panel = setPanel(make());

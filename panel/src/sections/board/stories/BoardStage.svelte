@@ -27,7 +27,7 @@
     const service = new StoryService(() => (typeof data === "string" ? captured(data, mode) : { ...makeState(data()), lang: lang() }));
     const panel = fakePanel({ ...service.routes, ...routes }, { mode, connections: service.connections });
     // The choices of an earlier story are in localStorage.
-    Object.assign(panel.ui, { tab: "tasks", rail: false, project: "", group: "" });
+    Object.assign(panel.ui, { tab: "tasks", project: "", group: "" });
     return panel;
   }
 

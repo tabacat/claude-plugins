@@ -1,7 +1,8 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { fakePanel, fixture, json, type Routes } from "../fixtures/index.ts";
+import type { DockNode } from "../kit/dock.ts";
 import { addScrim } from "../kit/scrims.svelte.ts";
 import { setLang } from "../lib/lang.svelte.ts";
 import type { Panel, PanelOptions } from "../lib/panel.svelte.ts";
@@ -34,8 +35,11 @@ async function open(routes: Routes = {}, options: Partial<PanelOptions> = {}): P
   await vi.advanceTimersByTimeAsync(0);
   return panel;
 }
-const tabs = () => screen.getAllByRole("tab").map((tab) => tab.firstChild!.textContent!.trim());
+const sections = () => within(screen.getByRole("tablist", { name: "Panel sections" }));
+const tabs = () => sections().getAllByRole("tab").map((tab) => tab.firstChild!.textContent!.trim());
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+/** The panels on screen. */
+const shown = () => ["projects", "steps", "tabs"].filter((id) => document.getElementById(`dock-${id}`)?.hidden === false);
 
 test("each mode has its tabs, and arrows move between them", async () => {
   await open();
@@ -44,7 +48,7 @@ test("each mode has its tabs, and arrows move between them", async () => {
   first.focus();
   await fireEvent.keyDown(first, { key: "ArrowLeft" });
   expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Settings" }));
-  expect(screen.getByRole("tab", { selected: true }).textContent).toContain("Settings");
+  expect(sections().getByRole("tab", { selected: true }).textContent).toContain("Settings");
   cleanup();
   await open({}, { mode: "server" });
   expect(tabs()).toEqual(["Tasks", "Usage", "Events", "Nodes", "Audit log", "Settings"]);
@@ -118,7 +122,72 @@ describe("states without a board", () => {
   });
 });
 
-describe("right column", () => {
+describe("the panels", () => {
+  const saved = () => localStorage.getItem("aiflow.dock");
+
+  test("a layout survives a reload; the server has it without the tabs", async () => {
+    const { ui } = await open();
+    expect(shown()).toEqual(["projects", "steps"]);
+    expect(saved()).toBeNull(); // the user has not changed anything
+    await fireEvent.contextMenu(screen.getByRole("tab", { name: /^Tabs/ }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Dock at the bottom" }));
+    await tick();
+    expect(shown()).toEqual(["projects", "steps", "tabs"]);
+    cleanup();
+    const next = await open();
+    expect(next.ui.layout).toEqual(ui.layout);
+    expect(shown()).toEqual(["projects", "steps", "tabs"]);
+    cleanup();
+    await open({}, { mode: "server" });
+    expect(shown()).toEqual(["projects", "steps"]);
+    expect(screen.queryByRole("tab", { name: /^Tabs/ })).toBeNull();
+  });
+
+  test("the expanded tabs take the place of the board and come back to their own; the saved layout stays", async () => {
+    const layout: DockNode = { kind: "split", dir: "row", items: [
+      { kind: "stack", panels: ["steps", "tabs"], active: "tabs", size: 480 }, { kind: "centre" }, { kind: "stack", panels: ["projects"], active: "projects" },
+    ] };
+    localStorage.setItem("aiflow.dock", JSON.stringify({ v: 1, layout }));
+    const before = saved();
+    const { ui } = await open();
+    const board = document.querySelector<HTMLElement>(".centre")!;
+    ui.consoleWide = true;
+    await tick();
+    expect([board.hidden, shown()]).toEqual([true, ["projects", "steps", "tabs"]]);
+    expect(saved()).toBe(before);
+    await press("Bring the board back");
+    expect([board.hidden, shown()]).toEqual([false, ["projects", "tabs"]]);
+    expect(ui.layout).toEqual(layout);
+    expect(saved()).toBe(before);
+  });
+
+  test("a tab of the header brings the board back from under the tabs", async () => {
+    const { ui } = await open();
+    ui.showPanel("tabs");
+    ui.consoleWide = true;
+    await tick();
+    await fireEvent.click(sections().getByRole("tab", { name: "Events" }));
+    expect(ui.consoleWide).toBe(false);
+    expect(document.querySelector<HTMLElement>(".centre")!.hidden).toBe(false);
+  });
+
+  test("a narrow window has its own places, and the layout is back in a wide one", async () => {
+    const { ui } = await open();
+    await fireEvent.contextMenu(screen.getByRole("tab", { name: /^Projects/ }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Dock right" }));
+    const { layout } = ui;
+    resize(1200);
+    await tick();
+    expect(shown()).toEqual(["projects"]);
+    expect(screen.queryByRole("button", { name: "Collapse the panel" })).toBeNull();
+    resize(1920);
+    await tick();
+    expect(shown()).toEqual(["projects", "steps"]);
+    expect(ui.layout).toEqual(layout);
+  });
+});
+
+describe("the drawer", () => {
   test("the drawer opens with the focus in it; Escape and its cross give the focus back", async () => {
     resize(1200);
     const { ui } = await open();
@@ -142,7 +211,10 @@ describe("right column", () => {
     resize(1200);
     const { ui } = await open();
     ui.drawer = true;
-    await fireEvent.click(document.getElementById("steps")!);
+    await tick();
+    await fireEvent.click(document.getElementById("dock-steps")!);
+    await fireEvent.click(screen.getByRole("tab", { name: /^Tabs/ }));
+    expect(shown()).toEqual(["projects", "tabs"]);
     expect(ui.drawer).toBe(true);
     await fireEvent.click(document.getElementById("panel-tasks")!);
     expect(ui.drawer).toBe(false);
@@ -151,32 +223,21 @@ describe("right column", () => {
   test("Escape in a console belongs to the session", async () => {
     resize(1200);
     const { ui } = await open();
-    Object.assign(ui, { drawer: true, console: true, consoles: 1 });
+    ui.showPanel("tabs");
     await tick();
     await fireEvent.keyDown(document.querySelector("[data-console]")!, { key: "Escape" });
     expect(ui.drawer).toBe(true);
   });
 
-  test("the strip opens the column again, its steps button also leaves the console", async () => {
-    const { ui } = await open();
-    Object.assign(ui, { console: true, consoles: 1 });
-    await tick();
-    await press("Collapse the column");
-    await press(/^Current steps: \d+ · waiting for you: \d+$/);
-    expect(ui).toMatchObject({ rail: false, console: false });
-  });
-
   test("a saved width follows the window, and comes back with it", async () => {
     localStorage.setItem("aiflow.sideW", '{"steps":900}');
-    await open();
-    const width = () => document.querySelector<HTMLElement>(".page")!.style.getPropertyValue("--steps-w");
-    expect(width()).toBe("900px");
-    resize(1440);
-    await tick();
-    expect(width()).toBe("768px");
-    resize(1920);
-    await tick();
-    expect(width()).toBe("900px");
+    resize(1200);
+    const { ui } = await open();
+    expect(ui.column.size).toBe(900);
+    resize(800);
+    expect(ui.column.size).toBe(800);
+    resize(1200);
+    expect(ui.column.size).toBe(900);
   });
 });
 
@@ -231,19 +292,17 @@ test("a project that the user picks on the left is an opening, a new state is no
   expect(desktop.projectOpened).toHaveBeenCalledExactlyOnceWith("a");
 });
 
-test("the title bar and the scrollbar of the page are dark while a window is open", async () => {
+test("the title bar is dark while a window is open", async () => {
   const desktop = { setTitleBar: vi.fn() };
   await open({}, { desktop });
   const page = document.querySelector<HTMLElement>(".page")!;
   Object.assign(page.style, { backgroundColor: "rgb(255, 255, 255)", color: "rgb(0, 0, 0)" });
   const layer = () => Object.assign(document.createElement("div"), { style: "background-color: rgba(0, 0, 0, 0.6)" });
-  const scrollbar = () => document.documentElement.style.getPropertyValue("scrollbar-color");
   const colors = () => desktop.setTitleBar.mock.lastCall![0].color;
 
   const removeFirst = addScrim(document.body.appendChild(layer()));
   await tick();
   expect(colors()).toBe("#666666");
-  expect(scrollbar()).toContain("60%");
   const removeSecond = addScrim(document.body.appendChild(layer()));
   await tick();
   expect(colors()).toBe("#292929");
@@ -251,5 +310,4 @@ test("the title bar and the scrollbar of the page are dark while a window is ope
   removeFirst();
   await tick();
   expect(colors()).toBe("#FFFFFF");
-  expect(scrollbar()).toBe("");
 });

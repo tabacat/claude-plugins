@@ -56,6 +56,11 @@
   p { margin: 0; padding: 28px 14px; color: var(--muted); }
   .list { padding: 10px 14px 24px; display: flex; flex-direction: column; gap: 14px; }
   section { display: flex; flex-direction: column; gap: 6px; }
+  /* Docked below the board the panel is wide and low. */
+  @container dock (min-width: 800px) {
+    section { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); align-items: start; }
+    h3 { grid-column: 1 / -1; }
+  }
   h3 { font-size: 12.5px; font-weight: 600; margin: 0; color: var(--w-idle); }
   h3.wait { color: var(--w-wait); }
   h3.run { color: var(--w-run); }

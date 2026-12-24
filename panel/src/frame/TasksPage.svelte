@@ -27,13 +27,13 @@
       <p>
         {T("Служба работает, но не знает ни одного проекта. Откройте терминал в папке проекта и выполните",
           "The service is running but knows no project. Open a terminal in a project folder and run")} <code>aiflow up</code>
-        {T("— проект появится здесь и в списке слева сам.", "— the project appears here and in the list on the left by itself.")}
+        {T("— проект появится здесь и в панели «Проекты» сам.", "— the project appears here and in the “Projects” panel by itself.")}
       </p>
       {#if store.state.service}
         <div><Button variant="primary" onclick={() => openAddProject(panel)}>{T("Добавить проект", "Add project")}</Button></div>
         <p class="hint">
-          {T("Или «+» у заголовка «Проекты» слева. Пока можно спросить координатора — кнопка наверху слева.",
-            "Or the “+” next to the “Projects” heading on the left. Meanwhile you can ask the coordinator — the button at the top left.")}
+          {T("Или «+» в панели «Проекты». Пока можно спросить координатора — кнопка в той же панели.",
+            "Or the “+” in the “Projects” panel. Meanwhile you can ask the coordinator — the button in the same panel.")}
         </p>
       {/if}
     {/if}

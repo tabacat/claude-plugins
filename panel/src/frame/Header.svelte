@@ -14,11 +14,10 @@
   import { stepCounts } from "../sections/board/index.ts";
 
   interface Props {
-    height: number;
     stepsButton: HTMLButtonElement | undefined;
     ontoggle: () => void;
   }
-  let { height = $bindable(), stepsButton = $bindable(), ontoggle }: Props = $props();
+  let { stepsButton = $bindable(), ontoggle }: Props = $props();
 
   const panel = getPanel();
   const { store, ui, server, desktop } = panel;
@@ -95,7 +94,7 @@
   }
 </script>
 
-<header class={{ desktop }} bind:offsetHeight={height} data-beside>
+<header class={{ desktop }}>
   <div class="in">
     <div>
       <h1>{title}</h1>
@@ -112,7 +111,7 @@
     </div>
     <div class="tools">
       {#if !ui.beside}
-        <button type="button" class="steps" aria-controls="steps" aria-expanded={ui.drawer} bind:this={stepsButton} onclick={ontoggle}>
+        <button type="button" class="steps" aria-controls="dock-steps" aria-expanded={ui.drawer} bind:this={stepsButton} onclick={ontoggle}>
           {T("Текущие шаги", "Current steps")}{#if store.state}{T(` · ${steps.total} · ждут вас ${steps.waiting}`, ` · ${steps.total} · waiting for you ${steps.waiting}`)}{/if}
         </button>
       {/if}
@@ -127,7 +126,7 @@
 
 <style>
   header {
-    position: sticky; top: 0; z-index: 30; padding: 0 24px; background: var(--surface); border-bottom: 1px solid var(--rule); box-shadow: var(--sh-head);
+    position: relative; z-index: 30; flex: none; padding: 0 24px; background: var(--surface); border-bottom: 1px solid var(--rule); box-shadow: var(--sh-head);
   }
   .in { min-height: 64px; display: flex; align-items: center; gap: 8px 24px; flex-wrap: wrap; padding: 8px 0; }
   h1 { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.2; }

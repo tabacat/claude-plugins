@@ -161,7 +161,7 @@
   {/if}
   <p class="foot">
     {T("То же, что", "The same as")} <code>aiflow up</code>
-    {T("в этой папке. Проект появится в списке слева; задачи можно давать сразу.", "in this folder. The project appears in the list on the left; you can give it tasks at once.")}
+    {T("в этой папке. Проект появится в панели «Проекты»; задачи можно давать сразу.", "in this folder. The project appears in the “Projects” panel; you can give it tasks at once.")}
   </p>
 </Dialog>
 

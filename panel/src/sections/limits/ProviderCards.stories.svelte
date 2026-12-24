@@ -9,5 +9,5 @@
 
 <Story name="Both windows" args={{ limits: fixture("board").limits ?? null }} />
 <Story name="Not started and used up" args={{ limits: answer("limitsEdge") as Limits }} />
-<Story name="One under another" args={{ limits: fixture("board").limits ?? null, narrow: true }} />
+<Story name="One under another" asChild><div style:width="600px"><ProviderCards limits={fixture("board").limits ?? null} /></div></Story>
 <Story name="No data" args={{ limits: null }} />

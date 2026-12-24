@@ -41,15 +41,6 @@ export function paintTitleBar(desktop: DesktopBridge | undefined, header: HTMLEl
   desktop.setTitleBar({ color: toHex(style.backgroundColor, scrims), symbolColor: toHex(style.color, scrims) });
 }
 
-/** The scrollbar of the page is outside of every fixed layer too. Without `scrims` it keeps the look of the browser. */
-export function paintScrollbar(scrims: string[]): void {
-  const under = (color: string) => scrims.reduce((below, scrim) => {
-    const [r, g, b, alpha = 1] = channels(scrim);
-    return `color-mix(in srgb, rgb(${r} ${g} ${b}) ${alpha * 100}%, ${below})`;
-  }, color);
-  document.documentElement.style.setProperty("scrollbar-color", scrims.length ? `${under("var(--scroll-thumb)")} ${under("var(--scroll-track)")}` : "");
-}
-
 /** An orange circle with the number: the system's own badge is black in the Windows window. */
 function badgeImage(count: number): string {
   const canvas = document.createElement("canvas");
