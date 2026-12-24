@@ -62,8 +62,11 @@ public static class PanelEndpoints
     /// </summary>
     public static string LocalContentSecurityPolicy(string nonce) =>
         "default-src 'self'; script-src 'nonce-" + nonce + "'; worker-src 'self'; style-src 'self' 'unsafe-inline'; "
-        + "img-src 'self' data: http://127.0.0.1:*; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; "
+        + "img-src 'self' data: http://127.0.0.1:* " + AvatarSources + "; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; "
         + "frame-src http://localhost:*; frame-ancestors 'none'";
+
+    // The avatar of the owner of a repository: github.com/<owner>.png redirects to the second host, and the CSP checks both.
+    private const string AvatarSources = "https://github.com https://avatars.githubusercontent.com";
 
     private const string StaticCache = "public, max-age=86400";
 
@@ -111,8 +114,8 @@ public static class PanelEndpoints
 
     /// <summary>The CSP of the page; <paramref name="nonce"/> is the only allowed script.</summary>
     public static string ContentSecurityPolicy(string nonce) =>
-        "default-src 'self'; script-src 'nonce-" + nonce + "'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-        + "connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; "
+        "default-src 'self'; script-src 'nonce-" + nonce + "'; style-src 'self' 'unsafe-inline'; "
+        + "img-src 'self' data: " + AvatarSources + "; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; "
         + "frame-ancestors 'none'";
 
     private static IResult PageAsync(

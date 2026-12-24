@@ -101,6 +101,8 @@ public sealed partial class PanelTests : IDisposable
             Assert.NotEmpty(nonce);
             Assert.Contains("frame-ancestors 'none'", csp, StringComparison.Ordinal);
             Assert.Contains("script-src 'nonce-" + nonce + "';", csp, StringComparison.Ordinal);
+            // the avatars of the owners of the repositories
+            Assert.Contains("img-src 'self' data: https://github.com https://avatars.githubusercontent.com;", csp, StringComparison.Ordinal);
             // the server serves no service worker: its CSP has no worker rule
             Assert.DoesNotContain("worker-src", csp, StringComparison.Ordinal);
             // the preview of the interface is on the machine of the task only

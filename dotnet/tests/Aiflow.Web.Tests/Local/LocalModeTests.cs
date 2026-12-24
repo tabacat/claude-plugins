@@ -374,7 +374,7 @@ public sealed partial class LocalModeTests() : LocalCase("ru")
             Assert.NotEmpty(nonce);
             Assert.Equal(
                 $"default-src 'self'; script-src 'nonce-{nonce}'; worker-src 'self'; style-src 'self' 'unsafe-inline'; "
-                + "img-src 'self' data: http://127.0.0.1:*; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; "
+                + "img-src 'self' data: http://127.0.0.1:* https://github.com https://avatars.githubusercontent.com; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; "
                 + "frame-src http://localhost:*; frame-ancestors 'none'",
                 csp);
             var scripts = ScriptTag().Matches(reply.Body);
