@@ -3,9 +3,10 @@ import { toasts } from "../../../kit/toast.svelte.ts";
 import { json } from "../../../fixtures/index.ts";
 import { setLang } from "../../../lib/lang.svelte.ts";
 import { event, history, resetPage, Service, settle } from "../testing/service.ts";
+import { answersByQuestion } from "./answers.ts";
 import { Chat } from "./chat.svelte.ts";
 import { feedRows } from "./feed.ts";
-import type { AskEvent, SessionEvent } from "./types.ts";
+import type { AnswerEvent, AskEvent, SessionEvent } from "./types.ts";
 
 let service: Service;
 let chat: Chat;
@@ -198,6 +199,14 @@ describe("questions", () => {
     await start([ask()], { status: "waiting" });
     open()[0]!.event("event", event({ kind: "answer", ask_id: "q1", reply: ["A"] }));
     expect(chat.pending).toBeNull();
+  });
+
+  test("each part has its own answer; a log without the answers one by one does not say which is whose", () => {
+    const given = (more: Partial<AnswerEvent>): AnswerEvent => ({ kind: "answer", ask_id: "q1", ...more });
+    const q = ask({ questions: parts });
+    expect(answersByQuestion(q, given({ reply: "B, Z, X", replies: ["B", "Z, X"] }))).toEqual(["B", "Z, X"]);
+    expect(answersByQuestion(q, given({ reply: "B, Z, X" }))).toBeNull();
+    expect(answersByQuestion(ask(), given({ reply: "A", text: "mine" }))).toEqual(["A, mine"]);
   });
 });
 

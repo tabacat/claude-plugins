@@ -717,7 +717,9 @@ export class Holder implements Sink {
       this.said(text, "answer");
     }
     const shown = Array.isArray(value) ? value.join(", ") : value;
-    this.write({ kind: "answer", ask_id: ask.id, reply: shown || (text ? "custom" : ""), ...(text ? { text } : {}) });
+    const parts = ask.questions?.length ?? 0;
+    const replies = !text && parts > 1 && Array.isArray(value) && value.length === parts ? { replies: value } : {};
+    this.write({ kind: "answer", ask_id: ask.id, reply: shown || (text ? "custom" : ""), ...replies, ...(text ? { text } : {}) });
     await this.resolved();
     return { ok: true };
   }
