@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { addScrim } from "../../../kit/scrims.svelte.ts";
   import { T } from "../../../lib/lang.svelte.ts";
 
   /** One picture over the page, never larger than it is. The focus goes back to where it was: to the terminal. */
@@ -24,7 +25,7 @@
 <svelte:document onkeydowncapture={keydown} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="backdrop" role="dialog" aria-modal="true" aria-label={name} tabindex="-1" onmousedown={(event) => event.target === event.currentTarget && onclose()}>
+<div class="backdrop" role="dialog" aria-modal="true" aria-label={name} tabindex="-1" onmousedown={(event) => event.target === event.currentTarget && onclose()} {@attach addScrim}>
   <img {src} alt={name} />
   <button type="button" aria-label={T("Закрыть", "Close")} onclick={onclose} bind:this={cross}>×</button>
 </div>

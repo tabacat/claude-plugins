@@ -116,6 +116,9 @@
   --sh-dialog: 0 24px 64px light-dark(rgba(20, 30, 22, .28), rgba(0, 0, 0, .6)), 0 0 0 1px light-dark(#DDE1DD, #333D36);
   --sh-toast: 0 8px 28px light-dark(rgba(20, 30, 22, .25), rgba(0, 0, 0, .5)), 0 0 0 1px light-dark(transparent, #333D36);
   --scrim: light-dark(rgba(28, 33, 29, .45), rgba(0, 0, 0, .6));
+  /* The browser's own colours of a scrollbar: paintScrollbar darkens them under a scrim */
+  --scroll-thumb: light-dark(#8B8B8B, #9F9F9F);
+  --scroll-track: light-dark(#FCFCFC, #2C2C2C);
   --tip-bg: light-dark(#1C211D, #EEF2EF);
   --tip-ink: light-dark(#FFFFFF, #111613);
   --toast-bg: light-dark(#1C211D, #232B25);
