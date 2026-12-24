@@ -102,7 +102,7 @@ public partial class Dispatcher
                 {
                     ["summary"] = JsonRead.Or(rep["summary"], JsonValue.Create(string.Empty))?.DeepClone(),
                     ["details"] = JsonRead.Or(rep["details"], JsonValue.Create(string.Empty))?.DeepClone(),
-                    ["at"] = Iso(),
+                    ["at"] = JsonRead.Truthy(rep["at"]) ? rep["at"]!.DeepClone() : Iso(),
                 };
                 SetState(t, "answered", Lang.L("ответ дан", "answered"));
                 t["state_at"] = Iso();
@@ -141,6 +141,11 @@ public partial class Dispatcher
         {
             Blocked(t, "planner", e!);
         }
+        else if (st == "done" && AnsweredInLastTurn(t, e))
+        {
+            // nothing came after the answer: the task waits for a follow-up, not for the user
+            SetState(t, "answered", Lang.L("ответ дан", "answered"));
+        }
         else if (st is "done" or "blocked")
         {
             // the turn is over: the session waits for the user; one reminder for each turn
@@ -173,7 +178,8 @@ public partial class Dispatcher
 
         var e = Cur(t, "planner");
         var asking = QuestionOf(e) is not null;
-        if (asking || SState(e) == "working")
+        // the turn that gave the answer still works for a moment after its report: that is not a follow-up
+        if (asking || (SState(e) == "working" && !AnsweredInLastTurn(t, e)))
         {
             SetState(t, "discussing", Lang.L("продолжение вопроса", "the question goes on"));
             if (asking)
@@ -190,5 +196,13 @@ public partial class Dispatcher
             SetState(t, "done", Lang.L("вопрос закрыт: продолжения не было", "question closed: no follow-up"));
             AdvMerged(t);
         }
+    }
+
+    // the last turn of the session (it runs or is over) is the one that reported the answer: no turn started after it
+    private bool AnsweredInLastTurn(JsonObject t, JsonObject? e)
+    {
+        var turn = JsonRead.AsString(Sess(e)?["turnAt"]);
+        var answer = JsonRead.AsString((t["answer"] as JsonObject)?["at"]);
+        return Time.ParseIso(turn) is not null && Time.ParseIso(answer) is not null && !Time.After(turn, answer);
     }
 }

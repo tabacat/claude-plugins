@@ -239,6 +239,7 @@ public static partial class HostedSessions
             // the last change: the end of the last turn, else its start
             ["updatedAt"] = (status == Running ? null : record["ended_at"])?.DeepClone()
                 ?? record["turn_at"]?.DeepClone() ?? record["started_at"]?.DeepClone(),
+            ["turnAt"] = record["turn_at"]?.DeepClone(), // the start of the last turn, also of the one that runs
             ["status"] = status == Running ? "busy" : "idle",
             ["state"] = status switch
             {
