@@ -188,8 +188,11 @@ export interface Summary {
 export function projectSummary(project: Project, counts: Counts): Summary {
   if (project.error) return { tone: "fail", text: project.error };
   if (project.paused) return { tone: "", text: T("очередь на паузе", "queue paused") };
-  if (project.review_hold)
-    return project.review_hold.rerun
+  const hold = project.review_hold;
+  // The server names each cause that is not a red branch: runners offline, a GitHub outage.
+  if (hold?.title) return { tone: "wait", text: hold.title };
+  if (hold)
+    return hold.rerun
       ? { tone: "", text: T(`перезапуск сборки ${project.base}`, `rerun of the ${project.base} build`) }
       : { tone: "fail", text: T(`${project.base} красная`, `${project.base} is red`) };
   const goal = project.tasks?.find((task) => isGoal(task) && !isEnded(task));
@@ -204,8 +207,13 @@ export function projectSummary(project: Project, counts: Counts): Summary {
 }
 
 export function groupSummary(projects: Project[], counts: Counts): Summary {
-  const red = projects.filter((project) => project.review_hold && !project.review_hold.rerun).map(projectName);
+  const red = projects.filter(({ review_hold: hold }) => hold && !hold.rerun && !hold.title).map(projectName);
   if (red.length) return { tone: "fail", text: red.join(", ") + T(": ветка красная", ": the branch is red") };
+  const causes = new Set(projects.flatMap((project) => project.review_hold?.title || []));
+  if (causes.size) {
+    const held = (cause: string) => projects.filter((project) => project.review_hold?.title === cause).map(projectName);
+    return { tone: "wait", text: [...causes].map((cause) => `${held(cause).join(", ")}: ${cause}`).join("; ") };
+  }
   if (counts.needs) return { tone: "wait", text: T(`ждут вас: ${counts.needs} · задач: ${counts.live}`, `waiting for you: ${counts.needs} · tasks: ${counts.live}`) };
   const running = counts.run + counts.goal;
   if (counts.live) return { tone: "", text: T(`задач: ${counts.live}`, `tasks: ${counts.live}`) + (running ? T(` · идут ${running}`, ` · ${running} running`) : "") };
