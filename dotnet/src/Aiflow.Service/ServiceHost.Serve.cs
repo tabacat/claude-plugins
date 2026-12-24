@@ -57,6 +57,9 @@ public sealed partial class ServiceHost
         Console.CancelKeyPress += OnCancel;
         AppDomain.CurrentDomain.ProcessExit += OnExit;
         var (meterStore, meterWarmer) = StartMeter(home);
+        // the file times of the sessions are of the system clock
+        var search = new Search.SearchIndexer(() => Search.SearchStore.Open(home, LogLine), ServiceClient.RegisteredRoots, LogLine);
+        search.Start();
         ServiceClient.RestrictTokens();
         Panel = new PanelHost(this);
         ServiceChannel? channel = null;
@@ -123,6 +126,7 @@ public sealed partial class ServiceHost
 
             _held.Clear();
             Panel.Dispose();
+            search.Dispose();
             SessionMeter.Defer(null);
             meterWarmer.Dispose();
             meterStore?.Dispose();

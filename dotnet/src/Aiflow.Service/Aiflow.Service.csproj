@@ -12,7 +12,8 @@
     <PackageReference Include="Velopack" />
     <!-- The terminals of the in-panel console: processes in pseudo terminals owned by the panel process. -->
     <PackageReference Include="Porta.Pty" />
-    <!-- <home>/aiflow.db: the computed numbers of the Claude sessions (SessionStore) -->
+    <!-- <home>/aiflow.db: the computed numbers of the Claude sessions (SessionStore);
+         <home>/search.db: the text index of the chats (Search/SearchStore) -->
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <!-- The terminal tests start the host with a fake pseudo terminal (the internal constructor of TerminalHost). -->
     <InternalsVisibleTo Include="Aiflow.Service.Tests" />
