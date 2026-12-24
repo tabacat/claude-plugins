@@ -672,8 +672,10 @@ describe("the chat", () => {
   test("a message that waits is taken back into the input field", async () => {
     await open(history([], { status: "running", queued: [{ id: "m1", text: "first" }, { id: "m2", text: "second" }] }));
     const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message to the session" });
+    const feed = within(screen.getByRole("log"));
+    expect(feed.getByText("second")).toBeTruthy(); // a message of the feed, like the sent ones
     await fireEvent.input(field, { target: { value: "draft" } });
-    await fireEvent.click(screen.getAllByRole("button", { name: "Take back" })[0]!);
+    await fireEvent.click(feed.getAllByRole("button", { name: "Take back" })[0]!);
     await settle();
     expect(service.actions).toMatchObject([{ action: "session_unsend", value: { id: "m1" } }]);
     expect(field.value).toBe("first\ndraft");
