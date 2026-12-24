@@ -347,14 +347,45 @@ public sealed class SessionStepsTests : ViewCase
         Assert.False(items["ses_old#r1"].ContainsKey("chat"));
     }
 
+    [Fact]
+    public void EachSessionHasItsModelAndAHolderSessionThePresentOne()
+    {
+        const string Changed = "opencode-000000b1";
+        const string LiveReviewer = "opencode-000000b2";
+        UnifiedRecord(Changed, "acme/large");
+        UnifiedRecord(LiveReviewer, "acme/critic");
+        JsonObject With(JsonObject entry, string model)
+        {
+            entry["model"] = model;
+            return entry;
+        }
+
+        AddNew("a", new JsonObject
+        {
+            ["state"] = "in_review",
+            ["pr"] = 5,
+            ["sessions"] = new JsonObject
+            {
+                ["planner"] = new JsonArray(Entry("p1", 100)),
+                ["worker"] = new JsonArray(With(Entry("w1", 80), "sonnet"), With(Entry(Changed, 60), "acme/small")),
+            },
+        });
+        WriteRuns(Run("ses_r", 1, 50));
+        LivePhase(new JsonObject { ["phase"] = "reviewer", ["session"] = "ses_live", ["hosted_sid"] = LiveReviewer, ["round"] = 2 });
+
+        Assert.Equal(["p1 -", "w1 sonnet", $"{Changed} large", "ses_r#r1 flash", "ses_live#r2 critic"],
+            Items().Select(i => $"{i["key"]} {(string?)i["model"] ?? "-"}"));
+    }
+
     // -- helpers
 
-    private static void UnifiedRecord(string sid) => Aiflow.Tools.Sessions.HostedSessions.Write(new JsonObject
+    private static void UnifiedRecord(string sid, string? model = null) => Aiflow.Tools.Sessions.HostedSessions.Write(new JsonObject
     {
         ["sid"] = sid,
         ["tool"] = "opencode",
         ["format"] = Aiflow.Tools.Sessions.HolderEvents.Format,
         ["status"] = "stopped",
+        ["model"] = model,
     });
 
     private List<JsonObject> Items(JsonObject? row = null) =>

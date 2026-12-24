@@ -53,6 +53,7 @@
 {#snippet name()}
   <span class="name">{card.name}</span>
   {#if card.when}<span class="when">{card.when}</span>{/if}
+  {#if card.model}<span class="model">{card.model}</span>{/if}
   {#if card.own.length > 1}
     <span class="count" title={T(`Сессий: ${card.own.length} — щелчок по названию открывает текущую, остальные в окне «Все шаги»`, `Sessions: ${card.own.length} — a click on the name opens the current one, the others are in the “All steps” window`)}>×{card.own.length}</span>
   {/if}
@@ -62,7 +63,7 @@
 <div class={["brick", look.kind, look.kind === "blocked" && look.worst && `by-${look.worst}`, ring, { wide, opens: !!card.session }]} data-brick onclick={pressed}>
   {#if card.session}
     {const key = $derived(card.session.key)}
-    <button type="button" class="head" aria-label="{card.name}. {card.openTip}" onclick={() => open(key)} {@attach tip(() => spent, "[data-brick]")}>{@render name()}</button>
+    <button type="button" class="head" aria-label={[card.name, card.model, card.openTip].filter(Boolean).join(". ")} onclick={() => open(key)} {@attach tip(() => spent, "[data-brick]")}>{@render name()}</button>
   {:else}
     <span class="head" {@attach tip(() => spent, "[data-brick]")}>{@render name()}</span>
   {/if}
@@ -120,6 +121,7 @@
   button:focus-visible { outline: none; box-shadow: var(--ring); }
   .name { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
   .when { font-size: 11.5px; line-height: normal; opacity: .85; }
+  .model { min-width: 0; font-size: 11.5px; line-height: normal; font-weight: 600; opacity: .85; overflow: hidden; text-overflow: ellipsis; }
   .count { margin-left: auto; align-self: center; font-size: 11px; font-weight: 600; opacity: .8; }
   .note {
     font-size: 12.5px; line-height: 1.4; white-space: pre-line; overflow-wrap: anywhere; overflow: hidden;

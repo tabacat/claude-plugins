@@ -144,13 +144,16 @@ internal static class BoardSessions
         // the holder session of a reviewer item, whose Sid is the CLI's own id
         public string? Hosted { get; set; }
 
+        // the model it was started with
+        public string? Model { get; set; }
+
         public DateTimeOffset? At => Time.ParseIso(StartedAt);
     }
 
     /// <summary>
     /// Every session of the task by board step, for the console icons on the step bricks, the halves of the review
     /// rounds and the session strip of the console tab. <c>items</c>: the sessions in the order of
-    /// start, <c>{key, kind, sid, role, step, round, half, label, started_at, state}</c>; <c>rounds</c>: per review round
+    /// start, <c>{key, kind, sid, role, step, round, half, label, started_at, state, model}</c>; <c>rounds</c>: per review round
     /// <c>{n, review, fix, approved}</c>, a half <c>{key, state}</c> with the brick state <c>run|wait|fail|done</c>.
     /// The step of a session is the board step of the state it started in; a worker session woken for review fixes
     /// after the reviewer run of round N is the "fixes" half of round N. <paramref name="reviews"/>: <c>review.json</c> by
@@ -221,6 +224,7 @@ internal static class BoardSessions
                     Why = WakeWhy(t, n, e),
                     Continues = Text(e["continues"]),
                     Chat = HostedSessions.Chat(sid),
+                    Model = Text(e["model"]),
                 };
                 byId[sid] = item;
                 all.Add(item);
@@ -268,6 +272,7 @@ internal static class BoardSessions
                 }
 
                 plan.Hosted = hosted ?? plan.Hosted;
+                plan.Model = Text(run["model"]) ?? plan.Model;
                 continue;
             }
 
@@ -275,6 +280,7 @@ internal static class BoardSessions
             {
                 rounds[r] = RoundItem(sid, r, Text(run["at"]));
                 rounds[r].Hosted = hosted;
+                rounds[r].Model = Text(run["model"]);
             }
         }
 
@@ -335,6 +341,7 @@ internal static class BoardSessions
             stopped.State = "failed"; // the task stopped while this session was the latest
         }
 
+        var terminal = IsIn(t["state"], TaskStates.Terminal);
         var perStep = new Dictionary<int, int>();
         var items = new JsonArray();
         foreach (var i in ordered)
@@ -366,6 +373,10 @@ internal static class BoardSessions
 
             // a reviewer chat goes by its holder session: the panel matches its tab to the item by this id
             var hostedChat = HostedSessions.Chat(i.Hosted);
+            // the user can change the model of a holder session: its record has the present one. Not read for a finished
+            // task: its kept row does not see a change of the record
+            var record = terminal ? null : HostedSessions.Read(i.Hosted ?? i.Sid);
+            var model = record is null ? i.Model : Text(record["model"]);
             var row = new JsonObject
             {
                 ["key"] = i.Key,
@@ -378,6 +389,7 @@ internal static class BoardSessions
                 ["label"] = label,
                 ["started_at"] = i.StartedAt,
                 ["state"] = i.State,
+                ["model"] = string.IsNullOrEmpty(model) ? null : model.Split('/')[^1], // without the provider of opencode
             };
             if (i.Continues is not null)
             {
