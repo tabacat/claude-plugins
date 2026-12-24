@@ -132,8 +132,8 @@
 
 <svelte:window {onclickcapture} {onkeydown} />
 
-{#snippet projectsBody()}<ProjectsPanel />{/snippet}
-{#snippet stepsBody()}<div class={{ offline }}><CurrentSteps /></div>{/snippet}
+{#snippet projectsBody()}<div class="sized"><ProjectsPanel /></div>{/snippet}
+{#snippet stepsBody()}<div class="sized"><div class={{ offline }}><CurrentSteps /></div></div>{/snippet}
 {#snippet tabsBody()}
   <div class="strip"><ConsoleTabs /></div>
   <div class="console" data-console><ConsoleBody /></div>
@@ -177,6 +177,8 @@
   main { --head-h: 0px; flex: 1; min-height: 0; background: var(--bg); }
   .board { min-width: 0; padding: 16px 24px 40px; }
   .place { height: 100%; }
+  /* These two follow the size of their panel (`@container dock`). Not the tabs: their menu is fixed, see Dock.svelte. */
+  .sized { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; container: dock / size; }
   .strip { flex: none; padding-top: 6px; background: var(--tabs-bg); border-bottom: 1px solid var(--rule); }
   .console { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .narrow { max-width: 1280px; }

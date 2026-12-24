@@ -83,7 +83,8 @@ Good to know:
 - The user docks the three panels, `projects`, `steps` and `tabs`, around the centre: the page of the tab or the preview of a task. `src/kit/dock.ts` has
   the tree of rows, columns and stacks, `src/kit/Dock.svelte` draws it. The body of a panel never moves in the document, only its coordinates change:
   a terminal keeps its picture and a frame does not load again. Do not put a body into an `{#if}` or under another parent.
-- A panel can have any width and stand on any side: use container queries and `auto-fit`, not the width of the window. The centre scrolls by itself, the
+- A panel can have any width and stand on any side: use `@container dock` (the projects and the steps have it) and `auto-fit`, not the width of
+  the window. The body with the tabs is no container: in some browsers a fixed menu inside of one stands in the wrong place. The centre scrolls by itself, the
   window does not, so `--head-h` is 0 in it.
 - `ui.layout` is the layout of a window from 1440 px (`ui.docked`). A change is saved in `aiflow.dock` as `{ "v": 1, "layout": <tree> }`. In a narrower window the frame
   computes a layout that is not saved: steps and tabs are `ui.column`, in the drawer or beside the preview, with the widths of `aiflow.sideW`.

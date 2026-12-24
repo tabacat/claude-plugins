@@ -344,7 +344,8 @@
   .centre { overflow: auto; }
   /* The border of a stack lies outside it, so it costs no space: a neighbour covers it where there is one. */
   .stack { background: var(--surface); box-shadow: 0 0 0 1px var(--rule); }
-  .body { display: flex; flex-direction: column; overflow: auto; background: var(--surface); container: dock / size; }
+  /* No size container here: in some browsers it would be the origin of a fixed menu inside of it. */
+  .body { display: flex; flex-direction: column; overflow: auto; background: var(--surface); }
   /* Over the whole window, also over the header of the page. */
   .drawer { position: fixed; z-index: 31; }
   .stack.drawer { box-shadow: var(--sh-dialog); }
