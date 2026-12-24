@@ -39,7 +39,7 @@
       { key: "show", header: "Row", text: "What does a row show?", options: ["Title", "Price", "Picture"], multiple: true, custom: true },
     ],
   };
-  const LONG =Array.from({ length: 600 }, (_, i) => `test ${i + 1} passed`).join("\n");
+  const LONG = Array.from({ length: 600 }, (_, i) => `test ${i + 1} passed`).join("\n");
   const MARKDOWN = "## What I did\n\nThe suggestions are in `search/suggest.py`, **sorted by popularity**.\n\n- two letters or more\n- at most eight rows\n\n```python\n"
     + "def suggest(prefix, limit=8):\n    return rank(index.prefix(prefix))[:limit]\n```\n\n1. tests\n2. docs, see [the guide](https://example.com)\n\n<b>Markup stays text</b>";
   const TABLE = "| Query | Rows | Time | Note |\n|---|--:|:-:|---|\n| `te` | 8 | 12 ms | from the index |\n| **tea** | 3 | 9 ms | [the guide](https://example.com) |\n| a long query with many words | 0 | 31 ms | falls back to `search/index.py` |";
