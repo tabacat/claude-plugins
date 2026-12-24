@@ -407,6 +407,7 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
         ["name"] = string.Empty,
         ["base"] = string.Empty,
         ["concurrency"] = 1,
+        ["review_concurrency"] = 1,
     };
 
     private static IResult ActionResult() => Json(new JsonObject

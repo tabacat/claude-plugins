@@ -805,11 +805,18 @@ public sealed class PanelActionsTests : PanelCase
         Directory.Delete(Path.GetDirectoryName(dir)!, recursive: true);
     }
 
-    private static (int Status, JsonObject Body) AddProject(LocalActions actions, string path, string baseBranch = "main", int concurrency = 2) =>
+    private static (int Status, JsonObject Body) AddProject(LocalActions actions, string path, string baseBranch = "main", int concurrency = 2,
+        int reviews = 2) =>
         actions.Run(new JsonObject
         {
             ["action"] = "add_project",
-            ["value"] = new JsonObject { ["path"] = path, ["base"] = baseBranch, ["concurrency"] = concurrency }.ToJsonString(),
+            ["value"] = new JsonObject
+            {
+                ["path"] = path,
+                ["base"] = baseBranch,
+                ["concurrency"] = concurrency,
+                ["review_concurrency"] = reviews,
+            }.ToJsonString(),
         });
 
     private LocalActions ServicePanel(List<string> registered, ServiceSeams? seams = null)
@@ -875,13 +882,14 @@ public sealed class PanelActionsTests : PanelCase
         try
         {
             var registered = new List<string>();
-            var (status, body) = AddProject(ServicePanel(registered), repo, "develop", 3);
+            var (status, body) = AddProject(ServicePanel(registered), repo, "develop", 25, 4);
 
             Assert.Equal(200, status);
             Assert.Equal(PanelLinks.ProjectKey(repo), JsonRead.Str(body["key"]));
             Assert.Equal(PanelLinks.ProjectKey(repo), PanelLinks.ProjectKey(Assert.Single(registered)));
             var cfg = (JsonObject)AiflowJson.Read(Path.Combine(repo, ".aiflow", "config.json"))!;
-            Assert.Equal(("develop", 3), (JsonRead.Str(cfg["base_branch"]), cfg["concurrency"]!.GetValue<int>()));
+            Assert.Equal(("develop", 25, 4), (JsonRead.Str(cfg["base_branch"]), cfg["concurrency"]!.GetValue<int>(),
+                cfg["review_concurrency"]!.GetValue<int>()));
             Assert.Contains(".claude/worktrees/", File.ReadAllText(Path.Combine(repo, ".gitignore")), StringComparison.Ordinal);
             Assert.True(File.Exists(Path.Combine(repo, ".claude", "settings.json")));
             Assert.True(File.Exists(Path.Combine(repo, ".claude", "launch.json")));
@@ -939,13 +947,37 @@ public sealed class PanelActionsTests : PanelCase
             AiflowJson.Write(Path.Combine(store.Runs, "config.json"), cfg);
 
             var registered = new List<string>();
-            Assert.Equal(200, AddProject(ServicePanel(registered), repo, "main", 1).Status);
+            Assert.Equal(200, AddProject(ServicePanel(registered), repo, "main", 1, 5).Status);
 
             var after = store.Config();
-            Assert.Equal(("main", 1, "deepseek/deepseek-chat"),
-                (JsonRead.Str(after["base_branch"]), after["concurrency"]!.GetValue<int>(), JsonRead.Str(after["reviewer_model"])));
+            Assert.Equal(("main", 1, 5, "deepseek/deepseek-chat"),
+                (JsonRead.Str(after["base_branch"]), after["concurrency"]!.GetValue<int>(),
+                after["review_concurrency"]!.GetValue<int>(), JsonRead.Str(after["reviewer_model"])));
+            Assert.Equal(5, Run("probe_project", new JsonObject { ["value"] = repo }).Body["review_concurrency"]!.GetValue<int>());
             Assert.False(File.Exists(Path.Combine(repo, ".claude", "launch.json")));  // no init steps
             Assert.Single(registered);
+        }
+        finally
+        {
+            Drop(repo);
+        }
+    }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(-1, 1)]
+    [InlineData(1, 0)]
+    public void Add_refuses_less_than_one_session_or_reviewer(int sessions, int reviews)
+    {
+        var repo = Folder(git: true);
+        try
+        {
+            var registered = new List<string>();
+
+            Assert.Equal(400, AddProject(ServicePanel(registered), repo, "main", sessions, reviews).Status);
+
+            Assert.False(Directory.Exists(Path.Combine(repo, ".aiflow")));
+            Assert.Empty(registered);
         }
         finally
         {

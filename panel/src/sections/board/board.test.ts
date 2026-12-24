@@ -482,7 +482,7 @@ describe("after an action the panel asks for the state again", () => {
   });
 
   test("a new project", async () => {
-    const found = { path: "C:/docs", name: "docs", exists: true, git: true, branch: "main", branches: ["main"], base: "main", concurrency: 2, origin: false, origin_url: null, registered: false, initialized: false };
+    const found = { path: "C:/docs", name: "docs", exists: true, git: true, branch: "main", branches: ["main"], base: "main", concurrency: 2, review_concurrency: 2, origin: false, origin_url: null, registered: false, initialized: false };
     const opened = await open([webshop([])], { reply: ({ action }) => (action === "add_project" ? { key: "docs" } : found) });
     await click(button("Add project"));
     await fireEvent.input(dialog().getByLabelText("Repository folder"), { target: { value: "C:/docs" } });
@@ -508,7 +508,7 @@ describe("after an action the panel asks for the state again", () => {
 
 describe("a new project", () => {
   const found = (path: string, name: string) => ({
-    path, name, exists: true, git: true, branch: "main", branches: ["main", "develop"], base: "develop", concurrency: 2, origin: false, origin_url: null, registered: false, initialized: false,
+    path, name, exists: true, git: true, branch: "main", branches: ["main", "develop"], base: "develop", concurrency: 2, review_concurrency: 3, origin: false, origin_url: null, registered: false, initialized: false,
   });
   const folder = () => dialog().getByLabelText("Repository folder");
   const type = (value: string) => fireEvent.input(folder(), { target: { value } });
@@ -549,6 +549,32 @@ describe("a new project", () => {
     expect((dialog().getByRole("button", { name: "Add project" }) as HTMLButtonElement).disabled).toBe(disabled);
   });
 
+  test("any number of sessions and reviewers can be typed, an empty or a zero one is refused", async () => {
+    const { sent } = await open([webshop([])], { reply: ({ action }) => (action === "add_project" ? { key: "docs" } : found("C:/docs", "docs")) });
+    await click(button("Add project"));
+    const sessions = () => dialog().getByLabelText("Sessions at once") as HTMLInputElement;
+    const reviewers = () => dialog().getByLabelText("Reviewers at once") as HTMLInputElement;
+    const add = () => click(dialog().getByRole("button", { name: "Add project" }));
+    expect([sessions().disabled, reviewers().disabled]).toEqual([true, true]);
+    await type("C:/docs");
+    await vi.advanceTimersByTimeAsync(400);
+    expect([sessions().value, reviewers().value]).toEqual(["2", "3"]);
+
+    await fireEvent.input(sessions(), { target: { value: "" } });
+    await add();
+    expect(dialog().getByRole("alert").textContent).toMatch(/Sessions at once/);
+    await fireEvent.input(sessions(), { target: { value: "25" } });
+    await fireEvent.input(reviewers(), { target: { value: "0" } });
+    await add();
+    expect(dialog().getByRole("alert").textContent).toMatch(/Reviewers at once/);
+    expect(sent.some(({ action }) => action === "add_project")).toBe(false);
+
+    await fireEvent.input(reviewers(), { target: { value: "7" } });
+    await add();
+    await settle();
+    expect(JSON.parse(sent.at(-1)!.value as string)).toMatchObject({ concurrency: 25, review_concurrency: 7 });
+  });
+
   test("it is selected when the state has it", async () => {
     const { panel, sent, update } = await open([webshop([])], { reply: ({ action }) => (action === "add_project" ? { key: "docs" } : found("C:/docs", "docs")) });
     await click(button("Add project"));
@@ -556,7 +582,7 @@ describe("a new project", () => {
     await vi.advanceTimersByTimeAsync(400);
     await click(dialog().getByRole("button", { name: "Add project" }));
     await settle();
-    expect(JSON.parse(sent.at(-1)!.value as string)).toEqual({ path: "C:/docs", base: "develop", concurrency: 2, name: "docs" });
+    expect(JSON.parse(sent.at(-1)!.value as string)).toEqual({ path: "C:/docs", base: "develop", concurrency: 2, review_concurrency: 3, name: "docs" });
     expect(panel.ui.project).toBe("");
     await update(({ projects }) => void projects.push(makeProject({ key: "docs", name: "docs" })));
     expect(panel.ui.project).toBe("docs");

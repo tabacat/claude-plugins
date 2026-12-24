@@ -23,13 +23,14 @@ public static class ProjectSetup
 {
     /// <summary>
     /// Sets up <paramref name="root"/> for the queue; → the lines of what was done. A new config takes
-    /// <paramref name="baseBranch"/> (else the branch of <c>origin/HEAD</c>) and <paramref name="concurrency"/> when given.
+    /// <paramref name="baseBranch"/> (else the branch of <c>origin/HEAD</c>), <paramref name="concurrency"/> and
+    /// <paramref name="reviewConcurrency"/> when given.
     /// The project is not registered here. A step that did not go through and does not throw (the GitHub labels) also
     /// goes to <paramref name="failures"/>; a step left as it was on purpose (<c>.claude/launch.json</c> with comments) also
     /// goes to <paramref name="warnings"/>. The CLI prints every line either way; the panel refuses on a failure.
     /// </summary>
     public static List<string> Init(string root, Store store, SetupTools tools, string? baseBranch = null, int? concurrency = null,
-        ICollection<string>? failures = null, ICollection<string>? warnings = null)
+        int? reviewConcurrency = null, ICollection<string>? failures = null, ICollection<string>? warnings = null)
     {
         if (!string.IsNullOrEmpty(baseBranch) && !BranchName.IsValid(baseBranch))
         {
@@ -56,6 +57,11 @@ public static class ProjectSetup
             if (concurrency is { } n)
             {
                 cfg["concurrency"] = n;
+            }
+
+            if (reviewConcurrency is { } reviews)
+            {
+                cfg["review_concurrency"] = reviews;
             }
 
             AiflowJson.Write(configPath, cfg);
@@ -176,7 +182,7 @@ public static class ProjectSetup
     /// <summary>
     /// The probe of the "Add project" dialog: whether <paramref name="path"/> is a folder, the git repository around it
     /// (its main root, branch, branches, origin), whether it is set up for aiflow and registered, and the defaults of the
-    /// form (name, base branch, concurrency). <paramref name="registered"/> tells whether a root is in the registry.
+    /// form (name, base branch, sessions and reviewers at once). <paramref name="registered"/> tells whether a root is in the registry.
     /// </summary>
     public static JsonObject Probe(string path, RunProcess run, Func<string, bool> registered)
     {
@@ -196,6 +202,7 @@ public static class ProjectSetup
             ["name"] = string.Empty,
             ["base"] = string.Empty,
             ["concurrency"] = 1,
+            ["review_concurrency"] = 1,
         };
         if (folder.Length == 0 || !Path.IsPathFullyQualified(folder) || !Directory.Exists(folder))
         {
@@ -243,6 +250,9 @@ public static class ProjectSetup
         output["base"] = baseBranch;
         output["concurrency"] = cfg is not null && int.TryParse(JsonRead.Str(cfg["concurrency"]), NumberStyles.Integer,
             CultureInfo.InvariantCulture, out var n) ? n : 1;
+        // a new project starts with the machine's default for all projects
+        output["review_concurrency"] = int.TryParse(JsonRead.Str((cfg ?? store.DefaultsConfig())["review_concurrency"]),
+            NumberStyles.Integer, CultureInfo.InvariantCulture, out var reviews) ? reviews : 1;
         return output;
     }
 

@@ -9,7 +9,7 @@
   import type { ActionResult } from "../../../lib/types.ts";
   import { shortOrigin } from "../model/tasks.ts";
 
-  /** A folder, what the service finds in it, then the base branch and the number of sessions. */
+  /** A folder, what the service finds in it, then the base branch and how many sessions and reviewers work at once. */
   let { onclose }: { onclose: () => void } = $props();
   const { api, store, ui, desktop } = getPanel();
   const TYPING_MS = 400;
@@ -23,6 +23,7 @@
     base: string;
     name: string;
     concurrency: number;
+    review_concurrency: number;
     origin: boolean;
     origin_url: string | null;
     registered: boolean;
@@ -36,13 +37,15 @@
   let checking = $state(false);
   let checked = "";
   let base = $state("");
-  let sessions = $state(1);
+  /** An empty number field is null. */
+  let sessions = $state<number | null>(null);
+  let reviewers = $state<number | null>(null);
   let typing: ReturnType<typeof setTimeout> | undefined;
   onDestroy(() => clearTimeout(typing));
 
   const repository = $derived(probe?.exists && probe.git ? probe : null);
   const ready = $derived(!!repository && !repository.registered);
-  const counts = $derived([...new Set([1, 2, 3, Math.max(1, repository?.concurrency ?? 1)])]);
+  const isCount = (value: number | null) => Number.isInteger(value) && value! >= 1;
 
   async function check(): Promise<void> {
     clearTimeout(typing);
@@ -59,6 +62,7 @@
       probe = answer;
       base = answer.base;
       sessions = Math.max(1, answer.concurrency || 1);
+      reviewers = Math.max(1, answer.review_concurrency || 1);
     } catch (error) {
       if (path !== checked) return;
       failure = (error as Error).message;
@@ -102,8 +106,11 @@
 
   async function submit(): Promise<string | void> {
     if (!repository || !ready) return T("Сначала укажите папку с git-репозиторием", "Choose the folder of a git repository first");
+    if (!isCount(sessions)) return T("Сессий сразу — целое число, не меньше 1", "Sessions at once is a whole number, at least 1");
+    if (!isCount(reviewers)) return T("Ревьюеров сразу — целое число, не меньше 1", "Reviewers at once is a whole number, at least 1");
     const { path, name } = repository;
-    const { key } = await api.action<ActionResult & { key?: string }>({ action: "add_project", value: JSON.stringify({ path, base, concurrency: sessions, name }) });
+    const value = JSON.stringify({ path, base, concurrency: sessions, review_concurrency: reviewers, name });
+    const { key } = await api.action<ActionResult & { key?: string }>({ action: "add_project", value });
     toast(T(`Проект ${name} добавлен в службу`, `Project ${name} is added to the service`));
     // The selection of a project that the state does not have yet would be dropped.
     if (key) {
@@ -140,12 +147,16 @@
     <div class="grid">
       <label for="add-project-name">{T("Имя проекта", "Project name")}</label>
       <label for="add-project-base">{T("Базовая ветка", "Base branch")}</label>
-      <label for="add-project-sessions">{T("Сессий сразу", "Sessions at once")}</label>
       <input id="add-project-name" value={repository?.name ?? ""} readonly tabindex="-1" />
       <select id="add-project-base" bind:value={base} disabled={!repository}>
         {#each repository?.branches ?? [] as branch (branch)}<option value={branch}>{branch}</option>{/each}
       </select>
-      <select id="add-project-sessions" bind:value={sessions}>{#each counts as count (count)}<option value={count}>{count}</option>{/each}</select>
+    </div>
+    <div class="grid">
+      <label for="add-project-sessions">{T("Сессий сразу", "Sessions at once")}</label>
+      <label for="add-project-reviewers">{T("Ревьюеров сразу", "Reviewers at once")}</label>
+      <input id="add-project-sessions" type="number" min="1" step="1" bind:value={sessions} disabled={!repository} />
+      <input id="add-project-reviewers" type="number" min="1" step="1" bind:value={reviewers} disabled={!repository} />
     </div>
   {/if}
   <p class="foot">
@@ -165,9 +176,10 @@
   .bad { background: var(--fail-soft); color: var(--fail-text); box-shadow: inset 0 0 0 1px var(--fail-line); }
   .warn { color: var(--w-wait); }
   .mark { width: 14px; flex: none; font-weight: 700; text-align: center; }
-  .grid { display: grid; grid-template-columns: minmax(0, 1fr) 150px 120px; gap: 6px 12px; align-items: end; }
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; align-items: end; }
   .grid :is(input, select) { height: 34px; padding: 0 10px; width: 100%; min-width: 0; }
-  .grid input { background: var(--surface-2); }
+  .grid input[readonly] { background: var(--surface-2); }
+  .grid input[type="number"] { font-variant-numeric: tabular-nums; }
   .foot { font-size: 12.5px; color: var(--muted); line-height: 1.45; }
   .foot code { color: var(--ink); }
 </style>
