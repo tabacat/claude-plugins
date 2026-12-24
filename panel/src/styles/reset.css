@@ -3,6 +3,8 @@
 /* Stronger than any `display` of a component. */
 [hidden] { display: none !important; }
 html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 14px; line-height: 1.45; }
+/* The root gets the colours of the page's scrollbar under a scrim (paintScrollbar): the areas inside must not inherit them. */
+body { scrollbar-color: auto; }
 a { color: inherit; text-underline-offset: 3px; }
 /* An outline: a box-shadow of the element itself would hide the ring. */
 :focus-visible { outline: 2px solid var(--run); outline-offset: 2px; }

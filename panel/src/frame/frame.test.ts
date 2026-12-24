@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { fakePanel, fixture, json, type Routes } from "../fixtures/index.ts";
+import { addScrim } from "../kit/scrims.svelte.ts";
 import { setLang } from "../lib/lang.svelte.ts";
 import type { Panel, PanelOptions } from "../lib/panel.svelte.ts";
 import Frame from "./Frame.svelte";
@@ -192,4 +193,27 @@ test("the desktop app gets the colours of the title bar as hex and the count of 
   await open({ "GET /api/state": () => state }, { desktop });
   expect(desktop.setTitleBar).toHaveBeenCalledWith({ color: expect.stringMatching(/^#/), symbolColor: expect.stringMatching(/^#/) });
   expect(desktop.setBadge).toHaveBeenLastCalledWith(0, "", "");
+});
+
+test("the title bar and the scrollbar of the page are dark while a window is open", async () => {
+  const desktop = { setTitleBar: vi.fn() };
+  await open({}, { desktop });
+  const page = document.querySelector<HTMLElement>(".page")!;
+  Object.assign(page.style, { backgroundColor: "rgb(255, 255, 255)", color: "rgb(0, 0, 0)" });
+  const layer = () => Object.assign(document.createElement("div"), { style: "background-color: rgba(0, 0, 0, 0.6)" });
+  const scrollbar = () => document.documentElement.style.getPropertyValue("scrollbar-color");
+  const colors = () => desktop.setTitleBar.mock.lastCall![0].color;
+
+  const removeFirst = addScrim(document.body.appendChild(layer()));
+  await tick();
+  expect(colors()).toBe("#666666");
+  expect(scrollbar()).toContain("60%");
+  const removeSecond = addScrim(document.body.appendChild(layer()));
+  await tick();
+  expect(colors()).toBe("#292929");
+  removeSecond();
+  removeFirst();
+  await tick();
+  expect(colors()).toBe("#FFFFFF");
+  expect(scrollbar()).toBe("");
 });

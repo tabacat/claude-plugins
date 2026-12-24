@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount, tick, untrack, type Component } from "svelte";
+  import { scrims } from "../kit/scrims.svelte.ts";
   import Toast from "../kit/Toast.svelte";
-  import { paintTitleBar, setBadge } from "../lib/desktop.ts";
+  import { paintScrollbar, paintTitleBar, setBadge } from "../lib/desktop.ts";
   import { followExternalLinks } from "../lib/external-links.ts";
   import { Links } from "../lib/links.ts";
   import { setPanel, type Panel } from "../lib/panel.svelte.ts";
@@ -62,10 +63,15 @@
     return () => stops.forEach((stop) => stop());
   });
 
+  /** What the dark layer of a window cannot cover gets the colours that it would have under it. */
+  function paint(): void {
+    const colors = scrims().map((layer) => getComputedStyle(layer).backgroundColor);
+    paintTitleBar(panel.desktop, page!, colors);
+    paintScrollbar(colors);
+  }
+  $effect(paint);
   onMount(() => {
-    const paint = () => paintTitleBar(panel.desktop, page!);
     const dark = matchMedia("(prefers-color-scheme: dark)");
-    paint();
     dark.addEventListener("change", paint);
     return () => dark.removeEventListener("change", paint);
   });

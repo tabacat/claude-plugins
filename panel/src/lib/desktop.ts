@@ -15,20 +15,35 @@ declare global {
   }
 }
 
-/** `rgb(26, 33, 28)` of a computed style as `#1A211C`. */
-export function toHex(color: string): string {
-  const parts = color.match(/[\d.]+/g)?.slice(0, 3) ?? [];
-  return "#" + parts.map((part) => Math.round(Number(part)).toString(16).padStart(2, "0")).join("").toUpperCase();
+const channels = (color: string): number[] => (color.match(/[\d.]+/g) ?? []).map(Number);
+
+/** `rgb(26, 33, 28)` of a computed style as `#1A211C`, as it looks under the colours of `scrims`. */
+export function toHex(color: string, scrims: string[] = []): string {
+  let parts = channels(color).slice(0, 3);
+  for (const scrim of scrims) {
+    const [r, g, b, alpha = 1] = channels(scrim);
+    parts = parts.map((part, i) => part * (1 - alpha) + [r, g, b][i] * alpha);
+  }
+  return "#" + parts.map((part) => Math.round(part).toString(16).padStart(2, "0")).join("").toUpperCase();
 }
 
 /**
- * The window buttons get the colours of `header`. They are read from the painted element: a token holds `light-dark()`,
- * and the window needs a colour.
+ * The window buttons get the colours of `header` under the open `scrims`: the system draws them above the page. The colours
+ * are read from the painted element: a token holds `light-dark()`, and the window needs a colour.
  */
-export function paintTitleBar(desktop: DesktopBridge | undefined, header: HTMLElement): void {
+export function paintTitleBar(desktop: DesktopBridge | undefined, header: HTMLElement, scrims: string[]): void {
   if (!desktop?.setTitleBar) return;
   const style = getComputedStyle(header);
-  desktop.setTitleBar({ color: toHex(style.backgroundColor), symbolColor: toHex(style.color) });
+  desktop.setTitleBar({ color: toHex(style.backgroundColor, scrims), symbolColor: toHex(style.color, scrims) });
+}
+
+/** The scrollbar of the page is outside of every fixed layer too. Without `scrims` it keeps the look of the browser. */
+export function paintScrollbar(scrims: string[]): void {
+  const under = (color: string) => scrims.reduce((below, scrim) => {
+    const [r, g, b, alpha = 1] = channels(scrim);
+    return `color-mix(in srgb, rgb(${r} ${g} ${b}) ${alpha * 100}%, ${below})`;
+  }, color);
+  document.documentElement.style.setProperty("scrollbar-color", scrims.length ? `${under("var(--scroll-thumb)")} ${under("var(--scroll-track)")}` : "");
 }
 
 /** An orange circle with the number: the system's own badge is black in the Windows window. */
