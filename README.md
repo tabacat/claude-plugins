@@ -52,12 +52,13 @@ The header with the tabs stays on top; the badge on the **Tasks** tab counts the
 The **Tasks** tab (the picture above) lists them first, then the board of every task: a state
 dot, the title, the state, tokens and the green PR button, and below it the current step with a
 short status line; “All steps” opens the whole chain, and a session of any step opens in the
-console; a click on a task whose session asks you something opens that session. A task that starts after another shows “Starts after” with that task, a task that others
-wait for has a “holds N” chip, and a click on a chip highlights the related tasks. A task with a PR
-has a CI chip (passed, running or failed checks). The project header has a CI chip for the base
+console; a click on a task whose session asks you something opens that session. A task that starts after
+another shows “Starts after” with that task, a task that others wait for has a “holds N” chip, and a click
+on a chip highlights the related tasks. A task with a PR has a CI chip (passed, running or failed checks). The project header has a CI chip for the base
 branch; the “?” button next to “Coordinator” explains the indicators.
 The “⋯” menu of a task has “Reviewer”, “In an external terminal”, “Allow paths…”, “After…”,
-“Add files…”, “Amend…”, “Pause” / “Resume” and “Cancel”; the questions of these actions open as dialogs in the panel.
+“Add files…”, “Amend…”, “Pause” / “Resume” and “Cancel”; the questions of these actions open as dialogs
+in the panel.
 “Give a task” opens the coordinator's chat with the cursor already in the message field.
 
 ![Statistics tab: cost, tokens, tasks and lines of code per day](docs/img/stats.png)

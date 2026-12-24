@@ -17,5 +17,7 @@ node tools/readme-shots/readme-shots.mjs [--panel http://127.0.0.1:8766] [--only
 ```
 
 The demo has Russian task titles and questions, so every JSON answer and the terminal stream pass through a
-Russian → English map in the script (`page.route`, `routeWebSocket`). The run fails when Cyrillic text is left in the
-page or in the terminal, so a new demo string needs a map entry.
+Russian → English map in the script (`page.route`, `routeWebSocket`). The event stream of a chat
+(`/api/session/<sid>/events`) does not pass through it: its text is English only because the demo runs with
+`AIFLOW_LANG=en`. The run fails when Cyrillic text is left in the page or in the terminal, so a new demo string that
+comes in a JSON answer or in the terminal needs a map entry.
