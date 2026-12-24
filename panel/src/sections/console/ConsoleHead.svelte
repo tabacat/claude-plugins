@@ -17,7 +17,7 @@
   const { ui } = panel;
   const previews = panel.terminal ? null : getPreviews(panel);
   const info = $derived(tabInfo(tab));
-  const role = $derived(headRole(panel, tab, info));
+  const role = $derived(headRole(tab, info));
   const model = $derived(tabModel(tab));
   const isTerminal = $derived(tab.kind !== "chat");
 
