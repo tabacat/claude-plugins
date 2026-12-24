@@ -122,7 +122,7 @@ public sealed class TrayTests : ServiceCase
     {
         var script = Tray.TrayPs.Replace("\r\n", "\n");
         var start = script.IndexOf("function Start-MenuLook", StringComparison.Ordinal);
-        var end = script.IndexOf("$script:count = -1", start, StringComparison.Ordinal);
+        var end = script.IndexOf("$script:look = Start-MenuLook", start, StringComparison.Ordinal);
         Assert.True(start > 0 && end > start, "the functions were not found in the tray script");
         var functions = script[start..end];
         var probe = Path.Combine(Home, "probe.ps1");
@@ -216,6 +216,38 @@ public sealed class TrayTests : ServiceCase
         Assert.Equal("look False", lines[0]);
         Assert.DoesNotContain("Aiflow", lines[1], StringComparison.Ordinal);
         Assert.Contains("webshop|True", lines);
+    }
+
+    // "Stop aiflow" with an answer to its question and a `down` that fails; the service is $ServicePid
+    private static string ClickStop(string answer, string servicePid) => $$"""
+        function Get-Tray { return $null }
+        function Confirm-Stop { 'asked' | Out-Host; return {{answer}} }
+        function Stop-Tray { 'icon gone' | Out-Host }
+        function Show-Warning([string]$text) { "warning $text" | Out-Host }
+        $Exe = "$env:SystemRoot\System32\where.exe"
+        $ServicePid = $PID
+        $script:timer = New-Object System.Windows.Forms.Timer
+        $script:menu = New-Object System.Windows.Forms.ContextMenuStrip
+        Build-Menu
+        $script:menu.Items[$script:menu.Items.Count - 1].PerformClick()
+        "started $([bool]$script:down)"
+        if ($script:down) { $script:down.WaitForExit() }
+        $ServicePid = {{servicePid}}
+        Update-Tray 2>$null
+        "waits $([bool]$script:down)"
+
+        """;
+
+    [SkippableTheory]
+    [InlineData("$false", "$PID", "started False", "waits False")]
+    [InlineData("$true", "$PID", "started True", "warning Could not stop aiflow: the service is still running.", "waits False")]
+    [InlineData("$true", "-1", "started True", "icon gone", "waits True")]
+    public void Stop_asks_first_and_the_icon_goes_only_with_the_service(string answer, string servicePid, params string[] then)
+    {
+        Skip.IfNot(OperatingSystem.IsWindows(), "the tray exists on Windows only");
+        Skip.If(Tray.PowerShell() is null, "no PowerShell");
+
+        Assert.Equal(["asked", .. then], RunFunctions(ClickStop(answer, servicePid)));
     }
 
     [SkippableFact]

@@ -42,7 +42,7 @@
     <span class="bar"><TaskBar {counts} /></span>
   </button>
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <span class="chips" onclick={pressed}>
+  <span class="chips" data-ci-beside onclick={pressed}>
     {#each chips as { view, target }, index (index)}{#if view}<CheckChip {view} {target} />{/if}{/each}
   </span>
   {#if buttons}<span class="buttons">{@render buttons()}</span>{/if}
