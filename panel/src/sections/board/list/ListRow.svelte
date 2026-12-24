@@ -20,9 +20,11 @@
     place?: "" | "inside" | "last";
     onpick: () => void;
     grip?: Snippet;
+    /** A mark of 18 px before the name. */
+    lead?: Snippet;
     buttons?: Snippet;
   }
-  let { name, selected, summary, counts, chips = [], drop, place = "", onpick, grip, buttons, class: extra, ...rest }: Props = $props();
+  let { name, selected, summary, counts, chips = [], drop, place = "", onpick, grip, lead, buttons, class: extra, ...rest }: Props = $props();
   const line = $derived(drop?.text ? { tone: "drop", text: drop.text } : summary);
 
   /** The chips lie over the main button: a press on one without a window is a press on the row. */
@@ -31,8 +33,9 @@
   }
 </script>
 
-<div {...rest} class={["row", place && "inside", place === "last" && "last", { selected, drop, grip }, extra]} title={drop?.tip}>
+<div {...rest} class={["row", place && "inside", place === "last" && "last", { selected, drop, grip, led: lead }, extra]} title={drop?.tip}>
   {@render grip?.()}
+  {#if lead}<span class="lead">{@render lead()}</span>{/if}
   <button type="button" class="pick" aria-pressed={selected} onclick={onpick}>
     <b class={{ short: buttons }} title={name}>{name}</b>
     <span class={["summary", line.tone]} title={line.text}>{line.text}</span>
@@ -66,6 +69,12 @@
   b { min-height: 24px; line-height: 24px; font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .short { padding-right: 52px; }
   .grip b { padding-left: 10px; }
+  .lead { position: absolute; z-index: 1; top: 11px; left: 12px; }
+  .grip .lead { left: 22px; }
+  .inside .lead { left: 18px; }
+  .inside.grip .lead { left: 28px; }
+  .led b { padding-left: 24px; }
+  .led.grip b { padding-left: 34px; }
   .summary { align-self: center; min-width: 0; line-height: 22px; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .summary.wait { color: var(--w-wait); }
   .summary.fail { color: var(--w-fail); }

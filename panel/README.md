@@ -32,7 +32,8 @@ dotnet run --project dotnet/src/Aiflow -- ui --demo --port 8766
 `loading`, `offline`, `offlinestale` and others.
 
 The dev server asks the backend for the page on each load and puts its token, mode, language, nonce, CSP and cookies into
-`index.html`. So the page in development lives under the same CSP as in the app: no inline script, no `eval`, no other hosts.
+`index.html`. So the page in development lives under the same CSP as in the app: no inline script, no `eval`, no other hosts
+except the avatars of GitHub (images only).
 
 ## Folders
 

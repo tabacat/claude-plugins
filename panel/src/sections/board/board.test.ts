@@ -290,6 +290,20 @@ describe("the two modes", () => {
     expect(vi.mocked(openProjectSettings).mock.calls.map(([, key]) => key)).toEqual(["shop", "shop"]);
   });
 
+  test("a project in the list links to its repository with the avatar of the owner, or the letter without a picture", async () => {
+    const { panel } = await open([webshop([], { repo_url: "https://github.com/acme/webshop" }), makeProject({ key: "local", name: "local" })]);
+    const links = screen.getAllByRole("link", { name: /^Open the repository/ }) as HTMLAnchorElement[];
+    expect(links.map((link) => link.href)).toEqual(["https://github.com/acme/webshop"]);
+    const picture = links[0]!.querySelector("img")!;
+    expect(picture.src).toBe("https://github.com/acme.png?size=40");
+    const before = panel.ui.project;
+    await click(links[0]!);
+    expect(panel.ui.project).toBe(before);
+    await fireEvent.error(picture);
+    expect(links[0]!.querySelector("img")).toBeNull();
+    expect(links[0]!.textContent!.trim()).toBe("A");
+  });
+
   test("the checks open for a look, stay after a click and close with the second one", async () => {
     await open([webshop([makeTask("a", checks)])]);
     const chip = rowOf("a").querySelector<HTMLElement>("button.ci")!;
