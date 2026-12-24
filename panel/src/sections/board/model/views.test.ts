@@ -5,7 +5,7 @@ import type { GoalInfo, Project, Task } from "../../../lib/types.ts";
 import { makeProject, makeTask } from "../testing.ts";
 import { goalStep, type GoalTask } from "./goals.ts";
 import { boardRows, goalTasks } from "./live.ts";
-import { queueView, repoUrl } from "./queue.ts";
+import { queueView, repoLink, repoUrl } from "./queue.ts";
 import { stepSince } from "./steps.ts";
 
 beforeEach(() => setLang("en"));
@@ -48,6 +48,15 @@ describe("the queue of a project", () => {
     expect(red.alerts.map((alert) => alert.text).join()).toContain("main is red: tasks are planned and written as usual, review and merge — after a green build.");
     expect(view({ review_hold: hold }).chip.link).toBeUndefined();
     expect(repoUrl(makeProject({ repo_url: "javascript:alert(1)" }))).toBe("");
+  });
+
+  test("the link to the repository names its owner; only github.com has a picture of the owner", () => {
+    const link = (repo_url: string | null) => repoLink(makeProject({ repo_url }));
+    expect(link("https://github.com/acme/webshop")).toEqual({
+      url: "https://github.com/acme/webshop", owner: "acme", name: "webshop", avatar: "https://github.com/acme.png?size=40",
+    });
+    expect(link("https://git.example.com/acme/webshop")).toMatchObject({ owner: "acme", avatar: "" });
+    for (const none of [null, "javascript:alert(1)", "https://github.com/acme"]) expect(link(none)).toBeNull();
   });
 });
 

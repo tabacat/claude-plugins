@@ -95,3 +95,18 @@ export function queueView(project: Project): QueueView {
 }
 
 export const repoUrl = (project: Project): string => (isWeb(project.repo_url) ? project.repo_url : "");
+
+export interface RepoLink {
+  url: string;
+  owner: string;
+  name: string;
+  /** The picture of the owner; empty on another host than github.com: the CSP of the page allows only the pictures of github.com. */
+  avatar: string;
+}
+
+export function repoLink(project: Project): RepoLink | null {
+  const url = repoUrl(project);
+  const [, host, owner, name] = /^https?:\/\/([^/]+)\/([^/?#]+)\/([^/?#]+)/.exec(url) ?? [];
+  if (!host || !owner || !name) return null;
+  return { url, owner, name, avatar: host.toLowerCase() === "github.com" ? `https://github.com/${owner}.png?size=40` : "" };
+}
