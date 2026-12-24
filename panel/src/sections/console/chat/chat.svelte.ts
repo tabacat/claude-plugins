@@ -40,6 +40,8 @@ export class Chat {
   text = $state("");
   files = $state.raw<File[]>([]);
   sending = $state(false);
+  /** The user has opened the chat: its message field takes the focus, once. */
+  wantsFocus = $state(false);
   /** The id of the message that is being taken back. */
   unsending = $state<string | null>(null);
   /** The message of a stopped turn that the user is changing: `turn` and `rewind` as in the status, and the new text. */
