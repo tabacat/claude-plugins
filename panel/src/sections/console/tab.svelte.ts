@@ -3,8 +3,8 @@ import { toastError } from "../../kit/toast.svelte.ts";
 import { ApiError, isSilent } from "../../lib/api.ts";
 import { T } from "../../lib/lang.svelte.ts";
 import type { Panel } from "../../lib/panel.svelte.ts";
-import { findTask } from "../../lib/tasks.ts";
-import type { ConsoleKind, SessionStep, Task } from "../../lib/types.ts";
+import { findProject, findTask } from "../../lib/tasks.ts";
+import type { ConsoleKind, Project, SessionStep, Task } from "../../lib/types.ts";
 import { Chat } from "./chat/chat.svelte.ts";
 import type { ConsoleLog } from "./log.ts";
 import { itemOf, sessionItems, tabKey } from "./session.ts";
@@ -110,6 +110,11 @@ export class Tab {
 
   get taskData(): Task | undefined {
     return this.task ? findTask(this.#owner.panel.store.state, this.project, this.task) : undefined;
+  }
+
+  /** The shared coordinator has none, and so has a tab that is older than the first state. */
+  get projectData(): Project | undefined {
+    return findProject(this.#owner.panel.store.state, this.project);
   }
 
   /** The session of the task that the tab shows. */

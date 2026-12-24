@@ -138,6 +138,21 @@ describe("the console on the page", () => {
     expect(screen.getByTitle("The model of the session").textContent).toBe("opus · high");
   });
 
+  test("the chat of a project has the name of the project, the shared one is the coordinator", async () => {
+    await open();
+    service.state.projects.find(({ key }) => key === "shop-api")!.name = "Web shop";
+    await service.tick();
+    service.histories.s1 = history([]);
+    service.action = () => ({ kind: "chat", sid: "s1" });
+    openProjectChat(service.panel, "shop-api");
+    await settle();
+    expect(within(strip()).getByRole("tab", { name: /^Web shop/ }).getAttribute("aria-selected")).toBe("true");
+    expect(within(strip()).queryByRole("tab", { name: /Coordinator/ })).toBeNull();
+    openCoordinator(service.panel);
+    await settle();
+    expect(within(strip()).getByRole("tab", { name: /^Coordinator/ }).getAttribute("aria-selected")).toBe("true");
+  });
+
   test("“Interrupt” sends Escape to the program", async () => {
     await open();
     await fireEvent.click(screen.getByRole("button", { name: "Interrupt" }));
