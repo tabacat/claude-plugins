@@ -151,7 +151,8 @@ public sealed class ServiceState(ServiceSeams? seams = null)
 
     /// <summary>
     /// Stops the service. <paramref name="markDown"/>: the user stopped it, so monitors do not start it
-    /// again, and its children (reviewers) stop too; a newer service replacing it kills only the process.
+    /// again, and its children (reviewers) stop too; a newer service replacing it kills only the process. False: no
+    /// service, or it did not stop; it then still runs (<see cref="Info"/>) and is not marked as stopped.
     /// </summary>
     public bool Stop(bool markDown = true)
     {
@@ -179,6 +180,10 @@ public sealed class ServiceState(ServiceSeams? seams = null)
                     File.Delete(path); // not the files of a new service
                 }
             }
+        }
+        else if (markDown && Info() is not null)
+        {
+            File.Delete(Path.Combine(Home, DownMarker));
         }
 
         return ok;
@@ -353,7 +358,7 @@ public sealed class ServiceState(ServiceSeams? seams = null)
 
     /// <summary>
     /// Kills a process; → true when it ended (false also when it did not run). <paramref name="tree"/> false kills only
-    /// the process: its children finish without it.
+    /// the process: its children finish without it. On Windows the tree is that of <see cref="ServiceTree"/>.
     /// </summary>
     public static bool KillProcess(long pid, bool tree)
     {
@@ -365,7 +370,14 @@ public sealed class ServiceState(ServiceSeams? seams = null)
         try
         {
             using var process = Process.GetProcessById((int)pid);
-            process.Kill(entireProcessTree: tree);
+            if (tree && OperatingSystem.IsWindows())
+            {
+                ServiceTree.Kill(process);
+            }
+            else
+            {
+                process.Kill(entireProcessTree: tree);
+            }
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception
             or NotSupportedException)
