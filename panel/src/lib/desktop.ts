@@ -7,6 +7,10 @@ export interface DesktopBridge {
   setTitleBar?: (colors: { color: string; symbolColor: string }) => void;
   setBadge?: (count: number, image?: string, description?: string) => void;
   pickFolder?: () => Promise<string | null>;
+  /** All projects of the service, the last changed first: the taskbar menu of the app shows some of them. */
+  setProjects?: (projects: { key: string; name: string }[]) => void;
+  /** The user opened the project: the menu shows first what is opened often. */
+  projectOpened?: (key: string) => void;
 }
 
 declare global {

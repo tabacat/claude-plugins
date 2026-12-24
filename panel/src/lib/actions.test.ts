@@ -150,11 +150,14 @@ test("when the terminal does not open, the command goes to the clipboard", async
 
 describe("notification links", () => {
   const openSession = vi.fn();
-  async function follow(hash: string, options: Partial<PanelOptions> = {}): Promise<Panel> {
-    openSession.mockClear();
-    const panel = await open({}, options);
+  const openProjectChat = vi.fn();
+  const openAddProject = vi.fn();
+  async function follow(hash: string, options: Partial<PanelOptions> = {}, routes: Routes = {}): Promise<Panel> {
+    for (const mock of [openSession, openProjectChat, openAddProject]) mock.mockClear();
+    stop(); // the page of an earlier link must not follow this address too
+    const panel = await open(routes, options);
     panel.ui.showTab("events");
-    const links = new Links({ ...panel, openSession });
+    const links = new Links({ ...panel, openSession, openProjectChat, openAddProject });
     const stopPanel = stop;
     const stopLinks = links.start();
     stop = () => { stopLinks(); stopPanel(); };
@@ -219,5 +222,43 @@ describe("notification links", () => {
   test("the server opens no sessions", async () => {
     await follow(`#open=${task.id}&project=${project}`, { mode: "server" });
     expect(openSession).not.toHaveBeenCalled();
+  });
+
+  test("a link to a project opens the chat of its coordinator, once", async () => {
+    await follow(`#chat=1&project=${project}`);
+    expect(openProjectChat).toHaveBeenCalledExactlyOnceWith(project);
+    expect(location.hash).toBe("#tasks");
+  });
+
+  test("a project that is gone: a word about it, and nothing opens", async () => {
+    await follow("#chat=1&project=0123456789");
+    expect(openProjectChat).not.toHaveBeenCalled();
+    expect(toasts.text).toContain("no longer in the panel");
+  });
+
+  test("a link that comes before the first state waits for it", async () => {
+    let works = false;
+    const panel = await follow(`#chat=1&project=${project}`, {}, { "GET /api/state": () => { if (!works) throw new TypeError("network"); return structuredClone(state); } });
+    expect(openProjectChat).not.toHaveBeenCalled();
+    expect(location.hash).toContain("chat=1");
+    works = true;
+    await panel.store.load();
+    expect(openProjectChat).toHaveBeenCalledExactlyOnceWith(project);
+  });
+
+  test("“Add project” opens its window only with the service", async () => {
+    await follow("#add-project=1");
+    expect(openAddProject).toHaveBeenCalledOnce();
+    expect(location.hash).toBe("#tasks");
+    state.service = false;
+    await follow("#add-project=1");
+    expect(openAddProject).not.toHaveBeenCalled();
+    expect(location.hash).toBe("#tasks");
+  });
+
+  test.each(["chat=1", "add-project=1"])("the server ignores %s", async (asked) => {
+    await follow(`#${asked}&project=${project}`, { mode: "server" });
+    expect(openProjectChat).not.toHaveBeenCalled();
+    expect(openAddProject).not.toHaveBeenCalled();
   });
 });

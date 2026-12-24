@@ -5,6 +5,7 @@ import { fakePanel, fixture, json, type Routes } from "../fixtures/index.ts";
 import { addScrim } from "../kit/scrims.svelte.ts";
 import { setLang } from "../lib/lang.svelte.ts";
 import type { Panel, PanelOptions } from "../lib/panel.svelte.ts";
+import { makeProject, makeState, makeTask } from "../sections/board/testing.ts";
 import Frame from "./Frame.svelte";
 
 function resize(width: number): void {
@@ -193,6 +194,41 @@ test("the desktop app gets the colours of the title bar as hex and the count of 
   await open({ "GET /api/state": () => state }, { desktop });
   expect(desktop.setTitleBar).toHaveBeenCalledWith({ color: expect.stringMatching(/^#/), symbolColor: expect.stringMatching(/^#/) });
   expect(desktop.setBadge).toHaveBeenLastCalledWith(0, "", "");
+});
+
+test("the desktop app gets the projects, the last changed first, and again only when they change", async () => {
+  const desktop = { setProjects: vi.fn() };
+  const task = (id: string, state_at: string) => makeTask(id, { state_at });
+  const state = makeState([
+    makeProject({ key: "a", name: "api", tasks: [task("t1", "2026-01-01T00:00:00Z")] }), makeProject({ key: "b", name: "blog", tasks: [task("t2", "2026-01-02T00:00:00Z")] }),
+  ]);
+  const { store } = await open({ "GET /api/state": () => structuredClone(state) }, { desktop });
+  expect(desktop.setProjects).toHaveBeenLastCalledWith([{ key: "b", name: "blog" }, { key: "a", name: "api" }]);
+  const reload = async () => { await store.load(); await tick(); };
+  state.projects[1]!.tasks![0]!.activity = "writes a test";
+  await reload();
+  expect(desktop.setProjects).toHaveBeenCalledOnce();
+  state.projects[0]!.tasks![0]!.state_at = "2026-01-03T00:00:00Z";
+  await reload();
+  expect(desktop.setProjects).toHaveBeenLastCalledWith([{ key: "a", name: "api" }, { key: "b", name: "blog" }]);
+  state.projects.pop();
+  await reload();
+  expect(desktop.setProjects).toHaveBeenLastCalledWith([{ key: "a", name: "api" }]);
+});
+
+test("the panel of one project has no service and names no projects to the desktop app", async () => {
+  const desktop = { setProjects: vi.fn() };
+  await open({ "GET /api/state": () => ({ ...makeState([makeProject()]), service: false }) }, { desktop });
+  expect(desktop.setProjects).not.toHaveBeenCalled();
+});
+
+test("a project that the user picks on the left is an opening, a new state is not", async () => {
+  const desktop = { projectOpened: vi.fn() };
+  const { store } = await open({ "GET /api/state": () => makeState([makeProject({ key: "a", name: "api" })]) }, { desktop });
+  await store.load();
+  expect(desktop.projectOpened).not.toHaveBeenCalled();
+  await fireEvent.click(document.querySelector("[data-drop-project='a'] .pick, .project-row .pick")!);
+  expect(desktop.projectOpened).toHaveBeenCalledExactlyOnceWith("a");
 });
 
 test("the title bar and the scrollbar of the page are dark while a window is open", async () => {

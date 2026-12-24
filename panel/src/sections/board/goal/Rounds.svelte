@@ -2,7 +2,7 @@
   import Icon from "../../../kit/Icon.svelte";
   import { T } from "../../../lib/lang.svelte.ts";
   import { getPanel } from "../../../lib/panel.svelte.ts";
-  import type { Project } from "../../../lib/types.ts";
+  import type { Project, Task } from "../../../lib/types.ts";
   import { refOf } from "../model/deps.ts";
   import { type GoalTask, roundRows } from "../model/goals.ts";
   import { goalTasks } from "../model/live.ts";
@@ -17,6 +17,15 @@
   const now = $derived(goalTasks(project, goal));
   const rounds = $derived(roundRows(project, goal));
 </script>
+
+{#snippet rows(tasks: Task[], round: number)}
+  <div class="card">
+    {#each tasks as task (task.id)}
+      {const n = $derived(task.goal_round || round)}
+      <TaskRow {project} {task} round={T(`круг ${n} · одобряет очередь`, `round ${n} · the queue approves`)} />
+    {/each}
+  </div>
+{/snippet}
 
 <div class="rounds">
   {#each rounds as { round, when, summary, result, tasks } (round)}
@@ -35,15 +44,15 @@
           {#if when === "future"}
             <div class="note">{T(`Задачи круга поставит сессия цели, когда закончится круг ${round - 1}.`, `The goal session queues the round's tasks when round ${round - 1} ends.`)}</div>
           {:else if current}
-            {#if now.tasks.length}
-              <div class="card">
-                {#each now.tasks as task (task.id)}
-                  {const n = $derived(task.goal_round || round)}
-                  <TaskRow {project} {task} round={T(`круг ${n} · одобряет очередь`, `round ${n} · the queue approves`)} />
-                {/each}
-              </div>
-            {:else}
+            {#if now.active.length}
+              {@render rows(now.active, round)}
+            {:else if !now.ended.length}
               <div class="note now">{now.none}</div>
+            {/if}
+            {#if now.ended.length}
+              {const shown = $derived(board.isFinishedOpen(ref, round))}
+              <button type="button" class="fold" aria-expanded={shown} onclick={() => board.toggleFinishedOf(ref, round)}><Icon name="chevron" size={10} /> {now.endedText}</button>
+              {#if shown}{@render rows(now.ended, round)}{/if}
             {/if}
           {:else if tasks.length}
             <div class="card">{#each tasks as { id, task } (id)}<PastTask {project} {id} {task} />{/each}</div>
@@ -65,6 +74,9 @@
   }
   button:hover { background: var(--surface-2); }
   button:focus-visible { outline: none; box-shadow: var(--ring); }
+  /* As the line of the finished tasks of a project. */
+  .fold { align-self: flex-start; width: auto; gap: 6px; padding: 4px 0; font-size: 13px; color: var(--ink-2); }
+  .fold:hover { background: transparent; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
   .current > button { background: var(--goal-open); color: var(--goal-ink); }
   .future > button { color: var(--faint); }
   button > :global(svg) { flex: none; transition: transform .15s; }

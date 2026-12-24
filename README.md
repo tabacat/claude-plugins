@@ -148,7 +148,8 @@ On Windows the package carries the aiflow window (`desktop\aiflow-desktop.exe` n
 `aiflow.exe`): the panel in its own frameless window, with the panel header as the title bar and
 Windows Snap Layouts on the maximize button. The tray, `aiflow app` and `aiflow up --open` open
 it; while the service is down it shows a waiting page and loads the panel as soon as the service
-answers. Links out of the panel open in the default browser.
+answers. Links out of the panel open in the default browser. A right click on its taskbar button opens
+the coordinator chat of a project that you often use, or “Add project”.
 
 Without that window (Linux, a build from source), `aiflow app` turns on the service autostart and
 opens the panel. Its “Install app” button installs it as a separate app (PWA): its own window, an

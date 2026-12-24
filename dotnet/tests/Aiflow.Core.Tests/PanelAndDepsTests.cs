@@ -170,6 +170,10 @@ public sealed class PanelAndDepsTests : IDisposable
     }
 
     [Fact]
+    public void ChatOpenUrlOpensTheChatOfAProject() =>
+        Assert.Equal("http://127.0.0.1:8765/#chat=1&project=a%26b", PanelLinks.ChatOpenUrl("a&b", "http://127.0.0.1:8765/"));
+
+    [Fact]
     public void PanelUrlComesFromTheLockOfTheRunningServiceAndItsInfo()
     {
         var links = new PanelLinksProvider();

@@ -64,6 +64,8 @@ export class BoardState {
   readonly #closed = new SvelteSet<string>(stringsOf(readJson(CLOSED_KEY)));
   readonly #goals = new SvelteMap<Ref, boolean>();
   readonly #rounds = new SvelteMap<string, boolean>();
+  /** The current rounds with the open list of finished tasks: the next round starts folded. */
+  readonly #finishedOf = new SvelteSet<string>();
   /** The checks and scripts that the user has just started again. */
   readonly #rerunning = new SvelteSet<string>();
   #leaving: ReturnType<typeof setTimeout> | undefined;
@@ -124,6 +126,15 @@ export class BoardState {
 
   toggleRound(goal: Ref, round: number, current: boolean): void {
     this.#rounds.set(roundKey(goal, round), !this.isRoundOpen(goal, round, current));
+  }
+
+  isFinishedOpen(goal: Ref, round: number): boolean {
+    return this.#finishedOf.has(roundKey(goal, round));
+  }
+
+  toggleFinishedOf(goal: Ref, round: number): void {
+    const key = roundKey(goal, round);
+    if (!this.#finishedOf.delete(key)) this.#finishedOf.add(key);
   }
 
   toggleCard(ref: Ref): void {
@@ -204,7 +215,9 @@ export class BoardState {
     if (!goal || !isGoal(goal)) return;
     this.#goals.set(ref, true);
     const now = currentRound(goal);
-    this.#rounds.set(roundKey(ref, endedIn !== null && endedIn < now ? endedIn : now), true);
+    const key = roundKey(ref, endedIn !== null && endedIn < now ? endedIn : now);
+    this.#rounds.set(key, true);
+    if (endedIn !== null) this.#finishedOf.add(key); // a past round has no such list
   }
 
   // ---- the window of the checks ----

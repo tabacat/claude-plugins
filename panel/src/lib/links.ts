@@ -1,9 +1,10 @@
-// The buttons of a system notification open the panel with an address like #open=<task>&project=<key>.
+// The buttons of a system notification, the tray menu and the taskbar menu of the desktop app open the panel with an address
+// like #open=<task>&project=<key>, #chat=1&project=<key> or #add-project=1.
 import { toast } from "../kit/toast.svelte.ts";
 import type { Actions } from "./actions.svelte.ts";
 import { T } from "./lang.svelte.ts";
 import type { Store } from "./store.svelte.ts";
-import { findTask, isClosed } from "./tasks.ts";
+import { findProject, findTask, isClosed } from "./tasks.ts";
 import type { Mode } from "./types.ts";
 import type { Ui } from "./ui.svelte.ts";
 
@@ -16,6 +17,8 @@ export interface LinkDeps {
   actions: Actions;
   ui: Ui;
   openSession: (project: string, task: string) => void;
+  openProjectChat: (project: string) => void;
+  openAddProject: () => void;
 }
 
 export class Links {
@@ -30,7 +33,10 @@ export class Links {
   /** Follows the address and the snapshots, until the returned function stops it. */
   start(): () => void {
     const { store, ui } = this.#deps;
-    const unsubscribe = store.subscribe(() => this.#check());
+    const unsubscribe = store.subscribe((_, before) => {
+      if (!before) this.open(); // a link that waits for the first state
+      this.#check();
+    });
     const changed = () => {
       if (!this.open()) ui.showTab(location.hash.slice(1));
     };
@@ -52,9 +58,20 @@ export class Links {
     const session = asked.get("open");
     const id = asked.get("approve") || asked.get("retry");
     const queueAction = asked.get("fixbase") ? "fix_base" : asked.get("acceptred") ? "accept_red" : null;
-    if (!session && !id && !queueAction) return false;
+    const chat = asked.has("chat");
+    const add = asked.has("add-project");
+    if (!session && !id && !queueAction && !chat && !add) return false;
+    if ((chat || add) && !store.state) return true; // the state says whether there is such a project and a service
     history.replaceState(null, "", location.pathname);
     ui.showTab("tasks");
+    if (chat || add) {
+      if (mode === "server") return true;
+      if (add) {
+        if (store.state?.service) this.#deps.openAddProject();
+      } else if (findProject(store.state, project)) this.#deps.openProjectChat(project);
+      else toast(T("Этого проекта в панели больше нет", "This project is no longer in the panel"));
+      return true;
+    }
     if (session) {
       if (mode === "server") return true; // the server opens no sessions
       const task = findTask(store.state, project, session);

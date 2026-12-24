@@ -693,6 +693,25 @@ describe("the way to a task", () => {
     expect(board.highlight).toBeNull();
   });
 
+  test("it opens the finished tasks of the current round", async () => {
+    const { panel } = await open([webshop([goalOf("g"), makeTask("ready", { goal: "g", goal_round: 2, state: "merged" }), makeTask("live", { goal: "g", goal_round: 2 })])]);
+    const fold = () => button("Finished tasks: 1 (merged 1)");
+    expect(fold().getAttribute("aria-expanded")).toBe("false");
+    expect(rowOf("ready")).toBeUndefined();
+    expect(rowOf("live")).toBeTruthy();
+    await boardOf(panel).goTo("shop", "ready");
+    expect(fold().getAttribute("aria-expanded")).toBe("true");
+    expect(boardOf(panel).highlight).toBe(rowOf("ready").dataset.row);
+    await click(fold());
+    expect(rowOf("ready")).toBeUndefined();
+  });
+
+  test("a round with only finished tasks shows the line alone", async () => {
+    await open([webshop([goalOf("g"), makeTask("ready", { goal: "g", goal_round: 2, state: "done" })])]);
+    expect(button("Finished tasks: 1 (done 1)")).toBeTruthy();
+    expect(screen.queryByText(/The tasks of round 2 are running/)).toBeNull();
+  });
+
   test("a click on the id in the current steps shows the row", async () => {
     const { panel } = await open([webshop([makeTask("a", { depends_on: [] }), makeTask("b")])]);
     await click(within(document.querySelector<HTMLElement>("[data-step$='|a']")!).getByRole("button", { name: "a" }));

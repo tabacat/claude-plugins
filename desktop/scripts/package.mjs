@@ -16,7 +16,8 @@ const paths = await packager({
   arch: "x64",
   out: "out",
   overwrite: true,
-  asar: true,
+  // Windows reads the icon of the jump list itself: it must be a file, not an entry of the archive
+  asar: { unpack: "plus.ico" },
   prune: true,
   icon: "assets/icon.ico",
   appVersion: version,

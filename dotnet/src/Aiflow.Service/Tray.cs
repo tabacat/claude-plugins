@@ -23,6 +23,192 @@ Add-Type -AssemblyName System.Drawing
 $mutex = New-Object System.Threading.Mutex($false, 'Local\aiflow-tray')
 try { if (-not $mutex.WaitOne(20000)) { exit } } catch [System.Threading.AbandonedMutexException] { }
 
+# the look of a Windows 11 menu. $false: the menu keeps the default look (a policy of the machine can forbid to compile)
+function Start-MenuLook {
+  try {
+    Add-Type -ErrorAction Stop -ReferencedAssemblies 'System.Windows.Forms', 'System.Drawing' -TypeDefinition @'
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+namespace Aiflow
+{
+    // Windows PowerShell 5.1 compiles it: C# 5 only
+    public sealed class MenuLook : ToolStripRenderer
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        struct NativePoint { public int X; public int Y; }
+
+        [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);
+        [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+        [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(NativePoint point, int flags);
+        [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr monitor, int type, out uint x, out uint y);
+        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+
+        const TextFormatFlags Flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
+
+        readonly float scale;
+        readonly bool rounded;
+        readonly Color back, text, muted, hover, line, border;
+
+        MenuLook(bool dark, float scale, bool rounded)
+        {
+            this.scale = scale;
+            this.rounded = rounded;
+            back = dark ? Color.FromArgb(44, 44, 44) : Color.FromArgb(249, 249, 249);
+            text = dark ? Color.White : Color.FromArgb(27, 27, 27);
+            muted = dark ? Color.FromArgb(176, 176, 176) : Color.FromArgb(96, 96, 96);
+            hover = dark ? Color.FromArgb(56, 56, 56) : Color.FromArgb(238, 238, 238);
+            line = dark ? Color.FromArgb(66, 66, 66) : Color.FromArgb(226, 226, 226);
+            border = dark ? Color.FromArgb(70, 70, 70) : Color.FromArgb(208, 208, 208);
+        }
+
+        // before the first window of the process: without it Windows stretches the menu and the text is not sharp
+        public static void BeSharp()
+        {
+            try
+            {
+                if (SetProcessDpiAwarenessContext(new IntPtr(-4))) return; // per monitor, version 2
+            }
+            catch (EntryPointNotFoundException) { }
+            SetProcessDPIAware();
+        }
+
+        // the theme of the taskbar, where the icon is
+        static bool IsDark()
+        {
+            object light = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "SystemUsesLightTheme", 1);
+            return light is int && (int)light == 0;
+        }
+
+        static float ScaleAt(Point point)
+        {
+            try
+            {
+                uint x, y;
+                NativePoint at = new NativePoint { X = point.X, Y = point.Y };
+                if (GetDpiForMonitor(MonitorFromPoint(at, 2), 0, out x, out y) == 0) return x / 96f;
+            }
+            catch (DllNotFoundException) { }
+            return 1f;
+        }
+
+        // the menu with its items, at each opening: the theme and the monitor can be other ones
+        public static void Apply(ContextMenuStrip menu)
+        {
+            if (SystemInformation.HighContrast) Reset(menu);
+            else Apply(menu, IsDark(), ScaleAt(Control.MousePosition));
+        }
+
+        public static void Apply(ContextMenuStrip menu, bool dark, float scale)
+        {
+            int round = 2;
+            bool rounded = DwmSetWindowAttribute(menu.Handle, 33, ref round, 4) == 0; // Windows 11
+            MenuLook look = new MenuLook(dark, scale, rounded);
+            if (rounded)
+            {
+                int color = ColorTranslator.ToWin32(look.border);
+                DwmSetWindowAttribute(menu.Handle, 34, ref color, 4);
+            }
+            menu.Renderer = look;
+            menu.BackColor = look.back;
+            menu.ShowImageMargin = false;
+            menu.Font = new Font("Segoe UI", look.Px(14), GraphicsUnit.Pixel);
+            Font bold = new Font(menu.Font, FontStyle.Bold);
+            Font small = new Font("Segoe UI", look.Px(12), GraphicsUnit.Pixel);
+            int width = look.Px(200);
+            foreach (ToolStripItem item in menu.Items)
+            {
+                item.Font = !item.Enabled ? small : item.Font.Bold ? bold : menu.Font;
+                if (!(item is ToolStripSeparator))
+                    width = Math.Max(width, TextRenderer.MeasureText(item.Text, item.Font, Size.Empty, Flags).Width + look.Px(33));
+            }
+            foreach (ToolStripItem item in menu.Items)
+            {
+                item.AutoSize = false;
+                item.Margin = Padding.Empty;
+                item.Size = new Size(width, look.Px(item is ToolStripSeparator ? 9 : item.Enabled ? 32 : 28));
+            }
+            // the menu sets its own padding: 2 px above and below the items, and a width that does not know the scale
+            int space = Math.Max(0, look.Px(4) - 2);
+            menu.Items[0].Margin = new Padding(0, space, 0, 0);
+            menu.Items[menu.Items.Count - 1].Margin = new Padding(0, 0, 0, space);
+            menu.MinimumSize = menu.MaximumSize = new Size(width, 0);
+        }
+
+        // the look of the system: high contrast, or a failed Apply
+        public static void Reset(ContextMenuStrip menu)
+        {
+            int byDefault = 0;
+            DwmSetWindowAttribute(menu.Handle, 33, ref byDefault, 4);
+            menu.RenderMode = ToolStripRenderMode.System;
+            menu.BackColor = Color.Empty;
+            menu.Font = null;
+            menu.MinimumSize = menu.MaximumSize = Size.Empty;
+            menu.ShowImageMargin = true;
+        }
+
+        int Px(int size) { return (int)Math.Round(size * scale); }
+
+        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
+        {
+            e.Graphics.Clear(back);
+        }
+
+        // Windows 11 draws the border of a rounded window
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+        {
+            if (rounded) return;
+            using (Pen pen = new Pen(border)) e.Graphics.DrawRectangle(pen, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
+        }
+
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+        {
+            if (!e.Item.Selected || !e.Item.Enabled) return;
+            Rectangle box = new Rectangle(Px(4), Px(1), e.Item.Width - Px(8), e.Item.Height - Px(2));
+            int d = Px(8);
+            using (GraphicsPath path = new GraphicsPath())
+            using (SolidBrush brush = new SolidBrush(hover))
+            {
+                path.AddArc(box.X, box.Y, d, d, 180, 90);
+                path.AddArc(box.Right - d, box.Y, d, d, 270, 90);
+                path.AddArc(box.Right - d, box.Bottom - d, d, d, 0, 90);
+                path.AddArc(box.X, box.Bottom - d, d, d, 90, 90);
+                path.CloseFigure();
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                e.Graphics.FillPath(brush, path);
+                e.Graphics.SmoothingMode = SmoothingMode.Default;
+            }
+        }
+
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            Rectangle box = new Rectangle(Px(16), 0, e.Item.Width - Px(16), e.Item.Height);
+            TextRenderer.DrawText(e.Graphics, e.Item.Text, e.Item.Font, box, e.Item.Enabled ? text : muted, Flags);
+        }
+
+        protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
+        {
+            int height = Math.Max(1, Px(1));
+            using (SolidBrush brush = new SolidBrush(line)) e.Graphics.FillRectangle(brush, 0, (e.Item.Height - height) / 2, e.Item.Width, height);
+        }
+
+        protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
+        {
+            e.ArrowColor = text;
+            base.OnRenderArrow(e);
+        }
+    }
+}
+'@
+    [Aiflow.MenuLook]::BeSharp()
+    return $true
+  } catch { return $false }
+}
+
 function New-AiflowIcon([int]$count) {
   $bmp = New-Object System.Drawing.Bitmap 32, 32
   $g = [System.Drawing.Graphics]::FromImage($bmp)
@@ -55,21 +241,12 @@ $script:lang = Get-Lang
 function T([string]$ru, [string]$en) { if ($script:lang -eq 'ru') { return $ru } return $en }
 
 # a request never hangs: the script would keep the icon mutex of a service that is gone
-function Invoke-Web([string]$Method, [string]$Uri, [string]$Body, [string]$Token) {
+function Read-Web([string]$Uri, [string]$Token) {
   $req = [System.Net.HttpWebRequest]::Create($Uri)
-  $req.Method = $Method
   $req.Timeout = 3000
   $req.ReadWriteTimeout = 3000
   $req.Proxy = $null
   if ($Token) { $req.Headers.Add('X-Aiflow-Token', $Token) }
-  if ($Method -eq 'POST') {
-    $bytes = [System.Text.Encoding]::UTF8.GetBytes($Body)
-    $req.ContentType = 'application/json'
-    $req.ContentLength = $bytes.Length
-    $out = $req.GetRequestStream()
-    $out.Write($bytes, 0, $bytes.Length)
-    $out.Close()
-  }
   $res = $req.GetResponse()
   try {
     $reader = New-Object System.IO.StreamReader($res.GetResponseStream(), [System.Text.Encoding]::UTF8)
@@ -89,15 +266,15 @@ function Get-Tray {
   Sync-Url
   try {
     $token = (Get-Content -Raw -Encoding UTF8 (Join-Path $HomeDir 'panel.token')).Trim()
-    return ((Invoke-Web 'GET' "$Url/api/tray" '' $token) | ConvertFrom-Json)
+    return ((Read-Web "$Url/api/tray" $token) | ConvertFrom-Json)
   } catch { return $null }
 }
 
-function Send-Action($body) {
-  Sync-Url
+# `aiflow url` opens the chat where the setting session_open says and shows the window: the click lets it take the foreground
+function Open-Address([string]$address) {
   try {
-    $token = (Get-Content -Raw -Encoding UTF8 (Join-Path $HomeDir 'panel.token')).Trim()
-    [void](Invoke-Web 'POST' "$Url/api/action" ($body | ConvertTo-Json -Compress) $token)
+    if ($Exe -and (Test-Path $Exe)) { Start-Process -FilePath $Exe -ArgumentList 'desktop', 'url', $address -WindowStyle Hidden -ErrorAction Stop }
+    else { Start-Process $address -ErrorAction Stop }
   } catch {
     $script:ni.ShowBalloonTip(5000, 'aiflow', (T 'Не получилось: ' 'Failed: ') + $_.Exception.Message, [System.Windows.Forms.ToolTipIcon]::Warning)
   }
@@ -134,6 +311,19 @@ function Stop-Tray {
 
 function Short([string]$s, [int]$n) { if ($s.Length -gt $n) { return $s.Substring(0, $n - 1) + '…' } return $s }
 
+function Add-Section([string]$title) {
+  [void]$script:menu.Items.Add('-')
+  $head = $script:menu.Items.Add($title)
+  $head.Enabled = $false
+}
+
+# a single & would be a mnemonic: the menu hides it and underlines the next letter
+function Add-Address([string]$text, [string]$address) {
+  $item = $script:menu.Items.Add((Short $text 90).Replace('&', '&&'))
+  $item.Tag = $address
+  $item.add_Click({ Open-Address $this.Tag })
+}
+
 function Build-Menu {
   $menu = $script:menu
   $menu.Items.Clear()
@@ -143,22 +333,14 @@ function Build-Menu {
   $open.add_Click({ Open-Panel })
   $state = Get-Tray
   if ($state -and $state.waiting -and @($state.waiting).Count) {
-    [void]$menu.Items.Add('-')
-    $head = $menu.Items.Add((T 'Ждут вас — открыть чат задачи:' 'Waiting for you: open the task chat'))
-    $head.Enabled = $false
+    Add-Section (T 'Ждут вас' 'Waiting for you')
     foreach ($w in @($state.waiting)) {
-      $item = $menu.Items.Add((Short ("$($w.project) · $($w.id) — $($w.needs)") 90))
-      $item.Tag = @{ action = 'open_session'; project = $w.key; id = $w.id }
-      $item.add_Click({ Send-Action $this.Tag })
+      Add-Address "$($w.project) · $($w.id) — $($w.needs)" "aiflow://open?id=$([uri]::EscapeDataString($w.id))&project=$([uri]::EscapeDataString($w.key))"
     }
   }
   if ($state -and $state.projects -and @($state.projects).Count) {
-    [void]$menu.Items.Add('-')
-    foreach ($p in @($state.projects)) {
-      $item = $menu.Items.Add((T "Дать задачу: $($p.name)" "Give a task: $($p.name)"))
-      $item.Tag = @{ action = 'open_orchestrator'; project = $p.key }
-      $item.add_Click({ Send-Action $this.Tag })
-    }
+    Add-Section (T 'Чаты координаторов' 'Coordinator chats')
+    foreach ($p in @($state.projects)) { Add-Address $p.name "aiflow://chat?project=$([uri]::EscapeDataString($p.key))" }
   }
   [void]$menu.Items.Add('-')
   $stop = $menu.Items.Add((T 'Остановить aiflow' 'Stop aiflow'))
@@ -166,6 +348,9 @@ function Build-Menu {
     Start-Process -FilePath $Exe -ArgumentList 'down' -WindowStyle Hidden
     Stop-Tray
   })
+  if ($script:look) {
+    try { [Aiflow.MenuLook]::Apply($menu) } catch { [Aiflow.MenuLook]::Reset($menu) }
+  }
 }
 
 $script:count = -1
@@ -186,6 +371,7 @@ function Update-Tray {
   $script:ni.Text = $tip
 }
 
+$script:look = Start-MenuLook
 $script:ni = New-Object System.Windows.Forms.NotifyIcon
 $script:ni.Icon = New-AiflowIcon 0
 $script:ni.Text = 'aiflow'

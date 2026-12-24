@@ -93,6 +93,9 @@ public static class PanelLinks
             : $"{panelUrl}#open={QuotePlus(tid)}&project={QuotePlus(key)}";
     }
 
+    /// <summary>The panel address that opens the coordinator chat of a project (<c>#chat=1&amp;project=…</c>).</summary>
+    public static string ChatOpenUrl(string key, string panelUrl) => $"{panelUrl}#chat=1&project={QuotePlus(key)}";
+
     /// <summary>The command of <c>aiflow://</c> in <c>HKCU</c> under <paramref name="key"/>, or null. Windows only.</summary>
     public static string? RegisteredCommand(string key = ProtocolKey)
     {

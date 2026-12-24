@@ -29,6 +29,11 @@
   const name = $derived(projectName(project));
   const counts = $derived(countTasks(liveTasks(depsOf(store.state), project)));
   const repo = $derived(repoLink(project));
+
+  function pick(): void {
+    ui.select({ project: project.key });
+    panel.desktop?.projectOpened?.(project.key);
+  }
 </script>
 
 {#snippet handle()}
@@ -45,7 +50,7 @@
 {/snippet}
 
 <ListRow {name} selected={ui.project === project.key} summary={projectSummary(project, counts)} {counts} {place} {drop} chips={[{ view: rowChip(project), target: { kind: "base", project: project.key } }, { view: cdChip(project) }]}
-  class={["project-row", dragged && "dragged"]} data-drop-project={ondrag ? project.key : undefined} onpick={() => ui.select({ project: project.key })}
+  class={["project-row", dragged && "dragged"]} data-drop-project={ondrag ? project.key : undefined} onpick={pick}
   grip={ondrag ? handle : undefined} lead={repo ? owner : undefined} buttons={project.error ? undefined : buttons} />
 
 <style>

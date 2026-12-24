@@ -223,6 +223,54 @@ public sealed class AppAddressTests() : AddressCase("ru")
     }
 
     [Fact]
+    public void Open_of_a_hosted_chat_shows_the_panel_at_the_task()
+    {
+        _answer = (true, string.Empty, new JsonObject { ["ok"] = true, ["kind"] = "chat", ["sid"] = "s1", ["role"] = "worker" });
+
+        Assert.Equal(0, Address().Open("aiflow://open?id=a&project=p1"));
+
+        Assert.Equal(["http://127.0.0.1:8765/#open=a&project=p1"], _windows);
+    }
+
+    [Theory]
+    [InlineData("""{"kind": "chat", "sid": "s1", "role": "coordinator", "started": true}""")]
+    [InlineData("""{"kind": "coordinator", "sid": "s1", "terminal": "t1", "started": false}""")]
+    public void Chat_of_a_project_in_the_panel_shows_the_panel_at_the_chat(string answer)
+    {
+        _answer = (true, string.Empty, (JsonObject)JsonNode.Parse(answer)!);
+
+        Assert.Equal(0, Address().Open("aiflow://chat?project=p1"));
+
+        Assert.Equal([("http://127.0.0.1:8765/", "open_orchestrator", "", "p1", null)], _actions);
+        Assert.Equal([1], _grantsAtAction);
+        Assert.Equal(["http://127.0.0.1:8765/#chat=1&project=p1"], _windows);
+        Assert.Empty(Shown);
+    }
+
+    [Fact]
+    public void Chat_of_a_project_in_an_external_terminal_shows_no_panel()
+    {
+        _answer = (true, string.Empty, new JsonObject { ["where"] = "Windows Terminal", ["command"] = "aiflow chat", ["started"] = true });
+
+        Assert.Equal(0, Address().Open("aiflow://chat?project=p1"));
+
+        Assert.Single(_actions);
+        Assert.Empty(_windows);
+        Assert.Empty(Shown);
+    }
+
+    [Fact]
+    public void Chat_that_does_not_open_is_said_with_the_reason()
+    {
+        _answer = (false, "нет проекта", new JsonObject());
+
+        Assert.Equal(1, Address().Open("aiflow://chat?project=p1"));
+
+        Assert.Equal("чат не открылся — нет проекта", OnlyToast().Text);
+        Assert.Empty(_windows);
+    }
+
+    [Fact]
     public void Open_chat_in_an_external_terminal_shows_no_panel()
     {
         _answer = (true, string.Empty, new JsonObject { ["ok"] = true, ["where"] = "Windows Terminal", ["command"] = "claude" });
@@ -260,6 +308,7 @@ public sealed class AppAddressTests() : AddressCase("ru")
     [Theory]
     [InlineData("http://127.0.0.1:8765/#approve=a")]
     [InlineData("aiflow://delete?id=a&k=tok")]
+    [InlineData("aiflow://chat")]
     [InlineData("aiflow://approve?k=tok")]
     [InlineData("aiflow://approve?id=&k=tok")]
     [InlineData("file:///c:/x")]

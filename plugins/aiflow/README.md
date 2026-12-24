@@ -572,10 +572,14 @@ for a sign-in, run `aiflow ui` and paste the link there. After that:
 
 On Windows there is also a service icon next to the clock. Blue: everything goes by itself; orange with
 a number: that many tasks wait for you. A click opens the app. The right-click menu has the tasks that
-wait for you (a click opens the task's chat in a terminal), “Give a task” for each project, and “Stop
-aiflow”.
+wait for you (a click opens the task's chat), the coordinator chat of each project, and “Stop aiflow”.
 
-A task's chat opens in a terminal tab: from the panel, a notification or the icon menu. To turn
+A right click on the taskbar button of the aiflow window lists up to eight projects, those you open most often
+first: a click opens the project's coordinator chat. “Add project” is below them. Both work with the window closed
+or the service stopped: it is started first. A project that you remove from the list comes back when you open it again.
+
+A task's chat opens in the aiflow window from the panel, a notification or the icon menu; with
+`"session_open": "terminal"` in `~/.aiflow/config.json`, in an external terminal. To turn
 autostart off: `aiflow app --remove`; the panel app itself is removed in its window (the “…” menu) or in
 Windows settings. No icon next to the clock: `"tray": false` in `~/.aiflow/config.json`.
 
