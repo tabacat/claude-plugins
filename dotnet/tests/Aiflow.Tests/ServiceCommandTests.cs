@@ -338,6 +338,22 @@ public sealed class ServiceCommandTests : CliCase
         Assert.Equal("Служба aiflow не запущена.\n", output);
     }
 
+    [Theory]
+    [InlineData("down")]
+    [InlineData("stop")]
+    public void A_service_that_does_not_stop_is_an_error(string command)
+    {
+        FakeRunning();
+        var make = ServiceSeams!;
+        ServiceSeams = c => make(c) with { Kill = (_, _) => false };
+
+        var (code, output, err) = Run(command);
+
+        Assert.Equal(1, code);
+        Assert.Empty(output);
+        Assert.Equal($"aiflow: не удалось остановить службу aiflow (pid {Environment.ProcessId}): она продолжает работать\n", err);
+    }
+
     [Fact]
     public void Projects_do_not_count_answered_tasks()
     {

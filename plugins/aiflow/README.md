@@ -574,7 +574,8 @@ for a sign-in, run `aiflow ui` and paste the link there. After that:
 
 On Windows there is also a service icon next to the clock. Blue: everything goes by itself; orange with
 a number: that many tasks wait for you. A click opens the app. The right-click menu has the tasks that
-wait for you (a click opens the task's chat), the coordinator chat of each project, and “Stop aiflow”.
+wait for you (a click opens the task's chat), the coordinator chat of each project, and “Stop aiflow”:
+it asks first, then stops the service, and the icon goes away with it.
 
 A right click on the taskbar button of the aiflow window lists up to eight projects, those you open most often
 first: a click opens the project's coordinator chat. “Add project” is below them. Both work with the window closed
