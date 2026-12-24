@@ -6,7 +6,6 @@
   import Footer from "./Footer.svelte";
   import Input from "./Input.svelte";
   import ModelWindow from "./ModelWindow.svelte";
-  import Queue from "./Queue.svelte";
   import { staleness } from "./stale.ts";
   import StaleNotice from "./StaleNotice.svelte";
   import WorkLine from "./WorkLine.svelte";
@@ -38,7 +37,6 @@
 
 <div class="chat" hidden={!shown}>
   <Feed {chat} {role} {note}>{#if shown && chat.running}<WorkLine {chat} />{/if}</Feed>
-  <Queue {chat} />
   {#if shown && fresh && stale}
     <StaleNotice idleMs={stale.idleMs} tokens={stale.tokens} busy={fresh.busy} onfresh={fresh.start} onclose={() => (chat.staleClosed = stale.turn)} />
   {/if}
