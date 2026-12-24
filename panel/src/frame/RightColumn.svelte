@@ -62,6 +62,8 @@
     position: sticky; top: var(--head-h); height: calc(100vh - var(--head-h)); min-height: 0; display: flex; flex-direction: column;
     background: var(--surface); border-left: 1px solid var(--rule);
   }
+  /* See LeftColumn. */
+  .beside { margin-bottom: -1px; }
   .offline { opacity: .6; }
   .grip { position: absolute; z-index: 5; top: 0; bottom: 0; left: -3px; width: 6px; cursor: col-resize; touch-action: none; user-select: none; }
   .grip:hover, .dragging { background: color-mix(in srgb, var(--ink) 14%, transparent); }
