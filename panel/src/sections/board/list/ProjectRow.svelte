@@ -8,8 +8,10 @@
   import { openProjectSettings } from "../../project-settings/index.ts";
   import { cdChip, rowChip } from "../model/ci.ts";
   import { countTasks, depsOf, liveTasks, projectSummary } from "../model/live.ts";
+  import { repoLink } from "../model/queue.ts";
   import { boardOf } from "../state.svelte.ts";
   import ListRow from "./ListRow.svelte";
+  import OwnerLink from "./OwnerLink.svelte";
 
   interface Props {
     project: Project;
@@ -26,6 +28,7 @@
 
   const name = $derived(projectName(project));
   const counts = $derived(countTasks(liveTasks(depsOf(store.state), project)));
+  const repo = $derived(repoLink(project));
 </script>
 
 {#snippet handle()}
@@ -34,6 +37,8 @@
   </span>
 {/snippet}
 
+{#snippet owner()}{#if repo}<OwnerLink {repo} />{/if}{/snippet}
+
 {#snippet buttons()}
   <Button variant="icon" title={T("Дать задачу", "Give a task")} aria-label={T(`Дать задачу в ${name}`, `Give a task to ${name}`)} onclick={() => board.giveTask(project.key)}><Icon name="plus" size={14} /></Button>
   <Button variant="icon" title={T("Настройки проекта", "Project settings")} aria-label={T(`Настройки проекта ${name}`, `Project settings ${name}`)} onclick={() => openProjectSettings(panel, project.key)}><Icon name="gear" size={15} /></Button>
@@ -41,7 +46,7 @@
 
 <ListRow {name} selected={ui.project === project.key} summary={projectSummary(project, counts)} {counts} {place} {drop} chips={[{ view: rowChip(project), target: { kind: "base", project: project.key } }, { view: cdChip(project) }]}
   class={["project-row", dragged && "dragged"]} data-drop-project={ondrag ? project.key : undefined} onpick={() => ui.select({ project: project.key })}
-  grip={ondrag ? handle : undefined} buttons={project.error ? undefined : buttons} />
+  grip={ondrag ? handle : undefined} lead={repo ? owner : undefined} buttons={project.error ? undefined : buttons} />
 
 <style>
   .grip {
