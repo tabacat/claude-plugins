@@ -149,6 +149,14 @@
   --role-worker: light-dark(#F47230, #E76624);
   --role-reviewer: light-dark(#00B894, #00A888);
   --role-coordinator: light-dark(#F2A600, #D28E05);
+  /* The models in the charts, in this order; the rest are one grey series */
+  --model-1: light-dark(#257DE0, #338CED);
+  --model-2: light-dark(#F47230, #E76624);
+  --model-3: light-dark(#00B894, #00A888);
+  --model-4: light-dark(#F2A600, #D28E05);
+  --model-5: light-dark(#EE7FAC, #E24D8B);
+  --model-6: light-dark(#008A17, #0AAC23);
+  --model-rest: light-dark(#8A918B, #98A29B);
   --stat-good: light-dark(#2F6B3F, #5FB87A);
   --stage-design: light-dark(#B04FB8, #D08AD8);
   --stage-plan: light-dark(#8B6FD6, #A58EF0);

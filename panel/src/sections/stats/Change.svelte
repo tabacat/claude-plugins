@@ -6,7 +6,7 @@
 </script>
 
 {#if value !== null}
-  <span class={value < 0 ? "less" : value > 0 ? "more" : "same"} title={T("К предыдущей модели этой роли", "Against the model this role used before")}>{value > 0 ? "▲ +" : value < 0 ? "▼ −" : ""}{Math.abs(value)}%</span>
+  <span class={value < 0 ? "less" : value > 0 ? "more" : "same"} title={T("К модели, которая работала до неё", "Against the model used before it")}>{value > 0 ? "▲ +" : value < 0 ? "▼ −" : ""}{Math.abs(value)}%</span>
 {/if}
 
 <style>

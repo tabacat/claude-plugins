@@ -1,5 +1,4 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
   import type { Attachment } from "svelte/attachments";
   import { T } from "../../lib/lang.svelte.ts";
   import { axisTicks, chartShape, dayLong, dayShort, peakOf, type Series } from "./stats.ts";
@@ -27,12 +26,8 @@
     short: (value: number) => string;
     /** One more line of the tip. */
     extra?: (day: number) => { value: string; name: string };
-    /** In place of the legend, of one part of a stacked bar (its height is given) and of the lines of the series in the tip. */
-    legendOf?: Snippet;
-    part?: Snippet<[day: number, at: number, height: number]>;
-    lines?: Snippet<[day: number]>;
   }
-  let { legendOf, part, lines, title, note, series, days, values, stacked = false, height = 150, max, axis, flat = false, beside = false, format, short, extra }: Props = $props();
+  let { title, note, series, days, values, stacked = false, height = 150, max, axis, flat = false, beside = false, format, short, extra }: Props = $props();
 
   const ticks = $derived(axis ? axisTicks(max ?? peakOf(values, stacked), axis.whole) : []);
   const shape = $derived(chartShape(values, stacked, height, ticks.at(-1) || max));
@@ -61,7 +56,7 @@
     {#if note}<span class="note">{note}</span>{/if}
     {#if beside}{@render legend()}{/if}
   </div>
-  {#if legendOf}{@render legendOf()}{:else if !beside}{@render legend()}{/if}
+  {#if !beside}{@render legend()}{/if}
   <div class={["field", axis && "scaled"]}>
   {#if axis}
     <div class="scale" aria-hidden="true" style:height="{height + 18}px">
@@ -76,12 +71,11 @@
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class={["day", day === pointed && "on"]} data-day={day} onpointerenter={() => (pointed = day)} onpointerleave={() => (pointed = null)}>
         {#if stacked}
-          <div class="bar stacked" style:max-width={shape.week ? (part ? "104px" : "64px") : "28px"}>
+          <div class="bar stacked" style:max-width={shape.week ? "64px" : "28px"}>
             <span class="number">{shape.numbers && sum(bars) ? short(sum(bars)) : ""}</span>
             {#each series.toReversed() as { key, color } (key)}
-              {const at = $derived(series.findIndex((one) => one.key === key))}
-              {const size = $derived(heights[at]!)}
-              {#if size && part}{@render part(index, at, size)}{:else if size}<span class="part" style:height="{size}px" style:background={color}></span>{/if}
+              {const size = $derived(heights[series.findIndex((one) => one.key === key)]!)}
+              {#if size}<span class="part" style:height="{size}px" style:background={color}></span>{/if}
             {/each}
           </div>
         {:else}
@@ -102,11 +96,9 @@
   {#if shown >= 0}
     <div class="tip" role="tooltip" {@attach place(days[shown]!)}>
       <div class="date">{dayLong(days[shown]!)}</div>
-      {#if lines}{@render lines(shown)}{:else}
-        {#each series as { key, name, color }, at (key)}
-          <div class="line"><i style:background={color}></i><b>{format(values[shown]![at] ?? null)}</b>{name}</div>
-        {/each}
-      {/if}
+      {#each series as { key, name, color }, at (key)}
+        <div class="line"><i style:background={color}></i><b>{format(values[shown]![at] ?? null)}</b>{name}</div>
+      {/each}
       {#if stacked}<div class="line total"><i></i><b>{format(sum(values[shown]!))}</b>{T("Всего", "Total")}</div>{/if}
       {#if extra}{const more = $derived(extra(shown))}<div class="line"><i></i><b>{more.value}</b>{more.name}</div>{/if}
     </div>
