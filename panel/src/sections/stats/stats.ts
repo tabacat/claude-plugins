@@ -120,10 +120,24 @@ export interface ChartShape {
   week: boolean;
 }
 
+/** The highest bar. */
+export const peakOf = (values: (number | null)[][], stacked: boolean): number =>
+  Math.max(0, ...values.map((day) => (stacked ? day.reduce<number>((all, value) => all + (value ?? 0), 0) : Math.max(0, ...day.map((value) => value ?? 0)))));
+
+/** The marks of the Y axis from 0: at most six, a step of 1, 2 or 5 with zeros; the last one is not below the peak. `whole`: no fractions. */
+export function axisTicks(peak: number, whole = false): number[] {
+  if (!(peak > 0)) return [0];
+  const raw = peak / 5;
+  const power = 10 ** Math.floor(Math.log10(raw));
+  const nice = [1, 2, 5, 10].map((times) => times * power).find((step) => step >= raw * (1 - 1e-9))!;
+  const step = whole ? Math.max(1, nice) : nice;
+  return Array.from({ length: Math.ceil(peak / step - 1e-9) + 1 }, (_, index) => Number((index * step).toPrecision(12)));
+}
+
 /** `max`: the top of the scale, else the highest bar is. A value that is not zero is at least 2 px high. */
 export function chartShape(values: (number | null)[][], stacked: boolean, height: number, max?: number): ChartShape {
   const n = values.length;
-  const peak = max ?? Math.max(1e-9, ...values.map((day) => (stacked ? day.reduce<number>((all, value) => all + (value ?? 0), 0) : Math.max(...day.map((value) => value ?? 0)))));
+  const peak = max ?? Math.max(1e-9, peakOf(values, stacked));
   const step = n <= 14 ? 1 : n <= 30 ? 5 : 14;
   return {
     heights: values.map((day) => day.map((value) => (value ? Math.max(2, Math.round((value / peak) * height)) : 0))),
@@ -132,6 +146,42 @@ export function chartShape(values: (number | null)[][], stacked: boolean, height
     gap: n <= 7 ? 10 : n <= 30 ? 3 : 1,
     week: n <= 7,
   };
+}
+
+// ---------- tokens of a task by model ----------
+
+/** The finished tasks in which `model` did most of the work of `role`. The numbers are medians per task, for the whole role. */
+export interface ModelUse {
+  role: Role;
+  model: string;
+  tasks: number;
+  /** Input + output + cache write. */
+  tokens: number;
+  /** The same with cache reads. */
+  all_tokens: number;
+  cost: number;
+}
+
+export interface RoleModels {
+  role: Role;
+  /** The model used last is the first. */
+  models: ModelUse[];
+}
+
+/** The key of all the models of a role after the third. */
+export const REST = "";
+
+export const byRole = (rows: ModelUse[], roles: Role[]): RoleModels[] =>
+  roles.map((role) => ({ role, models: rows.filter((row) => row.role === role) })).filter(({ models }) => models.length > 0);
+
+/** With fewer tasks a median says little: no comparison. */
+export const ENOUGH_TASKS = 5;
+
+/** The change from the model that the role used before, in percent; null when there is nothing to compare. */
+export function change(models: ModelUse[], index: number, key: "tokens" | "all_tokens" | "cost"): number | null {
+  const [now, before] = [models[index], models[index + 1]];
+  if (!now || !before || now.tasks < ENOUGH_TASKS || before.tasks < ENOUGH_TASKS || !before[key]) return null;
+  return Math.round((now[key] / before[key] - 1) * 100);
 }
 
 // ---------- where tasks spend their time ----------

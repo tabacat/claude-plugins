@@ -1,7 +1,8 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import type { Attachment } from "svelte/attachments";
   import { T } from "../../lib/lang.svelte.ts";
-  import { chartShape, dayLong, dayShort, type Series } from "./stats.ts";
+  import { axisTicks, chartShape, dayLong, dayShort, peakOf, type Series } from "./stats.ts";
 
   /** Bars by day. The numbers of a day are in a tip over it; the table under the charts has the same without a pointer. */
   interface Props {
@@ -15,6 +16,8 @@
     stacked?: boolean;
     height?: number;
     max?: number;
+    /** The Y axis: what it counts, the text of a mark; `whole`: marks without fractions. */
+    axis?: { unit: string; tick: (value: number) => string; whole?: boolean };
     /** A day without anything has a flat bar. */
     flat?: boolean;
     /** The legend is beside the title. */
@@ -24,10 +27,15 @@
     short: (value: number) => string;
     /** One more line of the tip. */
     extra?: (day: number) => { value: string; name: string };
+    /** In place of the legend, of one part of a stacked bar (its height is given) and of the lines of the series in the tip. */
+    legendOf?: Snippet;
+    part?: Snippet<[day: number, at: number, height: number]>;
+    lines?: Snippet<[day: number]>;
   }
-  let { title, note, series, days, values, stacked = false, height = 150, max, flat = false, beside = false, format, short, extra }: Props = $props();
+  let { legendOf, part, lines, title, note, series, days, values, stacked = false, height = 150, max, axis, flat = false, beside = false, format, short, extra }: Props = $props();
 
-  const shape = $derived(chartShape(values, stacked, height, max));
+  const ticks = $derived(axis ? axisTicks(max ?? peakOf(values, stacked), axis.whole) : []);
+  const shape = $derived(chartShape(values, stacked, height, ticks.at(-1) || max));
   const sum = (day: (number | null)[]) => day.reduce<number>((all, value) => all + (value ?? 0), 0);
 
   let pointed = $state<string | null>(null);
@@ -53,7 +61,14 @@
     {#if note}<span class="note">{note}</span>{/if}
     {#if beside}{@render legend()}{/if}
   </div>
-  {#if !beside}{@render legend()}{/if}
+  {#if legendOf}{@render legendOf()}{:else if !beside}{@render legend()}{/if}
+  <div class={["field", axis && "scaled"]}>
+  {#if axis}
+    <div class="scale" aria-hidden="true" style:height="{height + 18}px">
+      <span class="unit">{axis.unit}</span>
+      {#each ticks as value (value)}<span class="tick" style:bottom="{(value / (ticks.at(-1) || 1)) * height}px"><span>{axis.tick(value)}</span></span>{/each}
+    </div>
+  {/if}
   <div class="plot" style:gap="{shape.gap}px" style:height="{height + 18}px">
     {#each days as day, index (day)}
       {const bars = $derived(values[index]!)}
@@ -61,11 +76,12 @@
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class={["day", day === pointed && "on"]} data-day={day} onpointerenter={() => (pointed = day)} onpointerleave={() => (pointed = null)}>
         {#if stacked}
-          <div class="bar stacked" style:max-width={shape.week ? "64px" : "28px"}>
+          <div class="bar stacked" style:max-width={shape.week ? (part ? "104px" : "64px") : "28px"}>
             <span class="number">{shape.numbers && sum(bars) ? short(sum(bars)) : ""}</span>
             {#each series.toReversed() as { key, color } (key)}
-              {const size = $derived(heights[series.findIndex((one) => one.key === key)]!)}
-              {#if size}<span class="part" style:height="{size}px" style:background={color}></span>{/if}
+              {const at = $derived(series.findIndex((one) => one.key === key))}
+              {const size = $derived(heights[at]!)}
+              {#if size && part}{@render part(index, at, size)}{:else if size}<span class="part" style:height="{size}px" style:background={color}></span>{/if}
             {/each}
           </div>
         {:else}
@@ -82,12 +98,15 @@
   <div class="days" style:gap="{shape.gap}px">
     {#each days as day, index (day)}<span class={{ today: index === days.length - 1 }}>{shape.labelled[index] ? dayShort(day, shape.week) : ""}</span>{/each}
   </div>
+  </div>
   {#if shown >= 0}
     <div class="tip" role="tooltip" {@attach place(days[shown]!)}>
       <div class="date">{dayLong(days[shown]!)}</div>
-      {#each series as { key, name, color }, at (key)}
-        <div class="line"><i style:background={color}></i><b>{format(values[shown]![at] ?? null)}</b>{name}</div>
-      {/each}
+      {#if lines}{@render lines(shown)}{:else}
+        {#each series as { key, name, color }, at (key)}
+          <div class="line"><i style:background={color}></i><b>{format(values[shown]![at] ?? null)}</b>{name}</div>
+        {/each}
+      {/if}
       {#if stacked}<div class="line total"><i></i><b>{format(sum(values[shown]!))}</b>{T("Всего", "Total")}</div>{/if}
       {#if extra}{const more = $derived(extra(shown))}<div class="line"><i></i><b>{more.value}</b>{more.name}</div>{/if}
     </div>
@@ -103,7 +122,13 @@
   .beside .legend { margin-left: auto; gap: 14px; }
   .legend span { display: inline-flex; align-items: center; gap: 6px; }
   i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
-  .plot { display: flex; align-items: flex-end; border-bottom: 1px solid var(--line-strong); }
+  .field { position: relative; display: flex; flex-direction: column; gap: 10px; }
+  .scaled { --axis: 46px; padding: 8px 0 0 var(--axis); }
+  .scale { position: absolute; left: 0; right: 0; font-size: 11px; line-height: 1; color: var(--faint); font-variant-numeric: tabular-nums; }
+  .unit { position: absolute; top: -8px; left: 0; color: var(--muted); }
+  .tick { position: absolute; left: var(--axis); right: 0; border-top: 1px solid var(--line); }
+  .tick span { position: absolute; right: calc(100% + 8px); top: 0; transform: translateY(-50%); white-space: nowrap; }
+  .plot { position: relative; display: flex; align-items: flex-end; border-bottom: 1px solid var(--line-strong); }
   .day { flex: 1; min-width: 0; height: 100%; display: flex; align-items: flex-end; justify-content: center; gap: 2px; border-radius: 4px 4px 0 0; }
   .on { background: color-mix(in srgb, var(--ink) 5%, transparent); }
   .bar { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; font-size: 10.5px; }
