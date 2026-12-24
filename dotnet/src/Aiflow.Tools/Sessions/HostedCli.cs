@@ -370,6 +370,16 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
             return (null, error ?? string.Empty);
         }
 
+        var record = NewRecord(spec, cwd);
+        var sid = JsonRead.Str(record["sid"]);
+        HostedSessions.Write(record, Home);
+        Directory.CreateDirectory(HostedSessions.JobDir(sid, Home));
+        return spec.Prompt is { } prompt ? Turn(sid, prompt) : OpenIdle(sid);
+    }
+
+    /// <summary>The record of a new session in <paramref name="cwd"/>, not written yet.</summary>
+    protected JsonObject NewRecord(LaunchSpec spec, string cwd)
+    {
         var sid = HostedSessions.NewSid(Tool);
         var record = new JsonObject
         {
@@ -389,9 +399,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
         Apply(record, spec);
         Stamp(record);
         record["instructions"] = Instructions(spec, sid);
-        HostedSessions.Write(record, Home);
-        Directory.CreateDirectory(HostedSessions.JobDir(sid, Home));
-        return spec.Prompt is { } prompt ? Turn(sid, prompt) : OpenIdle(sid);
+        return record;
     }
 
     /// <summary>Starts the new session without a task: by default a short turn, so that it has a conversation.</summary>

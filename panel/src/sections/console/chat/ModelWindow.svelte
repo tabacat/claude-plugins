@@ -1,16 +1,19 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import Button from "../../../kit/Button.svelte";
-  import Choices from "../../../kit/Choices.svelte";
   import Icon from "../../../kit/Icon.svelte";
   import ListBox, { type ListOption } from "../../../kit/ListBox.svelte";
   import { T } from "../../../lib/lang.svelte.ts";
   import { kilo } from "./context.ts";
 
-  /** The model and the effort of this chat only. The project settings stay as they are. */
+  /** The CLI, the model and the effort of this chat only. The project settings stay as they are. */
   interface Props {
-    /** The name of the CLI of the session; empty: not known before the lists come. */
+    /** The connected CLIs that can take the chat, its own one too. Null: not here yet. */
+    tools: ListOption[] | null;
+    /** The CLI of the session. */
     tool: string;
+    /** The CLI that the user has picked: `models`, `efforts` and `error` are of this one. */
+    picked: string;
     /** In force now; an empty string is the default of the CLI. */
     model: string;
     effort: string;
@@ -27,12 +30,13 @@
     saving?: boolean;
     /** The button in the footer that opens the window: a press on it is not a press outside. */
     button?: HTMLButtonElement | undefined;
+    onpick: (tool: string) => void;
     onapply: (model: string, effort: string) => void;
     onretry: () => void;
     /** `back`: the focus returns to the button. */
     onclose: (back: boolean) => void;
   }
-  let { tool, model, effort, models, efforts, error = "", tokens, busy = false, saving = false, button, onapply, onretry, onclose }: Props = $props();
+  let { tools, tool, picked, model, effort, models, efforts, error = "", tokens, busy = false, saving = false, button, onpick, onapply, onretry, onclose }: Props = $props();
   const FEW = 8;
 
   let box: HTMLElement;
@@ -40,21 +44,31 @@
   let pickedModel = $state<string | null>(null);
   let pickedEffort = $state<string | null>(null);
 
-  const nextModel = $derived((pickedModel ?? model).trim());
+  /** Another CLI cannot go on with the session: the chat moves to a new one. */
+  const moves = $derived(picked !== tool);
+  const nowModel = $derived(moves ? "" : model);
+  const nextModel = $derived((pickedModel ?? nowModel).trim());
   // Without the setting the CLI refuses an effort that the session still has: only its default can be sent.
-  const nextEffort = $derived(efforts ? (pickedEffort ?? effort) : "");
-  const changed = $derived(nextModel !== model || nextEffort !== effort);
+  const nextEffort = $derived(efforts ? (pickedEffort ?? (moves ? "" : effort)) : "");
+  const changed = $derived(moves || nextModel !== model || nextEffort !== effort);
   const options = $derived([
     { value: "", label: T("по умолчанию", "default") },
     // The session can have a model that is not in the list.
-    ...(model && !models?.some(({ value }) => value === model) ? [{ value: model, label: model }] : []),
+    ...(nowModel && !models?.some(({ value }) => value === nowModel) ? [{ value: nowModel, label: nowModel }] : []),
     ...(models ?? []),
   ]);
+  const name = $derived(tools?.find(({ value }) => value === picked)?.label ?? picked);
   const size = $derived(tokens ? ` (${kilo(tokens)} ${T("токенов", "tokens")})` : "");
+  const toolTitle = $derived(T("Харнесс", "Harness"));
   const modelTitle = $derived(T("Модель", "Model"));
 
   onMount(() => cross?.focus({ preventScroll: true }));
 
+  function pickTool(next: string) {
+    pickedModel = null;
+    pickedEffort = null;
+    onpick(next);
+  }
   function outside(event: Event) {
     const target = event.target as Node;
     if (!box.contains(target) && !button?.contains(target)) onclose(false);
@@ -75,8 +89,15 @@
     <span>{T("Модель этого чата", "The model of this chat")}</span>
     <Button variant="icon" bind:element={cross} aria-label={T("Закрыть", "Close")} title={T("Закрыть", "Close")} onclick={() => onclose(true)}><Icon name="close" size={12} /></Button>
   </div>
-  <p class="note">{tool ? `${tool}. ` : ""}{T("Настройки проекта не меняются.", "The project settings do not change.")}</p>
+  <p class="note">{T("Настройки проекта не меняются.", "The project settings do not change.")}</p>
 
+  {#if tools}
+    <div class="part">
+      <span class="name">{toolTitle}</span>
+      <ListBox up fill label={toolTitle} options={tools} value={picked} onchange={pickTool}
+        note={T("Другие подключаются в настройках aiflow → «Инструменты»", "Connect others in aiflow settings → “Tools”")} />
+    </div>
+  {/if}
   {#if error}
     <div class="error" role="alert">
       <span>{T("Список моделей не загружен: ", "The list of models was not loaded: ")}{error}</span>
@@ -87,29 +108,36 @@
   {:else}
     <div class="part">
       <span class="name">{modelTitle}</span>
-      {#if !models.length}
-        <input type="text" value={pickedModel ?? model} placeholder={T("по умолчанию", "default")} maxlength="200" spellcheck="false" autocomplete="off" aria-label={modelTitle}
-          oninput={(event) => (pickedModel = event.currentTarget.value)} />
-      {:else if options.length > FEW}
-        <ListBox up mono label={modelTitle} {options} value={nextModel} search={T("Найти модель", "Find a model")}
-          empty={(query) => T(`Нет моделей по запросу «${query}»`, `No models match “${query}”`)} onchange={(value) => (pickedModel = value)} />
+      {#if models.length}
+        <!-- Another CLI has another list. -->
+        {#key picked}
+          <ListBox up fill mono={picked !== "claude"} label={modelTitle} {options} value={nextModel} search={models.length > FEW ? T("Найти модель", "Find a model") : undefined}
+            empty={(query) => T(`Нет моделей по запросу «${query}»`, `No models match “${query}”`)} onchange={(value) => (pickedModel = value)} />
+        {/key}
       {:else}
-        <Choices label={modelTitle} {options} value={nextModel} onchange={(value) => (pickedModel = value)} />
+        <input type="text" value={pickedModel ?? nowModel} placeholder={T("по умолчанию", "default")} maxlength="200" spellcheck="false" autocomplete="off" aria-label={modelTitle}
+          oninput={(event) => (pickedModel = event.currentTarget.value)} />
       {/if}
     </div>
     <div class="part">
-      <span class="name">effort</span>
+      <span class="name">Effort</span>
       {#if efforts}
-        <Choices label="effort" options={["", ...efforts].map((value) => ({ value, label: value || T("по умолчанию", "default") }))} value={nextEffort}
+        <ListBox up fill label="Effort" options={["", ...efforts].map((value) => ({ value, label: value || T("по умолчанию", "default") }))} value={nextEffort}
           onchange={(value) => (pickedEffort = value)} />
       {:else}
-        <span class="note">{T(`у ${tool} не настраивается`, `${tool} has no such setting`)}</span>
+        <span class="note">{T(`у ${name} не настраивается`, `${name} has no such setting`)}</span>
       {/if}
     </div>
     {#if busy}
       <p class="notice" role="status">
         {T("Агент сейчас работает. Дождитесь конца хода или остановите его, тогда модель можно будет сменить.",
           "The agent is working now. Wait for the end of the turn or stop it, then you can change the model.")}
+      </p>
+    {:else if moves}
+      <p class="notice" role="status">
+        <b>{T(`Чат продолжится в новой сессии ${name}.`, `The chat goes on in a new session of ${name}.`)}</b>
+        {T("Она прочтёт переписку этого чата текстом, но без вывода команд и содержимого файлов. Нынешняя сессия остановится.",
+          "It reads the messages of this chat as text, without the output of commands and the contents of files. The current session stops.")}
       </p>
     {:else if changed}
       <p class="notice" role="status">
@@ -135,9 +163,10 @@
   .head { display: flex; align-items: center; justify-content: space-between; font-size: 15px; font-weight: 650; }
   p { margin: 0; }
   .note { font-size: 12.5px; line-height: 1.45; color: var(--muted); }
-  .part { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 14px; }
-  .name { font-size: 12.5px; color: var(--muted); }
-  input { width: 100%; height: 32px; padding: 0 10px; font-family: var(--mono); font-size: 12.5px; }
+  .part { display: flex; align-items: center; gap: 8px; min-height: 32px; margin-top: 8px; }
+  .note + .part { margin-top: 14px; }
+  .name { flex: none; width: 72px; font-size: 12.5px; color: var(--muted); }
+  input { flex: 1; min-width: 0; height: 32px; padding: 0 10px; font-family: var(--mono); font-size: 12.5px; }
   .loading { margin-top: 14px; color: var(--muted); }
   .error { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; color: var(--st-warn); font-size: 12.5px; line-height: 1.45; }
   .notice { margin-top: 14px; padding: 8px 12px; border-radius: 8px; background: var(--wait-soft); color: var(--wait-text); font-size: 12.5px; line-height: 1.45; }

@@ -81,9 +81,14 @@
   </div>
 </Story>
 
+<Story name="List as wide as its row" asChild>
+  <div class="wide tall"><ListBox fill label={T("Модель", "Model")} value={model} options={MODELS} onchange={(value) => (model = value)} /></div>
+</Story>
+
 <style>
   .stack { display: flex; flex-direction: column; gap: 10px; max-width: 320px; }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
   .tall { align-items: flex-start; min-height: 340px; }
   .low { align-self: flex-end; }
+  .wide { display: flex; max-width: 520px; }
 </style>
