@@ -25,7 +25,7 @@ export interface EarlierSession {
  * `past`: of an earlier session.
  */
 export type Row = { key: string; fold?: string; version?: string; past?: boolean } & (
-  | { kind: "head"; model: string | null; effort: string | null }
+  | { kind: "head" }
   /** `turn`: the number of its turn in the log. `replaces`: it took the place of an earlier message, which the agent forgot or keeps. */
   | { kind: "user"; text: string; own: boolean; turn: number; replaces?: "rewind" | "correction" }
   | { kind: "text"; text: string }
@@ -106,8 +106,6 @@ export function feedRows(events: SessionEvent[], active = false, prefix = ""): R
   const answers = answersOf(events);
   const asked = new Map<string, number>();
   const stretches: Stretch[] = [];
-  let model: string | null = null;
-  let effort: string | null = null;
   let turn = 0;
   let logged = 0;
   let now!: Stretch;
@@ -116,7 +114,7 @@ export function feedRows(events: SessionEvent[], active = false, prefix = ""): R
   let replaces: "rewind" | "correction" | undefined;
   /** The turns that replaced a forgotten one, with the key of its fold: a message that is changed again keeps one fold. */
   const versions = new Map<number, string>();
-  // The name of the role stands before the first row of the model, after a message of the user and after a change of the model.
+  // The name of the role stands before the first row of the agent and after a message of the user.
   let needsHead = true;
   for (const event of events) {
     const key = prefix + eventKey(event);
@@ -139,15 +137,10 @@ export function feedRows(events: SessionEvent[], active = false, prefix = ""): R
     }
     now.end = at;
     const head = () => {
-      if (needsHead) now.rows.push({ key: `h${key}`, kind: "head", model, effort });
+      if (needsHead) now.rows.push({ key: `h${key}`, kind: "head" });
       needsHead = false;
     };
     switch (event.kind) {
-      case "turn_start":
-        needsHead ||= (event.model ?? null) !== model || (event.effort ?? null) !== effort;
-        model = event.model ?? null;
-        effort = event.effort ?? null;
-        break;
       case "user": {
         if (event.source === "answer") break; // the card of the question shows it
         if (now.rows.length) begin(at);

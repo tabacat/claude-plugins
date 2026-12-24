@@ -32,7 +32,7 @@ export function brickTasks(): Task[] {
       needs: T("дизайнер ждёт вас — посмотрите интерфейс и ответьте в его сессии", "the designer is waiting for you — look at the interface and answer in its session"),
     }),
     makeTask("working", { ...at, title: T("Идёт: код, с сессией", "Running: the code, with a session"), activity: T("пишет тесты корзины", "writes the tests of the cart"), session,
-      session_steps: { items: [{ key: "s1", kind: "claude", sid: "s1", role: "worker", step: 3, round: null, half: null, label: "", started_at: at.state_at, state: "working", model: "claude-sonnet-5-5" }], rounds: [] } }),
+      session_steps: { items: [{ key: "s1", kind: "claude", sid: "s1", role: "worker", step: 3, round: null, half: null, label: "", started_at: at.state_at, state: "working", tool: "claude", model: "claude-sonnet-5-5", effort: "medium" }], rounds: [] } }),
     makeTask("reviewing", { ...at, title: T("Идёт: ревью с проверками", "Running: the review, with checks"), state: "in_review", stage: 5, rounds: 1, ...PR, ci_checks: checks(job("build", "success"), job("tests", "in_progress")) }),
     makeTask("approve", { ...at, title: T("Ждёт вас: план", "Waits for you: the plan"), state: "plan_review", stage: 2, needs: T("одобрите план", "approve the plan"), ...PR }),
     makeTask("question", { ...at, title: T("Ждёт вас: вопрос", "Waits for you: a question"), state: "plan_review", stage: 2, needs: T("ответьте на вопрос", "answer the question"), questions: [T("Хранить ли удалённые заказы?", "Keep the deleted orders?")], session: { ...session, role: "planner", state: "idle" } }),

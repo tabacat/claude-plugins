@@ -171,6 +171,16 @@ describe("steps and sessions", () => {
     expect(model({ stage: 3 }, session("old", 3))).toBe(""); // an older service does not tell it
   });
 
+  test.each([
+    [{ tool: "claude", model: "opus", effort: "high" }, "claude/opus · high"],
+    [{ tool: "claude", model: "claude-sonnet-5-5", effort: null }, "claude/sonnet-5-5"],
+    [{ tool: "antigravity", model: "claude-sonnet-5-5", effort: "low" }, "antigravity/claude-sonnet-5-5 · low"],
+    [{ tool: "codex", model: null, effort: "medium" }, "codex · medium"],
+    [{ tool: "qwen", model: null, effort: null }, "qwen"],
+  ])("the card names the CLI, the model and the effort: %o", (fields, text) => {
+    expect(stepCard(makeTask("a", { stage: 3, session_steps: steps([session("code", 3, fields)]) }), local).model).toBe(text);
+  });
+
   test("the card of the review has the rounds by halves and the coding session", () => {
     const card = stepCard(reviewed, local);
     expect(card.leads.map((mark) => mark.key)).toEqual(["code"]);
