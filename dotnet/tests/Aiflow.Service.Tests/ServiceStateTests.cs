@@ -124,6 +124,17 @@ public sealed class ServiceStateTests : ServiceCase
     }
 
     [Fact]
+    public void A_stop_that_failed_does_not_mark_the_running_service_as_stopped()
+    {
+        FakeRunning();
+
+        Assert.False(new ServiceState(Seams with { Kill = (_, _) => false }).Stop());
+
+        Assert.False(ServiceState.StoppedByUser());
+        Assert.NotNull(ServiceState.Info());
+    }
+
+    [Fact]
     public void Ensure_starts_the_service_through_its_spawn_helper_and_waits_for_it()
     {
         File.WriteAllText(Path.Combine(Home, ServiceState.DownMarker), "x");
