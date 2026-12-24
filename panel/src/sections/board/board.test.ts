@@ -292,7 +292,7 @@ describe("the two modes", () => {
 
   test("a project in the list links to its repository with the avatar of the owner, or the letter without a picture", async () => {
     const { panel } = await open([webshop([], { repo_url: "https://github.com/acme/webshop" }), makeProject({ key: "local", name: "local" })]);
-    const links = screen.getAllByRole("link", { name: /^Open on GitHub/ }) as HTMLAnchorElement[];
+    const links = screen.getAllByRole("link", { name: /^Open the repository/ }) as HTMLAnchorElement[];
     expect(links.map((link) => link.href)).toEqual(["https://github.com/acme/webshop"]);
     const picture = links[0]!.querySelector("img")!;
     expect(picture.src).toBe("https://github.com/acme.png?size=40");

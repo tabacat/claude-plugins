@@ -2,10 +2,10 @@
   import { T } from "../../../lib/lang.svelte.ts";
   import type { RepoLink } from "../model/queue.ts";
 
-  /** The repository of a project on GitHub, as the avatar of its owner; the first letter of the owner when there is no picture. */
+  /** The link to the repository of a project, as the avatar of its owner; the first letter of the owner when there is no picture. */
   let { repo }: { repo: RepoLink } = $props();
   let broken = $state("");
-  const label = $derived(T(`Открыть на GitHub: ${repo.owner}/${repo.name}`, `Open on GitHub: ${repo.owner}/${repo.name}`));
+  const label = $derived(T(`Открыть репозиторий: ${repo.owner}/${repo.name}`, `Open the repository: ${repo.owner}/${repo.name}`));
 </script>
 
 <a href={repo.url} target="_blank" rel="noopener" title={label} aria-label={label}>
