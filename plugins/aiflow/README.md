@@ -533,6 +533,26 @@ Questions and discussions (`kind: ask`, `discuss`) are not counted. The reason a
 is written as a code into the task history (`history[].code` in `.aiflow/<id>/task.json`). Records made
 before version 0.2.107 have no code: it is derived from the reason text.
 
+## Search in past work
+
+```bash
+aiflow search csv export                 # tasks of this project that have both words
+aiflow search '"export limit"' --days 30 # an exact phrase, only messages of the last 30 days
+aiflow search csv export --all           # every project; --project NAME: one of them
+aiflow search --around <ref>             # the messages around a hit
+```
+
+The project coordinator uses it for questions such as "when did we do the export" or "what did we decide about
+it": ask in the chat. The command finds tasks by the words of their title, text, amendments and last report, and
+of the messages in their chats and in the coordinator chats. It prints the link of each task, its state, dates
+and PR, and dated snippets. All the words must occur in the task, not in one message; other endings match, `ё`
+is `е`. With few full matches the tasks with only some of the words follow, marked as partial.
+
+The service keeps the index in `~/.aiflow/search.db`, on this machine only; the search calls no model and no
+network. The first fill can take some minutes, and the output says how much is left. The text of a chat stays in the index after its session is
+removed (`session_keep_days`), until the project leaves the service (`aiflow forget`). Tool calls and the chats
+of the reviewer are not in it.
+
 ## The panel as an app
 
 The panel installs as a separate app (PWA) from Edge or Chrome:
@@ -657,6 +677,7 @@ Status line in Claude Code (`~/.claude/settings.json`):
 | `aiflow init` / `doctor` | Prepare the repository / check the environment; `doctor` also names settings left at defaults of earlier versions |
 | `aiflow status [--active] [--json]` | Queue state; `--active`: only the unfinished tasks, with their links |
 | `aiflow stats [--days N] [--json]` | Statistics: why tasks went to a human, review rounds, time by stage, price |
+| `aiflow search <words…> [--project NAME\|--all] [--task ID] [--days N] [--limit N] [--json]` / `--around REF` | Find past work by the words of the tasks and their chats (section “Search in past work”) |
 | `aiflow approve <id>` | Approve a plan |
 | `aiflow retry <id>` | Retry a task in `needs_human` |
 | `aiflow allow-path <id> <glob>…` | Allow a task to change protected paths (a human only; a task in “needs you” continues) |
