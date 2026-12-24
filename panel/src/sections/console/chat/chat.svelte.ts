@@ -340,19 +340,28 @@ export class Chat {
       return;
     }
     this.sending = true;
+    // at once, not after the answer: with a key pressed meanwhile the sent text would stay in the field, and go a second time
+    this.text = "";
+    this.files = [];
     let contents: SessionFile[];
     try {
       contents = await Promise.all(files.map(readFile));
     } catch (error) {
       if (this.sid === sid) this.sending = false;
+      this.#giveBack(sid, text, files);
       return toastError(T("Файл не прочитан: ", "The file was not read: ") + (error as Error).message);
     }
-    if (this.sid !== sid) return;
+    if (this.sid !== sid) return this.#giveBack(sid, text, files);
     const value = { sid, text, ...(this.#task ? { task: this.#task } : {}), ...(contents.length ? { files: contents } : {}) };
     const sent = await this.#act({ action: "session_send", value }, T("Сообщение не ушло: ", "The message was not sent: "));
-    if (!sent || this.sid !== sid) return;
-    if (this.text === text) this.text = ""; // the user can already write the next message
-    this.files = this.files.filter((file) => !files.includes(file));
+    if (!sent) this.#giveBack(sid, text, files);
+  }
+
+  /** A message that was not sent returns into the field, before what is written there now. Into another session only where `bind` takes the text along. */
+  #giveBack(sid: string, text: string, files: File[]): void {
+    if (this.sid !== sid && (this.#task !== null || !this.sid)) return;
+    this.text = this.text.trim() ? `${text}\n${this.text}` : text;
+    this.files = [...files, ...this.files];
   }
 
   /** The choice shows at once; when the service refuses it, the old one comes back. */

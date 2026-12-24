@@ -1,5 +1,5 @@
 // The steps of a task and the sessions that worked on each of them.
-import { duration, time } from "../../../lib/format.ts";
+import { duration, shortModel, time } from "../../../lib/format.ts";
 import { T } from "../../../lib/lang.svelte.ts";
 import { currentSession, isEnded, shownStep } from "../../../lib/tasks.ts";
 import type { ReviewRound, SessionStep, Task } from "../../../lib/types.ts";
@@ -183,9 +183,18 @@ export function stepSince(task: Task): string {
 
 // ---- the card of the current step ----
 
+/** The model that works on the step. A session of an earlier step counts only while it works on this one: else the brick would
+ *  promise its model for a step that another session does. */
+function modelOn(task: Task, step: number): string {
+  const session = isEnded(task) ? null : currentSession(task);
+  const here = session && (session.step === step || step === DISCUSSION || ["working", "waiting"].includes(session.state));
+  return here && session.model ? shortModel(session.model) : "";
+}
+
 export interface StepCard {
   name: string;
   when: string;
+  model: string;
   /** What a click opens. */
   session: SessionStep | null;
   openTip: string;
@@ -216,6 +225,7 @@ export function stepCard(task: Task, access: Access): StepCard {
   return {
     name,
     when: whenOn(task, step),
+    model: modelOn(task, step),
     session,
     openTip,
     spent: stepSpent(task, step),

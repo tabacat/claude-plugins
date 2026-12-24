@@ -157,6 +157,20 @@ describe("steps and sessions", () => {
     expect(headSession(task, local)?.key).toBe("r1");
   });
 
+  test("the card names the model that works on the step, not the one of a finished earlier step", () => {
+    const model = (fields: Partial<Task>, ...items: SessionStep[]) => stepCard(makeTask("a", { session_steps: steps(items), ...fields }), local).model;
+    const planner = session("p", 1, { role: "planner", model: "opus" });
+    const code = session("code", 3, { model: "claude-sonnet-5-5" });
+    expect(model({ stage: 3 }, planner, code)).toBe("sonnet-5-5");
+    expect(model({ state: "plan_review", stage: 2 }, planner)).toBe("opus");
+    expect(model({ state: "approved", stage: 3 }, planner)).toBe("");
+    expect(model({ state: "ready", stage: 4 }, planner, { ...code, state: "idle" })).toBe("");
+    const waits = { role: "worker", id: "sid-code", state: "", waiting: true };
+    expect(model({ state: "in_review", stage: 5, session: waits }, { ...code, state: "waiting" })).toBe("sonnet-5-5");
+    expect(model({ state: "merged", stage: 7 }, session("s", 7, { model: "opus" }))).toBe("");
+    expect(model({ stage: 3 }, session("old", 3))).toBe(""); // an older service does not tell it
+  });
+
   test("the card of the review has the rounds by halves and the coding session", () => {
     const card = stepCard(reviewed, local);
     expect(card.leads.map((mark) => mark.key)).toEqual(["code"]);
