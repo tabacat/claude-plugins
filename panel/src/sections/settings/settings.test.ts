@@ -417,6 +417,14 @@ describe("version", () => {
     await settle(1100);
     expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("40");
     expect(card("Version").textContent).toContain("Downloading 2.0.0: 80 of 200 MB");
+    version = { ...info, updating: { ...updating, preparing: true } }; // the file of the new package does not grow yet
+    await settle(1100);
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBeNull();
+    expect(card("Version").textContent).toContain("Putting 2.0.0 together from the downloaded changes…");
+    version = { ...info, updating: { ...updating, preparing: true, percent: 60 } };
+    await settle(1100);
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("60");
+    expect(card("Version").textContent).toContain("changes: 60%");
     version = null; // the service has stopped
     await settle(1100);
     expect(card("Version").textContent).toContain("Installing");

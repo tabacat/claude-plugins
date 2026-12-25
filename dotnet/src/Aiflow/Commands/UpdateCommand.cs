@@ -51,16 +51,19 @@ public static class UpdateCommand
                 return 0;
             }
 
-            var told = -1;
+            var told = (Preparing: false, Tens: -1);
             c.Print(c.Seams.ApplyUpdate(p =>
             {
-                if (p.Percent / 10 == told || p.Installing)
+                var now = (p.Preparing, Tens: p.Percent / 10);
+                if (now == told || p.Installing)
                 {
                     return;
                 }
 
-                told = p.Percent / 10;
-                c.Print(L($"скачиваю {p.Size / 1_000_000} МБ: {told * 10}%", $"downloading {p.Size / 1_000_000} MB: {told * 10}%"));
+                told = now;
+                c.Print(p.Preparing
+                    ? L($"собираю новую версию из изменений: {now.Tens * 10}%", $"putting the new version together from the differences: {now.Tens * 10}%")
+                    : L($"скачиваю {p.Size / 1_000_000} МБ: {now.Tens * 10}%", $"downloading {p.Size / 1_000_000} MB: {now.Tens * 10}%"));
             }));
         }
 

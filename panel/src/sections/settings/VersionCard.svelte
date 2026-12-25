@@ -18,10 +18,12 @@
   const progress = $derived(release.updating);
   /** The service answers with the progress only when it has found the files of the update on GitHub: up to two minutes. */
   const searching = $derived(updating && !progress);
+  /** A step that cannot say how far it is: the bar is a moving segment. */
+  const unmeasured = $derived(searching || (progress?.preparing === true && progress.percent === 0 && !progress.installing));
   /** A page that opens during an update has not checked for it. */
   const next = $derived(found?.version ?? progress?.version);
   const mb = (bytes: number) => (bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0);
-  /** The time to the end of the download, by the part that came while the page was open. */
+  /** The time to the end of the step, by the part that was done while the page was open. */
   const left = $derived.by(() => {
     if (!progress || progress.percent - progress.from < 2) return "";
     const seconds = ((Date.now() - progress.since) / 1000 / (progress.percent - progress.from)) * (100 - progress.percent);
@@ -34,6 +36,8 @@
   const hint = $derived.by(() => {
     if (progress?.installing)
       return T("Устанавливаю: aiflow закроется и откроется сам, это секунд десять.", "Installing: aiflow closes and opens again by itself, in about ten seconds.");
+    if (progress?.preparing)
+      return T(`Собираю ${progress.version} из скачанных изменений`, `Putting ${progress.version} together from the downloaded changes`) + (unmeasured ? "…" : `: ${progress.percent}%`) + left;
     if (progress)
       return T(`Скачиваю ${progress.version}: ${mb((progress.size * progress.percent) / 100)} из ${mb(progress.size)} МБ`,
         `Downloading ${progress.version}: ${mb((progress.size * progress.percent) / 100)} of ${mb(progress.size)} MB`) + left;
@@ -75,8 +79,8 @@
   </div>
 {/if}
 {#if updating}
-  <div class={["bar", { searching, installing: progress?.installing }]} role="progressbar" aria-label={T("Обновление aiflow", "Update of aiflow")} aria-valuemin="0" aria-valuemax="100"
-    aria-valuenow={progress?.installing ? undefined : progress?.percent}><i style:width={progress && `${progress.installing ? 100 : progress.percent}%`}></i></div>
+  <div class={["bar", { unmeasured, installing: progress?.installing }]} role="progressbar" aria-label={T("Обновление aiflow", "Update of aiflow")} aria-valuemin="0" aria-valuemax="100"
+    aria-valuenow={unmeasured || progress?.installing ? undefined : progress?.percent}><i style:width={unmeasured || !progress ? undefined : `${progress.installing ? 100 : progress.percent}%`}></i></div>
 {/if}
 <span class={["hint", outcome?.kind === "error" && !busy && "error"]} role="status">
   {#if busy === "first check"}<Spinner />{T("Проверяю обновления…", "Checking for updates…")}{:else}{hint}{/if}
@@ -104,7 +108,7 @@
   .bar { height: 6px; max-width: 420px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
   .bar i { display: block; height: 100%; border-radius: 3px; background: var(--run); transition: width .4s; }
   .installing i { animation: pulse 1.2s ease-in-out infinite alternate; }
-  .searching i { width: 30%; animation: slide 1.4s ease-in-out infinite alternate; }
+  .unmeasured i { width: 30%; animation: slide 1.4s ease-in-out infinite alternate; }
   @keyframes pulse { to { opacity: .35; } }
   @keyframes slide { to { transform: translateX(233%); } }
   @media (prefers-reduced-motion: reduce) { .bar i { animation: none; } }
