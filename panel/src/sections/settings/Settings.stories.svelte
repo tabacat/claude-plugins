@@ -26,6 +26,9 @@
 <Story name="Update in progress" args={{ mode: "local", routes: () => ({
   ...settingsRoutes(), "GET /api/version": () => ({ version: { ...answer("version") as object, updating: { version: "9.9.9", percent: 42, size: 24_500_000 } } }),
 }) }} />
+<Story name="Update is put together" args={{ mode: "local", routes: () => ({
+  ...settingsRoutes(), "GET /api/version": () => ({ version: { ...answer("version") as object, updating: { version: "9.9.9", percent: 0, size: 318_000_000, preparing: true } } }),
+}) }} />
 <Story name="Every change is refused" args={{ mode: "local", routes: () => settingsRoutes(Object.fromEntries(["set_tick_seconds", "set_ui_port", "set_update_channel", "set_session_open", "set_limits_warn_percent", "set_opencode_key", "set_lang", "check_update", "node_join", "set_tool", "check_tool"].map((name) => [name, refused]))) }} />
 <Story name="Wizard of the first run" args={{ mode: "local", Section: SettingsWindows, routes: () => settingsRoutes({ get_tools: () => answer("toolsSetup") }) }} />
 <Story name="Wizard, no tools" args={{ mode: "local", Section: SettingsWindows, routes: () => settingsRoutes({ get_tools: () => {

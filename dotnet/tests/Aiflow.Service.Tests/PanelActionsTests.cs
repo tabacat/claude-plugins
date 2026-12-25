@@ -1212,9 +1212,12 @@ public sealed class PanelActionsTests : PanelCase
         Assert.Equal("1.0.60", JsonRead.Str(Run("update_app", actions: actions).Body["updating"]!["version"]));
         report!(new UpdateProgress("1.0.60", 1000, 40));
         Assert.Equal(40, (int)Updating()!["percent"]!);
+        Assert.False((bool)Updating()!["preparing"]!);
         Assert.Null(Run("get_settings", origin: "remote:bob", actions: actions).Body["version"]!["updating"]);
         Assert.Equal(40, (int)Run("update_app", actions: actions).Body["updating"]!["percent"]!); // joins the one that runs
         Assert.Equal(1, started);
+        report(new UpdateProgress("1.0.60", 1000, 20, Preparing: true));
+        Assert.Equal((20, true), ((int)Updating()!["percent"]!, (bool)Updating()!["preparing"]!));
 
         steps.SetException(new AiflowError("no space"));
         for (var i = 0; i < 100 && Updating()!["error"] is null; i++)

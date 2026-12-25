@@ -16,7 +16,7 @@ export class Version {
   /** A newer version. */
   found = $state.raw<{ version: string; url: string } | null>(null);
   outcome = $state.raw<Outcome | null>(null);
-  /** The update that runs, and how much of it was there when this page began to follow it. */
+  /** The update that runs, and how much of its step was there when this page began to follow that step. */
   updating = $state.raw<(Updating & { from: number; since: number }) | null>(null);
   checkedAt = $state(0);
   readonly canUpdate = $derived(this.info?.can_update === true);
@@ -132,7 +132,10 @@ export class Version {
         break;
       }
       // no answer: the service has stopped for the installation
-      this.updating = now ? { ...this.updating, ...now } : { ...this.updating, installing: true };
+      if (!now) this.updating = { ...this.updating, installing: true };
+      // the time left is counted from the first percent of each step
+      else if (now.percent === 0 || !now.preparing !== !this.updating.preparing) this.updating = { ...now, from: now.percent, since: Date.now() };
+      else this.updating = { ...this.updating, ...now };
     }
     this.updating = null;
     this.busy = null;

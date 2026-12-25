@@ -417,6 +417,14 @@ describe("version", () => {
     await settle(1100);
     expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("40");
     expect(card("Version").textContent).toContain("Downloading 2.0.0: 80 of 200 MB");
+    version = { ...info, updating: { ...updating, preparing: true } }; // the file of the new package does not grow yet
+    await settle(1100);
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBeNull();
+    expect(card("Version").textContent).toContain("Putting 2.0.0 together from the downloaded changes…");
+    version = { ...info, updating: { ...updating, preparing: true, percent: 60 } };
+    await settle(1100);
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("60");
+    expect(card("Version").textContent).toContain("changes: 60%");
     version = null; // the service has stopped
     await settle(1100);
     expect(card("Version").textContent).toContain("Installing");
@@ -424,6 +432,26 @@ describe("version", () => {
     await settle(1100);
     expect(screen.queryByRole("progressbar")).toBeNull();
     expect(card("Version").textContent).toContain("Updated to 2.0.0");
+  });
+
+  test("the time left is counted for each step of an update", async () => {
+    const info = answer("version") as object;
+    const updating = { version: "2.0.0", percent: 0, size: 200_000_000 };
+    let version: object = { ...info, updating };
+    await open({}, { routes: { "GET /api/version": () => ({ version }) } });
+    await settle(300_000);
+    version = { ...info, updating: { ...updating, percent: 1 } };
+    await settle(300_000);
+    version = { ...info, updating: { ...updating, percent: 11 } };
+    await settle(1100);
+    expect(card("Version").textContent).toMatch(/~\d+ min left/);
+    version = { ...info, updating: { ...updating, preparing: true, percent: 50 } };
+    await settle(1100);
+    expect(card("Version").textContent).toContain("changes: 50%");
+    expect(card("Version").textContent).not.toContain("left"); // nothing of this step was seen yet
+    version = { ...info, updating: { ...updating, preparing: true, percent: 60 } };
+    await settle(1100);
+    expect(card("Version").textContent).toContain("less than a minute"); // the slow download does not count
   });
 
   test("a page that opens during an update follows it and tells its error", async () => {
