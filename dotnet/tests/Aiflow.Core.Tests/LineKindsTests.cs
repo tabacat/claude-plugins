@@ -17,6 +17,8 @@ public sealed class LineKindsTests
     [InlineData("panel/src/cart.test.ts", "tests")]
     [InlineData("panel/src/cart.spec.tsx", "tests")]
     [InlineData("src/App/CartTests.cs", "tests")]
+    [InlineData("src/App/APITests.cs", "tests")]
+    [InlineData("src/App/Cart.Tests.cs", "tests")]
     [InlineData("app/test_cart.py", "tests")]
     [InlineData("pkg/cart_test.go", "tests")]
     [InlineData("README", "docs")]

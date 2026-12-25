@@ -109,7 +109,7 @@ public static partial class LineKinds
     private static partial Regex TestFileRegex();
 
     // with the case: "Latest.cs" is not a test
-    [GeneratedRegex(@"(^|/|[a-z0-9_])Tests?\.(cs|fs|vb|java|kt|swift|php|scala|groovy)$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"Tests?\.(cs|fs|vb|java|kt|swift|php|scala|groovy)$", RegexOptions.CultureInvariant)]
     private static partial Regex TestTypeRegex();
 
     [GeneratedRegex(@"(^|/)docs/|\.(md|mdx|markdown|rst|adoc|asciidoc)$|(^|/)(README|LICENSE|CHANGELOG)(\.[^/]*)?$",
