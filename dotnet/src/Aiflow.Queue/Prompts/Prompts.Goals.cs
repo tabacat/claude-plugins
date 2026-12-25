@@ -118,9 +118,10 @@ public static partial class Prompts
             + (File.Exists(notes) ? $"Your goal notes from the last report: {notes}.\n" : string.Empty)
             + (children.Any(c => JsonRead.AsString(c["state"]) == "needs_human")
                 ? "A stopped task will not get a person tonight. " + Decisions(gid, cfg)
-                  + "Report resolve only when at least one task goes on (retry or allow_paths), and then end your turn: the round "
-                  + "goes on, and aiflow wakes you when it is finished again. A later report replaces an earlier one. When none goes "
-                  + "on, do not report resolve: continue without them, they are left to the user.\n"
+                  + "When at least one task goes on (retry or allow_paths), end your turn after resolve: the round goes on, and "
+                  + "aiflow wakes you when it is finished again. When none goes on, resolve with leave gives the user your notes, but "
+                  + "it does not finish your turn: you still owe round, done or blocked. aiflow keeps only the last report, so put "
+                  + "what the user must do into that report too. A task without a decision is left to the user.\n"
                 : string.Empty)
             + "Now check the result on the base branch (git fetch origin; git switch --detach "
             + $"origin/{bb}; build, tests, run the app) against the criteria, and continue as in your "

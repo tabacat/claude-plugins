@@ -198,6 +198,21 @@ public sealed class CoreHelpersTests : IDisposable
         Assert.False(ProtectedPaths.Allows(null, cfg, "config/app.json"));
     }
 
+    [Theory]
+    [InlineData("План готов.\nprotected path 'package.json': нужна зависимость\n", "package.json")]
+    [InlineData("protected path 'tsconfig*.json': strict", "tsconfig*.json")]
+    [InlineData("protected path 'Dockerfile': the base image", "Dockerfile")]
+    [InlineData("protected path pyproject.toml: a dependency", "pyproject.toml")]
+    [InlineData("protected paths `package.json`, './package-lock.json' and '.github/**' — a dependency", "package.json package-lock.json .github/**")]
+    [InlineData("Можно менять защищённый путь `package.json`?", "package.json")]
+    [InlineData("The protected path is not needed. Next: tests", "")]
+    [InlineData("The protected paths `list` of the project", "")]
+    [InlineData("protected path e.g. a config", "")]
+    [InlineData("protected path 'docs/': all of it", "")]
+    [InlineData(null, "")]
+    public void PathsNamedInTheFormOfThePromptsAreRead(string? text, string paths) =>
+        Assert.Equal(paths.Split(' ', StringSplitOptions.RemoveEmptyEntries), ProtectedPaths.NamedPaths(text));
+
     [Fact]
     public void PathsOfAPermissionAreCleaned() =>
         Assert.Equal(["docs/a.md", ".github/**"], ProtectedPaths.CleanPaths(["`./docs/a.md`", " .github\\** ", ""]));

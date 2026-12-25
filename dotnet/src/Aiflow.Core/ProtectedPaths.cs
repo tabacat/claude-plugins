@@ -53,6 +53,30 @@ public static partial class ProtectedPaths
     }
 
     /// <summary>
+    /// The paths named right after "protected path", in the form that the prompts ask for (<c>protected path
+    /// 'package.json': why</c>). A file in the repository root counts too: a name without a slash. In a free text (without
+    /// the colon or the dash after the paths) only a quoted name with a dot, a slash or <c>*</c> is a path.
+    /// </summary>
+    public static List<string> NamedPaths(string? text)
+    {
+        var output = new List<string>();
+        foreach (Match m in PathListRegex().Matches(text ?? string.Empty))
+        {
+            foreach (var raw in m.Groups[1].Captures.Select(c => c.Value))
+            {
+                var path = LeadingDotSlashRegex().Replace(raw.Trim('`', '\'', '"'), string.Empty, 1);
+                var isPath = m.Groups[2].Success || (path != raw && path.AsSpan().ContainsAny("./*"));
+                if (isPath && path.Length > 0 && !path.EndsWith('/') && !output.Contains(path))
+                {
+                    output.Add(path);
+                }
+            }
+        }
+
+        return output;
+    }
+
+    /// <summary>
     /// Protected paths the task needs and does not have yet: the protected files of the last review's findings and the
     /// session's own request. A finished task needs none.
     /// </summary>
@@ -298,6 +322,11 @@ public static partial class ProtectedPaths
     [GeneratedRegex(@"(?:protected paths?|защищённы[йе] пут(?:ь|и))\s*[:\-—]?\s*(.+?)(?::\s|\s[—-]\s|$)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     public static partial Regex PathNamedRegex();
+
+    // group 1: each path (quoted, or a name with a dot, a slash or *); group 2: the end of the list before the reason
+    [GeneratedRegex("""(?:protected paths?|защищённы[йе] пут(?:ь|и))\s*:?\s*(?:(?:,\s*|\s+(?:and|и)\s+)?([`"'][^`"'\s]+[`"']|[^\s`"',:]*[./*][^\s`"',:]*))+(\s*:(?=\s|$)|\s+[—–-]\s)?""",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex PathListRegex();
 
     private static List<string> Strings(JsonNode? node) =>
         (JsonRead.Or(node, null) as JsonArray ?? []).Select(JsonRead.Str).ToList();

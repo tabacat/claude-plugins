@@ -20,8 +20,12 @@ public static partial class Prompts
             + string.Join("\n", stops.Select(c => $"- {JsonRead.Str(c["id"])} ({StrOr(c["title"])}){Pr(c)}{StopNote(c, store, cfg)}")) + "\n"
             + "Nobody will come to them tonight. " + Decisions(gid, cfg)
             + $"A task that you queue now (aiflow enqueue --goal {gid}) belongs to this round. "
-            + "Report resolve one time, with a decision for every task above, and end your turn: do not report round and do not start "
-            + "the next round now, aiflow wakes you when this one is finished. A task without a decision is left to the user."
+            + "Report resolve one time, with a decision for every task above, and end your turn. "
+            + (finished
+                ? "Do not report round: no round comes after this one. When its tasks are finished, aiflow calls the user; it wakes "
+                  + "you again only if a task stops again. "
+                : "Do not report round and do not start the next round now: aiflow wakes you when this one is finished. ")
+            + "A task without a decision is left to the user."
             + GoalRefusedNote(t);
     }
 

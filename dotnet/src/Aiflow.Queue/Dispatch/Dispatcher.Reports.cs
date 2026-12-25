@@ -214,8 +214,8 @@ public partial class Dispatcher
 
     /// <summary>
     /// The session asks to allow a protected path: remember it, the panel shows the button "Allow paths…". The paths
-    /// come from the command <c>aiflow allow-path &lt;task&gt; &lt;path&gt;</c> and from quoted text with a slash;
-    /// without them the button is shown in any case.
+    /// come from the command <c>aiflow allow-path &lt;task&gt; &lt;path&gt;</c>, from quoted text with a slash and from
+    /// the names after "protected path" (<see cref="ProtectedPaths.NamedPaths"/>); without them the button is shown in any case.
     /// </summary>
     public static void NotePathAsk(JsonObject t, string? said)
     {
@@ -228,6 +228,7 @@ public partial class Dispatcher
         var asked = AllowPathArg().Matches(said).Select(m => m.Groups[1].Value).ToList();
         var quoted = QuotedPath().Matches(said).Select(m => LeadingDotSlash().Replace(m.Groups[1].Value, string.Empty));
         asked.AddRange(quoted.Where(p => p.Length > 0 && !p.EndsWith('/'))); // a whole folder without ** is not offered: files only
+        asked.AddRange(ProtectedPaths.NamedPaths(said));
         asked = [.. asked.Where(p => p.Length > 0 && !p.Contains("allow-path", StringComparison.Ordinal))];
         t["path_request"] = MergePaths(t, asked);
         t["path_asked"] = true;

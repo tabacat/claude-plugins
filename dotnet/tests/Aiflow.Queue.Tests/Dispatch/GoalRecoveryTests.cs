@@ -62,7 +62,7 @@ public sealed class GoalStopTests : GoalCase
         Tick();
 
         Assert.Equal(1, GoalWakes);
-        foreach (var part in new[] { "- a (a) — stopped: не выходит", "--status resolve", "do not report round" })
+        foreach (var part in new[] { "- a (a) — stopped: не выходит", "--status resolve", "Do not report round" })
         {
             Assert.Contains(part, LastResumed);
         }
@@ -276,6 +276,7 @@ public sealed class GoalRoundEndTests : GoalCase
 
         Assert.Equal("goal_waiting", State("g"));
         Assert.Contains("it is the last one", LastResumed);
+        Assert.DoesNotContain("aiflow wakes you when this one is finished", LastResumed);
         Resolve(Decision("a", "leave"));
         GoalTurnEnds();
         Tick();
@@ -418,16 +419,23 @@ public sealed class GoalResolveTests : GoalCase
     {
         SetConfig(new JsonObject { ["concurrency"] = 3 });
         Add("x");
+        Add("h", new JsonObject { ["kind"] = "goal", ["title"] = "h", ["hold"] = new JsonObject { ["at"] = Ago(0) } });
+        Add("y", new JsonObject { ["goal"] = "h", ["goal_round"] = 1, ["title"] = "y" }); // a task of another goal
         Told();
         Stop("x", "ci");
+        Stop("y", "ci");
 
-        var events = Resolve(Decision("x", "retry"), Decision("b", "retry"), Decision("nothing", "leave"));
+        var events = Resolve(Decision("x", "retry"), Decision("y", "allow_paths", string.Empty, "package.json"),
+            Decision("b", "retry"), Decision("nothing", "leave"));
 
-        Assert.Equal(3, Texts(events, "goal_refused").Count);
+        Assert.Equal(4, Texts(events, "goal_refused").Count);
         Assert.Equal("needs_human", State("x"));
+        Assert.Equal("needs_human", State("y"));
+        Assert.Empty(Granted("y"));
         Assert.False(Task("b").ContainsKey("goal_retries"));
         var next = NextStopPrompt();
         Assert.Contains("x is not a task of this goal", next);
+        Assert.Contains("y is not a task of this goal", next);
         Assert.Contains("b does not wait for a decision", next);
         Assert.False(Task("g").ContainsKey("goal_refused")); // told once
     }
@@ -585,16 +593,20 @@ public sealed class GoalPathTests : GoalCase
         Assert.Contains("Nobody will answer the question", LastResumed);
     }
 
-    [Fact]
-    public void PathOfThePlanIsAllowedBeforeTheQueueApprovesIt()
+    [Theory]
+    [InlineData("aiflow allow-path a .github/**", ".github/**")]
+    [InlineData("protected path '.github/**': раннер", ".github/**")]
+    [InlineData("protected path 'package.json': новая зависимость", "package.json")]
+    [InlineData("protected path 'tsconfig*.json': строгий режим", "tsconfig*.json")]
+    public void PathOfThePlanIsAllowedBeforeTheQueueApprovesIt(string line, string path)
     {
         Round("a", "b");
-        Says("a", "План готов, для ревью нужно разрешение:\naiflow allow-path a .github/**");
+        Says("a", "План готов, для ревью нужно разрешение:\n" + line);
         Plan("a", 12);
         Tick();
         Tick();
         Assert.Contains(State("a"), new[] { "approved", "in_progress" });
-        Assert.Equal([".github/**"], Granted("a"));
+        Assert.Equal([path], Granted("a"));
         Assert.False(JsonRead.Truthy(Task("a")["path_asked"]));
     }
 
