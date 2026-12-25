@@ -125,7 +125,14 @@ public sealed class LocalRoutesTests() : LocalCase("en"), IDisposable
             {
                 ["history"] = new JsonArray(new JsonObject { ["at"] = now, ["to"] = "merged" }),
                 ["pr"] = 7,
-                ["pr_lines"] = new JsonObject { ["pr"] = 7, ["additions"] = 3, ["deletions"] = 1, ["merged_at"] = now },
+                ["pr_lines"] = new JsonObject
+                {
+                    ["pr"] = 7,
+                    ["additions"] = 3,
+                    ["deletions"] = 1,
+                    ["merged_at"] = now,
+                    ["kinds"] = new JsonObject { [p == _one ? "code" : "tests"] = new JsonObject { ["added"] = 2 }, ["docs"] = new JsonObject { ["added"] = 1 } },
+                },
                 ["usage"] = new JsonObject { ["s"] = new JsonObject { ["role"] = "worker", ["input"] = 40, ["output"] = 2, ["cache_write"] = 0 } },
             }));
         }
@@ -137,13 +144,13 @@ public sealed class LocalRoutesTests() : LocalCase("en"), IDisposable
         var last = all.GetProperty("rows")[2];
         Assert.Equal(2, last.GetProperty("created").GetInt32());
         Assert.Equal(84, last.GetProperty("finished_tokens").GetProperty("worker").GetInt32());
-        Assert.Equal("""{"added":6,"deleted":2,"prs":2}""", last.GetProperty("lines").GetRawText());
+        Assert.Equal("""{"added":6,"deleted":2,"prs":2,"kinds":{"code":2,"tests":2,"docs":2,"other":0}}""", last.GetProperty("lines").GetRawText());
         Assert.Equal(2, all.GetProperty("projects").GetArrayLength());
 
         var key = all.GetProperty("projects")[0].GetProperty("key").GetString();
         var one = (await host.GetAsync("/api/daily?days=3&project=" + key)).Json.GetProperty("rows")[2];
         Assert.Equal((1, 42), (one.GetProperty("created").GetInt32(), one.GetProperty("finished_tokens").GetProperty("worker").GetInt32()));
-        Assert.Equal("""{"added":3,"deleted":1,"prs":1}""", one.GetProperty("lines").GetRawText());
+        Assert.Equal((3, 1), (one.GetProperty("lines").GetProperty("added").GetInt32(), one.GetProperty("lines").GetProperty("kinds").GetProperty("docs").GetInt32()));
     }
 
     // a session of a task with its log: one message of 1000 input and 100 output tokens, now

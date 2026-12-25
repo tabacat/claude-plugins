@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Aiflow.Core;
+using Aiflow.Tools;
 
 namespace Aiflow.Queue.Dispatch;
 
@@ -10,6 +11,12 @@ public partial class Dispatcher
 {
     /// <summary>The GitHub status is read at most this often while the outage pause stands.</summary>
     public const double GithubStatusMinutes = 2;
+
+    /// <summary>The PRs whose files <see cref="BackfillKinds"/> reads in one pass.</summary>
+    public const int KindsPerPass = 10;
+
+    /// <summary>The longest period of the statistics page in days.</summary>
+    public const int KindsDays = 90;
 
     /// <summary>
     /// The PR is merged: the review lock is released, the task is merged, the lines of the PR are recorded, the
@@ -36,6 +43,11 @@ public partial class Dispatcher
             }
 
             RecordLines(t, pr);
+        }
+
+        if (NoKinds(t))
+        {
+            RecordKinds(t);
         }
 
         var cmds = (JsonRead.Or(Cfg["after_merge"], null) as JsonArray ?? [])
@@ -137,6 +149,14 @@ public partial class Dispatcher
             ["deletions"] = dele!.DeepClone(),
             ["merged_at"] = at!.DeepClone(),
         };
+        if (t["pr_lines"] is JsonObject old && JsonNode.DeepEquals(old["pr"], fresh["pr"]))
+        {
+            foreach (var key in KindFields.Where(old.ContainsKey))
+            {
+                fresh[key] = old[key]?.DeepClone(); // a merged PR does not change
+            }
+        }
+
         if (JsonNode.DeepEquals(t["pr_lines"], fresh))
         {
             return false;
@@ -209,6 +229,72 @@ public partial class Dispatcher
                 }
 
                 Store.SaveTask(t);
+            }
+        }
+    }
+
+    // pr_lines: the split by kind; there is no such PR; the last try that got no answer
+    private static readonly string[] KindFields = ["kinds", "kinds_none", "kinds_at"];
+
+    /// <summary>The lines of the merged PR are known, but not their split by <see cref="LineKinds"/>.</summary>
+    private static bool NoKinds(JsonObject t) =>
+        LinesKnown(t) && t["pr_lines"] is JsonObject pl && pl.ContainsKey("additions") && !pl.ContainsKey("kinds") && !JsonRead.Truthy(pl["kinds_none"]);
+
+    // the split of the merged PR goes into pr_lines, or the mark that GitHub does not know the PR; false: GitHub did not answer
+    private bool RecordKinds(JsonObject t)
+    {
+        var pl = (JsonObject)t["pr_lines"]!;
+        PrFileLines? lines;
+        try
+        {
+            lines = Gh.PrLines(PrNumber(t));
+        }
+        catch (AiflowError)
+        {
+            lines = null;
+        }
+
+        if (lines is null)
+        {
+            pl["kinds_at"] = Iso();
+            return false;
+        }
+
+        pl.Remove("kinds_at");
+        if (lines.Found)
+        {
+            pl["kinds"] = LineKinds.Split(lines.Files, JsonRead.Int(pl["additions"]) ?? 0, JsonRead.Int(pl["deletions"]) ?? 0);
+        }
+        else
+        {
+            pl["kinds_none"] = "not_found";
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// The split of the lines by kind for the tasks merged before it was recorded, the last merged first: at most
+    /// <see cref="KindsPerPass"/> PRs a pass, and only those that the statistics page can show. When GitHub does not
+    /// answer, the rest waits for the next pass and this PR for an hour.
+    /// </summary>
+    public void BackfillKinds(List<JsonObject> tasks)
+    {
+        var todo = tasks
+            .Where(t => TaskStates.Terminal.Contains(JsonRead.AsString(t["state"]) ?? string.Empty) && JsonRead.Truthy(t["pr"]) && NoKinds(t))
+            .Select(t => (Task: t, Lines: (JsonObject)t["pr_lines"]!))
+            .Where(x => AgeMinutes(x.Lines["merged_at"]) < KindsDays * 24 * 60
+                && (!x.Lines.ContainsKey("kinds_at") || AgeMinutes(x.Lines["kinds_at"]) >= 60))
+            .OrderBy(x => AgeMinutes(x.Lines["merged_at"]))
+            .Take(KindsPerPass)
+            .ToList();
+        foreach (var (t, _) in todo)
+        {
+            var answered = RecordKinds(t);
+            Store.SaveTask(t);
+            if (!answered)
+            {
+                return;
             }
         }
     }

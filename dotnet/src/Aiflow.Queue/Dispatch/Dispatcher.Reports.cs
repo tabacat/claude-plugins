@@ -111,6 +111,11 @@ public partial class Dispatcher
         if (problem.Length == 0)
         {
             (JsonRead.Or(t["bounced"], null) as JsonObject)?.Remove(role);
+            if (!plan)
+            {
+                ShowLines(id, (int)n);
+            }
+
             return true;
         }
 
@@ -129,6 +134,36 @@ public partial class Dispatcher
         Emit(t, "report_rejected", Lang.L($"{id}: отчёт {role} не принят — {problem}",
             $"{id}: the {role} report was rejected — {problem}"), key: $"rejected:{JsonRead.Str(rep["rid"])}");
         return false;
+    }
+
+    /// <summary>
+    /// Writes the lines of code, tests and docs that the PR adds to the top of its description
+    /// (<see cref="LineKinds.WithBlock"/>). A failure is only logged: the numbers never stop a task.
+    /// </summary>
+    private void ShowLines(string id, int n)
+    {
+        try
+        {
+            if (Gh.PrLines(n) is not { Found: true } lines)
+            {
+                Store.Log(id, new JsonObject { ["lines_failed"] = $"no files of PR #{n}" });
+                return;
+            }
+
+            Gh.Forget(n); // the description of this moment, not that of the start of the pass
+            var pr = Gh.Pr(n, "body,additions,deletions");
+            var body = JsonRead.AsString(pr["body"]) ?? string.Empty;
+            var kinds = LineKinds.Split(lines.Files, JsonRead.Int(pr["additions"]) ?? 0, JsonRead.Int(pr["deletions"]) ?? 0);
+            var text = LineKinds.WithBlock(body, LineKinds.Block(kinds));
+            if (text != body)
+            {
+                Gh.SetPrBody(n, text);
+            }
+        }
+        catch (Exception e) when (e is AiflowError or IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            Store.Log(id, new JsonObject { ["lines_failed"] = Head(e.Message, 300) });
+        }
     }
 
     /// <summary>

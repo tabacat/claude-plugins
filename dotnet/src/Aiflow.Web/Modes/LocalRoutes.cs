@@ -377,6 +377,13 @@ public static class LocalRoutes
 
         foreach (var (part, value) in add[key] as JsonObject ?? [])
         {
+            if (value is JsonObject)
+            {
+                into[part] ??= new JsonObject();
+                AddParts(into, (JsonObject)add[key]!, part, round);
+                continue;
+            }
+
             into[part] = Sum(into[part], value, round);
         }
     }

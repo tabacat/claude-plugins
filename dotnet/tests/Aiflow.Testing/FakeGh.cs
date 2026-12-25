@@ -101,6 +101,38 @@ public sealed class FakeGh : IGh
 
     public HashSet<string>? PrFiles(int number) => Files.GetValueOrDefault(number);
 
+    /// <summary>The changed lines of each PR by file; a PR that is only in <see cref="Prs"/> has none.</summary>
+    public Dictionary<int, List<FileLines>> Lines { get; } = [];
+
+    /// <summary>The PRs whose files were asked, in order.</summary>
+    public List<int> LinesAsked { get; } = [];
+
+    /// <summary>GitHub does not give the files of PRs.</summary>
+    public bool LinesDown { get; set; }
+
+    public PrFileLines? PrLines(int number)
+    {
+        LinesAsked.Add(number);
+        return Down || LinesDown ? null : new PrFileLines(Prs.ContainsKey(number), Lines.GetValueOrDefault(number) ?? []);
+    }
+
+    /// <summary>How many times the description of a PR was replaced.</summary>
+    public int BodyEdits { get; private set; }
+
+    /// <summary>GitHub refuses an edit of a PR description.</summary>
+    public bool BodyEditFails { get; set; }
+
+    public void SetPrBody(int number, string body)
+    {
+        if (BodyEditFails)
+        {
+            throw new AiflowError($"gh pr edit {number}: failed");
+        }
+
+        BodyEdits++;
+        Prs[number]["body"] = body;
+    }
+
     public int? Behind(string @base, string head) => BehindBy;
 
     public void AddLabel(int number, string label) => ((JsonArray)Prs[number]["labels"]!).Add(new JsonObject { ["name"] = label });

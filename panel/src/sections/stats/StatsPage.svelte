@@ -13,7 +13,7 @@
   import ModelsRow from "./ModelsRow.svelte";
   import ProjectsTable from "./ProjectsTable.svelte";
   import StagesCard from "./StagesCard.svelte";
-  import { allTokens, compact, dayLong, PERIODS, total, totals, usd, type DailyReport, type Period, type Role, type Series } from "./stats.ts";
+  import { allTokens, compact, dayLong, PERIODS, total, totals, usd, type DailyReport, type LineKind, type Period, type Role, type Series } from "./stats.ts";
   import Tiles, { type Tile } from "./Tiles.svelte";
 
   const STORED = "aiflow.statsDays";
@@ -71,6 +71,17 @@
     { key: "added", name: T("Добавлено", "Added"), color: "var(--hook-ok)" },
     { key: "deleted", name: T("Удалено", "Deleted"), color: "var(--fail-ring)" },
   ]);
+  const KINDS = $derived<(Series & { key: LineKind })[]>([
+    { key: "code", name: T("Код", "Code"), color: "var(--model-1)" },
+    { key: "tests", name: T("Тесты", "Tests"), color: "var(--model-3)" },
+    { key: "docs", name: T("Документация", "Docs"), color: "var(--model-4)" },
+    { key: "other", name: T("Прочее", "Other"), color: "var(--model-rest)" },
+  ]);
+  /** The merged PRs, and the added lines by kind when there are any. */
+  const linesText = $derived([
+    T(`смержено PR: ${sums.prs}`, `merged PRs: ${sums.prs}`),
+    ...(total(sums.kinds) ? KINDS.filter(({ key }) => key !== "other" || sums.kinds.other).map(({ key, name }) => `${name.toLowerCase()} ${compact(sums.kinds[key])}`) : []),
+  ].join(" · "));
 
   const tiles = $derived<Tile[]>([
     {
@@ -90,14 +101,15 @@
       title: T("Смержено или выполнено", "Merged or done"), tone: sums.cancelled ? "bad" : "good",
     },
     {
-      label: T("Строки кода", "Lines of code"), value: `+${compact(sums.added)} / −${compact(sums.deleted)}`, text: T(`смержено PR: ${sums.prs}`, `merged PRs: ${sums.prs}`),
-      title: T("Из смерженных PR задач", "From the merged PRs of tasks"),
+      label: T("Строки", "Lines"), value: `+${compact(sums.added)} / −${compact(sums.deleted)}`, text: linesText,
+      title: T("Из смерженных PR задач; виды — для добавленных строк", "From the merged PRs of tasks; the kinds are of the added lines"),
     },
   ]);
 
   const columns = $derived<Column[]>([
     T("День", "Day"), ...TASKS.map(({ name }) => name), ...ROLES.map(({ name }) => `${name}, $`), T("Цена, $", "Cost, $"), T("Всего токенов", "All tokens"), T("Без чтения кэша", "Without cache reads"), T("Кэш, %", "Cache hit %"),
     T("Кэш Claude, %", "Claude cache hit %"), T("Кэш ревьюера, %", "Reviewer cache hit %"), T("Строк +", "Lines +"), T("Строк −", "Lines −"),
+    ...KINDS.map(({ name }) => `${name}, +`),
   ].map((label) => ({ label })));
 
   const percent = (value: number | null) => (value === null ? "—" : Math.round(value) + "%");
@@ -132,11 +144,13 @@
         axis={tokenAxis} format={(value) => compact(value ?? 0)} short={compact} extra={(day) => ({ value: String(finite(rows[day]?.finished)), name: T("задач закончено", "tasks finished") })} />
     </div>
     <ModelsRow days={dates} {spend} tasks={report.data?.finished_tasks ?? []} roles={ROLES} {chosen} onchange={chooseRoles} />
-    <div class="row two">
+    <div class="row three">
       <Chart title={T("Попадание в кэш по дням", "Cache hit rate by day")} series={CACHE} days={dates}
         values={rows.map((row) => [cacheShare(row.cache_claude), cacheShare(row.cache_reviewer)])} max={100} beside axis={{ unit: "%", tick: String }} format={percent} short={(value) => String(Math.round(value))} />
       <Chart title={T("Строки кода по дням", "Lines of code by day")} note={T("в смерженных PR", "in merged PRs")} series={LINES} days={dates}
         values={rows.map((row) => [finite(row.lines?.added), finite(row.lines?.deleted)])} beside axis={{ unit: T("строк", "lines"), tick: compact, whole: true }} format={number} short={compact} />
+      <Chart title={T("Добавлено строк по видам", "Lines added by kind")} series={KINDS} days={dates}
+        values={rows.map((row) => KINDS.map(({ key }) => finite(row.lines?.kinds?.[key])))} stacked beside axis={{ unit: T("строк", "lines"), tick: compact, whole: true }} format={number} short={compact} />
     </div>
   </div>
 
@@ -161,6 +175,7 @@
             <td>{cacheHit(row.cache_reviewer)}</td>
             <td>{number(row.lines?.added)}</td>
             <td>{number(row.lines?.deleted)}</td>
+            {#each KINDS as { key } (key)}<td>{number(row.lines?.kinds?.[key])}</td>{/each}
           </tr>
         {/each}
       </DataTable>
@@ -188,7 +203,6 @@
   .row { display: grid; gap: 12px; }
   .wide { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
   .three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   details { background: var(--surface); border-radius: 12px; }
   summary { list-style: none; display: flex; align-items: center; gap: 8px; padding: 12px 16px; font-size: 13.5px; font-weight: 600; cursor: pointer; }
   summary::-webkit-details-marker { display: none; }
@@ -200,5 +214,5 @@
   .note { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); max-width: 900px; }
   .note code { font-size: 12px; background: var(--surface-2); border-radius: 4px; padding: 1px 5px; }
   .error { color: var(--fail-ring); }
-  @media (max-width: 1100px) { .wide, .three, .two { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 1100px) { .wide, .three { grid-template-columns: minmax(0, 1fr); } }
 </style>
