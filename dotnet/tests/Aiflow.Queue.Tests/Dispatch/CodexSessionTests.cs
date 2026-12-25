@@ -88,7 +88,10 @@ public sealed class CodexSessionTests : ProjectCase
     {
         SetConfig(new JsonObject
         {
-            ["planner_tool"] = "codex", ["worker_tool"] = "codex", ["goal_tool"] = "codex", ["discuss_tool"] = "codex",
+            ["planner_tool"] = "codex",
+            ["worker_tool"] = "codex",
+            ["goal_tool"] = "codex",
+            ["discuss_tool"] = "codex",
             ["ask_tool"] = "codex",
         });
         Add("a", kind is null ? null : new JsonObject { ["kind"] = kind });
