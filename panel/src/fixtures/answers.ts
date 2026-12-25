@@ -5,7 +5,7 @@ import type { MachineSettings, ToolsAnswer, VersionInfo } from "../sections/sett
 import type { DailyReport } from "../sections/stats/stats.ts";
 import type { UsageReport } from "../sections/usage/usage.ts";
 
-export const capturedAt = "2026-12-25T10:36:09.477Z";
+export const capturedAt = "2026-12-25T13:26:09.058Z";
 
 export const usage = {
  "period": "week",
@@ -6938,16 +6938,16 @@ export const limitsEdge = {
    "status": "error",
    "reason": "network",
    "note": "Не удалось связаться с opencode: показаны данные двухчасовой давности.",
-   "fetched_at": "2026-12-25T08:31:09+00:00",
+   "fetched_at": "2026-12-25T11:21:08+00:00",
    "state": "ok",
    "windows": [
     {
      "id": "five_hour",
      "state": "ok",
      "used_percent": 22,
-     "resets_at": "2026-12-25T13:06:09+00:00",
+     "resets_at": "2026-12-25T15:56:08+00:00",
      "window_seconds": 18000,
-     "started_at": "2026-12-25T08:06:09+00:00",
+     "started_at": "2026-12-25T10:56:08+00:00",
      "elapsed": 0.5,
      "target_percent": 50,
      "runs_out_at": null
@@ -6956,9 +6956,9 @@ export const limitsEdge = {
      "id": "week",
      "state": "ok",
      "used_percent": 41,
-     "resets_at": "2026-12-28T05:48:09+00:00",
+     "resets_at": "2026-12-28T08:38:08+00:00",
      "window_seconds": 604800,
-     "started_at": "2026-12-21T05:48:09+00:00",
+     "started_at": "2026-12-21T08:38:08+00:00",
      "elapsed": 0.6,
      "target_percent": 60,
      "runs_out_at": null
@@ -6975,19 +6975,54 @@ export const limitsEdge = {
      "runs_out_at": null
     }
    ]
+  },
+  {
+   "id": "codex",
+   "name": "Codex",
+   "plan": null,
+   "source": "codex_app_server",
+   "status": "no_data",
+   "reason": "no_limits",
+   "note": "вход по ключу API: лимитов подписки нет",
+   "fetched_at": "2026-12-25T13:24:08+00:00",
+   "state": null,
+   "windows": [
+    {
+     "id": "five_hour",
+     "state": "no_data",
+     "used_percent": null,
+     "resets_at": null,
+     "window_seconds": 18000,
+     "started_at": null,
+     "elapsed": null,
+     "target_percent": null,
+     "runs_out_at": null
+    },
+    {
+     "id": "week",
+     "state": "no_data",
+     "used_percent": null,
+     "resets_at": null,
+     "window_seconds": 604800,
+     "started_at": null,
+     "elapsed": null,
+     "target_percent": null,
+     "runs_out_at": null
+    }
+   ]
   }
  ],
  "holds": [
   {
    "provider": "opencode",
    "name": "opencode",
-   "at": "2026-12-25T08:26:09+00:00",
+   "at": "2026-12-25T11:16:08+00:00",
    "windows": [
     {
      "id": "week",
      "used_percent": 41,
      "threshold_percent": 40,
-     "resets_at": "2026-12-28T05:48:09+00:00"
+     "resets_at": "2026-12-28T08:38:08+00:00"
     }
    ],
    "waiting": 1

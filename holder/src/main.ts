@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { codexLimits } from "./codex";
 import { defaultDeps, Holder, runOnce } from "./holder";
 import { alive } from "./lock";
 import { type Launch, RecordStore } from "./record";
@@ -40,6 +41,30 @@ async function once(): Promise<number> {
   return 0;
 }
 
+/** The time for all requests of `codex-limits`. The service waits 20 s: this process stops codex itself before that. */
+const LimitsMs = 15_000;
+
+/**
+ * `aiflow-holder codex-limits --cwd <folder> -- <codex app-server>`: the usage windows of the codex account as one JSON
+ * object on stdout (`CodexLimits`); without an answer the cause in one line on stderr and the exit code 1.
+ */
+async function limits(): Promise<number> {
+  const cwd = arg("--cwd");
+  const at = process.argv.indexOf("--");
+  const argv = at > 0 ? process.argv.slice(at + 1) : [];
+  if (!cwd || !argv.length) {
+    console.error("usage: aiflow-holder codex-limits --cwd <folder> -- <program words of codex app-server>");
+    return 2;
+  }
+  try {
+    process.stdout.write(`${JSON.stringify(await codexLimits(argv, cwd, LimitsMs))}\n`);
+    return 0;
+  } catch (e) {
+    console.error((e instanceof Error ? e.message : String(e)).replace(/\s+/g, " "));
+    return 1;
+  }
+}
+
 /** The service reads stderr; when it restarts, the pipe has no reader, and the session goes on without it. */
 process.stdout.on("error", () => {});
 process.stderr.on("error", () => {});
@@ -51,6 +76,9 @@ async function main(): Promise<number> {
   }
   if (process.argv[2] === "once") {
     return once();
+  }
+  if (process.argv[2] === "codex-limits") {
+    return limits();
   }
   const home = arg("--home");
   const sid = arg("--sid");

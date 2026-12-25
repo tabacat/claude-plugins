@@ -76,7 +76,9 @@ public sealed class LimitHoldsTests : IDisposable
     [InlineData("opencode", null, true, "opencode")]
     [InlineData("opencode", "", false, null)]
     [InlineData("opencode", "sonnet", true, "opencode")] // a name of Claude Code: opencode takes its default
-    [InlineData("codex", "gpt", true, null)]
+    [InlineData("codex", "gpt", true, "codex")]
+    [InlineData("codex", null, false, "codex")]
+    [InlineData("custom-codex", "gpt", true, null)]
     [InlineData(null, null, true, null)]
     public void Turn_spends_the_subscription_of_its_cli_and_model(string? tool, string? model, bool key, string? expected) =>
         Assert.Equal(expected, Subscriptions.Of(tool, model, key));
@@ -181,6 +183,28 @@ public sealed class LimitHoldsTests : IDisposable
         Update(both);
         Assert.Empty(LimitHolds.Read(_home));
         Assert.Empty(LimitHolds.Allow("claude", ["five_hour"], _home)); // a second press
+    }
+
+    [Fact]
+    public void Account_without_limits_loses_its_hold_and_permissions_and_no_other_does()
+    {
+        Assert.False(LimitHolds.Drop("codex", _home));
+        Assert.False(File.Exists(LimitHolds.PathOf(_home)));
+
+        Threshold("week", 80);
+        Threshold("week", 80, "codex");
+        Threshold("five_hour", 70, "codex");
+        Update(Limits("claude", Window("week", 85, Now.AddDays(2))));
+        Update(Limits("codex", Window("week", 85, Now.AddDays(2)), Window("five_hour", 75, Now.AddHours(2))));
+        LimitHolds.Allow("codex", ["five_hour"], _home);
+
+        Assert.True(LimitHolds.Drop("codex", _home));
+        Assert.Equal((0, 1), (Held("codex").Length, Held().Length));
+        Assert.Empty((JsonObject)AiflowJson.Read(LimitHolds.PathOf(_home))!["allowed"]!);
+
+        LimitHolds.Allow("claude", ["week"], _home);
+        Assert.False(LimitHolds.Drop("codex", _home));
+        Assert.True(((JsonObject)AiflowJson.Read(LimitHolds.PathOf(_home))!["allowed"]!).ContainsKey("claude"));
     }
 
     [Fact]

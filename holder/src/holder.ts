@@ -58,7 +58,7 @@ function acpDialect(launch: Launch): AcpDialect {
 export function adapterFor(launch: Launch, server: Server, state: Record<string, unknown> = {}): Adapter {
   switch (harnessOf(launch)) {
     case "codex":
-      return new Codex(launch, server);
+      return new Codex(launch, server, undefined, state);
     case "acp":
       return new Acp(launch, server, acpDialect(launch), state);
     case "claude":

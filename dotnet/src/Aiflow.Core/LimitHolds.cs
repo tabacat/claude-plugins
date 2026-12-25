@@ -10,8 +10,8 @@ namespace Aiflow.Core;
 ///   allowed: { &lt;provider&gt;: { &lt;window&gt;: &lt;resets_at&gt; } } }
 /// </code>
 /// Only the service writes the file, the queue and the review processes read it. A window leaves the hold only by the
-/// permission or when its threshold is switched off: not by its reset, by missing usage data or by a restart. A missing or
-/// a damaged file holds nothing; the next update of the service writes it again from the current usage.
+/// permission, when its threshold is switched off, or when the account has no limits any more (<see cref="Drop"/>): not by
+/// its reset, by missing usage data or by a restart. A missing or a damaged file holds nothing; the next update of the service writes it again from the current usage.
 /// </summary>
 public static class LimitHolds
 {
@@ -168,6 +168,28 @@ public static class LimitHolds
 
             return [];
         });
+    }
+
+    /// <summary>
+    /// The account behind the provider has no limits: its hold and its permissions go. → true when a hold was lifted.
+    /// Throws <see cref="IOException"/> when the lock is busy.
+    /// </summary>
+    public static bool Drop(string provider, string? home = null)
+    {
+        var file = AiflowJson.Read(PathOf(home)) as JsonObject;
+        if (Part(file, "holds")[provider] is null && Part(file, "allowed")[provider] is null)
+        {
+            return false;
+        }
+
+        var lifted = false;
+        Locked(home, (holds, allowed) =>
+        {
+            lifted = holds.Remove(provider);
+            allowed.Remove(provider);
+            return [];
+        });
+        return lifted;
     }
 
     // one change of the file at a time, from the round of the service and from the button

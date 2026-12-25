@@ -4,15 +4,15 @@ import { join } from "node:path";
 import type { Server } from "../src/adapter";
 import { adapterFor, Holder, type HolderDeps } from "../src/holder";
 import { type Launch, RecordStore, type SessionRecord } from "../src/record";
-import { JsonRpc } from "../src/stdio";
+import { JsonRpc, RpcError } from "../src/stdio";
 
 type Obj = Record<string, unknown>;
 type Handler = (params: Obj) => unknown;
 
 /**
  * A fake `codex app-server` on the other end of the holder's JSON-RPC connection: records each message of the holder,
- * answers requests from a table (a thrown error is a JSON-RPC error, a promise answers when it resolves) and sends
- * notifications and requests of its own.
+ * answers requests from a table (a thrown error is a JSON-RPC error, with the `data` of an `RpcError`; a promise answers
+ * when it resolves) and sends notifications and requests of its own.
  */
 export class FakeAppServer {
   /** The holder's requests and notifications, in order. */
@@ -75,7 +75,12 @@ export class FakeAppServer {
     }
     const handler = this.routes.get(message.method);
     const refuse = (e: unknown) =>
-      this.toHolder(JSON.stringify({ id, error: { code: -32600, message: e instanceof Error ? e.message : String(e) } }));
+      this.toHolder(
+        JSON.stringify({
+          id,
+          error: { code: -32600, message: e instanceof Error ? e.message : String(e), data: e instanceof RpcError ? e.data : undefined },
+        }),
+      );
     queueMicrotask(() => {
       try {
         const result = handler ? handler(params) : {};

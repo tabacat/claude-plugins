@@ -37,6 +37,10 @@
   в очереди — `HeldLaunch`/`HeldWake`/`HeldReview` (`Dispatch/Dispatcher.LimitHold.cs`), раунд ревью — `RoundSetup`,
   сообщения после сброса лимита — `WaitingMessages`. Новый запуск или пробуждение в очереди обязаны спросить так же:
   проверки внутри `Launch` и `Wake` нет, отложенный шаг — не сбой, его повторит следующий проход.
+  Расход Codex: служба раз в 5 минут запускает `aiflow-holder codex-limits` (`Aiflow.Service/Limits/CodexUsage`), пока
+  Codex включён и найден; токен Codex aiflow не читает. Более свежие значения берутся из записей сессий
+  (`adapter_state.rate_limits`), но только поверх удачного ответа. Неудачный запрос ничего не меняет; аккаунт без
+  лимитов (ключ API) снимает паузу Codex (`LimitHolds.Drop`).
 - `plugins/aiflow/cli/` — плагин aiflow для других агентских CLI (ручная работа в них): `codex/` (локальный
   маркетплейс и плагин Codex), `gemini/`, `qwen/` (расширения), `opencode/` (агент), общий `AIFLOW.md`; навыки —
   общие `plugins/aiflow/skills/`. Приложение встраивает их с префиксом `plugin/` (`AppFiles.PluginFiles`) и пишет

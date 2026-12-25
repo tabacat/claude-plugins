@@ -46,7 +46,7 @@ public sealed class DemoModeTests() : LocalCase("ru")
         var limits = state.GetProperty("limits");
         Assert.Equal(90, limits.GetProperty("warn_percent").GetInt32());
         var providers = limits.GetProperty("providers").EnumerateArray().ToList();
-        Assert.Equal(["claude", "opencode"], providers.Select(p => p.GetProperty("id").GetString()));
+        Assert.Equal(["claude", "opencode", "codex"], providers.Select(p => p.GetProperty("id").GetString()));
         Assert.All(providers, p =>
         {
             foreach (var key in new[] { "name", "plan", "source", "status", "reason", "note", "fetched_at", "state", "windows" })
@@ -54,7 +54,7 @@ public sealed class DemoModeTests() : LocalCase("ru")
                 Assert.True(p.TryGetProperty(key, out _), key);
             }
         });
-        Assert.Equal(["claude_code", "opencode_api"], providers.Select(p => p.GetProperty("source").GetString()));
+        Assert.Equal(["claude_code", "opencode_api", "codex_app_server"], providers.Select(p => p.GetProperty("source").GetString()));
         var projects = state.GetProperty("projects").EnumerateArray().ToList();
         Assert.InRange(projects.Count, 3, 10);
         var tasks = projects.SelectMany(p => p.GetProperty("tasks").EnumerateArray()).ToList();
@@ -369,7 +369,7 @@ public sealed class DemoModeTests() : LocalCase("ru")
         var board = Providers((await host.GetAsync("/api/state")).Json);
         var edge = Providers((await host.GetAsync("/api/state", cookie: "limitsedge")).Json);
 
-        Assert.Equal(["claude", "opencode"], board.Select(p => p.GetProperty("id").GetString()));
+        Assert.Equal(["claude", "opencode", "codex"], board.Select(p => p.GetProperty("id").GetString()));
         var states = board.Concat(edge).SelectMany(p => p.GetProperty("windows").EnumerateArray())
             .Select(w => w.GetProperty("state").GetString()).ToHashSet();
         Assert.Equal(["high", "idle", "no_data", "ok", "out", "pace"], states.Order(StringComparer.Ordinal));
@@ -382,6 +382,10 @@ public sealed class DemoModeTests() : LocalCase("ru")
         Assert.Equal("error", opencode.GetProperty("status").GetString());
         Assert.Equal("no_data", opencode.GetProperty("windows").EnumerateArray().Single(w => w.GetProperty("id").GetString() == "month")
             .GetProperty("state").GetString());
+        // a plan of Codex without the 5 hours has no such window; an API key has no limits at all
+        Assert.Equal("week", Assert.Single(board.Single(p => p.GetProperty("id").GetString() == "codex")
+            .GetProperty("windows").EnumerateArray()).GetProperty("id").GetString());
+        Assert.Equal("no_limits", edge.Single(p => p.GetProperty("id").GetString() == "codex").GetProperty("reason").GetString());
     }
 
     [Fact]

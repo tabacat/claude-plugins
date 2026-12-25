@@ -167,6 +167,9 @@ How the codex adapter writes its events:
 - Command, file-change and permissions approvals are `ask` `permission` (`once`, `always`, `reject`);
   `item/tool/requestUserInput` is `ask` `question`. A text reply to a permission declines it and goes into the turn.
   `serverRequest/resolved` is `answer` from elsewhere. An MCP elicitation is declined at once with a `system` line.
+- `account/rateLimits/updated` is no event: the usage windows of the subscription go into `adapter_state.rate_limits`,
+  `{"<window>": {"percent", "resets_at", "at"}}` with `five_hour` and `week`, `resets_at` in Unix seconds and `at`, the ISO
+  time when codex told this window. An update without a window leaves the window as it was; limits of single models are skipped.
 
 How the ACP adapter writes its events:
 
@@ -217,6 +220,11 @@ How the claude adapter writes its events:
 `aiflow-holder once --launch <launch.json> --log <events.jsonl>` runs one turn of any harness with the prompt from
 stdin and no record or channel: it writes the events to `--log`, declines every ask, prints the last `text` of the
 turn and exits non-zero when the turn fails. The codex reviewer runs this way.
+
+`aiflow-holder codex-limits --cwd <folder> -- <words of codex app-server>` asks codex for the usage of its account, without a
+thread, and prints one JSON object: `{ state, plan, windows }`. `state` is `ok`, `no_login`, `no_limits` (the account is not
+ChatGPT, for example an API key) or `unavailable` (the provider in the settings of codex tells no usage); `windows` is
+`{"<window>": {"percent", "resets_at"}}` as above. When codex does not answer, the cause goes to stderr and the exit code is 1.
 
 ## The holder channel, protocol 1
 

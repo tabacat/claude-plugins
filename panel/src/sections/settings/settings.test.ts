@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from "@testing-library/svelte";
+import { cleanup, fireEvent, screen, within } from "@testing-library/svelte";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { answer, fixture, json, type Routes } from "../../fixtures/index.ts";
 import { settingsRoutes } from "../../fixtures/settings.ts";
@@ -68,6 +68,32 @@ describe("machine settings", () => {
     ]);
     expect([threshold("Claude", "5 hours").value, threshold("Claude", "week").value, threshold("opencode", "month").value]).toEqual(["80", "", ""]);
     expect(toasts.text).toBe("Failed: busy");
+  });
+
+  test("Codex has thresholds for its two windows, also while it is disabled", async () => {
+    await open({}, { state: () => { const state = fixture("board"); state.limits!.providers = state.limits!.providers.filter(({ id }) => id !== "codex"); return state; } });
+    const row = within(screen.getByRole("group", { name: "Permission threshold: Codex" }));
+    expect(row.getAllByRole("combobox")).toHaveLength(2);
+    await fireEvent.change(row.getByLabelText("5 hours"), { target: { value: "80" } });
+    await fireEvent.change(row.getByLabelText("week"), { target: { value: "60" } });
+    await settle();
+    expect(actions("set_limits_approval")).toEqual([
+      { action: "set_limits_approval", provider: "codex", window: "five_hour", percent: 80 },
+      { action: "set_limits_approval", provider: "codex", window: "week", percent: 60 },
+    ]);
+    expect(card("Limits").textContent).toContain("Codex is disabled or not found; enable it in “Tools”");
+  });
+
+  test("the limits say where the usage of Codex comes from, or why there is none", async () => {
+    await open();
+    expect(card("Limits").textContent).toMatch(/Plus · from Codex by its own login, every 5 minutes · fetched at/);
+    cleanup();
+    await open({}, { state: () => {
+      const state = fixture("board");
+      Object.assign(state.limits!.providers.find(({ id }) => id === "codex")!, { status: "no_data", reason: "no_limits", note: "an API key has no limits", plan: null, windows: [] });
+      return state;
+    } });
+    expect(card("Limits").textContent).toContain("from Codex by its own login, every 5 minutes · an API key has no limits");
   });
 
   test("two quick changes go one after another, and a refusal of the first does not undo the second", async () => {

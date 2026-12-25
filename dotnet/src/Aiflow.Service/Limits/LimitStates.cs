@@ -9,14 +9,15 @@ namespace Aiflow.Service.Limits;
 /// stale snapshot still shows the right elapsed share and a passed reset as <c>idle</c>.
 /// <code>
 /// limits: { warn_percent, providers: [ {
-///   id: "claude"|"opencode", name, plan: string|null, source: "claude_code"|"claude_api"|"opencode_api",
-///   status: "ok"|"no_data"|"error", reason: null|"no_snapshot"|"no_subscription"|"no_key"|"unauthorized"|"not_covered"|"network"|"bad_response"|"no_login"|"rate_limited",
+///   id: "claude"|"opencode"|"codex", name, plan: string|null, source: "claude_code"|"claude_api"|"opencode_api"|"codex_app_server",
+///   status: "ok"|"no_data"|"error", reason: null|"no_snapshot"|"no_subscription"|"no_key"|"unauthorized"|"not_covered"|"network"|"bad_response"|"no_login"|"rate_limited"|"no_limits"|"unavailable",
 ///   note: string|null (localized), fetched_at: ISO|null, state: worst window state among ok/pace/high/out, or null,
 ///   windows: [ { id: "five_hour"|"week"|"month", state: "no_data"|"idle"|"ok"|"pace"|"high"|"out",
 ///     used_percent: 0..100|null, resets_at: ISO|null, window_seconds, started_at: ISO|null,
 ///     elapsed: 0..1|null, target_percent: int|null, runs_out_at: ISO|null } ] } ],
 ///   holds: [ { provider, name, at, windows: [ { id, used_percent, threshold_percent, resets_at } ], waiting } ] }
 /// </code>
+/// Codex is there only while it is enabled and found, and after a read only with the windows that its plan has.
 /// <c>holds</c> (added by <see cref="LimitsMonitor"/>): the subscriptions that wait for the permission of the user
 /// (<see cref="LimitHolds"/>), with the use at their thresholds; <c>waiting</c>: the tasks of all projects that stand.
 /// <c>idle</c>: the window has not started (a Claude window whose reset passed restarts with the next request; an
@@ -45,6 +46,7 @@ public static class LimitStates
     public static JsonObject Provider(ProviderData p, DateTimeOffset now, int warnPercent)
     {
         var windows = WindowIds(p.Id)
+            .Where(id => !p.Complete || p.Windows.Any(w => w.Id == id))
             .Select(id => Window(id, p.Windows.FirstOrDefault(w => w.Id == id), now, warnPercent))
             .ToList();
         return new JsonObject
@@ -55,7 +57,7 @@ public static class LimitStates
             ["source"] = p.Source,
             ["status"] = p.Status,
             ["reason"] = p.Reason,
-            ["note"] = Note(p.Reason),
+            ["note"] = p.Id == Subscriptions.Codex ? CodexNote(p) : Note(p.Reason),
             ["fetched_at"] = p.FetchedAt is { } at ? Time.Iso(at) : null,
             ["state"] = Worst(windows),
             ["windows"] = new JsonArray([.. windows]),
@@ -163,7 +165,22 @@ public static class LimitStates
     private static double Ahead(JsonObject w) =>
         ((double?)w["used_percent"] ?? 0) - ((int?)w["target_percent"] ?? 0);
 
-    /// <summary>The localized note of a reason, null without one.</summary>
+    private static string? CodexNote(ProviderData p) => p.Reason switch
+    {
+        LimitReasons.NoLogin => L("нет входа ChatGPT в Codex на этом компьютере: выполните codex login",
+            "Codex has no ChatGPT login on this computer: run codex login"),
+        LimitReasons.NoLimits => L("вход по ключу API: лимитов подписки нет", "login with an API key: there are no subscription limits"),
+        LimitReasons.Unavailable => L("провайдер из настроек Codex не сообщает расход подписки",
+            "the provider in the settings of Codex does not tell the usage of the subscription"),
+        LimitReasons.Network or LimitReasons.BadResponse when p.Windows.Count == 0 => L("Codex не сообщил расход", "Codex did not tell the usage"),
+        LimitReasons.Network or LimitReasons.BadResponse => L("Codex не сообщил новый расход; показаны последние данные",
+            "Codex did not tell the new usage; the last data are shown"),
+        null when p.Complete && p.Windows.Count == 0 => L("у этого плана нет лимитов на 5 часов и на неделю",
+            "this plan has no limits of 5 hours and of a week"),
+        _ => null,
+    };
+
+    /// <summary>The localized note of a reason of Claude or opencode, null without one.</summary>
     public static string? Note(string? reason) => reason switch
     {
         LimitReasons.NoSnapshot => L("данных ещё нет: они придут с первым ответом сессии Claude Code",
