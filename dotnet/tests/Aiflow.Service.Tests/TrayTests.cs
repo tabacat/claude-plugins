@@ -154,7 +154,7 @@ public sealed class TrayTests : ServiceCase
 
     // the menu for an answer of /api/tray, each click written as the address it opens
     private static string ShowMenu(string? state) => $$"""
-        function Get-Tray { return ('{{state ?? "null"}}' | ConvertFrom-Json) }
+        $script:state = '{{state ?? "null"}}' | ConvertFrom-Json
         function Open-Address([string]$address) { "click $address" | Out-Host }
         $script:look = Start-MenuLook
         "look $script:look"
@@ -218,6 +218,56 @@ public sealed class TrayTests : ServiceCase
         Assert.Contains("webshop|True", lines);
     }
 
+    [SkippableTheory]
+    [InlineData("1800, 1050, 30, 30", "200, 300", "1715,736")] // in the taskbar: above it, not only above the icon
+    [InlineData("1880, 1050, 30, 30", "200, 300", "1720,736")] // at the edge of the screen
+    [InlineData("1800, 900, 30, 30", "200, 300", "1715,596")] // in the window of the hidden icons
+    [InlineData("1800, 5, 30, 30", "200, 300", "1715,39")] // a taskbar at the top
+    [InlineData("1800, 500, 30, 30", "200, 900", "1596,140")] // too high for above and below
+    [InlineData("10, 500, 30, 30", "200, 900", "44,140")]
+    public void Menu_never_covers_the_icon(string icon, string size, string place)
+    {
+        Skip.IfNot(OperatingSystem.IsWindows(), "the tray exists on Windows only");
+        Skip.If(Tray.PowerShell() is null, "no PowerShell");
+
+        var lines = RunFunctions($$"""
+            $area = New-Object System.Drawing.Rectangle 0, 0, 1920, 1040
+            $p = Get-MenuPlace (New-Object System.Drawing.Rectangle {{icon}}) (New-Object System.Drawing.Size {{size}}) $area
+            "$($p.X),$($p.Y)"
+
+            """);
+
+        Assert.Equal([place], lines);
+    }
+
+    [SkippableFact]
+    public void Menu_stands_above_the_icon_when_its_items_change()
+    {
+        Skip.IfNot(OperatingSystem.IsWindows(), "the tray exists on Windows only");
+        Skip.If(Tray.PowerShell() is null, "no PowerShell");
+
+        // opened as NotifyIcon opens it, with no opacity: the test shows nothing
+        var lines = RunFunctions($$"""
+            $script:look = Start-MenuLook
+            $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+            $icon = New-Object System.Drawing.Rectangle ($area.Right - 200), ($area.Bottom - 40), 30, 30
+            function Get-IconBox { return $icon }
+            $script:menu = New-Object System.Windows.Forms.ContextMenuStrip
+            $script:menu.Opacity = 0
+            $opener = New-MenuOpener
+            $show = [System.Windows.Forms.ContextMenuStrip].GetMethod('ShowInTaskbar', [System.Reflection.BindingFlags]'Instance, NonPublic')
+            foreach ($state in $null, ('{{BusyState}}' | ConvertFrom-Json), $null) {
+              $script:state = $state
+              [void]$show.Invoke($opener, @(($icon.X + 15), ($icon.Y + 15)))
+              "$($script:menu.Visible) $($opener.Visible) items $($script:menu.Items.Count) above $($icon.Top - $script:menu.Bottom)"
+              $script:menu.Close()
+            }
+
+            """);
+
+        Assert.Equal(["True False items 3 above 4", "True False items 10 above 4", "True False items 3 above 4"], lines);
+    }
+
     // "Stop aiflow" with an answer to its question and a `down` that fails; the service is $ServicePid
     private static string ClickStop(string answer, string servicePid) => $$"""
         function Get-Tray { return $null }
@@ -260,10 +310,11 @@ public sealed class TrayTests : ServiceCase
         var end = script.IndexOf("function Open-Address", start, StringComparison.Ordinal);
         Assert.True(start > 0 && end > start, "Get-Tray was not found in the tray script");
         var probe = Path.Combine(Home, "probe.ps1");
-        // the function of the script with a request that only says what it was asked for
+        // the function of the script with a request that only says what it was asked for, and is not complete at once
         File.WriteAllText(probe, "param([string]$Url, [string]$HomeDir)\nfunction Sync-Url { }\n"
-            + "function Read-Web([string]$Uri, [string]$Token) { return (@{ asked = \"$Uri $Token\" } | ConvertTo-Json) }\n"
-            + script[start..end] + "[Console]::Out.Write((Get-Tray).asked)\n", new System.Text.UTF8Encoding(true));
+            + "function Start-Web([string]$Uri, [string]$Token) { return New-Object psobject -Property @{ IsCompleted = $false; Result = (@{ asked = \"$Uri $Token\" } | ConvertTo-Json) } }\n"
+            + script[start..end] + "$early = @(Get-Tray; Get-Tray) | Where-Object { $_ }\n$script:request.IsCompleted = $true\n"
+            + "[Console]::Out.Write(\"$early\" + (Get-Tray).asked)\n", new System.Text.UTF8Encoding(true));
         var token = ServiceClient.PanelToken();
         var info = new System.Diagnostics.ProcessStartInfo(Tray.PowerShell()!) { RedirectStandardOutput = true, UseShellExecute = false };
         foreach (var a in new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", probe, "-Url", "http://127.0.0.1:8765", "-HomeDir", Home })
