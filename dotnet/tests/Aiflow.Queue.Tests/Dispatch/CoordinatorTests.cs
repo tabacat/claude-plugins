@@ -32,6 +32,7 @@ public sealed class CoordinatorTests : ProjectCase
         var record = Aiflow.Tools.Sessions.HostedSessions.Read(sid)!;
         Assert.Equal(("aiflow:orchestrator", "gpt-5.2"), (JsonRead.AsString(record["agent"]), JsonRead.AsString(record["model"])));
         Assert.Contains("aiflow status --intake-rules", JsonRead.Str(record["instructions"]));
+        Assert.False(record.ContainsKey("cache_setting")); // the chat waits for the user: no cache option
         Assert.Equal((sid, false), Coordinator.Open(Store, clis));
         Assert.Single(codex.Turns);
 

@@ -249,13 +249,6 @@ public sealed partial class ClaudeHolderCli(string root, HostedSeams? seams = nu
         }
 
         env["CLAUDE_JOB_DIR"] = job;
-        // a session or a review that a session starts inherits the cache lifetime of that session: "" takes it away
-        if (Environment.GetEnvironmentVariable(ClaudeEnv.CacheTtlMark) is { Length: > 0 })
-        {
-            env[ClaudeEnv.CacheTtlVariable] = string.Empty;
-            env[ClaudeEnv.CacheTtlMark] = string.Empty;
-        }
-
         return env;
     }
 

@@ -255,6 +255,16 @@ describe("the groups of a section", () => {
     expect(lights.map(({ cancelled }) => cancelled)).toEqual([true, false]);
   });
 
+  test("a press from another section opens the section of the group", async () => {
+    await open({ get_project_config: grouped });
+    expect(screen.queryByRole("group", { name: "Worker" })).toBeNull();
+    await pick("Reviews");
+    expect(item("Models").getAttribute("aria-current")).toBe("true");
+    expect(document.activeElement!.textContent).toBe("Reviews");
+    expect(scrolls).toHaveLength(1);
+    await vi.waitFor(() => expect(lights.map(({ group }) => group)).toEqual(["Reviews"]));
+  });
+
   test("with reduced motion the scroll is instant and the light does not fade", async () => {
     motion.current = true;
     await open({ get_project_config: grouped });

@@ -116,6 +116,21 @@ public sealed class CodexSessionTests : ProjectCase
     }
 
     [Fact]
+    public void A_wake_of_the_queue_names_the_cache_option_in_the_record_of_an_older_session()
+    {
+        SetConfig(new JsonObject { ["planner_tool"] = "codex" });
+        Add("a");
+        Tick();
+        var sid = JsonRead.Str(Entry("a", "planner")["id"]);
+        EndTurn(sid);
+        HostedSessions.Update(sid, r => r.Remove("cache_setting"));
+
+        Assert.True(NewDispatcher().Wake(Task("a"), "planner", "go on", why: "nudge"));
+
+        Assert.Equal("planner_cache_ttl", JsonRead.AsString(HostedSessions.Read(sid)!["cache_setting"]));
+    }
+
+    [Fact]
     public void A_worker_on_codex_works_in_the_task_worktree_that_aiflow_creates()
     {
         SetConfig(new JsonObject { ["worker_tool"] = "codex" });

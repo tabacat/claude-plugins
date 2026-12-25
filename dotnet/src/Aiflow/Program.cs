@@ -25,6 +25,9 @@ public static class Program
             return 0; // Velopack exits after a hook; an argument it does not handle is not a command either
         }
 
+        // a command of a session (`aiflow review` of a worker) starts its sessions without the cache lifetime of that one
+        Aiflow.Tools.ClaudeEnv.DropInheritedCacheTtl();
+
         // A pipe gets UTF-8 whatever the console code page is.
         var stdout = Console.IsOutputRedirected ? Utf8(Console.OpenStandardOutput()) : Console.Out;
         var stderr = Console.IsErrorRedirected ? Utf8(Console.OpenStandardError()) : Console.Error;

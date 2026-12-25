@@ -16,9 +16,22 @@ public static partial class ClaudeEnv
 
     /// <summary>
     /// Set beside <see cref="CacheTtlVariable"/>: aiflow gave the value to a session. A process that the session starts
-    /// inherits both, and by this a reviewer does not take the lifetime of that session for its own.
+    /// inherits both (<see cref="DropInheritedCacheTtl"/>).
     /// </summary>
     public const string CacheTtlMark = "AIFLOW_CACHE_TTL";
+
+    /// <summary>
+    /// Takes the cache lifetime of the session that started this <c>aiflow</c> out of its environment: the sessions and
+    /// reviewers it starts, on any CLI, must not take it for their own. A value the user set has no mark and stays.
+    /// </summary>
+    public static void DropInheritedCacheTtl()
+    {
+        if (Environment.GetEnvironmentVariable(CacheTtlMark) is { Length: > 0 })
+        {
+            Environment.SetEnvironmentVariable(CacheTtlVariable, null);
+            Environment.SetEnvironmentVariable(CacheTtlMark, null);
+        }
+    }
 
     /// <summary>The <c>bin</c> folder of an installed aiflow plugin.</summary>
     [GeneratedRegex(@"[\\/]plugins[\\/]cache[\\/][^\\/]+[\\/]aiflow[\\/][^\\/]+[\\/]bin[\\/]?$",
