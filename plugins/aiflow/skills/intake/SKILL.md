@@ -10,7 +10,7 @@ $ARGUMENTS
 
 You split the message into tasks and put them into the queue. Do not read code. Do not start
 agents. Reply to the user in the user's language. Keep the task `text` and `title` in the
-user's language and words.
+user's language and words, but never name another project in the `title` or the `id` (step 3).
 
 A task session that must hand work to the coordinator (the orchestrator of the project) queues it by these same rules.
 
@@ -91,6 +91,14 @@ its own part.
    - If you are not sure, make one task. If the task looks too large for one PR, still make one:
      the planner proposes a split in the plan, or moves a heavy item into a task of its own.
    Give each task an id: lowercase Latin letters, digits, hyphens, 48 characters maximum.
+   Never name another project of the user in the `id` or the `title`: not its name, a part or a
+   translation of it, its repository, owner or domain, also when the user's message names it. The id
+   becomes the branch name (`ai/<id>`), the title goes into the PR, and the repository of this queue
+   can be public while the other project is private. Name what must change here instead:
+   `queue-stuck-after-restart`, not `<other project>-queue-stuck`. The `text` keeps the user's words;
+   when they name another project, add after them that its name must not get into the branch, the PR,
+   the commits, the code or the tests. This applies to every task that you queue, for another
+   project's queue too: there, every project except its own is another one.
    Use `depends_on` only when the user said so ("after X", "when X is merged"), or when the new
    task describes the result of another task (documentation, README, screenshots of a feature
    that is still in the queue). The planning of the task then starts when that one goes to review,
