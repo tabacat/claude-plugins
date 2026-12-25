@@ -39,6 +39,13 @@ Only then it is in the log as a `user` line. During a compaction every message w
 - `pending` of the record: the messages for a holder that starts, `{ id, text, source }`. The record is `running` from the start
   on, so a reader shows them before the log has them. The `user` line of such messages has their ids in `messages`; it is
   written before they leave `pending`, and a reader that knows the ids shows none of them twice.
+- `limit_wait` of the record: `{ at, text?, resets_at?, tries, now? }` when the last turn ended at the usage limit. The holder
+  puts the user's messages of that turn back into `pending`, before the ones that waited, and ends. When the agent had already
+  done a part of the work, they have a `note` that asks it to go on from there. `at` is the time of the error, `text` its
+  words, `resets_at` the reset in Unix seconds when the CLI told it, `tries` the attempts in a row. The service sends the
+  messages after the reset; after the third attempt only the user does. With `now` they are due at once: the session has
+  another model. While another attempt runs, only `at` and `tries` are left; the first turn that ends without that error
+  removes the field.
 - The command `{ "cmd": "unsend", "id": … }` takes one back; the reply has its `text`. When the message is on its way, the
   reply is an error.
 

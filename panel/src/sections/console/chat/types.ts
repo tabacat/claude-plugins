@@ -31,6 +31,8 @@ export interface SessionStatus {
   live?: boolean;
   /** The messages of the user that wait until the agent can take them. */
   queued?: QueuedMessage[];
+  /** The usage limit holds back the messages of `queued`. `at`: when aiflow sends them; null: it tried and does not send them by itself any more. */
+  limit?: { at: string | null } | null;
   /** The messages, also those of the queue, that an agent gets as soon as it has started. One can be in the log already. */
   arriving?: (QueuedMessage & { source: string })[];
   /**

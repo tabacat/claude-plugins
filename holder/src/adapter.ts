@@ -20,15 +20,22 @@ export const Withdrawn =
   "The question was withdrawn, the user did not answer it: a message came meanwhile and follows. Read it and act on it. " +
   "If you still need the answer after that, ask again.";
 
+/** The usage limit of the account is reached. */
+export interface UsageLimit {
+  /** When it is reset, in Unix seconds, if the CLI tells. */
+  resets_at?: number;
+}
+
 /** What an adapter reports from the agent's server; the holder turns it into log lines and record status. */
 export interface Sink {
   /** The agent started to work (also on a prompt that the holder did not send). */
   turnStarted(): void;
   /**
    * The agent stopped: done, interrupted, or an error. `at` (ms) is when it stopped, when that is known from a re-read:
-   * an end older than the current turn is not its end.
+   * an end older than the current turn is not its end. `limit` tells whether the error is the usage limit; null: the CLI
+   * named another cause, absent: it did not say.
    */
-  turnEnded(reason: "stop" | "interrupted" | "error", error?: string, at?: number): void;
+  turnEnded(reason: "stop" | "interrupted" | "error", error?: string, at?: number, limit?: UsageLimit | null): void;
   /** A complete part: text, reasoning, tool, usage. */
   part(event: Event): void;
   asked(ask: Ask): void;

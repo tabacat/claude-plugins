@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from "../../../kit/Button.svelte";
+  import { clock, time } from "../../../lib/format.ts";
   import { T } from "../../../lib/lang.svelte.ts";
   import Field from "./Field.svelte";
   import Typed from "./Typed.svelte";
@@ -23,9 +24,20 @@
     /** The agent has not got the message yet: the user can take it back. `taking`: a message is on its way back. */
     ontakeback?: (() => void) | undefined;
     taking?: boolean;
+    /** The usage limit holds the message back. `at`: when it goes by itself; null: only the user can send it now. */
+    limit?: { at: string | null } | null | undefined;
+    onsendnow?: (() => void) | undefined;
+    sending?: boolean;
   }
-  let { text, edit, replaces, draft = $bindable(null), saving = false, onedit, oncancel, onsave, ontakeback, taking = false }: Props = $props();
+  let {
+    text, edit, replaces, draft = $bindable(null), saving = false, onedit, oncancel, onsave, ontakeback, taking = false, limit, onsendnow, sending = false,
+  }: Props = $props();
   const ready = $derived(!saving && !!draft?.trim());
+  /** The limit of a week can end on another day. */
+  const sentAt = (at: string) => {
+    const today = new Date(at).toDateString() === new Date().toDateString();
+    return `${today ? T("в", "at") : time(at) + T(" в", " at")} ${clock(at)}`;
+  };
 
   function keydown(event: KeyboardEvent) {
     if (event.isComposing) return;
@@ -63,8 +75,14 @@
 {:else}
   <div class="message">
     <div class="bubble"><Typed {text} /></div>
-    {#if edit || replaces || ontakeback}
+    {#if edit || replaces || ontakeback || limit}
       <div class="under">
+        {#if limit}
+          <span>{limit.at
+            ? T("Лимит использования. Отправится", "Usage limit. Will be sent") + " " + sentAt(limit.at)
+            : T("Лимит всё ещё действует", "The limit is still in force")}</span>
+          {#if onsendnow}<button type="button" disabled={sending} onclick={onsendnow}>{T("Отправить сейчас", "Send now")}</button>{/if}
+        {/if}
         {#if replaces}<span>{replaces === "rewind" ? T("Изменено", "Edited") : T("Поправка к прежнему сообщению", "Corrects the earlier message")}</span>{/if}
         {#if edit}<button type="button" onclick={onedit}>{T("Изменить", "Edit")}</button>{/if}
         {#if ontakeback}
@@ -82,7 +100,7 @@
     max-width: 82%; background: color-mix(in srgb, var(--ink) 11%, transparent); color: var(--ink); border-radius: 14px 14px 4px 14px; padding: 8px 12px;
     overflow-wrap: anywhere; --md-fill: color-mix(in srgb, var(--ink) 9%, transparent); --md-line: color-mix(in srgb, var(--ink) 35%, transparent);
   }
-  .under { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--muted); }
+  .under { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0 8px; font-size: 11.5px; color: var(--muted); }
   .under button { border: 0; padding: 2px 6px; margin-right: -2px; border-radius: 6px; background: transparent; color: var(--ink-2); font: inherit; font-size: 12px; cursor: pointer; }
   .under button:hover:enabled { background: var(--soft-hover); color: var(--ink); }
   .under button:disabled { opacity: .5; cursor: default; }

@@ -184,9 +184,11 @@
       {#each coming as message (message.id)}
         <div class="row">{#if message.source === "queue"}{@render fromQueue(message.text)}{:else}<OwnMessage text={message.text} />{/if}</div>
       {/each}
-      {#each queued as message (message.id)}
+      {#each queued as message, i (message.id)}
         <div class="row">
-          <OwnMessage text={message.text} taking={chat.unsending !== null} ontakeback={chat.readOnly ? undefined : () => void chat.unsend(message)} />
+          <!-- All of them go together: the last one tells when. -->
+          <OwnMessage text={message.text} taking={chat.unsending !== null} ontakeback={chat.readOnly ? undefined : () => void chat.unsend(message)}
+            limit={i === queued.length - 1 ? chat.status?.limit : null} sending={chat.sending} onsendnow={chat.readOnly ? undefined : () => void chat.resume()} />
         </div>
       {/each}
       {#if chat.phase === "error"}{@render pill(T("Нет связи со службой — переподключаюсь…", "No connection to the service — reconnecting…"), "error")}{/if}
