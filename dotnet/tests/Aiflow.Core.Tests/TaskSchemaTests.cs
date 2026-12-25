@@ -20,7 +20,7 @@ public sealed class TaskSchemaTests
         "state", "state_at", "history", "stations", "pr", "complexity", "plan_approved", "route", "route_note",
         "self_executed", "direct", "brief", "base_fix", "answer",
         "sessions", "launching", "usage", "waits", "setup", "files_dropped", "after_merge",
-        "report_seen", "report_prev", "bounced", "nudged", "auto_resumed", "hung_jobs", "limit_hits", "limit_stopped",
+        "report_seen", "report_prev", "bounced", "nudged", "auto_resumed", "hung_jobs", "limit_hits", "limit_stopped", "limit_hold",
         "api_retries",
         "plan_check", "plan_seen_at", "plan_questions", "hold", "plan_at", "plan_owed", "revising", "approve_hold",
         "folder_times",
