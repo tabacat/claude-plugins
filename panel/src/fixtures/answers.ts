@@ -7901,7 +7901,8 @@ export const projectConfig = {
        "kind": "effort",
        "tool_key": "planner_tool.complex"
       }
-     ]
+     ],
+     "group": "planner"
     },
     {
      "label": "Планировщик — простые задачи",
@@ -7925,7 +7926,8 @@ export const projectConfig = {
        "kind": "effort",
        "tool_key": "planner_tool.simple"
       }
-     ]
+     ],
+     "group": "planner"
     },
     {
      "label": "Окно контекста планировщика",
@@ -7939,7 +7941,35 @@ export const projectConfig = {
        "min": 0,
        "unit": "токенов"
       }
-     ]
+     ],
+     "group": "planner"
+    },
+    {
+     "label": "Срок кэша планировщика",
+     "hint": "Только для Claude Code: сколько живёт кэш промпта. Запись на 5 минут дешевле, но после паузы дольше весь контекст пишется заново.",
+     "kind": "controls",
+     "project_only": false,
+     "controls": [
+      {
+       "key": "planner_cache_ttl",
+       "kind": "seg",
+       "choices": [
+        {
+         "value": "",
+         "label": "Как решит Claude Code"
+        },
+        {
+         "value": "5m",
+         "label": "5 минут"
+        },
+        {
+         "value": "1h",
+         "label": "1 час"
+        }
+       ]
+      }
+     ],
+     "group": "planner"
     },
     {
      "label": "Дизайнер интерфейса",
@@ -7963,7 +7993,8 @@ export const projectConfig = {
        "kind": "effort",
        "tool_key": "designer_tool"
       }
-     ]
+     ],
+     "group": "designer"
     },
     {
      "label": "Окно контекста дизайнера",
@@ -7977,7 +8008,8 @@ export const projectConfig = {
        "min": 0,
        "unit": "токенов"
       }
-     ]
+     ],
+     "group": "designer"
     },
     {
      "label": "Исполнитель — лёгкие задачи",
@@ -8001,7 +8033,8 @@ export const projectConfig = {
        "kind": "effort",
        "tool_key": "worker_tool.trivial"
       }
-     ]
+     ],
+     "group": "worker"
     },
     {
      "label": "Исполнитель — обычные задачи",
@@ -8025,7 +8058,8 @@ export const projectConfig = {
        "kind": "effort",
        "tool_key": "worker_tool.simple"
       }
-     ]
+     ],
+     "group": "worker"
     },
     {
      "label": "Исполнитель — сложные задачи",
@@ -8049,7 +8083,8 @@ export const projectConfig = {
        "kind": "effort",
        "tool_key": "worker_tool.complex"
       }
-     ]
+     ],
+     "group": "worker"
     },
     {
      "label": "Effort исполнителя на Opus",
@@ -8087,7 +8122,8 @@ export const projectConfig = {
         }
        ]
       }
-     ]
+     ],
+     "group": "worker"
     },
     {
      "label": "Окно контекста исполнителя",
@@ -8101,103 +8137,35 @@ export const projectConfig = {
        "min": 0,
        "unit": "токенов"
       }
-     ]
+     ],
+     "group": "worker"
     },
     {
-     "label": "Обсуждение идеи",
-     "hint": "Сессия задачи «Обсудить».",
-     "kind": "role",
+     "label": "Срок кэша исполнителя",
+     "hint": "Только для Claude Code: сколько живёт кэш промпта. Запись на 5 минут дешевле, но после паузы дольше весь контекст пишется заново.",
+     "kind": "controls",
      "project_only": false,
      "controls": [
       {
-       "key": "discuss_tool",
-       "kind": "tool",
-       "session": true
-      },
-      {
-       "key": "discuss_model",
-       "kind": "model",
-       "tool_key": "discuss_tool",
-       "required": true
-      },
-      {
-       "key": "discuss_effort",
-       "kind": "effort",
-       "tool_key": "discuss_tool"
+       "key": "worker_cache_ttl",
+       "kind": "seg",
+       "choices": [
+        {
+         "value": "",
+         "label": "Как решит Claude Code"
+        },
+        {
+         "value": "5m",
+         "label": "5 минут"
+        },
+        {
+         "value": "1h",
+         "label": "1 час"
+        }
+       ]
       }
-     ]
-    },
-    {
-     "label": "Вопрос о коде",
-     "hint": "Сессия задачи «Спросить».",
-     "kind": "role",
-     "project_only": false,
-     "controls": [
-      {
-       "key": "ask_tool",
-       "kind": "tool",
-       "session": true
-      },
-      {
-       "key": "ask_model",
-       "kind": "model",
-       "tool_key": "ask_tool",
-       "required": true
-      },
-      {
-       "key": "ask_effort",
-       "kind": "effort",
-       "tool_key": "ask_tool"
-      }
-     ]
-    },
-    {
-     "label": "Координатор — чат «Дать задачу»",
-     "hint": "Сменили — следующее нажатие «Дать задачу» запустит чат заново.",
-     "kind": "role",
-     "project_only": false,
-     "controls": [
-      {
-       "key": "coordinator_tool",
-       "kind": "tool",
-       "session": true
-      },
-      {
-       "key": "coordinator_model",
-       "kind": "model",
-       "tool_key": "coordinator_tool",
-       "required": true
-      },
-      {
-       "key": "coordinator_effort",
-       "kind": "effort",
-       "tool_key": "coordinator_tool"
-      }
-     ]
-    },
-    {
-     "label": "Цель",
-     "hint": "Сессия цели: кругами ставит задачи и решает, что делать дальше.",
-     "kind": "role",
-     "project_only": false,
-     "controls": [
-      {
-       "key": "goal_tool",
-       "kind": "tool",
-       "session": true
-      },
-      {
-       "key": "goal_model",
-       "kind": "model",
-       "tool_key": "goal_tool",
-       "required": true
-      },
-      {
-       "key": "goal_effort",
-       "kind": "effort",
-       "tool_key": "goal_tool"
-      }
-     ]
+     ],
+     "group": "worker"
     },
     {
      "label": "Ревьюер",
@@ -8221,7 +8189,165 @@ export const projectConfig = {
        "kind": "effort",
        "tool_key": "reviewer_tool"
       }
-     ]
+     ],
+     "group": "reviewer"
+    },
+    {
+     "label": "Срок кэша ревьюера",
+     "hint": "Только для Claude Code: сколько живёт кэш промпта. Запись на 5 минут дешевле, но после паузы дольше весь контекст пишется заново.",
+     "kind": "controls",
+     "project_only": false,
+     "controls": [
+      {
+       "key": "reviewer_cache_ttl",
+       "kind": "seg",
+       "choices": [
+        {
+         "value": "",
+         "label": "Как решит Claude Code"
+        },
+        {
+         "value": "5m",
+         "label": "5 минут"
+        },
+        {
+         "value": "1h",
+         "label": "1 час"
+        }
+       ]
+      }
+     ],
+     "group": "reviewer"
+    },
+    {
+     "label": "Обсуждение идеи",
+     "hint": "Сессия задачи «Обсудить».",
+     "kind": "role",
+     "project_only": false,
+     "controls": [
+      {
+       "key": "discuss_tool",
+       "kind": "tool",
+       "session": true
+      },
+      {
+       "key": "discuss_model",
+       "kind": "model",
+       "tool_key": "discuss_tool",
+       "required": true
+      },
+      {
+       "key": "discuss_effort",
+       "kind": "effort",
+       "tool_key": "discuss_tool"
+      }
+     ],
+     "group": "talk"
+    },
+    {
+     "label": "Вопрос о коде",
+     "hint": "Сессия задачи «Спросить».",
+     "kind": "role",
+     "project_only": false,
+     "controls": [
+      {
+       "key": "ask_tool",
+       "kind": "tool",
+       "session": true
+      },
+      {
+       "key": "ask_model",
+       "kind": "model",
+       "tool_key": "ask_tool",
+       "required": true
+      },
+      {
+       "key": "ask_effort",
+       "kind": "effort",
+       "tool_key": "ask_tool"
+      }
+     ],
+     "group": "talk"
+    },
+    {
+     "label": "Координатор — чат «Дать задачу»",
+     "hint": "Сменили — следующее нажатие «Дать задачу» запустит чат заново.",
+     "kind": "role",
+     "project_only": false,
+     "controls": [
+      {
+       "key": "coordinator_tool",
+       "kind": "tool",
+       "session": true
+      },
+      {
+       "key": "coordinator_model",
+       "kind": "model",
+       "tool_key": "coordinator_tool",
+       "required": true
+      },
+      {
+       "key": "coordinator_effort",
+       "kind": "effort",
+       "tool_key": "coordinator_tool"
+      }
+     ],
+     "group": "coordinator"
+    },
+    {
+     "label": "Цель",
+     "hint": "Сессия цели: кругами ставит задачи и решает, что делать дальше.",
+     "kind": "role",
+     "project_only": false,
+     "controls": [
+      {
+       "key": "goal_tool",
+       "kind": "tool",
+       "session": true
+      },
+      {
+       "key": "goal_model",
+       "kind": "model",
+       "tool_key": "goal_tool",
+       "required": true
+      },
+      {
+       "key": "goal_effort",
+       "kind": "effort",
+       "tool_key": "goal_tool"
+      }
+     ],
+     "group": "goal"
+    }
+   ],
+   "groups": [
+    {
+     "id": "planner",
+     "title": "Планировщик"
+    },
+    {
+     "id": "designer",
+     "title": "Дизайнер"
+    },
+    {
+     "id": "worker",
+     "title": "Исполнитель"
+    },
+    {
+     "id": "reviewer",
+     "title": "Ревьюер"
+    },
+    {
+     "id": "talk",
+     "title": "Обсуждение и вопросы"
+    },
+    {
+     "id": "coordinator",
+     "title": "Координатор"
+    },
+    {
+     "id": "goal",
+     "title": "Цель"
     }
    ]
   },
@@ -9218,6 +9344,12 @@ export const projectConfig = {
    "is_set": false
   },
   {
+   "key": "planner_cache_ttl",
+   "value": "",
+   "default": "",
+   "is_set": false
+  },
+  {
    "key": "designer_tool",
    "value": "claude",
    "default": "claude",
@@ -9308,6 +9440,36 @@ export const projectConfig = {
    "is_set": false
   },
   {
+   "key": "worker_cache_ttl",
+   "value": "",
+   "default": "",
+   "is_set": false
+  },
+  {
+   "key": "reviewer_tool",
+   "value": "opencode",
+   "default": "opencode",
+   "is_set": false
+  },
+  {
+   "key": "reviewer_model",
+   "value": "opencode-go/deepseek-v4.1-flash",
+   "default": "opencode-go/deepseek-v4.1-flash",
+   "is_set": true
+  },
+  {
+   "key": "reviewer_effort",
+   "value": "",
+   "default": "",
+   "is_set": false
+  },
+  {
+   "key": "reviewer_cache_ttl",
+   "value": "",
+   "default": "",
+   "is_set": false
+  },
+  {
    "key": "discuss_tool",
    "value": "claude",
    "default": "claude",
@@ -9377,24 +9539,6 @@ export const projectConfig = {
    "key": "goal_effort",
    "value": "high",
    "default": "high",
-   "is_set": false
-  },
-  {
-   "key": "reviewer_tool",
-   "value": "opencode",
-   "default": "opencode",
-   "is_set": false
-  },
-  {
-   "key": "reviewer_model",
-   "value": "opencode-go/deepseek-v4.1-flash",
-   "default": "opencode-go/deepseek-v4.1-flash",
-   "is_set": true
-  },
-  {
-   "key": "reviewer_effort",
-   "value": "",
-   "default": "",
    "is_set": false
   },
   {
@@ -10047,7 +10191,8 @@ export const projectConfigTools = {
        "kind": "effort",
        "tool_key": "planner_tool.complex"
       }
-     ]
+     ],
+     "group": "planner"
     },
     {
      "label": "Планировщик — простые задачи",
@@ -10071,7 +10216,8 @@ export const projectConfigTools = {
        "kind": "effort",
        "tool_key": "planner_tool.simple"
       }
-     ]
+     ],
+     "group": "planner"
     },
     {
      "label": "Окно контекста планировщика",
@@ -10085,7 +10231,35 @@ export const projectConfigTools = {
        "min": 0,
        "unit": "токенов"
       }
-     ]
+     ],
+     "group": "planner"
+    },
+    {
+     "label": "Срок кэша планировщика",
+     "hint": "Только для Claude Code: сколько живёт кэш промпта. Запись на 5 минут дешевле, но после паузы дольше весь контекст пишется заново.",
+     "kind": "controls",
+     "project_only": false,
+     "controls": [
+      {
+       "key": "planner_cache_ttl",
+       "kind": "seg",
+       "choices": [
+        {
+         "value": "",
+         "label": "Как решит Claude Code"
+        },
+        {
+         "value": "5m",
+         "label": "5 минут"
+        },
+        {
+         "value": "1h",
+         "label": "1 час"
+        }
+       ]
+      }
+     ],
+     "group": "planner"
     },
     {
      "label": "Дизайнер интерфейса",
@@ -10109,7 +10283,8 @@ export const projectConfigTools = {
        "kind": "effort",
        "tool_key": "designer_tool"
       }
-     ]
+     ],
+     "group": "designer"
     },
     {
      "label": "Окно контекста дизайнера",
@@ -10123,7 +10298,8 @@ export const projectConfigTools = {
        "min": 0,
        "unit": "токенов"
       }
-     ]
+     ],
+     "group": "designer"
     },
     {
      "label": "Исполнитель — лёгкие задачи",
@@ -10147,7 +10323,8 @@ export const projectConfigTools = {
        "kind": "effort",
        "tool_key": "worker_tool.trivial"
       }
-     ]
+     ],
+     "group": "worker"
     },
     {
      "label": "Исполнитель — обычные задачи",
@@ -10171,7 +10348,8 @@ export const projectConfigTools = {
        "kind": "effort",
        "tool_key": "worker_tool.simple"
       }
-     ]
+     ],
+     "group": "worker"
     },
     {
      "label": "Исполнитель — сложные задачи",
@@ -10195,7 +10373,8 @@ export const projectConfigTools = {
        "kind": "effort",
        "tool_key": "worker_tool.complex"
       }
-     ]
+     ],
+     "group": "worker"
     },
     {
      "label": "Effort исполнителя на Opus",
@@ -10233,7 +10412,8 @@ export const projectConfigTools = {
         }
        ]
       }
-     ]
+     ],
+     "group": "worker"
     },
     {
      "label": "Окно контекста исполнителя",
@@ -10247,103 +10427,35 @@ export const projectConfigTools = {
        "min": 0,
        "unit": "токенов"
       }
-     ]
+     ],
+     "group": "worker"
     },
     {
-     "label": "Обсуждение идеи",
-     "hint": "Сессия задачи «Обсудить».",
-     "kind": "role",
+     "label": "Срок кэша исполнителя",
+     "hint": "Только для Claude Code: сколько живёт кэш промпта. Запись на 5 минут дешевле, но после паузы дольше весь контекст пишется заново.",
+     "kind": "controls",
      "project_only": false,
      "controls": [
       {
-       "key": "discuss_tool",
-       "kind": "tool",
-       "session": true
-      },
-      {
-       "key": "discuss_model",
-       "kind": "model",
-       "tool_key": "discuss_tool",
-       "required": true
-      },
-      {
-       "key": "discuss_effort",
-       "kind": "effort",
-       "tool_key": "discuss_tool"
+       "key": "worker_cache_ttl",
+       "kind": "seg",
+       "choices": [
+        {
+         "value": "",
+         "label": "Как решит Claude Code"
+        },
+        {
+         "value": "5m",
+         "label": "5 минут"
+        },
+        {
+         "value": "1h",
+         "label": "1 час"
+        }
+       ]
       }
-     ]
-    },
-    {
-     "label": "Вопрос о коде",
-     "hint": "Сессия задачи «Спросить».",
-     "kind": "role",
-     "project_only": false,
-     "controls": [
-      {
-       "key": "ask_tool",
-       "kind": "tool",
-       "session": true
-      },
-      {
-       "key": "ask_model",
-       "kind": "model",
-       "tool_key": "ask_tool",
-       "required": true
-      },
-      {
-       "key": "ask_effort",
-       "kind": "effort",
-       "tool_key": "ask_tool"
-      }
-     ]
-    },
-    {
-     "label": "Координатор — чат «Дать задачу»",
-     "hint": "Сменили — следующее нажатие «Дать задачу» запустит чат заново.",
-     "kind": "role",
-     "project_only": false,
-     "controls": [
-      {
-       "key": "coordinator_tool",
-       "kind": "tool",
-       "session": true
-      },
-      {
-       "key": "coordinator_model",
-       "kind": "model",
-       "tool_key": "coordinator_tool",
-       "required": true
-      },
-      {
-       "key": "coordinator_effort",
-       "kind": "effort",
-       "tool_key": "coordinator_tool"
-      }
-     ]
-    },
-    {
-     "label": "Цель",
-     "hint": "Сессия цели: кругами ставит задачи и решает, что делать дальше.",
-     "kind": "role",
-     "project_only": false,
-     "controls": [
-      {
-       "key": "goal_tool",
-       "kind": "tool",
-       "session": true
-      },
-      {
-       "key": "goal_model",
-       "kind": "model",
-       "tool_key": "goal_tool",
-       "required": true
-      },
-      {
-       "key": "goal_effort",
-       "kind": "effort",
-       "tool_key": "goal_tool"
-      }
-     ]
+     ],
+     "group": "worker"
     },
     {
      "label": "Ревьюер",
@@ -10367,7 +10479,165 @@ export const projectConfigTools = {
        "kind": "effort",
        "tool_key": "reviewer_tool"
       }
-     ]
+     ],
+     "group": "reviewer"
+    },
+    {
+     "label": "Срок кэша ревьюера",
+     "hint": "Только для Claude Code: сколько живёт кэш промпта. Запись на 5 минут дешевле, но после паузы дольше весь контекст пишется заново.",
+     "kind": "controls",
+     "project_only": false,
+     "controls": [
+      {
+       "key": "reviewer_cache_ttl",
+       "kind": "seg",
+       "choices": [
+        {
+         "value": "",
+         "label": "Как решит Claude Code"
+        },
+        {
+         "value": "5m",
+         "label": "5 минут"
+        },
+        {
+         "value": "1h",
+         "label": "1 час"
+        }
+       ]
+      }
+     ],
+     "group": "reviewer"
+    },
+    {
+     "label": "Обсуждение идеи",
+     "hint": "Сессия задачи «Обсудить».",
+     "kind": "role",
+     "project_only": false,
+     "controls": [
+      {
+       "key": "discuss_tool",
+       "kind": "tool",
+       "session": true
+      },
+      {
+       "key": "discuss_model",
+       "kind": "model",
+       "tool_key": "discuss_tool",
+       "required": true
+      },
+      {
+       "key": "discuss_effort",
+       "kind": "effort",
+       "tool_key": "discuss_tool"
+      }
+     ],
+     "group": "talk"
+    },
+    {
+     "label": "Вопрос о коде",
+     "hint": "Сессия задачи «Спросить».",
+     "kind": "role",
+     "project_only": false,
+     "controls": [
+      {
+       "key": "ask_tool",
+       "kind": "tool",
+       "session": true
+      },
+      {
+       "key": "ask_model",
+       "kind": "model",
+       "tool_key": "ask_tool",
+       "required": true
+      },
+      {
+       "key": "ask_effort",
+       "kind": "effort",
+       "tool_key": "ask_tool"
+      }
+     ],
+     "group": "talk"
+    },
+    {
+     "label": "Координатор — чат «Дать задачу»",
+     "hint": "Сменили — следующее нажатие «Дать задачу» запустит чат заново.",
+     "kind": "role",
+     "project_only": false,
+     "controls": [
+      {
+       "key": "coordinator_tool",
+       "kind": "tool",
+       "session": true
+      },
+      {
+       "key": "coordinator_model",
+       "kind": "model",
+       "tool_key": "coordinator_tool",
+       "required": true
+      },
+      {
+       "key": "coordinator_effort",
+       "kind": "effort",
+       "tool_key": "coordinator_tool"
+      }
+     ],
+     "group": "coordinator"
+    },
+    {
+     "label": "Цель",
+     "hint": "Сессия цели: кругами ставит задачи и решает, что делать дальше.",
+     "kind": "role",
+     "project_only": false,
+     "controls": [
+      {
+       "key": "goal_tool",
+       "kind": "tool",
+       "session": true
+      },
+      {
+       "key": "goal_model",
+       "kind": "model",
+       "tool_key": "goal_tool",
+       "required": true
+      },
+      {
+       "key": "goal_effort",
+       "kind": "effort",
+       "tool_key": "goal_tool"
+      }
+     ],
+     "group": "goal"
+    }
+   ],
+   "groups": [
+    {
+     "id": "planner",
+     "title": "Планировщик"
+    },
+    {
+     "id": "designer",
+     "title": "Дизайнер"
+    },
+    {
+     "id": "worker",
+     "title": "Исполнитель"
+    },
+    {
+     "id": "reviewer",
+     "title": "Ревьюер"
+    },
+    {
+     "id": "talk",
+     "title": "Обсуждение и вопросы"
+    },
+    {
+     "id": "coordinator",
+     "title": "Координатор"
+    },
+    {
+     "id": "goal",
+     "title": "Цель"
     }
    ]
   },
@@ -11364,6 +11634,12 @@ export const projectConfigTools = {
    "is_set": false
   },
   {
+   "key": "planner_cache_ttl",
+   "value": "",
+   "default": "",
+   "is_set": false
+  },
+  {
    "key": "designer_tool",
    "value": "claude",
    "default": "claude",
@@ -11454,6 +11730,36 @@ export const projectConfigTools = {
    "is_set": false
   },
   {
+   "key": "worker_cache_ttl",
+   "value": "",
+   "default": "",
+   "is_set": false
+  },
+  {
+   "key": "reviewer_tool",
+   "value": "custom-aider",
+   "default": "opencode",
+   "is_set": true
+  },
+  {
+   "key": "reviewer_model",
+   "value": "",
+   "default": "opencode-go/deepseek-v4.1-flash",
+   "is_set": true
+  },
+  {
+   "key": "reviewer_effort",
+   "value": "",
+   "default": "",
+   "is_set": false
+  },
+  {
+   "key": "reviewer_cache_ttl",
+   "value": "",
+   "default": "",
+   "is_set": false
+  },
+  {
    "key": "discuss_tool",
    "value": "claude",
    "default": "claude",
@@ -11523,24 +11829,6 @@ export const projectConfigTools = {
    "key": "goal_effort",
    "value": "high",
    "default": "high",
-   "is_set": false
-  },
-  {
-   "key": "reviewer_tool",
-   "value": "custom-aider",
-   "default": "opencode",
-   "is_set": true
-  },
-  {
-   "key": "reviewer_model",
-   "value": "",
-   "default": "opencode-go/deepseek-v4.1-flash",
-   "is_set": true
-  },
-  {
-   "key": "reviewer_effort",
-   "value": "",
-   "default": "",
    "is_set": false
   },
   {
@@ -12137,7 +12425,8 @@ export const defaultConfig = {
        "kind": "effort",
        "tool_key": "planner_tool.complex"
       }
-     ]
+     ],
+     "group": "planner"
     },
     {
      "label": "Планировщик — простые задачи",
@@ -12161,7 +12450,8 @@ export const defaultConfig = {
        "kind": "effort",
        "tool_key": "planner_tool.simple"
       }
-     ]
+     ],
+     "group": "planner"
     },
     {
      "label": "Окно контекста планировщика",
@@ -12175,7 +12465,35 @@ export const defaultConfig = {
        "min": 0,
        "unit": "токенов"
       }
-     ]
+     ],
+     "group": "planner"
+    },
+    {
+     "label": "Срок кэша планировщика",
+     "hint": "Только для Claude Code: сколько живёт кэш промпта. Запись на 5 минут дешевле, но после паузы дольше весь контекст пишется заново.",
+     "kind": "controls",
+     "project_only": false,
+     "controls": [
+      {
+       "key": "planner_cache_ttl",
+       "kind": "seg",
+       "choices": [
+        {
+         "value": "",
+         "label": "Как решит Claude Code"
+        },
+        {
+         "value": "5m",
+         "label": "5 минут"
+        },
+        {
+         "value": "1h",
+         "label": "1 час"
+        }
+       ]
+      }
+     ],
+     "group": "planner"
     },
     {
      "label": "Дизайнер интерфейса",
@@ -12199,7 +12517,8 @@ export const defaultConfig = {
        "kind": "effort",
        "tool_key": "designer_tool"
       }
-     ]
+     ],
+     "group": "designer"
     },
     {
      "label": "Окно контекста дизайнера",
@@ -12213,7 +12532,8 @@ export const defaultConfig = {
        "min": 0,
        "unit": "токенов"
       }
-     ]
+     ],
+     "group": "designer"
     },
     {
      "label": "Исполнитель — лёгкие задачи",
@@ -12237,7 +12557,8 @@ export const defaultConfig = {
        "kind": "effort",
        "tool_key": "worker_tool.trivial"
       }
-     ]
+     ],
+     "group": "worker"
     },
     {
      "label": "Исполнитель — обычные задачи",
@@ -12261,7 +12582,8 @@ export const defaultConfig = {
        "kind": "effort",
        "tool_key": "worker_tool.simple"
       }
-     ]
+     ],
+     "group": "worker"
     },
     {
      "label": "Исполнитель — сложные задачи",
@@ -12285,7 +12607,8 @@ export const defaultConfig = {
        "kind": "effort",
        "tool_key": "worker_tool.complex"
       }
-     ]
+     ],
+     "group": "worker"
     },
     {
      "label": "Effort исполнителя на Opus",
@@ -12323,7 +12646,8 @@ export const defaultConfig = {
         }
        ]
       }
-     ]
+     ],
+     "group": "worker"
     },
     {
      "label": "Окно контекста исполнителя",
@@ -12337,103 +12661,35 @@ export const defaultConfig = {
        "min": 0,
        "unit": "токенов"
       }
-     ]
+     ],
+     "group": "worker"
     },
     {
-     "label": "Обсуждение идеи",
-     "hint": "Сессия задачи «Обсудить».",
-     "kind": "role",
+     "label": "Срок кэша исполнителя",
+     "hint": "Только для Claude Code: сколько живёт кэш промпта. Запись на 5 минут дешевле, но после паузы дольше весь контекст пишется заново.",
+     "kind": "controls",
      "project_only": false,
      "controls": [
       {
-       "key": "discuss_tool",
-       "kind": "tool",
-       "session": true
-      },
-      {
-       "key": "discuss_model",
-       "kind": "model",
-       "tool_key": "discuss_tool",
-       "required": true
-      },
-      {
-       "key": "discuss_effort",
-       "kind": "effort",
-       "tool_key": "discuss_tool"
+       "key": "worker_cache_ttl",
+       "kind": "seg",
+       "choices": [
+        {
+         "value": "",
+         "label": "Как решит Claude Code"
+        },
+        {
+         "value": "5m",
+         "label": "5 минут"
+        },
+        {
+         "value": "1h",
+         "label": "1 час"
+        }
+       ]
       }
-     ]
-    },
-    {
-     "label": "Вопрос о коде",
-     "hint": "Сессия задачи «Спросить».",
-     "kind": "role",
-     "project_only": false,
-     "controls": [
-      {
-       "key": "ask_tool",
-       "kind": "tool",
-       "session": true
-      },
-      {
-       "key": "ask_model",
-       "kind": "model",
-       "tool_key": "ask_tool",
-       "required": true
-      },
-      {
-       "key": "ask_effort",
-       "kind": "effort",
-       "tool_key": "ask_tool"
-      }
-     ]
-    },
-    {
-     "label": "Координатор — чат «Дать задачу»",
-     "hint": "Сменили — следующее нажатие «Дать задачу» запустит чат заново.",
-     "kind": "role",
-     "project_only": false,
-     "controls": [
-      {
-       "key": "coordinator_tool",
-       "kind": "tool",
-       "session": true
-      },
-      {
-       "key": "coordinator_model",
-       "kind": "model",
-       "tool_key": "coordinator_tool",
-       "required": true
-      },
-      {
-       "key": "coordinator_effort",
-       "kind": "effort",
-       "tool_key": "coordinator_tool"
-      }
-     ]
-    },
-    {
-     "label": "Цель",
-     "hint": "Сессия цели: кругами ставит задачи и решает, что делать дальше.",
-     "kind": "role",
-     "project_only": false,
-     "controls": [
-      {
-       "key": "goal_tool",
-       "kind": "tool",
-       "session": true
-      },
-      {
-       "key": "goal_model",
-       "kind": "model",
-       "tool_key": "goal_tool",
-       "required": true
-      },
-      {
-       "key": "goal_effort",
-       "kind": "effort",
-       "tool_key": "goal_tool"
-      }
-     ]
+     ],
+     "group": "worker"
     },
     {
      "label": "Ревьюер",
@@ -12457,7 +12713,165 @@ export const defaultConfig = {
        "kind": "effort",
        "tool_key": "reviewer_tool"
       }
-     ]
+     ],
+     "group": "reviewer"
+    },
+    {
+     "label": "Срок кэша ревьюера",
+     "hint": "Только для Claude Code: сколько живёт кэш промпта. Запись на 5 минут дешевле, но после паузы дольше весь контекст пишется заново.",
+     "kind": "controls",
+     "project_only": false,
+     "controls": [
+      {
+       "key": "reviewer_cache_ttl",
+       "kind": "seg",
+       "choices": [
+        {
+         "value": "",
+         "label": "Как решит Claude Code"
+        },
+        {
+         "value": "5m",
+         "label": "5 минут"
+        },
+        {
+         "value": "1h",
+         "label": "1 час"
+        }
+       ]
+      }
+     ],
+     "group": "reviewer"
+    },
+    {
+     "label": "Обсуждение идеи",
+     "hint": "Сессия задачи «Обсудить».",
+     "kind": "role",
+     "project_only": false,
+     "controls": [
+      {
+       "key": "discuss_tool",
+       "kind": "tool",
+       "session": true
+      },
+      {
+       "key": "discuss_model",
+       "kind": "model",
+       "tool_key": "discuss_tool",
+       "required": true
+      },
+      {
+       "key": "discuss_effort",
+       "kind": "effort",
+       "tool_key": "discuss_tool"
+      }
+     ],
+     "group": "talk"
+    },
+    {
+     "label": "Вопрос о коде",
+     "hint": "Сессия задачи «Спросить».",
+     "kind": "role",
+     "project_only": false,
+     "controls": [
+      {
+       "key": "ask_tool",
+       "kind": "tool",
+       "session": true
+      },
+      {
+       "key": "ask_model",
+       "kind": "model",
+       "tool_key": "ask_tool",
+       "required": true
+      },
+      {
+       "key": "ask_effort",
+       "kind": "effort",
+       "tool_key": "ask_tool"
+      }
+     ],
+     "group": "talk"
+    },
+    {
+     "label": "Координатор — чат «Дать задачу»",
+     "hint": "Сменили — следующее нажатие «Дать задачу» запустит чат заново.",
+     "kind": "role",
+     "project_only": false,
+     "controls": [
+      {
+       "key": "coordinator_tool",
+       "kind": "tool",
+       "session": true
+      },
+      {
+       "key": "coordinator_model",
+       "kind": "model",
+       "tool_key": "coordinator_tool",
+       "required": true
+      },
+      {
+       "key": "coordinator_effort",
+       "kind": "effort",
+       "tool_key": "coordinator_tool"
+      }
+     ],
+     "group": "coordinator"
+    },
+    {
+     "label": "Цель",
+     "hint": "Сессия цели: кругами ставит задачи и решает, что делать дальше.",
+     "kind": "role",
+     "project_only": false,
+     "controls": [
+      {
+       "key": "goal_tool",
+       "kind": "tool",
+       "session": true
+      },
+      {
+       "key": "goal_model",
+       "kind": "model",
+       "tool_key": "goal_tool",
+       "required": true
+      },
+      {
+       "key": "goal_effort",
+       "kind": "effort",
+       "tool_key": "goal_tool"
+      }
+     ],
+     "group": "goal"
+    }
+   ],
+   "groups": [
+    {
+     "id": "planner",
+     "title": "Планировщик"
+    },
+    {
+     "id": "designer",
+     "title": "Дизайнер"
+    },
+    {
+     "id": "worker",
+     "title": "Исполнитель"
+    },
+    {
+     "id": "reviewer",
+     "title": "Ревьюер"
+    },
+    {
+     "id": "talk",
+     "title": "Обсуждение и вопросы"
+    },
+    {
+     "id": "coordinator",
+     "title": "Координатор"
+    },
+    {
+     "id": "goal",
+     "title": "Цель"
     }
    ]
   },
@@ -13319,6 +13733,12 @@ export const defaultConfig = {
    "is_set": false
   },
   {
+   "key": "planner_cache_ttl",
+   "value": "",
+   "default": "",
+   "is_set": false
+  },
+  {
    "key": "designer_tool",
    "value": "claude",
    "default": "claude",
@@ -13409,6 +13829,36 @@ export const defaultConfig = {
    "is_set": false
   },
   {
+   "key": "worker_cache_ttl",
+   "value": "",
+   "default": "",
+   "is_set": false
+  },
+  {
+   "key": "reviewer_tool",
+   "value": "opencode",
+   "default": "opencode",
+   "is_set": false
+  },
+  {
+   "key": "reviewer_model",
+   "value": "opencode-go/deepseek-v4.1-flash",
+   "default": "",
+   "is_set": true
+  },
+  {
+   "key": "reviewer_effort",
+   "value": "",
+   "default": "",
+   "is_set": false
+  },
+  {
+   "key": "reviewer_cache_ttl",
+   "value": "",
+   "default": "",
+   "is_set": false
+  },
+  {
    "key": "discuss_tool",
    "value": "claude",
    "default": "claude",
@@ -13478,24 +13928,6 @@ export const defaultConfig = {
    "key": "goal_effort",
    "value": "high",
    "default": "high",
-   "is_set": false
-  },
-  {
-   "key": "reviewer_tool",
-   "value": "opencode",
-   "default": "opencode",
-   "is_set": false
-  },
-  {
-   "key": "reviewer_model",
-   "value": "opencode-go/deepseek-v4.1-flash",
-   "default": "",
-   "is_set": true
-  },
-  {
-   "key": "reviewer_effort",
-   "value": "",
-   "default": "",
    "is_set": false
   },
   {

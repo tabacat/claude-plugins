@@ -280,6 +280,7 @@ public partial class Dispatcher
             Window = window,
             WindowDefault = window,
             WindowSetting = WindowSetting(t, role),
+            CacheSetting = CacheSetting(t, role),
             Dirs = folders.Dirs.Count > 0 ? folders.Dirs : null,
         };
         IAgentCli? cli = null;
@@ -325,6 +326,19 @@ public partial class Dispatcher
     // the project setting the window of the session comes from; empty when the task names its own size
     internal static string WindowSetting(JsonObject t, string role) =>
         JsonRead.Truthy(t[$"{role}_context"]) ? string.Empty : role + "_context";
+
+    // the project option with the prompt cache lifetime of the session. Empty: a goal, a discussion, a question and an
+    // interactive session wait for a person or for a round of tasks, one hour suits them; other roles have no option
+    internal static string CacheSetting(JsonObject t, string role)
+    {
+        var kind = JsonRead.AsString(t["kind"]) ?? string.Empty;
+        return role switch
+        {
+            "planner" when kind != "goal" && !TaskStates.TalkKinds.Contains(kind) => "planner_cache_ttl",
+            "worker" when !TaskStates.IsInteractive(t) => "worker_cache_ttl",
+            _ => string.Empty,
+        };
+    }
 
     // Claude Code was not started in an untrusted folder: the queue waits for the user
     private void PauseUntrusted(string output)
@@ -516,6 +530,7 @@ public partial class Dispatcher
             Window = window,
             WindowDefault = window,
             WindowSetting = WindowSetting(t, role),
+            CacheSetting = CacheSetting(t, role),
             Name = JsonRead.AsString(JsonRead.Or(entry["name"], null)) ?? defaultName,
             Dirs = dirs.Count > 0 ? dirs : null,
         });

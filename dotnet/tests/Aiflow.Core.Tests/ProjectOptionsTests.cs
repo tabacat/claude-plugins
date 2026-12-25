@@ -103,6 +103,43 @@ public sealed class ProjectOptionsTests : IDisposable
         Assert.False(flag!.GetValue<bool>());
     }
 
+    [Theory]
+    [InlineData("planner_cache_ttl")]
+    [InlineData("worker_cache_ttl")]
+    [InlineData("reviewer_cache_ttl")]
+    public void A_cache_lifetime_is_empty_five_minutes_or_an_hour(string key)
+    {
+        Assert.True(ProjectOptions.TryGet(key, out var o));
+        Assert.Equal(string.Empty, (string)Settings.DefaultConfig()[key]!);
+        Assert.All(["", "5m", "1h"], value => Assert.Null(ProjectOptions.Check(o, value, out _)));
+        Assert.NotNull(ProjectOptions.Check(o, "10m", out _));
+
+        // a hand-edited file with another value counts as empty
+        Assert.Equal("5m", Settings.CacheTtl(new JsonObject { [key] = "5m" }, key));
+        Assert.Equal(string.Empty, Settings.CacheTtl(new JsonObject { [key] = "10m" }, key));
+        Assert.Equal(string.Empty, Settings.CacheTtl(new JsonObject { [key] = 5 }, key));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void The_fields_of_the_models_are_grouped_by_role(bool local, bool defaultsMode)
+    {
+        var sections = ProjectOptions.Describe(local, defaultsMode);
+
+        var models = sections.Single(s => (string)s!["id"]! == "models")!;
+        var groups = models["groups"]!.AsArray().Select(g => (string)g!["id"]!).ToList();
+        Assert.Equal(["planner", "designer", "worker", "reviewer", "talk", "coordinator", "goal"], groups);
+        // each field has a group of the list, and no group is empty
+        Assert.Equal(groups.Order(), models["fields"]!.AsArray().Select(f => (string)f!["group"]!).Distinct().Order());
+        Assert.All(sections.Where(s => (string)s!["id"]! != "models"), s =>
+        {
+            Assert.False(((JsonObject)s!).ContainsKey("groups"));
+            Assert.All(s!["fields"]!.AsArray(), f => Assert.False(((JsonObject)f!).ContainsKey("group")));
+        });
+    }
+
     [Fact]
     public void Options_that_the_aiflow_server_may_change()
     {
@@ -119,6 +156,7 @@ public sealed class ProjectOptionsTests : IDisposable
             "discuss_tool", "discuss_model", "discuss_effort", "ask_tool", "ask_model", "ask_effort",
             "coordinator_tool", "coordinator_model", "coordinator_effort", "goal_tool", "goal_model", "goal_effort",
             "reviewer_tool", "reviewer_model", "reviewer_effort",
+            "planner_cache_ttl", "worker_cache_ttl", "reviewer_cache_ttl",
             "goal_max_rounds", "plan_check_rounds", "plan_check_wait_minutes", "max_rounds", "retry_rounds", "reviewer_session",
             "reviewer_idle_minutes", "reviewer_timeout_minutes", "auto_review", "review_during_ci", "review_concurrency",
             "ci_timeout_minutes", "max_ci_fixes", "merge_wait_minutes", "base_fix", "base_fix_reruns", "base_infra_rerun_minutes",

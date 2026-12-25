@@ -965,6 +965,13 @@ turns of a task already assessed `trivial` or `simple`; an old scalar value appl
 for an unknown or not connected tool, or an effort the tool does not have. `worker_opus_effort` applies only when
 the worker's tool is `claude`.
 
+`planner_cache_ttl`, `worker_cache_ttl` and `reviewer_cache_ttl` set how long Claude Code keeps the prompt cache of the
+role: `"5m"`, `"1h"` or `""` (the default: as Claude Code decides, one hour on a subscription). A five-minute cache
+write costs less than a one-hour one, but after a longer pause the whole context is written again. aiflow gives the value
+to each start of the session as `CLAUDE_CODE_PROMPT_CACHE_TTL`; `reviewer_cache_ttl` applies to PR review rounds and to
+the plan check. Goals, discussions, questions, interactive sessions, the designer, the coordinators and other CLIs have
+no such setting. `FORCE_PROMPT_CACHING_5M` in your environment still wins.
+
 Session roles (designer, planner, worker, session, discuss, ask, coordinator, goal) run on Claude Code, Codex, Qwen Code,
 Antigravity CLI, opencode, Cursor CLI or a CLI you added with a continuation command (an added CLI without one is
 refused for them). The home coordinator follows `coordinator_tool` of the defaults. A session remembers its

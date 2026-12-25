@@ -8,6 +8,8 @@
   import { getPanel } from "../../lib/panel.svelte.ts";
   import { findProject, projectName } from "../../lib/tasks.ts";
   import { Config, keysOf, optionCount } from "./config.svelte.ts";
+  import ConfigGroup from "./ConfigGroup.svelte";
+  import ConfigMenu, { type MenuItem } from "./ConfigMenu.svelte";
   import FieldRow from "./FieldRow.svelte";
   import type { ConfigField } from "./types.ts";
 
@@ -53,10 +55,25 @@
     return { tone: "", text: config.answer ? T("Изменений нет", "No changes") : "" };
   });
 
-  function show(id: string): void {
+  const places: Record<string, ConfigGroup> = $state({});
+  function entry(id: string, name: string, fields: ConfigField[]): MenuItem {
+    const keys = fields.flatMap(keysOf);
+    return { id, title: name, count: keys.length, dirty: keys.filter((key) => config.changed.includes(key)).length };
+  }
+  const menu = $derived(sections.map(({ id, title: name, fields, groups }) => ({
+    ...entry(id, name, fields),
+    groups: groups?.map((group) => entry(group.id, group.title, fields.filter((field) => field.group === group.id))),
+  })));
+
+  async function show(id: string, group?: string): Promise<void> {
+    // A group of the section on the screen is scrolled to from where the reader is.
+    const away = !group || words !== "" || id !== section;
     chosen = id;
     query = "";
-    body.scrollTop = 0;
+    if (away) body.scrollTop = 0;
+    if (!group) return;
+    await tick();
+    places[group]?.reveal();
   }
 
   async function clearSearch(): Promise<void> {
@@ -96,23 +113,24 @@
       </div>
     {/if}
     <div class="main">
-      <nav aria-label={T("Разделы настроек", "Settings sections")}>
-        {#each sections as { id, title, fields } (id)}
-          {const keys = $derived(fields.flatMap(keysOf))}
-          {const dirty = $derived(keys.filter((key) => config.changed.includes(key)).length)}
-          <button type="button" aria-current={!words && id === section} onclick={() => show(id)}>
-            <span>{title}</span>
-            {#if dirty}<i role="img" aria-label={T("изменено: ", "changed: ") + dirty}></i>{/if}
-            <small>{keys.length}</small>
-          </button>
-        {/each}
-      </nav>
+      <ConfigMenu items={menu} current={words ? undefined : section} onpick={show} />
       <div class="body" bind:this={body}>
-        {#each shown as { id, title, intro, fields } (id)}
+        {#each shown as { id, title, intro, fields, groups } (id)}
+          {const loose = $derived(fields.filter((field) => !groups?.some((group) => group.id === field.group)))}
           <section aria-labelledby="config-{id}">
             <h3 id="config-{id}">{title}</h3>
             {#if intro}<p class="intro">{intro}</p>{/if}
-            <div class="card">{#each fields as field (keysOf(field).join())}<FieldRow {config} {field} {forAll} />{/each}</div>
+            {#each groups ?? [] as group (group.id)}
+              {const own = $derived(fields.filter((field) => field.group === group.id))}
+              {#if own.length}
+                <ConfigGroup title={group.title} bind:this={places[group.id]}>
+                  {#each own as field (keysOf(field).join())}<FieldRow {config} {field} {forAll} />{/each}
+                </ConfigGroup>
+              {/if}
+            {/each}
+            {#if loose.length}
+              <div class="card">{#each loose as field (keysOf(field).join())}<FieldRow {config} {field} {forAll} />{/each}</div>
+            {/if}
           </section>
         {:else}
           {#if config.answer}
@@ -149,9 +167,9 @@
 {/if}
 
 <style>
-  .scrim { position: fixed; inset: 0; z-index: 60; background: var(--scrim); display: flex; justify-content: center; align-items: flex-start; padding: 40px 20px; }
+  .scrim { position: fixed; inset: 0; z-index: 60; background: var(--scrim); display: flex; justify-content: center; align-items: center; padding: 24px 20px; }
   .window {
-    width: 1080px; max-width: 100%; height: calc(100vh - 80px); max-height: 920px; background: var(--surface); border-radius: 12px; box-shadow: var(--sh-dialog);
+    width: 1080px; max-width: 100%; height: calc(100vh - 48px); max-height: 1200px; background: var(--surface); border-radius: 12px; box-shadow: var(--sh-dialog);
     display: flex; flex-direction: column; overflow: hidden;
   }
   header { flex: none; display: flex; align-items: center; gap: 16px; padding: 18px 24px 16px; border-bottom: 1px solid var(--step); }
@@ -170,16 +188,6 @@
   .window :global(::placeholder) { color: var(--faint); }
   .window :global(:is(input, textarea):focus-visible) { outline-offset: 1px; }
   .main { flex: 1; min-height: 0; display: flex; }
-  nav { flex: none; width: 232px; padding: 12px; border-right: 1px solid var(--step); display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
-  nav button {
-    font: inherit; font-size: 13.5px; line-height: 19px; font-weight: 500; display: flex; align-items: center; gap: 8px; text-align: left; white-space: nowrap; padding: 8px 10px;
-    border: 0; border-radius: 6px; color: var(--ink); background: transparent; cursor: pointer;
-  }
-  nav button:hover { background: var(--line); }
-  nav button[aria-current="true"] { background: var(--step); font-weight: 600; }
-  nav span { flex: 1; min-width: 0; }
-  nav small { font-size: 12px; line-height: 17px; font-weight: inherit; color: var(--faint); font-variant-numeric: tabular-nums; }
-  nav i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--run); }
   .body { flex: 1; min-width: 0; overflow-y: auto; overscroll-behavior: contain; background: var(--surface-2); padding: 20px 24px 28px; }
   section { margin-bottom: 20px; }
   h3 { margin: 0 0 4px; font-size: 16px; font-weight: 700; line-height: 1.35; }
@@ -205,7 +213,6 @@
     .window { height: calc(100vh - 32px); }
     header { flex-wrap: wrap; }
     input { order: 3; width: 100%; }
-    nav { width: 180px; }
     .body { padding: 16px; }
   }
 </style>

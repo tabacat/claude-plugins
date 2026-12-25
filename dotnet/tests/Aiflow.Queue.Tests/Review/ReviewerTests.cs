@@ -793,6 +793,19 @@ public sealed class ReviewerTests : RussianTests
         }
     }
 
+    [Theory]
+    [InlineData(false)] // a review round
+    [InlineData(true)] // the plan check
+    public void TheClaudeReviewerGetsTheCacheLifetimeOfTheProject(bool plan)
+    {
+        AiflowJson.Write(Path.Combine(_p.Root, ".aiflow", "config.json"), new JsonObject { ["reviewer_cache_ttl"] = "5m" });
+        var fake = new FakeAgentCli(CliCatalog.Claude, _p.Root, home: _p.Home) { Reply = plan ? """{"summary": "ок", "findings": []}""" : Verdict };
+
+        Claude(fake, 1, plan: plan);
+
+        Assert.Equal("5m", JsonRead.AsString(fake.Turns[0]["launch"]!["env"]!["CLAUDE_CODE_PROMPT_CACHE_TTL"]));
+    }
+
     private static JsonObject Json(string text) => (JsonObject)AiflowJson.Parse(text)!;
 
     private const string Verdict = """{"summary": "ок", "comments": []}""";

@@ -85,6 +85,114 @@ public sealed class ClaudeHolderTests : IDisposable
         Assert.Equal(HostedSessions.JobDir("claude-0000abcd", fake.Seams.Home), JsonRead.Str(env["CLAUDE_JOB_DIR"]));
     }
 
+    private void SetConfig(JsonObject config)
+    {
+        Directory.CreateDirectory(Path.Combine(_env.Dir, ".aiflow"));
+        AiflowJson.Write(Path.Combine(_env.Dir, ".aiflow", "config.json"), config);
+    }
+
+    private static string? Ttl(JsonNode env) => JsonRead.AsString(env[ClaudeEnv.CacheTtlVariable]);
+
+    [Theory]
+    [InlineData("5m", "5m")]
+    [InlineData("", null)]
+    [InlineData("10m", null)]
+    public void A_reviewer_gets_the_cache_lifetime_of_the_project(string option, string? expected)
+    {
+        SetConfig(new JsonObject { ["reviewer_cache_ttl"] = option, ["worker_cache_ttl"] = "1h" });
+
+        var env = ((HolderCli)Fake().Cli).ReviewerLaunch(Spec())!["env"]!;
+
+        Assert.Equal(expected, Ttl(env));
+    }
+
+    [Theory]
+    [InlineData("5m", null)] // aiflow gave it to the session that started this process
+    [InlineData(null, "1h")] // the user's own
+    public void Only_a_cache_lifetime_that_aiflow_gave_is_not_inherited(string? mark, string? left)
+    {
+        Environment.SetEnvironmentVariable(ClaudeEnv.CacheTtlMark, mark);
+        Environment.SetEnvironmentVariable(ClaudeEnv.CacheTtlVariable, "1h");
+        try
+        {
+            ClaudeEnv.DropInheritedCacheTtl();
+
+            Assert.Equal(left, Environment.GetEnvironmentVariable(ClaudeEnv.CacheTtlVariable));
+            Assert.Null(Environment.GetEnvironmentVariable(ClaudeEnv.CacheTtlMark));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(ClaudeEnv.CacheTtlMark, null);
+            Environment.SetEnvironmentVariable(ClaudeEnv.CacheTtlVariable, null);
+        }
+    }
+
+    [Fact]
+    public void A_start_after_continue_and_after_a_resume_of_the_queue_takes_the_value_of_then()
+    {
+        var fake = Fake();
+        var cli = (HolderCli)fake.Cli;
+        _env.Trust(_env.Dir);
+        SetConfig(new JsonObject { ["worker_cache_ttl"] = "5m" });
+        // a session of an older aiflow: its record names no option
+        var (sid, output) = cli.Launch(new LaunchSpec { Name = "worker: a", Prompt = "do it" });
+        Assert.True(sid is not null, output);
+
+        // the queue wakes it: the record gets the option
+        cli.Resume(sid!, "go on", new LaunchSpec { CacheSetting = "worker_cache_ttl" });
+        Assert.Equal("5m", Ttl(fake.Turns[^1]["launch"]!["claude"]!["settings"]!["env"]!));
+
+        // "Continue" of the panel
+        SetConfig(new JsonObject { ["worker_cache_ttl"] = "1h" });
+        cli.Continue(sid!);
+        Assert.Equal("1h", Ttl(fake.Turns[^1]["launch"]!["claude"]!["settings"]!["env"]!));
+    }
+
+    [Fact]
+    public void A_session_of_another_cli_gets_no_cache_variable()
+    {
+        var fake = new FakeAgentCli(CliCatalog.Opencode, _env.Dir, home: Path.Combine(_env.Dir, "home"));
+        SetConfig(new JsonObject { ["worker_cache_ttl"] = "5m" });
+
+        var (sid, output) = fake.Cli.Launch(new LaunchSpec { Name = "worker: a", Prompt = "do it", CacheSetting = "worker_cache_ttl" });
+
+        Assert.True(sid is not null, output);
+        var launch = Assert.Single(fake.Turns)["launch"]!;
+        Assert.DoesNotContain(ClaudeEnv.CacheTtlVariable, launch.ToJsonString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Each_start_of_a_session_takes_the_value_of_its_cache_option_then()
+    {
+        var fake = Fake();
+        _env.Trust(_env.Dir);
+        SetConfig(new JsonObject { ["worker_cache_ttl"] = "5m" });
+        var (sid, output) = fake.Cli.Launch(new LaunchSpec { Name = "worker: a", Prompt = "do it", CacheSetting = "worker_cache_ttl" });
+        Assert.True(sid is not null, output);
+        Assert.Equal("5m", Ttl(fake.Turns[^1]["launch"]!["claude"]!["settings"]!["env"]!));
+
+        // a message of the panel has no launch data: the record names the option, the config has the value
+        SetConfig(new JsonObject { ["worker_cache_ttl"] = "1h" });
+        ((HolderCli)fake.Cli).Send(sid!, "go on", "panel");
+        Assert.Equal("1h", Ttl(fake.Turns[^1]["launch"]!["claude"]!["settings"]!["env"]!));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void A_session_without_a_cache_option_gets_no_variable(string? setting)
+    {
+        var fake = Fake();
+        _env.Trust(_env.Dir);
+        SetConfig(new JsonObject { ["worker_cache_ttl"] = "5m", ["planner_cache_ttl"] = "5m" });
+
+        var (sid, output) = fake.Cli.Launch(new LaunchSpec { Name = "a", Prompt = "do it", CacheSetting = setting });
+
+        Assert.True(sid is not null, output);
+        var env = (JsonObject)Assert.Single(fake.Turns)["launch"]!["claude"]!["settings"]!["env"]!;
+        Assert.False(env.ContainsKey(ClaudeEnv.CacheTtlVariable));
+    }
+
     [Fact]
     public void Without_a_model_and_an_effort_claude_keeps_its_own()
     {
