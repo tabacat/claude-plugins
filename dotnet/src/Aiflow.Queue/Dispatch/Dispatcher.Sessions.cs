@@ -209,7 +209,11 @@ public partial class Dispatcher
             return;
         }
 
-        if (Count(SetDefaultObject(t, "auto_resumed"), role) < Count(Cfg, "auto_resume") && HeldWake(t, role))
+        // no resume is left: the next step is a new designer, which is a start, or a human, which waits for no permission
+        var held = Count(SetDefaultObject(t, "auto_resumed"), role) < Count(Cfg, "auto_resume")
+            ? HeldWake(t, role)
+            : role == DesignStage.Role && NewDesignerLeft(t) && HeldLaunch(t, role, Models.DesignerChoice(Cfg, t).Model);
+        if (held)
         {
             return;
         }

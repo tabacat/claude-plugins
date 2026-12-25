@@ -41,8 +41,25 @@ public partial class Dispatcher
 
         var sid = JsonRead.Str(e["id"]);
         // a session of an older aiflow has no CLI in its id: Claude Code
-        var model = JsonRead.AsString(HostedSessions.Read(sid)?["model"]) ?? JsonRead.AsString(SessionModel(t, role, e).Model);
-        return HeldOn(t, role, HostedSessions.ToolOf(sid) ?? Core.CliTools.CliCatalog.Claude, model);
+        return HeldOn(t, role, HostedSessions.ToolOf(sid) ?? Core.CliTools.CliCatalog.Claude, NextModel(t, role, e, sid));
+    }
+
+    /// <summary>
+    /// The model of the next turn of the session, as its CLI takes it (<see cref="HostedCli"/>): the one that the user
+    /// chose for this chat, null for the default; else that of the queue. A name of Claude Code is not for the other
+    /// CLIs, whose session keeps its own.
+    /// </summary>
+    private string? NextModel(JsonObject t, string role, JsonObject e, string sid)
+    {
+        var record = HostedSessions.Read(sid);
+        var own = JsonRead.AsString(record?["model"]);
+        if (JsonRead.AsString(record?["model_source"]) == "session")
+        {
+            return own;
+        }
+
+        var queued = JsonRead.AsString(SessionModel(t, role, e).Model);
+        return record is null || (queued is { Length: > 0 } && !Models.IsClaudeModel(queued)) ? queued : own;
     }
 
     /// <summary>A new session of the role on this model is held.</summary>

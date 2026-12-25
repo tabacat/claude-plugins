@@ -212,6 +212,17 @@ public sealed class ReviewMainTests : RussianTests
         Assert.Single(_reviewerCalls);
     }
 
+    /// <summary>What needs no reviewer does not wait for one: the turn of the worker that asked for the round goes on.</summary>
+    [Fact]
+    public void CommentOfAHumanGoesToTheWorkerDuringTheHoldOfTheReviewer()
+    {
+        Config("""{"reviewer_tool": "opencode", "reviewer_model": "opencode-go/glm"}""");
+        _r.Pr["comments"] = new JsonArray(J("""{"author": {"login": "me"}, "authorAssociation": "OWNER", "body": "<!-- human -->\nпоправь", "createdAt": "2099-01-01T00:00:00Z"}"""));
+        HoldLimit("opencode");
+        Assert.Equal("human_input", Status());
+        Assert.Empty(_reviewerCalls);
+    }
+
     [Fact]
     public void RoundThatRunsWhenTheHoldComesFinishesWithTheMerge()
     {

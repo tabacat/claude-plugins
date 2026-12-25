@@ -142,13 +142,12 @@ public partial class Dispatcher
     /// </summary>
     private bool DesignerAnew(JsonObject t, string why)
     {
-        var counts = SetDefaultObject(t, "auto_resumed");
-        if (Count(counts, NewDesigner) > 0)
+        if (!NewDesignerLeft(t))
         {
             return false;
         }
 
-        counts[NewDesigner] = 1;
+        SetDefaultObject(t, "auto_resumed")[NewDesigner] = 1;
         var id = JsonRead.Str(t["id"]);
         StopSession(Cur(t, DesignStage.Role));
         SetState(t, "new", why);
@@ -156,6 +155,8 @@ public partial class Dispatcher
             $"{id}: the designer session cannot go on ({why}) — a new one continues from the task branch"), key: $"designer_new:{Iso()}");
         return true;
     }
+
+    private static bool NewDesignerLeft(JsonObject t) => Count(t["auto_resumed"] as JsonObject, NewDesigner) == 0;
 
     // the stage shows only the preview: a server that a planner started before it would show another state of the code
     private void KeepOnlyPreview(JsonObject t)

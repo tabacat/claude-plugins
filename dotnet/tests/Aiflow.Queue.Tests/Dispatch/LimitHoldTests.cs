@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
+using Aiflow.Core.CliTools;
 using Aiflow.Queue.Dispatch;
 using Aiflow.Tools;
+using Aiflow.Tools.Sessions;
 
 namespace Aiflow.Queue.Tests.Dispatch;
 
@@ -178,6 +180,76 @@ public sealed class LimitHoldTests : GoalCase
         ToDelegated("a");
         Claude.FinishTurn(Sid("a", "worker"), "failed");
         WaitsThenStartsOnce("a", "worker");
+    }
+
+    [Fact]
+    public void New_designer_instead_of_a_lost_one_waits_with_the_session_as_it_is()
+    {
+        SetConfig(new JsonObject { ["ui_preview"] = new JsonObject { ["command"] = "npm run storybook -- --port {port}", ["dir"] = "web" }, ["auto_resume"] = 0 });
+        Add("a", new JsonObject { ["design"] = true });
+        Tick();
+        var lost = Sid("a", "designer");
+        Claude.FinishTurn(lost, "failed");
+        WaitsThenStartsOnce("a", "designer");
+        Assert.Equal("designing", State("a"));
+        Assert.NotEqual(lost, Sid("a", "designer"));
+    }
+
+    /// <summary>No turn is due when the attempts are used up: the permission could not help, only the user can.</summary>
+    [Theory]
+    [InlineData("nudged")]
+    [InlineData("auto_resumed")]
+    [InlineData("bounced")]
+    public void Task_without_attempts_left_calls_the_user_and_does_not_wait_for_the_permission(string counter)
+    {
+        Planning();
+        Patch("a", new JsonObject { [counter] = new JsonObject { ["planner"] = 2 } });
+        if (counter == "bounced")
+        {
+            Gh.AddPr(7, "a", branch: "ai/other");
+            Report("a", "planner", "plan_ready", 7);
+        }
+
+        Claude.FinishTurn(Sid("a", "planner"), counter == "auto_resumed" ? "failed" : "done", minutesAgo: 5);
+        Hold("claude");
+        var turns = Turns;
+        Tick();
+        Assert.Equal(("needs_human", turns), (State("a"), Turns));
+        Assert.Null(Held().Item1);
+    }
+
+    /// <summary>The chat was moved to another model in the panel; the entry of the task keeps the one of the launch.</summary>
+    [Theory]
+    [InlineData("opencode-go/glm", null, "session", false)] // to the default of opencode, no key of opencode Go
+    [InlineData("opencode-go/glm", "acme/large", "session", false)]
+    [InlineData("acme/large", "opencode-go/glm", "session", true)]
+    [InlineData("opencode-go/glm", null, "project", true)] // not a choice of the user: the wake gives the model of the entry
+    [InlineData("sonnet", "opencode-go/glm", "project", true)] // opencode does not take a name of Claude Code
+    public void Session_moved_to_another_model_waits_for_the_subscription_of_that_model(string entry, string? record, string source, bool held)
+    {
+        var opencode = new FakeAgentCli(CliCatalog.Opencode, Store.Root) { RunTurns = false };
+        Dispatcher Queue() => new(Store, new SessionClis([Claude, opencode.Cli]), Gh, Spawners);
+        SetConfig(new JsonObject { ["planner_tool"] = "opencode" });
+        Add("a");
+        Queue().Tick();
+        var sid = Sid("a", "planner");
+        opencode.Finish(sid);
+        HostedSessions.Update(sid, r =>
+        {
+            r["model"] = record;
+            r["model_source"] = source;
+            r["turn_at"] = Ago(35);
+            r["ended_at"] = Ago(30);
+        });
+        var t = Task("a");
+        t["state_at"] = Ago(30);
+        ((JsonArray)t["sessions"]!["planner"]!)[^1]!["model"] = entry;
+        Store.SaveTask(t);
+
+        Hold("opencode");
+        Queue().Tick();
+        Assert.Equal(held ? "opencode" : null, Held().Item1);
+        Assert.Equal(held ? 0 : 1, JsonRead.Int(Task("a")["nudged"]?["planner"]) ?? 0);
     }
 
     [Fact]
