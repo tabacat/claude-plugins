@@ -1,12 +1,12 @@
 <script lang="ts">
   import { T } from "../../lib/lang.svelte.ts";
 
-  /** How much a number changed from the model before, in percent. Less is better; nothing to compare is an empty place. */
+  /** How much a number changed from the previous version of the model, in percent. Less is better; nothing to compare is an empty place. */
   let { value }: { value: number | null } = $props();
 </script>
 
 {#if value !== null}
-  <span class={value < 0 ? "less" : value > 0 ? "more" : "same"} title={T("К модели, которая работала до неё", "Against the model used before it")}>{value > 0 ? "▲ +" : value < 0 ? "▼ −" : ""}{Math.abs(value)}%</span>
+  <span class={value < 0 ? "less" : value > 0 ? "more" : "same"} title={T("К прежней версии этой модели", "Against the previous version of this model")}>{value > 0 ? "▲ +" : value < 0 ? "▼ −" : ""}{Math.abs(value)}%</span>
 {/if}
 
 <style>
