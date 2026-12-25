@@ -3,7 +3,7 @@ import { createRawSnippet, tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { setLang } from "../lib/lang.svelte.ts";
 import Dock from "./Dock.svelte";
-import { activate, arrange, collapse, type Direction, type DockNode, expand, HEAD, move, readLayout, resetSize, resize, show, type Stack, stackOf, STRIP, type Target } from "./dock.ts";
+import { activate, arrange, collapse, type Direction, type DockNode, expand, HEAD, move, panelsOf, readLayout, resetSize, resize, show, type Stack, stackOf, STRIP, type Target } from "./dock.ts";
 
 const WIDTHS: Record<string, number> = { projects: 312, steps: 384, tabs: 560 };
 const centre: DockNode = { kind: "centre" };
@@ -34,6 +34,11 @@ describe("a move", () => {
     expect(look(next)).toBe(after);
     expect(look(start)).toBe("row(projects, *, steps+tabs)");
     expect(stackOf(next, panels[0]!)!.active).toBe(panels[0]);
+  });
+
+  test("a panel without a stack comes into the layout", () => {
+    expect(look(move(start, ["chat"], { to: "beside", panel: "tabs", side: "bottom" }))).toBe("row(projects, *, column(steps+tabs, chat))");
+    expect(look(move(start, ["chat"], { to: "stack", panel: "tabs", before: "tabs" }))).toBe("row(projects, *, steps+chat+tabs)");
   });
 
   test("onto its own place gives the same tree", () => {
@@ -123,6 +128,14 @@ describe("a saved layout", () => {
     expect(look(strange)).toBe("row(projects, *, steps, tabs)");
     expect(stackOf(strange, "steps")!.active).toBe("steps");
     expect(look(readLayout(start, { projects: "left", steps: "right" })!)).toBe("row(projects, *, steps)"); // a page without the tabs
+  });
+
+  test("a panel that may stand in it stays, one time; without it nothing comes in its place", () => {
+    const saved = split("row", stack("projects", "chat:1"), centre, split("column", stack("steps", "tabs"), stack("chat:1", "chat:2"), stack("gone")));
+    const back = readLayout(saved, { projects: "left", steps: "right", tabs: "right" }, (id) => id.startsWith("chat:"))!;
+    expect(look(back)).toBe("row(projects+chat:1, *, column(steps+tabs, chat:2))");
+    expect(panelsOf(back)).toEqual(["projects", "chat:1", "steps", "tabs", "chat:2"]);
+    expect(look(read(saved)!)).toBe("row(projects, *, steps+tabs)");
   });
 
   test("sizes that are no sizes are dropped", () => {
@@ -286,5 +299,224 @@ describe("the component", () => {
     expect([body("steps").hidden, body("tabs").hidden]).toEqual([true, false]);
     await fireEvent.click(screen.getByRole("button", { name: "Close the panel" }));
     expect(onclose).toHaveBeenCalledOnce();
+  });
+
+  /** Where a menu item or a drag puts the panel, or null while nothing shows it. */
+  const area = () => {
+    const box = document.querySelector<HTMLElement>(".preview");
+    return box && ["left", "top", "width"].map((side) => parseFloat(box.style.getPropertyValue(side)));
+  };
+  const item = (name: string) => screen.getByRole("menuitem", { name });
+
+  test("a menu that opens by the mouse shows no area; pointing at an item does, and nothing moves for it", async () => {
+    open();
+    await fireEvent.contextMenu(title("Steps"), { clientX: 1300, clientY: 10 });
+    await fireEvent.pointerEnter(item("Dock left")); // the menu came under a pointer at rest
+    expect(area()).toBeNull();
+    await fireEvent.pointerMove(item("Dock left"));
+    expect(area()).toEqual([312, 0, 384]);
+    await fireEvent.pointerLeave(item("Dock left"));
+    expect(area()).toBeNull();
+    await fireEvent.pointerEnter(item("Bottom, full width"));
+    expect(area()).toEqual([0, 600, 1800]);
+    expect(at("steps")).toEqual([1240, HEAD, 560]);
+    await fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect([area(), screen.queryByRole("menu")]).toEqual([null, null]);
+    expect(at("steps")).toEqual([1240, HEAD, 560]);
+  });
+
+  test("the arrow keys show the area too", async () => {
+    open();
+    await fireEvent.contextMenu(title("Steps"));
+    expect(area()).toBeNull();
+    await fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(item("Dock right"));
+    expect(area()).toEqual([1240 - 384, 0, 384]);
+    await fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(area()).toBeNull();
+  });
+
+  describe("panels that lie in another one", () => {
+    const BAR = 30;
+    const front: DockNode = split("row", stack("projects"), centre, { ...stack("steps", "tabs"), active: "tabs" });
+    const inner = (id: string) => document.querySelector<HTMLElement>(`[data-dock-inner="${id}"]`)!;
+    const under = (element: HTMLElement) => (document.elementsFromPoint = () => [element]);
+    const onhome = vi.fn();
+    let ids = ["a", "b"];
+
+    function openInner(layout: DockNode = front, more = {}) {
+      onhome.mockClear();
+      ids = ["a", "b"];
+      const pin = [{ label: "Pin", run: () => undefined }];
+      const bar = createRawSnippet(() => ({
+        render: () => `<div>${ids.map((id) => `<button data-dock-inner="${id}">${id}</button>`).join("")}</div>`,
+        setup: (node) => {
+          for (const button of node.querySelectorAll<HTMLElement>("button")) {
+            button.addEventListener("pointerdown", (event) => dock.component.grab(event, button.dataset.dockInner!));
+            button.addEventListener("contextmenu", (event) => dock.component.openInnerMenu(event as unknown as MouseEvent & { currentTarget: HTMLElement },button.dataset.dockInner!));
+          }
+        },
+      }));
+      const panels = () => ({
+        projects: { title: "Projects", width: 312, body: text("list") }, steps: { title: "Steps", width: 384, body: text("cards") },
+        tabs: { title: "Tabs", width: 560, body: bar, inner: { top: ids[0], bar: BAR } },
+        ...Object.fromEntries(ids.map((id) => [id, { title: `Chat ${id}`, width: 560, within: "tabs", body: text(id), items: pin }])),
+      });
+      const dock = render(Dock, { layout, initial: start, centre: text("the board"), panels: panels(), onhome, ...more });
+      return { without: async (id: string) => { ids = ids.filter((one) => one !== id); await dock.rerender({ panels: panels() }); } };
+    }
+    async function dragInner(id: string, place: { clientX: number; clientY: number; buttons: number }): Promise<void> {
+      await fireEvent.pointerDown(inner(id), { button: 0, clientX: 1300, clientY: HEAD + 10, buttons: 1 });
+      await fireEvent.pointerMove(inner(id), { clientX: 1200, clientY: 300, buttons: 1 });
+      await fireEvent.pointerMove(inner(id), place);
+    }
+    const drop = (element: HTMLElement) => fireEvent.pointerUp(element, { button: 0 });
+
+    test("the one on top lies under the bar; it goes out by its title and back before another one, and its node stays", async () => {
+      openInner();
+      const node = body("a");
+      expect([at("a"), at("b")]).toEqual([[1240, HEAD + BAR, 560], null]);
+      await dragInner("a", LEFT_EDGE);
+      expect(area()).toEqual([0, 0, 560]);
+      await drop(inner("a"));
+      expect(at("a")).toEqual([0, HEAD, 560]);
+      expect(onhome).not.toHaveBeenCalled();
+
+      vi.spyOn(inner("b"), "getBoundingClientRect").mockReturnValue({ left: 1290, width: 100 } as DOMRect);
+      under(inner("b"));
+      await dragTo("Chat a", { clientX: 1300, clientY: HEAD + 10, buttons: 1 });
+      expect(area()).toEqual([1240, 0, 560]);
+      await drop(title("Chat a"));
+      expect(onhome).toHaveBeenCalledExactlyOnceWith(["a"], "b");
+      expect(at("a")).toEqual([1240, HEAD + BAR, 560]);
+      expect(screen.queryByRole("tab", { name: "Chat a" })).toBeNull();
+      expect([body("a"), node.isConnected]).toEqual([node, true]);
+    });
+
+    test("a press without a move moves nothing; within the bar the order changes and the layout does not", async () => {
+      openInner();
+      await fireEvent.pointerDown(inner("a"), { button: 0, clientX: 1300, clientY: 46, buttons: 1 });
+      await drop(inner("a"));
+      expect(onhome).not.toHaveBeenCalled();
+      const there = { clientX: 1500, clientY: HEAD + 10, buttons: 1 };
+      under(inner("a")); // over itself
+      await dragInner("a", there);
+      await drop(inner("a"));
+      expect(onhome).not.toHaveBeenCalled();
+      under(inner("b"));
+      await dragInner("a", there);
+      await drop(inner("a"));
+      expect(onhome).toHaveBeenCalledExactlyOnceWith(["a"], undefined);
+      expect(at("a")).toEqual([1240, HEAD + BAR, 560]);
+    });
+
+    const BACK = { clientX: 1520, clientY: 450, buttons: 1 };
+    test("a stack of them goes back as a whole by the middle guide; with another panel in it, it joins the stack instead", async () => {
+      openInner(split("row", stack("a", "b"), stack("projects"), centre, { ...stack("steps", "tabs"), active: "tabs" }));
+      const head = (name: string) => title(name).closest<HTMLElement>(".head")!;
+      await fireEvent.pointerDown(head("Chat a"), { button: 0, clientX: 500, clientY: 10, buttons: 1 });
+      await fireEvent.pointerMove(head("Chat a"), BACK); // the guides come with the first move
+      await fireEvent.pointerMove(head("Chat a"), BACK);
+      await drop(head("Chat a"));
+      expect(onhome).toHaveBeenCalledExactlyOnceWith(["a", "b"], undefined);
+      expect(screen.queryByRole("tab", { name: /^Chat/ })).toBeNull();
+      cleanup();
+
+      openInner(split("row", stack("a", "projects"), centre, { ...stack("steps", "tabs"), active: "tabs" }));
+      await fireEvent.pointerDown(head("Chat a"), { button: 0, clientX: 500, clientY: 10, buttons: 1 });
+      await fireEvent.pointerMove(head("Chat a"), BACK);
+      await fireEvent.pointerMove(head("Chat a"), BACK);
+      await drop(head("Chat a"));
+      expect(onhome).not.toHaveBeenCalled();
+      expect(head("Chat a")).toBe(head("Tabs"));
+    });
+
+    test("a drop beside the title of their panel makes a tab next to it", async () => {
+      openInner();
+      under(title("Tabs"));
+      await dragInner("a", { clientX: 1500, clientY: 10, buttons: 1 });
+      await drop(inner("a"));
+      expect(title("Chat a").closest(".head")).toBe(title("Tabs").closest(".head"));
+      expect(onhome).not.toHaveBeenCalled();
+      expect(at("a")).toEqual([1240, HEAD, 560]);
+    });
+
+    test("the menu has their own items first, and the way back only for one with a place of its own", async () => {
+      openInner();
+      await fireEvent.contextMenu(inner("a"));
+      expect(screen.getAllByRole("menuitem")[0]!.textContent).toBe("Pin");
+      expect(screen.queryByRole("menuitem", { name: "Back into “Tabs”" })).toBeNull();
+      await fireEvent.click(item("Dock left"));
+      expect(at("a")).toEqual([312, HEAD, 560]);
+      await fireEvent.contextMenu(title("Chat a"));
+      await fireEvent.click(item("Back into “Tabs”"));
+      expect(onhome).toHaveBeenCalledExactlyOnceWith(["a"], undefined);
+      expect(at("a")).toEqual([1240, HEAD + BAR, 560]);
+    });
+
+    test("one that goes away ends its drag and its menu, and nothing moves", async () => {
+      const { without } = openInner();
+      await dragInner("b", LEFT_EDGE);
+      expect(document.querySelector(".ghost")!.textContent).toBe("Chat b");
+      const place = document.querySelector<HTMLElement>(".dock")!;
+      await without("b");
+      expect(document.querySelector(".ghost, .preview, .guide")).toBeNull();
+      await fireEvent.pointerUp(place, LEFT_EDGE);
+      expect([at("projects"), at("a")]).toEqual([[0, HEAD, 312], [1240, HEAD + BAR, 560]]);
+
+      await fireEvent.contextMenu(inner("a"));
+      await fireEvent.pointerMove(item("Dock left"));
+      expect(area()).not.toBeNull();
+      await without("a");
+      expect([screen.queryByRole("menu"), area()]).toEqual([null, null]);
+      expect([at("projects"), at("tabs")]).toEqual([[0, HEAD, 312], [1240, HEAD, 560]]);
+      expect(onhome).not.toHaveBeenCalled();
+    });
+
+    test("another one that goes away leaves the drag alone", async () => {
+      const { without } = openInner();
+      await dragInner("a", LEFT_EDGE);
+      await without("b");
+      expect(document.querySelector(".ghost")).not.toBeNull();
+      await drop(document.querySelector<HTMLElement>(".dock")!);
+      expect(at("a")).toEqual([0, HEAD, 560]);
+    });
+
+    test("in a narrow window they do not move, and their menu has only their own items", async () => {
+      openInner(split("row", stack("projects"), centre), { side: { ...stack("steps", "tabs"), active: "tabs", size: 400 }, over: true, open: true });
+      expect([body("a").hidden, body("b").hidden]).toEqual([false, true]);
+      await dragInner("a", LEFT_EDGE);
+      expect(document.querySelector(".guide, .ghost")).toBeNull();
+      await drop(inner("a"));
+      await fireEvent.contextMenu(inner("a"));
+      expect(screen.getAllByRole("menuitem").map(({ textContent }) => textContent)).toEqual(["Pin"]);
+    });
+
+    test("while one is expanded nothing moves either", async () => {
+      openInner(split("row", stack("projects"), centre, stack("steps", "tabs"), stack("b")), { expanded: "b" });
+      expect([at("b"), at("steps")]).toEqual([[312, HEAD, 1800 - 312 - 560], [1240, HEAD, 560]]);
+      await dragTo("Chat b", LEFT_EDGE);
+      expect(document.querySelector(".guide, .ghost")).toBeNull();
+      await fireEvent.contextMenu(title("Chat b"));
+      expect(screen.getAllByRole("menuitem").map(({ textContent }) => textContent)).toEqual(["Pin"]);
+    });
+  });
+
+  test("a press on a title and the default layout say which panel is on top now", async () => {
+    const onselect = vi.fn();
+    open(start, { onselect });
+    await fireEvent.click(title("Tabs"));
+    await fireEvent.contextMenu(title("Projects"));
+    await fireEvent.click(item("Default layout"));
+    expect(onselect.mock.calls).toEqual([["tabs"], ["projects"]]);
+  });
+
+  test("the wheel scrolls a row of titles that is too long", async () => {
+    open();
+    const row = title("Steps").closest<HTMLElement>(".titles")!;
+    expect(await fireEvent.wheel(row, { deltaY: 40 })).toBe(true); // it has its whole width
+    Object.defineProperty(row, "scrollWidth", { value: 5000 });
+    expect(await fireEvent.wheel(row, { deltaY: 40 })).toBe(false);
+    expect(row.scrollLeft).toBe(40);
   });
 });

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { T } from "../../lib/lang.svelte.ts";
   import { getPanel } from "../../lib/panel.svelte.ts";
-  import ConsoleBody from "./ConsoleBody.svelte";
+  import ConsolePanel from "./ConsolePanel.svelte";
   import { getConsoles } from "./consoles.svelte.ts";
   import Dot from "./Dot.svelte";
   import { tabName } from "./info.ts";
@@ -17,7 +17,7 @@
 
 <main>
   {#if state === "shown"}
-    <ConsoleBody />
+    {#if consoles.active}<ConsolePanel tab={consoles.active} shown />{/if}
   {:else}
     <div class={["head", { titlebar: panel.desktop }]}>
       <Dot tone="" large />

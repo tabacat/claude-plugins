@@ -19,9 +19,10 @@
   const info = $derived(tabInfo(tab));
   const role = $derived(headRole(tab, info));
   const isTerminal = $derived(tab.kind !== "chat");
+  const wide = $derived(ui.expanded === consoles.hostOf(tab));
 
   function goToBoard() {
-    ui.consoleWide = false;
+    ui.expanded = null;
     goToTask(panel, tab.project, tab.task!);
   }
   function interrupt() {
@@ -79,9 +80,8 @@
       {#if tab.terminal && tab.state === "running"}
         {@render icon("tear-off", T("Вынести в окно", "Open in a window"), tearOff, T("Вынести консоль в отдельное окно", "Open the console in its own window"))}
       {/if}
-      {@render icon(ui.consoleWide ? "narrow" : "wide",
-        ui.consoleWide ? T("Вернуть доску", "Bring the board back") : T("Развернуть консоль на место доски", "Expand the console over the board"),
-        () => consoles.toggleWide(), undefined, ui.consoleWide)}
+      {@render icon(wide ? "narrow" : "wide", wide ? T("Вернуть доску", "Bring the board back") : T("Развернуть консоль на место доски", "Expand the console over the board"),
+        () => consoles.toggleWide(tab), undefined, wide)}
     {/if}
   </span>
 </div>

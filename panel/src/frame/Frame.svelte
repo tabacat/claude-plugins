@@ -13,7 +13,9 @@
   import { type PanelId, sortProjects, type TabName } from "../lib/ui.svelte.ts";
   import { AuditPage } from "../sections/audit/index.ts";
   import { BoardWindows, CurrentSteps, openAddProject, stepCounts } from "../sections/board/index.ts";
-  import { ConsoleBody, ConsoleRail, ConsoleTabs, ConsoleWindow, ConsoleWindows, getConsoles, openProjectChat, openSession } from "../sections/console/index.ts";
+  import {
+    ConsoleEmpty, ConsolePanel, ConsoleRail, ConsoleTabs, ConsoleWindow, ConsoleWindows, Dot, getConsoles, openProjectChat, openSession, placeName, sessionPanel, tabDot, tabInfo,
+  } from "../sections/console/index.ts";
   import { EventsPage } from "../sections/events/index.ts";
   import { NodesPage } from "../sections/nodes/index.ts";
   import { getPreviews, Preview, PreviewWindow } from "../sections/preview/index.ts";
@@ -54,15 +56,40 @@
   const detached = !!panel.terminal || panel.preview !== null;
   // Before the header and the dock read `ui.preview`: what they read first is what they follow.
   if (!server && !detached) getPreviews(panel);
+  const consoles = server || detached ? null : getConsoles(panel);
 
+  let dock = $state<Dock>();
+  /** The height of the strip with the tabs. */
+  let bar = $state(0);
+  const SESSION = { width: 560, within: "tabs" } as const;
+  /** The sessions are panels too, inside "Tabs" until the layout has a place for them. */
+  const sessions = $derived.by((): Record<string, DockPanel> => {
+    if (!consoles) return {};
+    // The order of their creation, not that of the strip: a terminal that moves in the page loses its picture. After a load a place can be here
+    // before its tab; it stands last, so the tab that comes moves nothing.
+    const tabs = consoles.tabs.toSorted((a, b) => a.number - b.number).map((tab): [string, DockPanel] =>
+      [consoles.panelId(tab), { ...SESSION, ...sessionPanel(panel, tab), mark: sessionMark, body: sessionBody }]);
+    const waiting = ui.places.filter((id) => !consoles.byPanel(id)).map((id): [string, DockPanel] => [id, { ...SESSION, title: placeName(id), body: sessionBody }]);
+    return Object.fromEntries([...tabs, ...waiting]);
+  });
   const counts = $derived(stepCounts(panel));
-  const panels = $derived<Partial<Record<PanelId, DockPanel>>>({
+  const panels = $derived<Record<string, DockPanel>>({
     projects: { title: T("Проекты", "Projects"), count: store.state?.projects.length, width: 312, body: projectsBody },
     steps: { title: T("Текущие шаги", "Current steps"), count: counts.total, waiting: counts.waiting, width: 384, body: stepsBody },
-    ...(!server && {
-      tabs: { title: T("Вкладки", "Tabs"), count: ui.consoles, width: 560, body: tabsBody, strip: tabsStrip, focus: () => getConsoles(panel).active?.focus() },
+    ...(consoles && {
+      tabs: {
+        title: T("Вкладки", "Tabs"), count: consoles.inside.length, width: 560, body: tabsBody, strip: tabsStrip, focus: () => consoles.top?.focus(),
+        inner: { top: consoles.top ? consoles.panelId(consoles.top) : undefined, bar },
+      },
     }),
-  });
+    ...sessions,
+  } satisfies Partial<Record<PanelId, DockPanel>>);
+  /** The page follows the session whose title the user has pressed. */
+  function select(id: string): void {
+    const tab = consoles?.byPanel(id);
+    if (tab) consoles!.select(tab);
+    else if (id === "tabs" && consoles?.top) consoles.activate(consoles.top);
+  }
 
   /** In a narrow window only the projects stand around the page. */
   const narrow = $derived<DockNode>(ui.projectsShown
@@ -135,8 +162,16 @@
 {#snippet projectsBody()}<div class="sized"><ProjectsPanel /></div>{/snippet}
 {#snippet stepsBody()}<div class="sized"><div class={{ offline }}><CurrentSteps /></div></div>{/snippet}
 {#snippet tabsBody()}
-  <div class="strip"><ConsoleTabs /></div>
-  <div class="console" data-console><ConsoleBody /></div>
+  <div class="strip" bind:offsetHeight={bar} hidden={!consoles?.top}><ConsoleTabs ongrab={dock?.grab} onmenu={dock?.openInnerMenu} /></div>
+  {#if !consoles?.top}<ConsoleEmpty />{/if}
+{/snippet}
+{#snippet sessionBody(id: string)}
+  {const tab = $derived(consoles?.byPanel(id))}
+  {#if tab}<ConsolePanel {tab} shown={consoles!.isShown(tab)} />{:else}<div class="waits">{T("подключение…", "connecting…")}</div>{/if}
+{/snippet}
+{#snippet sessionMark(id: string)}
+  {const tab = $derived(consoles?.byPanel(id))}
+  {#if tab}<Dot tone={tabDot(tab, tabInfo(tab))} />{/if}
 {/snippet}
 {#snippet tabsStrip()}<ConsoleRail />{/snippet}
 {#snippet centre()}
@@ -159,8 +194,9 @@
   {:else}
     <Header bind:stepsButton ontoggle={() => (ui.drawer ? (ui.drawer = false) : openDrawer())} />
     <main>
-      <Dock bind:layout={() => (ui.docked ? ui.layout : narrow), setLayout} {panels} {centre} initial={ui.defaultLayout} expanded={ui.docked && ui.consoleWide ? "tabs" : undefined}
-        bind:side={() => (ui.docked ? undefined : ui.column), (side) => side && (ui.column = side)} over={!ui.beside} open={ui.drawer} onclose={closeDrawer} bind:busy={ui.resizing} />
+      <Dock bind:this={dock} bind:layout={() => (ui.docked ? ui.layout : narrow), setLayout} {panels} {centre} initial={ui.defaultLayout} expanded={(ui.docked && ui.expanded) || undefined}
+        bind:side={() => (ui.docked ? undefined : ui.column), (side) => side && (ui.column = side)} over={!ui.beside} open={ui.drawer} onclose={closeDrawer} bind:busy={ui.resizing}
+        onhome={consoles?.putInside} onselect={select} />
     </main>
     <BoardWindows />
     <ProjectSettingsWindow />
@@ -180,7 +216,8 @@
   /* These two follow the size of their panel (`@container dock`). Not the tabs: their menu is fixed, see Dock.svelte. */
   .sized { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; container: dock / size; }
   .strip { flex: none; padding-top: 6px; background: var(--tabs-bg); border-bottom: 1px solid var(--rule); }
-  .console { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .strip[hidden] { display: none; }
+  .waits { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 13.5px; }
   .narrow { max-width: 1280px; }
   .offline { opacity: .6; }
   @media (max-width: 860px) { .board { padding: 16px clamp(16px, 2.5vw, 48px) 40px; } }

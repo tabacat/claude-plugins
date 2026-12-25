@@ -66,6 +66,9 @@ export const tabDot = (tab: Tab, { tone }: TabInfo): DotTone => (tab.kind === "c
 /** What stands after the name in the strip: which session of the task it is. */
 export const tabSession = (tab: Tab): string => (tab.item ? itemLabel(tab.taskData, tab.item) : "");
 
+/** The same in one title with the name, or the role of the session. */
+export const tabStep = (tab: Tab, { role }: TabInfo): string => tabSession(tab).replace(" · ", " ") || role;
+
 /** The role in the header; a task without a session has the role of its first one. */
 export function headRole(tab: Tab, { role }: TabInfo): string {
   if (tab.project === HOME) return T("общий чат aiflow · все проекты", "the shared aiflow chat · all projects");

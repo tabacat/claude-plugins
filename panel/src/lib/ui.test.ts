@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { fixture } from "../fixtures/index.ts";
-import { collapse, move, stackOf } from "../kit/dock.ts";
+import { collapse, move, panelsOf, stackOf } from "../kit/dock.ts";
 import { toHex } from "./desktop.ts";
 import { cacheHit, duration, money, number, rowMoney, shortModel, time, tokens } from "./format.ts";
 import { pl, plRu, setLang, T } from "./lang.svelte.ts";
 import { isEnded, lastMerged } from "./tasks.ts";
-import { clampColumn, sortProjects, Ui } from "./ui.svelte.ts";
+import { clampColumn, sessionPanelId, sortProjects, Ui } from "./ui.svelte.ts";
 
 beforeEach(() => {
   localStorage.clear();
@@ -90,10 +90,10 @@ describe("the layout of the panels", () => {
     expect(ui).toMatchObject({ console: true, drawer: true });
     expect(ui.column).toMatchObject({ active: "tabs", size: 760 });
     expect(right(ui)).toMatchObject({ active: "tabs", collapsed: true });
-    ui.consoleWide = true;
+    ui.expanded = "tabs";
     expect(ui.column.size).toBeUndefined();
     ui.column = { ...ui.column, active: "steps" };
-    expect(ui).toMatchObject({ console: false, consoleWide: false });
+    expect(ui).toMatchObject({ console: false, expanded: null });
     ui.column = { ...ui.column, size: 5000 };
     expect(ui.column.size).toBe(1200);
     ui.column = { ...ui.column, size: undefined };
@@ -104,14 +104,69 @@ describe("the layout of the panels", () => {
     wide();
     const ui = new Ui("local");
     ui.showPanel("tabs");
-    ui.consoleWide = true;
+    ui.expanded = "tabs";
     const before = saved();
     ui.showPanel("tabs");
-    expect(ui).toMatchObject({ console: true, consoleWide: true });
+    expect(ui).toMatchObject({ console: true, expanded: "tabs" });
     expect(saved()).toBe(before);
     ui.showPanel("steps");
-    ui.consoleWide = false;
+    ui.expanded = null;
     expect(right(ui).active).toBe("tabs");
+  });
+
+  describe("a session with a place of its own", () => {
+    const one = sessionPanelId("t|shop-api|csv-export");
+    const two = sessionPanelId("h");
+    function place(ids = [one]): Ui {
+      wide();
+      const ui = new Ui("local");
+      ui.layout = move(ui.layout, ids, { to: "edge", side: "bottom" });
+      return ui;
+    }
+
+    test("its place comes back after a load, but not on the server", () => {
+      const { layout } = place([one, two]);
+      const ui = new Ui("local");
+      expect(ui.layout).toEqual(layout);
+      expect([ui.places, ui.isPlaced(one)]).toEqual([[one, two], true]);
+      expect(panelsOf(new Ui("server").layout)).toEqual(["projects", "steps"]);
+    });
+
+    test("a tab that closed leaves the layout, and the default one has none", () => {
+      const ui = place([one, two]);
+      ui.freePlaces([one]);
+      expect(ui.places).toEqual([two]);
+      expect(new Ui("local").places).toEqual([two]);
+      ui.layout = ui.defaultLayout;
+      expect([ui.places, ui.isPlaced(two)]).toEqual([[], false]);
+    });
+
+    test("expanded over the board and back; the saved layout does not know it", () => {
+      const ui = place([one, two]);
+      ui.showPanel(two);
+      const before = saved();
+      ui.expanded = one;
+      expect([ui.isOnTop(one), ui.isOnTop(two), ui.console]).toEqual([true, true, false]);
+      expect(saved()).toBe(before);
+      expect(new Ui("local").expanded).toBeNull();
+      ui.expanded = null;
+      expect(stackOf(ui.layout, one)!.active).toBe(one);
+      ui.expanded = one;
+      ui.freePlaces([one]);
+      expect(ui.expanded).toBeNull();
+    });
+
+    test("in a narrow window it is in the tabs, and its place is back with the width", () => {
+      const ui = place();
+      const { layout } = ui;
+      narrow();
+      expect([ui.isPlaced(one), ui.isOnTop(one)]).toEqual([false, false]);
+      ui.showPanel(one);
+      expect(ui).toMatchObject({ console: true, drawer: true });
+      wide();
+      expect(ui.layout).toEqual(layout);
+      expect([ui.isPlaced(one), ui.isOnTop(one)]).toEqual([true, true]);
+    });
   });
 
   test("after a load the last time decides what is on top only without a saved layout", () => {

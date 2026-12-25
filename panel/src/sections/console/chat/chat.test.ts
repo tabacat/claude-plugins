@@ -28,7 +28,7 @@ const text = (value: string, id?: string, seq?: number) => event({ kind: "text",
 
 async function start(events: SessionEvent[] = [], status = {}) {
   service.histories.s1 = history(events, status);
-  chat.setShown(true);
+  chat.setLive(true);
   chat.bind("s1");
   await settle();
 }
@@ -62,9 +62,9 @@ describe("the stream", () => {
   test("only the chat on screen has one; it goes on where it stopped", async () => {
     await start([text("one")]);
     expect(open()).toHaveLength(1);
-    chat.setShown(false);
+    chat.setLive(false);
     expect(open()).toHaveLength(0);
-    chat.setShown(true);
+    chat.setLive(true);
     expect(open()).toHaveLength(1);
     expect(open()[0]!.path).toContain("after=1");
     chat.stop();
@@ -87,7 +87,7 @@ describe("the stream", () => {
 
   test("a hidden chat takes what it has missed and the status, then the stream closes", async () => {
     await start([text("one")], { status: "running" });
-    chat.setShown(false);
+    chat.setLive(false);
     chat.peek();
     chat.peek();
     expect(open()).toHaveLength(1);
@@ -103,7 +103,7 @@ describe("the stream", () => {
   });
 
   test("a session without a record is gone; other failures try again, an old token does not", async () => {
-    chat.setShown(true);
+    chat.setLive(true);
     chat.bind("s1");
     await settle();
     expect(chat.phase).toBe("gone");

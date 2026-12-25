@@ -8,6 +8,7 @@ import { perPanel, type Panel } from "../../lib/panel.svelte.ts";
 import { readJson, writeText } from "../../lib/storage.ts";
 import { currentSession, findProject, findTask, isClosed } from "../../lib/tasks.ts";
 import type { ConsoleKind, SessionStep } from "../../lib/types.ts";
+import { type SessionPanelId, sessionPanelId } from "../../lib/ui.svelte.ts";
 import { getPreviews } from "../preview/index.ts";
 import { follow, revives } from "./follow.ts";
 import { openLink } from "./links.ts";
@@ -19,6 +20,8 @@ import { movedOut, Windows, type Message } from "./windows.ts";
 
 const KEY = "aiflow.consoles";
 const TRUST_MS = 2000;
+/** So many chats on screen keep a stream: over HTTP/1.1 a browser has six connections for one address, and the panel needs the others. */
+const LIVE_CHATS = 3;
 
 type OpenAction = "open_session" | "open_reviewer" | "open_orchestrator";
 
@@ -53,6 +56,7 @@ function readSaved(): Saved & { tabs: (Partial<SavedTab> & { project: string })[
 /** A reviewer has a terminal or a read-only chat. The role alone does not say it: a tab keeps it under a later terminal. */
 const isReviewer = (tab: Tab): boolean => tab.kind === "reviewer" || (tab.kind === "chat" && tab.role === "reviewer");
 const actionOf = (tab: Tab): OpenAction => (!tab.task ? "open_orchestrator" : isReviewer(tab) ? "open_reviewer" : "open_session");
+const pinnedFirst = (tabs: Tab[]): Tab[] => tabs.toSorted((a, b) => Number(b.pinned) - Number(a.pinned));
 
 export class Consoles implements TabOwner {
   readonly panel: Panel;
@@ -63,8 +67,12 @@ export class Consoles implements TabOwner {
   image = $state.raw<{ src: string; name: string } | null>(null);
   /** /terminal/<id>: this page is the window of one console. */
   readonly window: DetachedWindow | null;
-  /** The last shown tab: the panel comes back to it. */
+  /** The key of the tab that the user has opened or picked last; null when it is closed. */
   #last = $state<string | null>(null);
+  /** The keys of the ones before it too, the last one first. */
+  #recent = $state.raw<string[]>([]);
+  /** The last tab on top of "Tabs": the panel comes back to it. */
+  #top = $state<string | null>(null);
   #restored = $state(false);
   #windows: Windows | null = null;
   #saved = "";
@@ -73,11 +81,36 @@ export class Consoles implements TabOwner {
   /** By the key of a tab: the openings without an answer yet, and the terminals that came for a tab that was closed meanwhile. */
   readonly #openings = new Map<string, { waiting: number; late: Set<string> }>();
 
-  /** The console on top in its panel; null while another panel covers this one or no console is open. */
-  readonly active = $derived.by((): Tab | null => {
-    if (this.window) return this.tabs[0] ?? null;
-    return this.panel.ui.console ? (this.get(this.#last) ?? this.tabs[0] ?? null) : null;
+  /** The tabs in the strip of "Tabs", in its order. The others have places of their own in the dock. */
+  readonly inside = $derived.by((): Tab[] => this.tabs.filter((tab) => this.window || !this.panel.ui.isPlaced(this.panelId(tab))));
+
+  /** The one of them that "Tabs" shows when it is on top itself. */
+  readonly top = $derived.by((): Tab | null => {
+    const { inside, tabs } = this;
+    // A window too narrow for the layout has all tabs in one place: there the last picked one is on top.
+    const wanted = (this.panel.ui.docked ? undefined : this.get(this.#last)) ?? this.get(this.#top);
+    if (!wanted || inside.includes(wanted)) return wanted ?? inside[0] ?? null;
+    // It has a place of its own now: its neighbour comes on top.
+    return tabs.slice(0, tabs.indexOf(wanted)).findLast((tab) => inside.includes(tab)) ?? inside[0] ?? null;
   });
+
+  /**
+   * The session that the rest of the page follows: the last one that the user opened or picked, while it is on top of its place; else the one
+   * of "Tabs", else another one. Null while no console is on top anywhere.
+   */
+  readonly active = $derived.by((): Tab | null => {
+    const last = this.get(this.#last);
+    if (last && this.isShown(last)) return last;
+    return this.top && this.isShown(this.top) ? this.top : (this.tabs.find(this.isShown) ?? null);
+  });
+
+  /** The chats that keep a stream. */
+  readonly #live = $derived.by((): Tab[] => {
+    const age = ({ key }: Tab) => (this.active?.key === key ? -1 : this.#recent.includes(key) ? this.#recent.indexOf(key) : this.#recent.length);
+    return this.tabs.filter((tab) => tab.kind === "chat" && this.isShown(tab) && (this.window || !this.panel.ui.isCollapsed(this.hostOf(tab))))
+      .toSorted((a, b) => age(a) - age(b)).slice(0, LIVE_CHATS);
+  });
+  readonly #shownScreens = $derived(this.tabs.filter((tab) => tab.hasScreen && this.isShown(tab)).map(({ number }) => number).join());
 
   constructor(panel: Panel) {
     this.panel = panel;
@@ -85,10 +118,23 @@ export class Consoles implements TabOwner {
     this.window = panel.terminal ? new DetachedWindow(panel, this) : null;
   }
 
-  get = (key: string | null): Tab | undefined => this.tabs.find((tab) => tab.key === key);
+  get = (key: string | null | undefined): Tab | undefined => this.tabs.find((tab) => tab.key === key);
+
+  /** The name of a tab as a panel of the dock. */
+  panelId = (tab: Tab): SessionPanelId => sessionPanelId(tab.key);
+  byPanel = (id: string): Tab | undefined => this.tabs.find((tab) => this.panelId(tab) === id);
+  /** The panel that shows the tab now: its own one or "Tabs". */
+  hostOf = (tab: Tab): SessionPanelId | "tabs" => (this.panel.ui.isPlaced(this.panelId(tab)) ? this.panelId(tab) : "tabs");
+  /** The panel that the tab has in the layout of the user, also while the window is too narrow for it. */
+  #placeOf = (tab: Tab): SessionPanelId | "tabs" => (this.panel.ui.places.includes(this.panelId(tab)) ? this.panelId(tab) : "tabs");
 
   // What a tab asks its list for.
-  isShown = (tab: Tab): boolean => this.active === tab;
+  /** It is on top of its place, also while this place is collapsed. */
+  isShown = (tab: Tab): boolean => {
+    if (this.window) return this.tabs[0] === tab;
+    const host = this.hostOf(tab);
+    return host === "tabs" ? this.panel.ui.console && this.top === tab : this.panel.ui.isOnTop(host);
+  };
   moved = (before: string | null, now: string | null): void => this.window?.moved(before, now);
   openLink = (uri: string): void => openLink(this.panel, uri);
   showImage = (src: string, name: string): void => {
@@ -102,7 +148,9 @@ export class Consoles implements TabOwner {
     this.#windows = new Windows(connections, (message) => (this.window ? this.window.receive(message) : this.#receive(message)));
     const unsubscribe = store.subscribe(() => this.#tick());
     const endEffects = $effect.root(() => this.#effects());
-    const claim = () => { if (!document.hidden) this.active?.screen?.claim(); };
+    const claim = () => {
+      if (!document.hidden) for (const tab of this.tabs) if (this.isShown(tab)) tab.screen?.claim();
+    };
     window.addEventListener("focus", claim, { signal });
     document.addEventListener("visibilitychange", claim, { signal });
     window.addEventListener("pagehide", () => {
@@ -126,28 +174,37 @@ export class Consoles implements TabOwner {
   #effects(): void {
     const { ui } = this.panel;
     $effect(() => {
-      for (const tab of this.tabs) {
-        const { chat } = tab;
-        const shown = tab.kind === "chat" && this.active === tab;
-        untrack(() => chat?.setShown(shown));
-      }
+      const live = new Set(this.#live.map(({ chat }) => chat));
+      const rest = this.tabs.map(({ chat }) => chat).filter((chat) => !live.has(chat));
+      // First the ones that end: there are never more than the limit.
+      untrack(() => {
+        for (const chat of rest) chat?.setLive(false);
+        for (const chat of live) chat?.setLive(true);
+      });
     });
     $effect(() => {
       for (const tab of this.tabs) tab.screen?.setInput(tab.state === "running" && tab.conn === "open");
     });
     $effect(() => {
-      const screen = this.active?.hasScreen ? this.active.screen : null;
-      if (!screen) return;
-      // The page has shown the terminal by the next frame. In the active window the program takes its size.
+      if (!this.#shownScreens) return;
+      // The page has shown the terminals by the next frame. In the active window the programs take their sizes.
       const frame = requestAnimationFrame(() => {
-        screen.fit();
-        if (document.hasFocus()) screen.claim();
+        for (const tab of this.tabs) {
+          if (!tab.hasScreen || !this.isShown(tab)) continue;
+          tab.screen?.fit();
+          if (document.hasFocus()) tab.screen?.claim();
+        }
       });
       return () => cancelAnimationFrame(frame);
     });
     if (this.window) return;
     $effect(() => {
-      ui.coordinator = this.active?.key === "h";
+      // Where the tabs change later, the one on top now stays there.
+      if (ui.docked && this.top) this.#top = this.top.key;
+    });
+    $effect(() => {
+      const home = this.get(tabKey(HOME, null));
+      ui.coordinator = !!home && this.isShown(home);
     });
     $effect(() => {
       if (this.#restored) this.#save();
@@ -158,7 +215,8 @@ export class Consoles implements TabOwner {
     const { ui } = this.panel;
     const tabs: SavedTab[] = this.tabs.map(({ project, task, sid, terminal, kind, role, state, revive, pinned, unfinished }) =>
       ({ project, task, sid, terminal, kind, role, live: state === "running" || revive, pinned, unfinished }));
-    const saved = JSON.stringify({ tabs, active: this.active?.key ?? null, wide: ui.console && ui.consoleWide, mode: ui.console ? "tabs" : "steps" });
+    const active = ui.console ? (this.top?.key ?? null) : null;
+    const saved = JSON.stringify({ tabs, active, wide: ui.console && ui.expanded === "tabs", mode: ui.console ? "tabs" : "steps" });
     if (saved === this.#saved) return;
     this.#saved = saved;
     writeText(KEY, saved);
@@ -179,23 +237,47 @@ export class Consoles implements TabOwner {
     if (!this.window) this.panel.ui.consoles = tabs.length;
   }
 
-  /** The user opened or picked this tab. */
-  show(tab: Tab): void {
+  /** The rest of the page follows this tab from now on. Without a place of its own it comes on top of "Tabs". */
+  activate(tab: Tab): void {
     this.#last = tab.key;
-    if (!this.window) {
-      getPreviews(this.panel).picked(tab); // before the rest: next to a preview the panels of a narrow window need no drawer
-      this.panel.ui.showPanel("tabs");
-    }
+    this.#recent = [tab.key, ...this.#recent.filter((key) => key !== tab.key)];
+    if (this.#placeOf(tab) === "tabs") this.#top = tab.key;
+  }
+
+  /** The user pressed the title of the tab. */
+  select(tab: Tab): void {
+    this.activate(tab);
+    if (!this.window) getPreviews(this.panel).picked(tab);
+  }
+
+  /** The user opened or picked this tab: it comes on screen where it stands. */
+  show(tab: Tab): void {
+    this.select(tab); // before the rest: next to a preview the panels of a narrow window need no drawer
+    if (!this.window) this.panel.ui.showPanel(this.#placeOf(tab));
     tab.focus();
   }
 
-  /** Takes the tab away; its terminal in the service stays. */
+  /** The user put these panels into the strip of "Tabs", before that one or last. Pinned tabs stay first. */
+  putInside = (ids: string[], before?: string): void => {
+    const came = ids.flatMap((id) => this.byPanel(id) ?? []);
+    if (!came.length) return;
+    const others = this.tabs.filter((tab) => !came.includes(tab));
+    const at = others.findIndex((tab) => this.panelId(tab) === before);
+    this.#setTabs(pinnedFirst(others.toSpliced(at < 0 ? others.length : at, 0, ...came)));
+    this.#top = (came.find(({ key }) => key === this.#last) ?? came[0]!).key;
+  };
+
+  /** Takes the tab away, with its place in the dock; its terminal in the service stays. */
   #remove(tab: Tab): void {
-    const at = this.tabs.indexOf(tab);
-    if (at < 0) return;
-    const wasActive = this.active === tab;
+    if (!this.tabs.includes(tab)) return;
+    const { inside } = this;
+    const next = this.top === tab ? inside.filter((other) => other !== tab)[Math.max(0, inside.indexOf(tab) - 1)] : undefined;
     this.#setTabs(this.tabs.filter((other) => other !== tab));
-    if (wasActive) this.#last = this.tabs[Math.max(0, at - 1)]?.key ?? null;
+    this.#recent = this.#recent.filter((key) => key !== tab.key);
+    if (this.#last === tab.key) this.#last = null;
+    if (next && this.panel.ui.docked) this.#top = next.key;
+    else if (next) this.activate(next);
+    if (!this.window) this.panel.ui.freePlaces([this.panelId(tab)]);
     tab.dispose();
   }
 
@@ -212,7 +294,8 @@ export class Consoles implements TabOwner {
     this.#setTabs(others.toSpliced(others.filter((other) => other.pinned).length, 0, tab));
   }
 
-  othersOf = (tab: Tab): Tab[] => this.tabs.filter((other) => other !== tab && !other.pinned);
+  /** What "Close other tabs" closes: only tabs beside this one in "Tabs". */
+  othersOf = (tab: Tab): Tab[] => this.inside.filter((other) => other !== tab && !other.pinned);
 
   closeOthers(tab: Tab): void {
     const others = this.othersOf(tab);
@@ -221,10 +304,16 @@ export class Consoles implements TabOwner {
   }
 
   /** The console and the preview want the same place: the last one that the user asked for gets it. */
-  toggleWide(): void {
+  toggleWide(tab: Tab): void {
     const { ui } = this.panel;
-    if (!ui.consoleWide) ui.leavePreview();
-    ui.consoleWide = !ui.consoleWide;
+    const host = this.hostOf(tab);
+    if (ui.expanded === host) {
+      ui.expanded = null;
+      return;
+    }
+    this.activate(tab);
+    ui.leavePreview();
+    ui.expanded = host;
   }
 
   // ---------- opening ----------
@@ -431,7 +520,7 @@ export class Consoles implements TabOwner {
     list = list.filter((info) => !heldKeys.has(tabKey(info.project, info.task)));
     for (const one of saved.tabs) if (!heldKeys.has(tabKey(one.project, one.task))) this.#restoreTab(one, answer);
     for (const info of list) this.#restoreInfo(info, list);
-    this.#setTabs(this.tabs.toSorted((a, b) => Number(b.pinned) - Number(a.pinned)));
+    this.#setTabs(pinnedFirst(this.tabs));
 
     const isThere = (tab: Tab) => list.some((info) => info.id === tab.terminal);
     for (const tab of this.tabs) this.log.add("restore", tab, { alive: isThere(tab), revive: tab.revive });
@@ -443,13 +532,15 @@ export class Consoles implements TabOwner {
 
     const { ui } = this.panel;
     const docked = this.get(takeDockedKey()); // the window of a console became this panel: no other one was open
-    const active = docked ?? this.get(saved.active ?? null);
-    if (!this.#last || docked) this.#last = active?.key ?? this.#last;
-    if (active || saved.mode === "tabs") ui.restoreConsole(!!saved.wide);
+    const top = this.get(saved.active);
+    if (top && !this.#last) this.activate(top); // else the user has opened another one meanwhile
+    if (docked || top || saved.mode === "tabs") ui.restoreConsole(!!saved.wide);
     if (docked) {
-      ui.showPanel("tabs"); // the user pressed "Back to the panel": the console must be on screen
+      this.activate(docked);
+      ui.showPanel(this.#placeOf(docked)); // the user pressed "Back to the panel": the console must be on screen
       docked.focus();
     }
+    ui.freePlaces(ui.places.filter((id) => !this.byPanel(id)));
     this.#restored = true;
     if (this.panel.store.state) this.#tick();
   }

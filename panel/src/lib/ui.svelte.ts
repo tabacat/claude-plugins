@@ -1,7 +1,7 @@
 // What the user sees and has chosen: the tab, the selected project, the layout of the panels. Sections and the frame share it;
 // a section changes the frame only through this object. Every choice is kept in localStorage.
 import { innerWidth } from "svelte/reactivity/window";
-import { activate, type DockNode, readLayout, show, type Side, type Stack, stackOf } from "../kit/dock.ts";
+import { activate, type DockNode, expand, panelsOf, readLayout, show, type Side, type Stack, stackOf, without } from "../kit/dock.ts";
 import { lang } from "./lang.svelte.ts";
 import { readJson, readText, writeJson, writeText } from "./storage.ts";
 import type { Mode, PanelState, Project } from "./types.ts";
@@ -17,9 +17,14 @@ export const TABS: Record<Mode, TabName[]> = {
 const PROJECT_SORTS = ["name", "status", "newest"] as const;
 export type ProjectSort = (typeof PROJECT_SORTS)[number];
 
-/** The panels that the user docks around the board. The server has no "tabs". */
-export type PanelId = "projects" | "steps" | "tabs";
-const SIDES: Record<PanelId, Side> = { projects: "left", steps: "right", tabs: "right" };
+/** A session as a panel: with a place of its own in the layout, or inside "Tabs" while the layout does not have its id. */
+export type SessionPanelId = `console:${string}`;
+/** The panels that the user docks around the board. The server has no "tabs" and no sessions. */
+export type PanelId = "projects" | "steps" | "tabs" | SessionPanelId;
+const SESSION = "console:";
+export const sessionPanelId = (tab: string): SessionPanelId => `${SESSION}${tab}`;
+const isSession = (id: string): id is SessionPanelId => id.startsWith(SESSION);
+const SIDES: Record<Exclude<PanelId, SessionPanelId>, Side> = { projects: "left", steps: "right", tabs: "right" };
 const LAYOUT_KEY = "aiflow.dock";
 const LAYOUT_VERSION = 1;
 
@@ -64,7 +69,8 @@ const makeLayout = (server: boolean, right: Partial<Stack> = {}): DockNode => ({
 function readSavedLayout(server: boolean): DockNode | null {
   const saved = readJson(LAYOUT_KEY) as { v?: unknown; layout?: unknown } | null;
   const { tabs, ...rest } = SIDES;
-  return saved?.v === LAYOUT_VERSION ? readLayout(saved.layout, server ? rest : { ...rest, tabs }) : null;
+  if (saved?.v !== LAYOUT_VERSION) return null;
+  return server ? readLayout(saved.layout, rest) : readLayout(saved.layout, { ...rest, tabs }, isSession);
 }
 
 export class Ui {
@@ -84,9 +90,9 @@ export class Ui {
   #layoutSaved: boolean;
   /** The panel on top of the column of a narrow window. */
   #column = $state<"steps" | "tabs">("steps");
-  #consoleWide = $state(false);
+  #expanded = $state<SessionPanelId | "tabs" | null>(null);
 
-  /** The shown console is the coordinator's; the console section sets it. */
+  /** The console of the shared coordinator is on screen; the console section sets it. */
   coordinator = $state(false);
   /** How many consoles are open; the console section sets it. */
   consoles = $state(0);
@@ -149,8 +155,33 @@ export class Ui {
     this.#layout = layout;
     this.#layoutSaved = true;
     const place = stackOf(layout, "tabs");
-    if (place?.panels.includes("steps") && place.active !== "projects") this.#column = place.active as "steps" | "tabs"; // for a window that gets narrower
+    // For a window that gets narrower: all sessions are in "Tabs" there.
+    if (place?.panels.includes("steps") && place.active !== "projects") this.#column = place.active === "steps" ? "steps" : "tabs";
+    if (this.#expanded && !stackOf(layout, this.#expanded)) this.#expanded = null;
     writeJson(LAYOUT_KEY, { v: LAYOUT_VERSION, layout });
+  }
+  /** The layout on screen, with the expanded panel. */
+  readonly #drawn = $derived(this.#expanded ? expand(this.#layout, this.#expanded) : this.#layout);
+
+  /** The sessions that have a place of their own in the layout, also while the window is too narrow for it. */
+  get places(): SessionPanelId[] {
+    return panelsOf(this.#layout).filter(isSession);
+  }
+  /** These sessions go back into "Tabs", or their tabs are closed. */
+  freePlaces(ids: string[]): void {
+    this.layout = without(this.#layout, ids);
+  }
+  /** The panel stands in a place of its own on this page. */
+  isPlaced(id: PanelId): boolean {
+    return this.docked && !!stackOf(this.#layout, id);
+  }
+  /** It is on top of its place, also while this place is collapsed. */
+  isOnTop(id: PanelId): boolean {
+    return this.docked && (this.#expanded === id || stackOf(this.#drawn, id)?.active === id);
+  }
+  /** Its place is collapsed: nothing of it is on screen. */
+  isCollapsed(id: PanelId): boolean {
+    return this.docked && !!stackOf(this.#drawn, id)?.collapsed;
   }
 
   get defaultLayout(): DockNode {
@@ -162,7 +193,7 @@ export class Ui {
     const kind = this.columnKind;
     return {
       kind: "stack", panels: this.#server ? ["steps"] : ["steps", "tabs"], active: this.#column,
-      size: this.console && this.consoleWide ? undefined : clampColumn(this.widths[kind] ?? COLUMN_WIDTH[kind], this.width, kind),
+      size: this.console && this.expanded ? undefined : clampColumn(this.widths[kind] ?? COLUMN_WIDTH[kind], this.width, kind),
     };
   }
   set column({ active, size }: Stack) {
@@ -176,29 +207,33 @@ export class Ui {
   /** "Tabs" is on top in its place, also while this place is collapsed or the drawer is closed, or it stands in the place of the board. */
   get console(): boolean {
     if (!this.docked) return this.#column === "tabs";
-    return this.#consoleWide || stackOf(this.#layout, "tabs")?.active === "tabs";
+    return this.isOnTop("tabs");
   }
 
-  /** "Tabs" takes the place of the board, in a narrow window the whole width. It comes back on top in its own place. */
-  get consoleWide(): boolean {
-    return this.#consoleWide;
+  /**
+   * "Tabs" or a session with a place of its own takes the place of the board, and comes back on top in its own place. In a narrow window all
+   * sessions are in "Tabs", which takes the whole width.
+   */
+  get expanded(): SessionPanelId | "tabs" | null {
+    return this.#expanded && !this.docked ? "tabs" : this.#expanded;
   }
-  set consoleWide(on: boolean) {
-    if (on === this.#consoleWide) return;
-    this.#consoleWide = on;
-    if (!on && this.docked) this.layout = show(this.#layout, "tabs");
+  set expanded(id: SessionPanelId | "tabs" | null) {
+    if (id === this.expanded) return;
+    const before = this.#expanded;
+    this.#expanded = id;
+    if (before && this.docked) this.layout = show(this.#layout, before);
   }
 
-  /** Puts a panel on screen: its place opens with the panel on top, in a narrow window the drawer opens. */
+  /** Puts a panel on screen: its place opens with the panel on top, in a narrow window the drawer opens. A session without a place is in "Tabs". */
   showPanel(id: PanelId): void {
     if (this.docked) {
-      if (id !== "tabs" || !this.#consoleWide) this.layout = show(this.#layout, id);
+      if (id !== this.#expanded) this.layout = show(this.#layout, id);
       return;
     }
     if (id === "projects") return; // nothing covers it there
-    this.#column = id;
+    this.#column = id === "steps" ? "steps" : "tabs";
     this.#putOnTop(id);
-    if (id === "steps") this.#consoleWide = false;
+    if (id === "steps") this.#expanded = null;
     if (!this.beside) this.drawer = true;
   }
 
@@ -213,13 +248,13 @@ export class Ui {
   restoreConsole(wide: boolean): void {
     this.#column = "tabs";
     if (!this.#layoutSaved) this.#putOnTop("tabs");
-    this.#consoleWide = wide;
+    this.#expanded = wide ? "tabs" : null;
   }
 
   showTab(name: string): void {
     const tab = this.#toTab(name);
     if (!tab) return;
-    if (this.docked) this.consoleWide = false; // the page needs its place
+    if (this.docked) this.expanded = null; // the page needs its place
     if (this.preview) {
       this.leavePreview();
       this.drawer = false;
