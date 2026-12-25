@@ -12,9 +12,10 @@ namespace Aiflow.Service.Limits;
 /// Claude usage endpoint (<see cref="ClaudeUsage"/>, with <c>claude_usage_poll</c> on) and the opencode Go usage. Both
 /// fetches run beside the loop, each in its own slot: at most every 5 min, at once on a refresh (opencode also after a
 /// key change), never two of one kind at a time. The Claude value shown is merged per window from the poll and the
-/// snapshot (<see cref="Choose"/>) and never goes down within one window. Each round (<see cref="Tick"/>) it notifies
-/// once per provider, window, reset and state (high, pace, out) and, with <c>limits_on_exhausted: pause</c>, pauses
-/// every project of the service until the Claude reset.
+/// snapshot (<see cref="Choose"/>) and goes down within one window only after a redeemed limit reset
+/// (<see cref="ClaudeSnapshot.WasReset"/>). Each round (<see cref="Tick"/>) it notifies once per provider, window, reset
+/// and state (high, pace, out), again after a redeemed reset, and, with <c>limits_on_exhausted: pause</c>, pauses every
+/// project of the service until the Claude reset.
 /// </summary>
 public sealed class LimitsMonitor : IPanelLimits
 {
@@ -56,8 +57,11 @@ public sealed class LimitsMonitor : IPanelLimits
     private bool _noLogin;
     private DateTime? _noLoginMtime;
 
-    // the largest use shown per window and reset: the shown value never goes down within one window
+    // the use shown per window and reset: only a redeemed limit reset lowers it within one window
     private readonly Dictionary<string, (DateTimeOffset Reset, double Used)> _shown = new(StringComparer.Ordinal);
+
+    // the use per provider and window at the last round: a fall makes its notifications and pause due again
+    private readonly Dictionary<string, double> _acted = new(StringComparer.Ordinal);
 
     /// <param name="seams">The clock, the notifications and the HTTP handler of the opencode request.</param>
     /// <param name="home">The aiflow home: <c>config.json</c>, <c>opencode-go.key</c>, <c>limits/claude.json</c>.</param>
@@ -381,7 +385,8 @@ public sealed class LimitsMonitor : IPanelLimits
     /// <summary>
     /// One window of the snapshot <paramref name="s"/> and of the poll <paramref name="p"/>: the later reset wins (an
     /// earlier one is stale, whatever its capture time); the same window (resets within <see cref="SameWindow"/>) takes
-    /// the larger use (its source is the one shown); when either has no reset (a window not started), the newer capture.
+    /// the larger use (its source is the one shown), or the newer capture after a redeemed limit reset
+    /// (<see cref="ClaudeSnapshot.WasReset"/>); when either has no reset (a window not started), the newer capture.
     /// → the window to show and the one it came from; null: neither has the window.
     /// </summary>
     public static (LimitWindowData Window, LimitWindowData Source)? Choose(LimitWindowData? s, DateTimeOffset? snapAt,
@@ -409,13 +414,18 @@ public sealed class LimitsMonitor : IPanelLimits
             return (s, s);
         }
 
+        var (newest, older) = pollNewer ? (p, s) : (s, p);
+        if (ClaudeSnapshot.WasReset(older.UsedPercent, newest.UsedPercent))
+        {
+            return (newest, newest);
+        }
+
         // the reset and flags of the newer capture, the use (and so the source shown) of the larger one
-        var newest = pollNewer ? p : s;
         var used = p.UsedPercent > s.UsedPercent ? p : s.UsedPercent > p.UsedPercent ? s : newest;
         return (newest with { UsedPercent = used.UsedPercent }, used);
     }
 
-    // the shown use never goes down within one window: the largest seen for the same reset (call under the lock)
+    // a small dip within one window is not shown: the largest seen for the same reset stays (call under the lock)
     private ProviderData Guard(ProviderData claude)
     {
         if (claude.Windows.Count == 0)
@@ -429,7 +439,8 @@ public sealed class LimitsMonitor : IPanelLimits
             var shown = w;
             if (w.ResetsAt is { } reset)
             {
-                if (_shown.TryGetValue(w.Id, out var seen) && (seen.Reset - reset).Duration() <= SameWindow && seen.Used > w.UsedPercent)
+                if (_shown.TryGetValue(w.Id, out var seen) && (seen.Reset - reset).Duration() <= SameWindow
+                    && seen.Used > w.UsedPercent && !ClaudeSnapshot.WasReset(seen.Used, w.UsedPercent))
                 {
                     shown = w with { UsedPercent = seen.Used };
                 }
@@ -455,13 +466,27 @@ public sealed class LimitsMonitor : IPanelLimits
             foreach (var w in (p["windows"] as JsonArray ?? []).OfType<JsonObject>())
             {
                 var state = JsonRead.AsString(w["state"]);
+                var window = JsonRead.AsString(w["id"]) ?? string.Empty;
+                var resets = Time.ParseIso(JsonRead.AsString(w["resets_at"]));
+                if ((double?)w["used_percent"] is { } used)
+                {
+                    if (_acted.TryGetValue($"{id}|{window}", out var last) && ClaudeSnapshot.WasReset(last, used))
+                    {
+                        _told.RemoveWhere(t => t.StartsWith($"{id}|{window}|", StringComparison.Ordinal));
+                        if (id == "claude" && resets is { } same && Time.Iso(same) == _pausedUntil)
+                        {
+                            _pausedUntil = null;
+                        }
+                    }
+
+                    _acted[$"{id}|{window}"] = used;
+                }
+
                 if (state is not ("high" or "pace" or "out") || (state == "pace" && !settings.PaceNotify))
                 {
                     continue;
                 }
 
-                var window = JsonRead.AsString(w["id"]) ?? string.Empty;
-                var resets = Time.ParseIso(JsonRead.AsString(w["resets_at"]));
                 if (state == "out" && resets is { } r)
                 {
                     outs.Add(r);

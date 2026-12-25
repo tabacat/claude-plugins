@@ -69,10 +69,17 @@ describe("by model", () => {
     expect(modelUses(tasks, ["reviewer"])).toEqual([]);
   });
 
-  test("a change is against the nearest earlier model with enough tasks", () => {
-    const one = (model: string, tasks: number, tokens: number): ModelUse => ({ model, tasks, tokens, all_tokens: tokens, cost: null });
-    const uses = [one("c", 5, 80), one("b", 4, 500), one("a", 9, 100)];
+  const one = (model: string, tasks: number, tokens: number): ModelUse => ({ model, tasks, tokens, all_tokens: tokens, cost: null });
+
+  test("a change is against the nearest earlier version with enough tasks", () => {
+    const uses = [one("claude-opus-5-6", 5, 80), one("claude-opus-5-5", 4, 500), one("claude-opus-5", 9, 100)];
     expect([0, 1, 2].map((index) => change(uses, index))).toEqual([-20, null, null]);
+    expect(change([one("some/coder-v4.2-flash", 5, 150), one("some/coder-v4.1-flash", 5, 100)], 0)).toBe(50);
+  });
+
+  test("a model that worked beside another one is not its previous version", () => {
+    const uses = [one("claude-opus-5-6", 9, 300), one("claude-sonnet-5-6", 9, 50), one("claude-opus-5-5", 9, 200), one("claude-sonnet-5-5", 9, 100)];
+    expect([0, 1, 2, 3].map((index) => change(uses, index))).toEqual([50, -50, null, null]);
   });
 });
 
@@ -84,6 +91,14 @@ describe("the shape of a chart", () => {
     expect(chartShape([[60, 40], [50, 0]], true, 100).heights).toEqual([[60, 40], [50, 0]]);
     expect(chartShape([[50]], false, 100, 100).heights).toEqual([[50]]);
     expect(chartShape(days(7, [0]), true, 100).heights.flat()).toEqual(Array(7).fill(0));
+  });
+
+  test("a stacked bar is as high as its sum, also with parts smaller than a pixel", () => {
+    const heights = (day: number[]) => chartShape([day], true, 150, 150_000).heights[0]!;
+    const high = (day: number[]) => heights(day).reduce((all, one) => all + one, 0);
+    expect(high([1100, 900, 700, 300])).toBe(3);
+    expect(high([64_776, 16_914, 924, 3606])).toBe(86);
+    expect(heights([0, 40, 0, 0])).toEqual([0, 2, 0, 0]);
   });
 
   test("a longer period has fewer labels; today always has one", () => {
@@ -185,16 +200,26 @@ describe("on the page", () => {
     expect(screen.getAllByRole("region", { name: "Tokens per task" })[0]!.querySelector(".unit")?.textContent).toBe("tokens");
   });
 
-  test("the added lines by kind: in the tile, in the table; a PR without the split only in the totals", async () => {
+  test("the added lines by kind: in the tile, in the table, in the chart; a PR without the split has its own part", async () => {
     const lines = (kinds?: Record<string, number>) => ({ added: 20, deleted: 5, prs: 1, ...(kinds ? { kinds } : {}) });
     const rows = [row("2026-12-15", { lines: lines() }), row("2026-12-16", { lines: lines({ code: 12, tests: 7, docs: 1, other: 0 }) })];
     await open(() => ({ days: 7, rows }));
-    expect(tile("Lines")).toBe("Lines+40 / −10merged PRs: 2 · code 12 · tests 7 · docs 1");
+    expect(tile("Lines")).toBe("Lines+40 / −10merged PRs: 2 · code 12 · tests 7 · docs 1 · not split 20");
     const table = screen.getByText("Table by day").closest("details")!;
     const headers = [...table.querySelectorAll("th")].map((header) => header.textContent);
     const at = headers.indexOf("Code, +");
-    const cells = [...table.querySelectorAll("tbody tr")].map((line) => [...line.querySelectorAll("td")].slice(at, at + 4).map((cell) => cell.textContent));
-    expect(cells).toEqual([["12", "7", "1", "0"], ["0", "0", "0", "0"]]);
+    const cells = [...table.querySelectorAll("tbody tr")].map((line) => [...line.querySelectorAll("td")].slice(at).map((cell) => cell.textContent));
+    expect(cells).toEqual([["12", "7", "1", "0", "0"], ["0", "0", "0", "0", "20"]]);
+    const chart = region("Lines added by kind");
+    expect(chart.textContent).toContain("Not split");
+    await fireEvent.pointerEnter(chart.querySelector("[data-day='2026-12-15']")!);
+    expect(within(chart).getByRole("tooltip").textContent).toMatch(/20Not split.*20Total/);
+  });
+
+  test("when every PR has the split there is no part for the rest", async () => {
+    await open(() => ({ days: 7, rows: [row("2026-12-16", { lines: { added: 20, deleted: 5, prs: 1, kinds: { code: 12, tests: 7, docs: 1, other: 0 } } })] }));
+    expect(region("Lines added by kind").textContent).not.toContain("Not split");
+    expect(screen.getByText("Table by day").closest("details")!.textContent).not.toContain("Not split");
   });
 
   test("without any split the tile has only the PRs", async () => {

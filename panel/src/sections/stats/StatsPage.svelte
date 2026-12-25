@@ -13,7 +13,7 @@
   import ModelsRow from "./ModelsRow.svelte";
   import ProjectsTable from "./ProjectsTable.svelte";
   import StagesCard from "./StagesCard.svelte";
-  import { allTokens, compact, dayLong, PERIODS, total, totals, usd, type DailyReport, type LineKind, type Period, type Role, type Series } from "./stats.ts";
+  import { allTokens, compact, dayLong, PERIODS, total, totals, unsplit, usd, type DailyReport, type DailyRow, type LineKind, type Period, type Role, type Series } from "./stats.ts";
   import Tiles, { type Tile } from "./Tiles.svelte";
 
   const STORED = "aiflow.statsDays";
@@ -77,10 +77,16 @@
     { key: "docs", name: T("Документация", "Docs"), color: "var(--model-4)" },
     { key: "other", name: T("Прочее", "Other"), color: "var(--model-rest)" },
   ]);
+  /** All the added lines: the kinds, and the lines of the PRs without the split while there are any. */
+  const ADDED = $derived<(Series & { value: (row: DailyRow) => number })[]>([
+    ...KINDS.map((kind) => ({ ...kind, value: (row: DailyRow) => finite(row.lines?.kinds?.[kind.key]) })),
+    ...(sums.unsplit ? [{ key: "unsplit", name: T("Без разбивки", "Not split"), color: "var(--line-strong)", value: unsplit }] : []),
+  ]);
   /** The merged PRs, and the added lines by kind when there are any. */
   const linesText = $derived([
     T(`смержено PR: ${sums.prs}`, `merged PRs: ${sums.prs}`),
     ...(total(sums.kinds) ? KINDS.filter(({ key }) => key !== "other" || sums.kinds.other).map(({ key, name }) => `${name.toLowerCase()} ${compact(sums.kinds[key])}`) : []),
+    ...(total(sums.kinds) && sums.unsplit ? [T(`без разбивки ${compact(sums.unsplit)}`, `not split ${compact(sums.unsplit)}`)] : []),
   ].join(" · "));
 
   const tiles = $derived<Tile[]>([
@@ -109,7 +115,7 @@
   const columns = $derived<Column[]>([
     T("День", "Day"), ...TASKS.map(({ name }) => name), ...ROLES.map(({ name }) => `${name}, $`), T("Цена, $", "Cost, $"), T("Всего токенов", "All tokens"), T("Без чтения кэша", "Without cache reads"), T("Кэш, %", "Cache hit %"),
     T("Кэш Claude, %", "Claude cache hit %"), T("Кэш ревьюера, %", "Reviewer cache hit %"), T("Строк +", "Lines +"), T("Строк −", "Lines −"),
-    ...KINDS.map(({ name }) => `${name}, +`),
+    ...ADDED.map(({ name }) => `${name}, +`),
   ].map((label) => ({ label })));
 
   const percent = (value: number | null) => (value === null ? "—" : Math.round(value) + "%");
@@ -149,8 +155,8 @@
         values={rows.map((row) => [cacheShare(row.cache_claude), cacheShare(row.cache_reviewer)])} max={100} beside axis={{ unit: "%", tick: String }} format={percent} short={(value) => String(Math.round(value))} />
       <Chart title={T("Строки кода по дням", "Lines of code by day")} note={T("в смерженных PR", "in merged PRs")} series={LINES} days={dates}
         values={rows.map((row) => [finite(row.lines?.added), finite(row.lines?.deleted)])} beside axis={{ unit: T("строк", "lines"), tick: compact, whole: true }} format={number} short={compact} />
-      <Chart title={T("Добавлено строк по видам", "Lines added by kind")} series={KINDS} days={dates}
-        values={rows.map((row) => KINDS.map(({ key }) => finite(row.lines?.kinds?.[key])))} stacked beside axis={{ unit: T("строк", "lines"), tick: compact, whole: true }} format={number} short={compact} />
+      <Chart title={T("Добавлено строк по видам", "Lines added by kind")} series={ADDED} days={dates}
+        values={rows.map((row) => ADDED.map(({ value }) => value(row)))} stacked beside axis={{ unit: T("строк", "lines"), tick: compact, whole: true }} format={number} short={compact} />
     </div>
   </div>
 
@@ -175,7 +181,7 @@
             <td>{cacheHit(row.cache_reviewer)}</td>
             <td>{number(row.lines?.added)}</td>
             <td>{number(row.lines?.deleted)}</td>
-            {#each KINDS as { key } (key)}<td>{number(row.lines?.kinds?.[key])}</td>{/each}
+            {#each ADDED as { key, value } (key)}<td>{number(value(row))}</td>{/each}
           </tr>
         {/each}
       </DataTable>
