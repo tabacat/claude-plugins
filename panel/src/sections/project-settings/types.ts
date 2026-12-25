@@ -11,7 +11,15 @@ export interface ConfigAnswer {
   efforts: string[];
   options: { key: string; value: unknown; default: unknown; is_set: boolean }[];
   /** An older node has no lists of models, the server has no list of tools. */
-  models?: { opencode?: string[]; opencode_error?: string; tools?: RoleTool[] };
+  models?: {
+    opencode?: string[];
+    opencode_error?: string;
+    /** The list of opencode is old or not there: a request without `cached` waits for a new one. */
+    loading?: boolean;
+    tools?: RoleTool[];
+    /** The tools are those of an old look: `get_tools` looks again. */
+    tools_old?: boolean;
+  };
 }
 
 export interface ConfigSection {

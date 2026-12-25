@@ -1,43 +1,26 @@
 <script lang="ts">
-  import { onDestroy, type Snippet } from "svelte";
+  import type { Snippet } from "svelte";
   import { prefersReducedMotion } from "svelte/motion";
 
-  /** A group of options with its title. `reveal` scrolls to it and lights it up for a second. */
-  let { title, children }: { title: string; children: Snippet } = $props();
+  /** A group of options with its title. `reveal` scrolls to it and lights it up. */
+  let { group, title, children }: { group: string; title: string; children: Snippet } = $props();
   const id = $props.id();
   let place: HTMLElement;
   let heading: HTMLElement;
-  let waiting = 0;
-  onDestroy(() => cancelAnimationFrame(waiting));
-
-  function light(calm: boolean): void {
-    const color = getComputedStyle(place).getPropertyValue("--light");
-    place.animate([{ backgroundColor: color }, { backgroundColor: color, offset: calm ? 0.99 : 0.4 }, {}], { duration: 1000, easing: "ease-out" });
-  }
 
   export function reveal(): void {
     const calm = prefersReducedMotion.current;
     // A second press starts the light again.
-    cancelAnimationFrame(waiting);
     for (const running of place.getAnimations()) running.cancel();
     place.scrollIntoView({ block: "start", behavior: calm ? "auto" : "smooth" });
     heading.focus({ preventScroll: true });
-    if (calm) return light(calm);
-    // The light starts when the smooth scroll has arrived: the group stays in its place for a few frames.
-    let last = Number.NaN;
-    let still = 0;
-    const arrive = () => {
-      const { top } = place.getBoundingClientRect();
-      still = top === last ? still + 1 : 0;
-      last = top;
-      if (still < 5) waiting = requestAnimationFrame(arrive);
-      else light(calm);
-    };
-    waiting = requestAnimationFrame(arrive);
+    // The light starts with the press and is still full when the smooth scroll arrives.
+    const color = getComputedStyle(place).getPropertyValue("--light");
+    place.animate([{ backgroundColor: color }, { backgroundColor: color, offset: calm ? 0.99 : 0.55, easing: "ease-out" }, {}], { duration: calm ? 1000 : 1600 });
   }
 </script>
 
-<section aria-labelledby={id} bind:this={place}>
+<section aria-labelledby={id} data-group={group} bind:this={place}>
   <h4 {id} tabindex="-1" bind:this={heading}>{title}</h4>
   {@render children()}
 </section>
