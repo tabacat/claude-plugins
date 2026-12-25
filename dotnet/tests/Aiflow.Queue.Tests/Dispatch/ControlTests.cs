@@ -128,6 +128,34 @@ public sealed class RateLimitTests : ProjectCase
     }
 
     [Theory]
+    [InlineData("You've hit your 5-hour limit · resets 8:20am (America/New_York)")]
+    [InlineData("usage limit reached")]
+    public void ASessionWokenAfterTheLimitDoesNotWaitForTheUser(string error)
+    {
+        // this happened: the pass that woke the sessions still had their state from before the wake and told the user
+        // that they wait for an answer
+        var sid = Start();
+        Fails(sid, error, "blocked");
+        var t = Task("a");
+        t["limit_stopped"] = new JsonObject { ["sid"] = sid, ["role"] = "planner", ["at"] = Ago(120) };
+        Store.SaveTask(t);
+
+        var events = Tick();
+
+        Assert.Single(Claude.Resumed);
+        Assert.Contains("resumed", Kinds(events));
+        Assert.DoesNotContain("needs_input", Kinds(events));
+        Assert.False(Task("a").ContainsKey("waits"));
+        Assert.Empty(Pauses()); // the old error is not a new stop either
+
+        // a question asked after the wake is told at once
+        Claude.Sessions[sid].Remove("error");
+        Claude.Sessions[sid]["state"] = "blocked";
+        Says(sid, "Which layout?");
+        Assert.Contains("needs_input", Kinds(Tick()));
+    }
+
+    [Theory]
     [InlineData("grep -n \"429|Retry|RateLimit\" src/App", false)] // a permission for a command
     [InlineData("Add an API key? It only gives a higher rate limit.", true)] // a question to the user
     public void WordsOfAWaitingSessionAreNotALimit(string text, bool question)
