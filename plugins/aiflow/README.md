@@ -729,7 +729,8 @@ merged`, plus `designing` before the planner (section â€œInterface design firstâ
 the plan is approved and the task waits for a worker slot). Every transition is a verifiable signal: a
 session report (`aiflow report`), a PR label, the session state in the records of the holder, the PR
 status. `concurrency` limits planning and implementation sessions; review goes on top of the limit, up
-to `review_concurrency` PRs at once. PRs with shared files are reviewed at the same time too: the one
+to `review_concurrency` PRs at once. Goals and the tasks without a goal share the limit: a free slot
+goes to the one that holds the fewest, so a long goal does not keep the other tasks waiting. PRs with shared files are reviewed at the same time too: the one
 that merges second merges the base branch in, like any PR whose base moved on during its review, and
 on a conflict or changed neighbouring lines it gets one more review round. To review such PRs one at a
 time (the second waits until the first is merged), set `"review_shared_files": "in_turn"`. Pause

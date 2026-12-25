@@ -42,7 +42,8 @@
     left = Math.max(EDGE, Math.min(last, anchor.closest("[data-ci-beside]") ? beside : at.left));
     const below = at.bottom + GAP;
     const above = at.top - GAP - height;
-    top = below + height > innerHeight - EDGE && above >= EDGE ? above : Math.max(EDGE, below);
+    const lowest = innerHeight - height - EDGE;
+    top = below > lowest && above >= EDGE ? above : Math.max(EDGE, Math.min(below, lowest));
   }
   $effect(() => {
     void view; // new rows change the height

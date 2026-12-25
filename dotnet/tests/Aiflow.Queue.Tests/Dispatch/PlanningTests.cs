@@ -224,6 +224,86 @@ public sealed class PlanningTests : ProjectCase
     }
 }
 
+/// <summary>The slots are shared between the goals and the tasks without a goal.</summary>
+public sealed class SlotLevelsTests : ProjectCase
+{
+    private void AddOf(string? goal, params string[] ids)
+    {
+        foreach (var id in ids)
+        {
+            // the ids go in the order of creation: the tasks of a goal are older than what the user gave later
+            Add(id, new JsonObject { ["goal"] = goal, ["created_at"] = Ago(100 - Store.Tasks().Count) });
+        }
+    }
+
+    private string[] Working() => [.. Store.Tasks().Where(t => JsonRead.Str(t["state"]) == "planning").Select(t => JsonRead.Str(t["id"]))];
+
+    private void Finish(string tid)
+    {
+        Report(tid, "planner", "done", summary: "готово");
+        Tick();
+    }
+
+    [Fact]
+    public void AFreeSlotOfAGoalGoesToATaskWithoutAGoal()
+    {
+        AddOf("g", "g1", "g2", "g3", "g4");
+        Tick();
+        AddOf(null, "own1", "own2");
+        Assert.Equal(["g1", "g2"], Working());
+        Finish("g1");
+        Assert.Equal(["g2", "own1"], Working());
+        Finish("g2");
+        Assert.Equal(["g3", "own1"], Working());
+        Finish("own1");
+        Assert.Equal(["g3", "own2"], Working());
+        Finish("own2");
+        Assert.Equal(["g3", "g4"], Working()); // nobody else waits: the goal takes the whole limit
+    }
+
+    [Fact]
+    public void EachGoalIsALevelOfItsOwn()
+    {
+        SetConfig(new JsonObject { ["concurrency"] = 3 });
+        AddOf("g", "g1", "g2", "g3");
+        AddOf("h", "h1", "h2");
+        AddOf(null, "own1", "own2");
+        Tick();
+        Assert.Equal(["g1", "h1", "own1"], Working());
+    }
+
+    [Fact]
+    public void WithOneSlotTheLevelsTakeTurns()
+    {
+        SetConfig(new JsonObject { ["concurrency"] = 1 });
+        AddOf("g", "g1", "g2");
+        AddOf(null, "own1", "own2");
+        var order = new List<string>();
+        for (var i = 0; i < 4; i++)
+        {
+            Tick();
+            var tid = Assert.Single(Working());
+            order.Add(tid);
+            var t = Task(tid);
+            t["sessions"]!["planner"]![0]!["started_at"] = Ago(50 - i);
+            t["state"] = "done";
+            Store.SaveTask(t);
+        }
+
+        Assert.Equal(["g1", "own1", "g2", "own2"], order);
+    }
+
+    [Fact]
+    public void ATaskThatCannotStartDoesNotKeepTheSlotFromTheOtherLevels()
+    {
+        AddOf("g", "g1", "g2");
+        AddOf(null, "own1");
+        Patch("own1", new JsonObject { ["depends_on"] = new JsonArray("g2") });
+        Tick();
+        Assert.Equal(["g1", "g2"], Working());
+    }
+}
+
 /// <summary>The launch passes the context window.</summary>
 public sealed class ContextWindowTests : ProjectCase
 {
