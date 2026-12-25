@@ -60,6 +60,14 @@ public static class QueueControlCommands
                     : string.Empty));
         }
 
+        var waits = LimitHolds.Read().Select(h => Subscriptions.Name(h.Key)).ToList();
+        if (waits.Count > 0)
+        {
+            var names = string.Join(", ", waits);
+            c.Print(L($"Шаги на подписке ждут вашего разрешения по лимиту: {names}. Эта команда его не даёт: нажмите «Разрешить работу» в панели aiflow.",
+                $"The steps on a subscription wait for your permission at its limit: {names}. This command does not give it: press \"Allow the work\" in the aiflow panel."));
+        }
+
         return 0;
     }
 

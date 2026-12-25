@@ -51,6 +51,25 @@ describe("machine settings", () => {
     expect(field(/notify if at the current pace/).checked).toBe(true);
   });
 
+  test("each threshold of the permission is its own change: two quick ones both stay, off is null", async () => {
+    await open({ set_limits_approval: ({ window }) => (window === "month" ? json({ error: "busy" }, 500) : { ok: true }) });
+    const row = (name: string) => within(screen.getByRole("group", { name: `Permission threshold: ${name}` }));
+    const threshold = (provider: string, window: string) => row(provider).getByLabelText<HTMLSelectElement>(window);
+    const before = threshold("Claude", "week").value;
+    expect(before).not.toBe("");
+    await fireEvent.change(threshold("Claude", "5 hours"), { target: { value: "80" } });
+    await fireEvent.change(threshold("opencode", "month"), { target: { value: "70" } });
+    await fireEvent.change(threshold("Claude", "week"), { target: { value: "" } });
+    await settle();
+    expect(actions("set_limits_approval")).toEqual([
+      { action: "set_limits_approval", provider: "claude", window: "five_hour", percent: 80 },
+      { action: "set_limits_approval", provider: "opencode", window: "month", percent: 70 },
+      { action: "set_limits_approval", provider: "claude", window: "week", percent: null },
+    ]);
+    expect([threshold("Claude", "5 hours").value, threshold("Claude", "week").value, threshold("opencode", "month").value]).toEqual(["80", "", ""]);
+    expect(toasts.text).toBe("Failed: busy");
+  });
+
   test("two quick changes go one after another, and a refusal of the first does not undo the second", async () => {
     const first = later<Response>();
     let requests = 0;

@@ -501,7 +501,8 @@ The **Events** tab: the queue's event feed.
 The **Settings** tab:
   - **General**: interface language for the whole service, the panel port and the poll interval.
   - **Version and updates**, **aiflow server**, **Session console** and **Limits**: the app version and update
-    channel, the connection to a hub, the console, and the limit settings.
+    channel, the connection to a hub, the console, and the limit settings, with the thresholds for
+    [your permission](#your-permission-at-a-limit).
   - **Project defaults**: the same settings as a project's, for new projects.
   - **Tools** (local panel only): the agent CLIs of this computer — Claude Code, opencode, Codex, Qwen Code,
     Antigravity CLI, Cursor CLI and CLIs you add (a name, a run command with `{prompt}`, an optional models command,
@@ -858,6 +859,28 @@ stopped. Such a session counts neither as a question to you nor as a turn withou
 pause ends (or you press “Resume queue”), aiflow wakes every stopped session and asks it to continue
 where it left off. If the reset time cannot be read, the pause lasts `rate_limit_pause_minutes`; if the
 limit has not reset yet, the session stops again and the pause is extended.
+
+<a id="your-permission-at-a-limit"></a>
+Your permission at a limit. You can stop the work before a limit is used up: Settings → Limits →
+“Wait for permission from” sets a percent for each window of a subscription, Claude (5 hours, week) and
+opencode Go (5 hours, week, month). All thresholds are off by default. When the use reaches the threshold:
+
+- No task of any project on this computer starts a new agent turn on that subscription. A turn or a
+  review round that already runs finishes, so the real use goes somewhat above the threshold.
+- Tasks whose next step runs on another subscription go on, and so does a merge that needs no agent.
+  opencode without a named model counts as opencode Go when its key is set.
+- You get one notification. The panel shows the subscription above the limits, the waiting tasks say
+  “waits for your permission”, and `aiflow status` lists them.
+- Press “Allow the work” in the panel: every waiting step starts once, in the next pass. The permission is
+  valid until the reset of the windows that you allowed; the next window can stop the work again.
+
+The reset of the window, a restart of the service, `aiflow resume` and “Resume queue” do not end this wait;
+switching the threshold off does. What you write in a chat yourself is always sent. The setting is
+`limits_approval` in `~/.aiflow/config.json` (whole percents from 1 to 99):
+
+```json
+{ "limits_approval": { "claude": { "five_hour": 80, "week": 60 }, "opencode": { "month": 90 } } }
+```
 
 Splitting into several PRs. If a task is too big for one PR (more than about 1500 lines of diff, or
 several independent parts), the planner says so in the plan and proposes parts. You decide: answer

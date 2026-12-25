@@ -95,6 +95,11 @@ public static class ReviewRound
         try
         {
             LimitsStep.Run(state);
+            if (state.Reused is null)
+            {
+                setup.EndIfReviewerHeld();
+            }
+
             var violations = ProtectedPathsStep.Violations(state);
             var ci = new CiStep(state);
             ci.Run(violations.Count > 0);

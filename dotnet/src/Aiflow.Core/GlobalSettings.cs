@@ -71,6 +71,12 @@ public static class GlobalSettings
     /// <summary><c>tools_setup</c>: true once the first-run wizard of the CLIs was answered; not in <see cref="Keys"/>.</summary>
     public const string ToolsSetupKey = "tools_setup";
 
+    /// <summary>
+    /// <c>limits_approval</c>: <c>{ provider: { window: percent } }</c>, the use of a subscription from which its agents wait
+    /// for the permission of the user (<see cref="LimitHolds"/>); not in <see cref="Keys"/>.
+    /// </summary>
+    public const string LimitsApprovalKey = "limits_approval";
+
     /// <summary>The name of the opencode key file in the home.</summary>
     public const string KeyFileName = "opencode-go.key";
 
@@ -278,6 +284,87 @@ public static class GlobalSettings
 
             return null;
         });
+
+    /// <summary>
+    /// The thresholds of <c>limits_approval</c> (<c>{ provider: { window: percent } }</c>), only the valid ones: a known
+    /// subscription and window (<see cref="Subscriptions"/>) with a whole number 1–99. Absent: off.
+    /// </summary>
+    public static JsonObject ReadApproval(string? home = null)
+    {
+        var given = (AiflowJson.Read(ConfigPath(home)) as JsonObject)?[LimitsApprovalKey] as JsonObject;
+        var output = new JsonObject();
+        foreach (var s in Subscriptions.All)
+        {
+            var windows = new JsonObject();
+            foreach (var window in s.Windows)
+            {
+                if (Number((given?[s.Id] as JsonObject)?[window]) is { } percent and >= 1 and <= 99)
+                {
+                    windows[window] = percent;
+                }
+            }
+
+            if (windows.Count > 0)
+            {
+                output[s.Id] = windows;
+            }
+        }
+
+        return output;
+    }
+
+    /// <summary>
+    /// Writes one threshold of <c>limits_approval</c>; <paramref name="percent"/> null switches it off. The others stay. →
+    /// the error text and nothing written, or null.
+    /// </summary>
+    public static string? SetApproval(string? provider, string? window, JsonNode? percent, string? home = null)
+    {
+        if (Subscriptions.Find(provider) is not { } subscription || window is null || !subscription.Windows.Contains(window))
+        {
+            return Lang.L("нет такого окна лимита", "there is no such limit window");
+        }
+
+        var value = Number(percent);
+        if (percent is not null && value is not (>= 1 and <= 99))
+        {
+            return Lang.L("порог паузы: целое число от 1 до 99", "the pause threshold: a whole number from 1 to 99");
+        }
+
+        return Edit(home, cfg =>
+        {
+            var all = cfg[LimitsApprovalKey] as JsonObject ?? [];
+            var windows = all[subscription.Id] as JsonObject ?? [];
+            if (value is { } number)
+            {
+                windows[window] = number;
+            }
+            else
+            {
+                windows.Remove(window);
+            }
+
+            // a node has one parent: put back only what the file did not have
+            if (windows.Count == 0)
+            {
+                all.Remove(subscription.Id);
+            }
+            else if (windows.Parent is null)
+            {
+                all[subscription.Id] = windows;
+            }
+
+            if (all.Count == 0)
+            {
+                cfg.Remove(LimitsApprovalKey);
+            }
+            else if (all.Parent is null)
+            {
+                cfg[LimitsApprovalKey] = all;
+            }
+
+            return null;
+        });
+    }
 
     /// <summary>The opencode key, or null when there is none (no file, empty, unreadable).</summary>
     public static string? ReadKey(string? home = null)

@@ -119,6 +119,22 @@ internal sealed class RoundSetup : IDisposable
     }
 
     /// <summary>
+    /// The subscription of the reviewer waits for the permission of the user: the round ends before the reviewer. Only at
+    /// the start: a round that runs finishes, with its merge.
+    /// </summary>
+    public void EndIfReviewerHeld()
+    {
+        if (LimitGate.Read().Of(ReviewerTools.Id(Config), JsonRead.AsString(Config["reviewer_model"])) is { } provider)
+        {
+            Outcome.Finish("paused", data: new JsonObject
+            {
+                ["reasons"] = RoundValues.Strings([ReviewTexts.LimitApproval]),
+                ["message"] = ReviewTexts.LimitMessage(provider),
+            });
+        }
+    }
+
+    /// <summary>
     /// What people wrote in the PR, read now; <paramref name="view"/>: the PR with its comments when it was read already.
     /// The outside accounts in it are noted for the user.
     /// </summary>

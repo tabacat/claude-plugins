@@ -15,7 +15,8 @@ namespace Aiflow.Service.Limits;
 /// snapshot (<see cref="Choose"/>) and goes down within one window only after a redeemed limit reset
 /// (<see cref="ClaudeSnapshot.WasReset"/>). Each round (<see cref="Tick"/>) it notifies once per provider, window, reset
 /// and state (high, pace, out), again after a redeemed reset, and, with <c>limits_on_exhausted: pause</c>, pauses every
-/// project of the service until the Claude reset.
+/// project of the service until the Claude reset. It also keeps the holds of <c>limits_approval</c>
+/// (<see cref="LimitHolds"/>): the queues, the reviews and the waiting messages read them from their file.
 /// </summary>
 public sealed class LimitsMonitor : IPanelLimits
 {
@@ -26,7 +27,10 @@ public sealed class LimitsMonitor : IPanelLimits
     public static readonly TimeSpan MaxBackoff = TimeSpan.FromMinutes(30);
 
     /// <summary>Two reset times within this span are the same window.</summary>
-    public static readonly TimeSpan SameWindow = TimeSpan.FromSeconds(60);
+    public static readonly TimeSpan SameWindow = LimitHolds.SameWindow;
+
+    /// <summary>How long the number of the waiting tasks is kept: the panel asks for the limits every few seconds.</summary>
+    private static readonly TimeSpan CountEvery = TimeSpan.FromSeconds(5);
 
     private readonly object _lock = new();
     private readonly object _takeLock = new();
@@ -45,6 +49,7 @@ public sealed class LimitsMonitor : IPanelLimits
     private bool _fetching;
     private long _keyGeneration;
     private string? _pausedUntil;
+    private (DateTimeOffset At, Dictionary<string, int> Tasks)? _waiting;
 
     // the Claude poll: the last windows that came, the state of the last fetch, its slot, the 429 wait and the
     // credentials file seen at a refused login (no fetch again until it changes)
@@ -86,16 +91,148 @@ public sealed class LimitsMonitor : IPanelLimits
     private DateTimeOffset Now => _seams.Clock.GetUtcNow();
 
     /// <inheritdoc/>
-    public JsonNode? Limits() => Compute(GlobalSettings.Read(_home));
+    public JsonNode? Limits() => WithHolds(Compute(GlobalSettings.Read(_home)));
 
-    /// <summary>One round: the snapshot, the due fetches, the notifications and the pause.</summary>
+    /// <summary>One round: the snapshot, the due fetches, the holds, the notifications and the pause.</summary>
     public void Tick()
     {
         TakeSnapshot();
         Fetch(force: false);
         var settings = GlobalSettings.Read(_home);
         Poll(settings, force: false, inline: false);
-        Act(Compute(settings), settings);
+        var limits = Compute(settings);
+        Act(limits, settings, Hold(limits));
+    }
+
+    /// <summary>
+    /// <c>allow_limit</c>, the permission of the user: the windows he saw are allowed until their reset, for every
+    /// project at once. Throws <see cref="IOException"/> when the file of the holds is busy.
+    /// </summary>
+    public void Allow(string provider, IEnumerable<string> windows)
+    {
+        if (LimitHolds.Allow(provider, windows, _home) is not { Count: > 0 } lifted)
+        {
+            return;
+        }
+
+        _log($"лимит {Subscriptions.Name(provider)}: работа разрешена до сброса ({string.Join(", ", lifted)})");
+        foreach (var root in _roots())
+        {
+            _hurry(root);
+        }
+    }
+
+    // the holds of the current use; → those that started now
+    private IReadOnlyList<LimitHolds.Started> Hold(JsonObject limits)
+    {
+        try
+        {
+            var change = LimitHolds.Update(limits, GlobalSettings.ReadApproval(_home), Now, _home);
+            if (change.Damaged)
+            {
+                _log("пауза по лимиту: файл limits/approval.json повреждён, записан заново по текущему расходу");
+            }
+
+            foreach (var hold in change.New)
+            {
+                _log($"лимит {Subscriptions.Name(hold.Provider)}: порог достигнут, новые ходы ждут разрешения");
+            }
+
+            return change.New;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _log($"пауза по лимиту не записана: {e.Message}");
+            return [];
+        }
+    }
+
+    // a redeemed reset ends the permission of the window as its usual reset does, but keeps the reset time
+    private void Forget(string provider, string window)
+    {
+        try
+        {
+            LimitHolds.Forget(provider, window, _home);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _log($"разрешение по лимиту не снято после сброса: {e.Message}");
+        }
+    }
+
+    // holds: [ { provider, name, at, windows: [ { id, used_percent, threshold_percent, resets_at } ], waiting } ]
+    private JsonObject WithHolds(JsonObject limits)
+    {
+        var holds = new JsonArray();
+        var waiting = new Dictionary<string, int>();
+        var file = LimitHolds.Read(_home);
+        if (file.Count > 0)
+        {
+            waiting = Waiting();
+        }
+
+        foreach (var provider in Subscriptions.All.Select(s => s.Id).Where(file.ContainsKey))
+        {
+            var windows = (JsonObject)file[provider]!["windows"]!;
+            holds.Add(new JsonObject
+            {
+                ["provider"] = provider,
+                ["name"] = Subscriptions.Name(provider),
+                ["at"] = file[provider]!["at"]?.DeepClone(),
+                ["windows"] = new JsonArray([.. Subscriptions.Find(provider)!.Windows.Where(windows.ContainsKey).Select(id =>
+                {
+                    var w = new JsonObject { ["id"] = id };
+                    foreach (var key in new[] { "used_percent", "threshold_percent", "resets_at" })
+                    {
+                        w[key] = windows[id]![key]?.DeepClone();
+                    }
+
+                    return (JsonNode?)w;
+                })]),
+                ["waiting"] = waiting.GetValueOrDefault(provider),
+            });
+        }
+
+        limits["holds"] = holds;
+        return limits;
+    }
+
+    // how many tasks of all projects wait for each subscription (limit_hold, written by the queues)
+    private Dictionary<string, int> Waiting()
+    {
+        lock (_lock)
+        {
+            if (_waiting is { } known && (Now - known.At).Duration() < CountEvery)
+            {
+                return known.Tasks;
+            }
+        }
+
+        var counts = new Dictionary<string, int>();
+        foreach (var root in _roots())
+        {
+            try
+            {
+                foreach (var t in new Store(root, _seams.Clock).Tasks())
+                {
+                    if (TaskStates.HeldBy(t) is { } provider)
+                    {
+                        counts[provider] = counts.GetValueOrDefault(provider) + 1;
+                    }
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or AiflowError)
+            {
+                // the folder of the project is not there: it has no waiting tasks
+            }
+        }
+
+        lock (_lock)
+        {
+            _waiting = (Now, counts);
+        }
+
+        return counts;
     }
 
     /// <summary>
@@ -112,7 +249,7 @@ public sealed class LimitsMonitor : IPanelLimits
 
         var settings = GlobalSettings.Read(_home);
         Poll(settings, force: true, inline: true);
-        return Compute(settings);
+        return WithHolds(Compute(settings));
     }
 
     // the windows that the sessions wrote since the last round go into the file that Compute reads
@@ -454,10 +591,15 @@ public sealed class LimitsMonitor : IPanelLimits
         return claude with { Windows = windows };
     }
 
-    // the notifications and the pause of the computed limits
-    private void Act(JsonObject limits, GlobalSettings.Values settings)
+    // the notifications and the pause of the computed limits; held: the holds that started in this round
+    private void Act(JsonObject limits, GlobalSettings.Values settings, IReadOnlyList<LimitHolds.Started> held)
     {
         var toasts = new List<ToastItem>();
+        if (settings.DesktopNotify)
+        {
+            toasts.AddRange(held.Select(h => new ToastItem("aiflow", HoldText(limits, h), _link(), [], Loud: true, Tag: null)));
+        }
+
         foreach (var p in (limits["providers"] as JsonArray ?? []).OfType<JsonObject>())
         {
             var id = JsonRead.AsString(p["id"]) ?? string.Empty;
@@ -468,11 +610,12 @@ public sealed class LimitsMonitor : IPanelLimits
                 var state = JsonRead.AsString(w["state"]);
                 var window = JsonRead.AsString(w["id"]) ?? string.Empty;
                 var resets = Time.ParseIso(JsonRead.AsString(w["resets_at"]));
-                if ((double?)w["used_percent"] is { } used)
+                if (JsonRead.Float(w["used_percent"]) is { } used)
                 {
                     if (_acted.TryGetValue($"{id}|{window}", out var last) && ClaudeSnapshot.WasReset(last, used))
                     {
                         _told.RemoveWhere(t => t.StartsWith($"{id}|{window}|", StringComparison.Ordinal));
+                        Forget(id, window);
                         if (id == "claude" && resets is { } same && Time.Iso(same) == _pausedUntil)
                         {
                             _pausedUntil = null;
@@ -497,7 +640,9 @@ public sealed class LimitsMonitor : IPanelLimits
                     continue;
                 }
 
-                if (settings.DesktopNotify)
+                // the notification of the hold says it already
+                var said = state != "out" && held.Any(h => h.Provider == id);
+                if (settings.DesktopNotify && !said)
                 {
                     var pause = id == "claude" && state == "out" && settings.OnExhausted == "pause";
                     toasts.Add(new ToastItem("aiflow", Text(name, window, state, w, resets, pause), _link(), [],
@@ -543,15 +688,35 @@ public sealed class LimitsMonitor : IPanelLimits
         _log($"лимит Claude исчерпан: очередь на паузе до {at}");
     }
 
+    // the text about a hold that started: the use of its windows and what the user must do
+    private static string HoldText(JsonObject limits, LimitHolds.Started hold)
+    {
+        var name = Subscriptions.Name(hold.Provider);
+        var windows = (limits["providers"] as JsonArray ?? []).OfType<JsonObject>()
+            .Where(p => JsonRead.AsString(p["id"]) == hold.Provider)
+            .SelectMany(p => (p["windows"] as JsonArray ?? []).OfType<JsonObject>())
+            .Where(w => hold.Windows.Contains(JsonRead.AsString(w["id"])))
+            .Select(w =>
+            {
+                var used = ((double?)w["used_percent"] ?? 0).ToString("0", CultureInfo.InvariantCulture);
+                var span = Span(JsonRead.AsString(w["id"]) ?? string.Empty);
+                return L($"{used}% лимита {span}", $"{used}% of the limit of {span}");
+            });
+        return L($"{name}: использовано {string.Join(", ", windows)}. Новые шаги на этой подписке ждут вашего разрешения в панели",
+            $"{name}: {string.Join(", ", windows)} is used. New steps on this subscription wait for your permission in the panel");
+    }
+
+    private static string Span(string window) => window switch
+    {
+        "five_hour" => L("5 часов", "5 hours"),
+        "week" => L("недели", "the week"),
+        _ => L("месяца", "the month"),
+    };
+
     /// <summary>The text of a limit notification.</summary>
     public static string Text(string name, string window, string state, JsonObject w, DateTimeOffset? resets, bool pause)
     {
-        var span = window switch
-        {
-            "five_hour" => L("5 часов", "5 hours"),
-            "week" => L("недели", "the week"),
-            _ => L("месяца", "the month"),
-        };
+        var span = Span(window);
         var when = resets is { } r
             ? r.ToLocalTime().ToString(window == "five_hour" ? "HH:mm" : "dd.MM HH:mm", CultureInfo.InvariantCulture)
             : "?";

@@ -14,8 +14,11 @@ namespace Aiflow.Service.Limits;
 ///   note: string|null (localized), fetched_at: ISO|null, state: worst window state among ok/pace/high/out, or null,
 ///   windows: [ { id: "five_hour"|"week"|"month", state: "no_data"|"idle"|"ok"|"pace"|"high"|"out",
 ///     used_percent: 0..100|null, resets_at: ISO|null, window_seconds, started_at: ISO|null,
-///     elapsed: 0..1|null, target_percent: int|null, runs_out_at: ISO|null } ] } ] }
+///     elapsed: 0..1|null, target_percent: int|null, runs_out_at: ISO|null } ] } ],
+///   holds: [ { provider, name, at, windows: [ { id, used_percent, threshold_percent, resets_at } ], waiting } ] }
 /// </code>
+/// <c>holds</c> (added by <see cref="LimitsMonitor"/>): the subscriptions that wait for the permission of the user
+/// (<see cref="LimitHolds"/>), with the use at their thresholds; <c>waiting</c>: the tasks of all projects that stand.
 /// <c>idle</c>: the window has not started (a Claude window whose reset passed restarts with the next request; an
 /// opencode window not started at the fetch); it shows used 0 and no times. <c>out</c>: used ≥ 100 or the source says
 /// rate-limited; <c>high</c>: used ≥ the warning threshold; <c>pace</c>: the use runs ahead of the window (used / elapsed
@@ -26,7 +29,7 @@ public static class LimitStates
 {
     /// <summary>The window ids of a provider, in display order.</summary>
     public static IReadOnlyList<string> WindowIds(string provider) =>
-        provider == "opencode" ? ["five_hour", "week", "month"] : ["five_hour", "week"];
+        Subscriptions.Find(provider)?.Windows ?? ["five_hour", "week"];
 
     /// <summary>The states that count for the provider state, from the best to the worst.</summary>
     private static readonly string[] Ranked = ["ok", "pace", "high", "out"];

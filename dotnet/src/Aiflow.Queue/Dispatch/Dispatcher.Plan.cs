@@ -79,6 +79,11 @@ public partial class Dispatcher
                 return; // the planner is still writing the plan: the reviewer would read an unfinished text
             }
 
+            if (HeldReviewer(t))
+            {
+                return;
+            }
+
             Unlink(path);
             var cwd = JsonRead.AsString(JsonRead.Or(e?["cwd"], Sess(e)?["cwd"]));
             var pid = Spawners.SpawnPlanCheck(Store, t, !string.IsNullOrEmpty(cwd) && Directory.Exists(cwd) ? cwd : Root);
@@ -123,7 +128,7 @@ public partial class Dispatcher
             }
 
             pc["findings"] = findings.Count;
-            if (SState(e) == "working")
+            if (SState(e) == "working" || HeldWake(t, "planner"))
             {
                 return;
             }
@@ -369,7 +374,8 @@ public partial class Dispatcher
                 && (Time.ParseIso(JsonRead.AsString(c["createdAt"])) ?? seen) > seen)
             .ToList();
         var e = Cur(t, "planner");
-        if (fresh.Count > 0 && SState(e) != "working" && Wake(t, "planner", P.RevisePrompt(t, fresh), why: "plan_comments"))
+        if (fresh.Count > 0 && SState(e) != "working" && !HeldWake(t, "planner")
+            && Wake(t, "planner", P.RevisePrompt(t, fresh), why: "plan_comments"))
         {
             t["plan_seen_at"] = fresh.Select(c => JsonRead.Str(c["createdAt"])).Max(StringComparer.Ordinal);
             t["revising"] = true;
@@ -408,6 +414,11 @@ public partial class Dispatcher
                         + $"({qs.Count}) though it had to decide them itself"), "asks");
                 }
 
+                return false;
+            }
+
+            if (HeldWake(t, "planner"))
+            {
                 return false;
             }
 

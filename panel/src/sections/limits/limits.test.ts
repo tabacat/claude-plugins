@@ -1,9 +1,9 @@
-import { cleanup, render, screen, within } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { openSection, testPage } from "../../fixtures/testing.ts";
+import { button, openSection, settle, testPage } from "../../fixtures/testing.ts";
 import { fixture } from "../../fixtures/index.ts";
-import type { Limits, LimitProvider, LimitWindow } from "../../lib/types.ts";
-import { LimitsCard, ProviderCards } from "./index.ts";
+import type { LimitHold, Limits, LimitProvider, LimitWindow } from "../../lib/types.ts";
+import { LimitHolds, LimitsCard, ProviderCards } from "./index.ts";
 import { forecast, percent, resetText, resetTime, scale, span, status, tone, verdict, windowTip, worstWindow } from "./limits.ts";
 
 testPage();
@@ -99,6 +99,27 @@ describe("on the page", () => {
     cleanup();
     await openSection(LimitsCard, {}, { state: state(undefined) });
     expect(screen.queryByText("Limits")).toBeNull();
+  });
+
+  test("the button allows exactly the windows on screen, once, and says why it did not work", async () => {
+    const hold: LimitHold = {
+      provider: "claude", name: "Claude", at: later(-1), waiting: 2,
+      windows: [{ id: "five_hour", used_percent: 82, threshold_percent: 80, resets_at: later(2) }, { id: "week", used_percent: 61, threshold_percent: 60, resets_at: later(-1) }],
+    };
+    let answer = (_: string | null) => {};
+    const allow = vi.fn(() => new Promise<string | null>((resolve) => (answer = resolve)));
+    render(LimitHolds, { holds: [hold], allow });
+    const text = screen.getByRole("region", { name: "Claude: paused at the limit" }).textContent;
+    expect(text).toContain("5 hours: 82%, threshold 80%, resets at 14:00");
+    expect(text).toContain("Week: 61%, threshold 60%, the window has reset since");
+    expect(text).toContain("Tasks waiting: 2");
+    await fireEvent.click(button("Allow the work"));
+    await fireEvent.click(button("Allowing…"));
+    expect(allow.mock.calls).toEqual([["claude", ["five_hour", "week"]]]);
+    answer("the file is read-only");
+    await settle();
+    expect(screen.getByRole("alert").textContent).toBe("the file is read-only");
+    expect(button("Allow the work").disabled).toBe(false);
   });
 
   test("a provider shows its verdict, the note of a failure and that its data is old", () => {
