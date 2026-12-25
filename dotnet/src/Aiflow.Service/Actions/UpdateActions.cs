@@ -136,12 +136,13 @@ internal sealed class UpdateActions(PanelContext context)
         }
     }
 
-    /// <summary>The update that runs or has failed: <c>{version, percent, size, installing, error}</c>; null without one.</summary>
+    /// <summary>The update that runs or has failed: <c>{version, percent, size, preparing, installing, error}</c>; null without one.</summary>
     private JsonObject? Updating() => _progress is not { } p ? null : new JsonObject
     {
         ["version"] = p.Version,
         ["percent"] = p.Percent,
         ["size"] = p.Size,
+        ["preparing"] = p.Preparing,
         ["installing"] = p.Installing,
         ["error"] = _update is { IsFaulted: true } failed ? failed.Exception!.GetBaseException().Message : null,
     };

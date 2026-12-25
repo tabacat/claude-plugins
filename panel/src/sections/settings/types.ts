@@ -40,10 +40,12 @@ export interface VersionInfo {
 
 export interface Updating {
   version: string;
-  /** How much of `size` bytes is downloaded. */
+  /** How much of `size` bytes is downloaded, or of the new package is put together. */
   percent: number;
   size: number;
-  /** The download is complete: the app closes and starts again. */
+  /** The differences are downloaded: the new package is put together from them; `percent` is 0 until its file grows. */
+  preparing?: boolean;
+  /** The new package is complete: the app closes and starts again. */
   installing?: boolean;
   error?: string | null;
 }
