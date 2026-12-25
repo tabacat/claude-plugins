@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { button, openSection, settle, testPage } from "../../fixtures/testing.ts";
-import { fixture } from "../../fixtures/index.ts";
+import { answer, fixture } from "../../fixtures/index.ts";
 import type { LimitHold, Limits, LimitProvider, LimitWindow } from "../../lib/types.ts";
 import { LimitHolds, LimitsCard, ProviderCards } from "./index.ts";
 import { forecast, percent, resetText, resetTime, scale, span, status, tone, verdict, windowTip, worstWindow } from "./limits.ts";
@@ -93,6 +93,14 @@ describe("on the page", () => {
     expect(ui.tab).toBe("usage");
   });
 
+  test("each provider has its row, and Codex only the windows that its plan has", async () => {
+    const codex = { ...provider(window({ id: "week", used_percent: 28 })), id: "codex", name: "Codex" } as LimitProvider;
+    const opencode = { ...provider(window()), id: "opencode", name: "opencode" } as LimitProvider;
+    await openSection(LimitsCard, {}, { state: state({ ...limits(), providers: [provider(window()), opencode, codex] }) });
+    const text = screen.getByRole("region", { name: "Limits" }).textContent;
+    expect(text).toMatch(/Claude\s*5h 40%\s*opencode\s*5h 40%\s*Codex\s*wk 28%/);
+  });
+
   test("limits that could not be got are no data; a service without limits has no card", async () => {
     await openSection(LimitsCard, {}, { state: state(null) });
     expect(screen.getAllByText("no data")).toHaveLength(2);
@@ -130,5 +138,15 @@ describe("on the page", () => {
     const card = screen.getByRole("heading", { name: "opencode" }).closest("section")!;
     expect(within(card).getByText("No limit data.")).toBeTruthy();
     expect(within(card).getByText("no key")).toBeTruthy();
+  });
+
+  test("a Codex account without subscription limits shows the note of the service and no windows", () => {
+    const limits = answer("limitsEdge") as Limits;
+    const { note } = limits.providers.find(({ id }) => id === "codex")!;
+    expect(note).toBeTruthy();
+    render(ProviderCards, { limits });
+    const card = screen.getByRole("heading", { name: "Codex" }).closest("section")!;
+    expect(within(card).getByText(note!)).toBeTruthy();
+    expect(card.textContent).not.toMatch(/5 hours|Week/);
   });
 });

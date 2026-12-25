@@ -9,18 +9,20 @@ namespace Aiflow.Service.Limits;
 
 /// <summary>
 /// The usage limits of the service: the Claude windows that the holder sessions saw (<see cref="ClaudeSnapshot"/>), the
-/// Claude usage endpoint (<see cref="ClaudeUsage"/>, with <c>claude_usage_poll</c> on) and the opencode Go usage. Both
-/// fetches run beside the loop, each in its own slot: at most every 5 min, at once on a refresh (opencode also after a
-/// key change), never two of one kind at a time. The Claude value shown is merged per window from the poll and the
-/// snapshot (<see cref="Choose"/>) and goes down within one window only after a redeemed limit reset
-/// (<see cref="ClaudeSnapshot.WasReset"/>). Each round (<see cref="Tick"/>) it notifies once per provider, window, reset
-/// and state (high, pace, out), again after a redeemed reset, and, with <c>limits_on_exhausted: pause</c>, pauses every
-/// project of the service until the Claude reset. It also keeps the holds of <c>limits_approval</c>
-/// (<see cref="LimitHolds"/>): the queues, the reviews and the waiting messages read them from their file.
+/// Claude usage endpoint (<see cref="ClaudeUsage"/>, with <c>claude_usage_poll</c> on), the opencode Go usage and, while
+/// Codex is enabled and found, what Codex tells (<see cref="CodexUsage"/>). The fetches run beside the loop, each in its
+/// own slot: at most every 5 min, at once on a refresh (opencode also after a key change), never two of one kind at a
+/// time. The Claude value shown is merged per window from the poll and the snapshot (<see cref="Choose"/>) and goes down
+/// within one window only after a redeemed limit reset (<see cref="ClaudeSnapshot.WasReset"/>). A Codex window is the
+/// newest value of the last good read and of the sessions after it; a failed read changes nothing. Each round
+/// (<see cref="Tick"/>) it notifies once per provider, window, reset and state (high, pace, out), again after a redeemed
+/// reset, and, with <c>limits_on_exhausted: pause</c>, pauses every project of the service until the Claude reset. It
+/// also keeps the holds of <c>limits_approval</c> (<see cref="LimitHolds"/>): the queues, the reviews and the waiting
+/// messages read them from their file. A Codex account without limits (an API key) ends the hold of Codex.
 /// </summary>
 public sealed class LimitsMonitor : IPanelLimits
 {
-    /// <summary>The cadence of the opencode fetch and of the Claude poll.</summary>
+    /// <summary>The cadence of the opencode fetch, of the Claude poll and of the Codex read.</summary>
     public static readonly TimeSpan FetchEvery = TimeSpan.FromMinutes(5);
 
     /// <summary>The longest wait after a 429 of the Claude usage endpoint without a <c>retry-after</c>.</summary>
@@ -62,13 +64,23 @@ public sealed class LimitsMonitor : IPanelLimits
     private bool _noLogin;
     private DateTime? _noLoginMtime;
 
+    // Codex: it is enabled and found, its last answer in this run of the service, why the last read gave none (with the
+    // cause that the log has), the slot of the read, and the windows that the sessions saw
+    private bool _codexOn;
+    private CodexUsage.Answer? _codex;
+    private string? _codexReason;
+    private string? _codexCause;
+    private DateTimeOffset? _codexAskedAt;
+    private bool _codexReading;
+    private IReadOnlyDictionary<string, CodexUsage.Seen> _codexSeen = new Dictionary<string, CodexUsage.Seen>();
+
     // the use shown per window and reset: only a redeemed limit reset lowers it within one window
     private readonly Dictionary<string, (DateTimeOffset Reset, double Used)> _shown = new(StringComparer.Ordinal);
 
     // the use per provider and window at the last round: a fall makes its notifications and pause due again
     private readonly Dictionary<string, double> _acted = new(StringComparer.Ordinal);
 
-    /// <param name="seams">The clock, the notifications and the HTTP handler of the opencode request.</param>
+    /// <param name="seams">The clock, the notifications, the HTTP handler of the requests and the programs of the Codex read.</param>
     /// <param name="home">The aiflow home: <c>config.json</c>, <c>opencode-go.key</c>, <c>limits/claude.json</c>.</param>
     /// <param name="roots">The projects of the service: a pause goes to each.</param>
     /// <param name="hurry">Passes a project at once (the pause applies without waiting for the round).</param>
@@ -100,8 +112,21 @@ public sealed class LimitsMonitor : IPanelLimits
         Fetch(force: false);
         var settings = GlobalSettings.Read(_home);
         Poll(settings, force: false, inline: false);
+        AskCodex(force: false, inline: false);
         var limits = Compute(settings);
-        Act(limits, settings, Hold(limits));
+        var held = Hold(limits);
+        bool unlimited;
+        lock (_lock)
+        {
+            unlimited = _codex?.State == LimitReasons.NoLimits && _codexReason is null;
+        }
+
+        if (unlimited)
+        {
+            EndCodexHold(); // when the file was busy at the read
+        }
+
+        Act(limits, settings, held);
     }
 
     /// <summary>
@@ -236,8 +261,8 @@ public sealed class LimitsMonitor : IPanelLimits
     }
 
     /// <summary>
-    /// <c>refresh_limits</c>: the snapshot again, the Claude usage and the opencode usage now (on this thread); → the
-    /// limits. A 429 wait and a refused login still hold.
+    /// <c>refresh_limits</c>: the snapshot again, the Claude, opencode and Codex usage now (on this thread); → the limits.
+    /// A 429 wait and a refused login still hold; a read that already runs is not waited for.
     /// </summary>
     public JsonObject Refresh()
     {
@@ -249,17 +274,25 @@ public sealed class LimitsMonitor : IPanelLimits
 
         var settings = GlobalSettings.Read(_home);
         Poll(settings, force: true, inline: true);
+        AskCodex(force: true, inline: true);
         return WithHolds(Compute(settings));
     }
 
-    // the windows that the sessions wrote since the last round go into the file that Compute reads
+    // the windows that the sessions wrote since the last round: those of Claude go into the file that Compute reads
     private void TakeSnapshot()
     {
         try
         {
             lock (_takeLock)
             {
-                ClaudeSnapshot.Take(_home, HostedSessions.All(_home));
+                var records = HostedSessions.All(_home);
+                var seen = CodexUsage.InSessions(records);
+                lock (_lock)
+                {
+                    _codexSeen = seen;
+                }
+
+                ClaudeSnapshot.Take(_home, records);
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -360,6 +393,115 @@ public sealed class LimitsMonitor : IPanelLimits
                 _pollRetryAt = now + _backoff;
             }
         }
+    }
+
+    // the Codex read when Codex is enabled and found and the read is due: beside the loop, or on this thread
+    private void AskCodex(bool force, bool inline)
+    {
+        var exe = CodexUsage.Exe(_seams, _home);
+        lock (_lock)
+        {
+            _codexOn = exe is not null;
+            if (exe is null)
+            {
+                (_codex, _codexReason, _codexCause, _codexAskedAt) = (null, null, null, null);
+                return;
+            }
+
+            var now = Now;
+            if (_codexReading || (!force && _codexAskedAt is { } at && now - at < FetchEvery))
+            {
+                return;
+            }
+
+            _codexReading = true;
+            _codexAskedAt = now;
+        }
+
+        if (inline)
+        {
+            CodexFinish(exe);
+        }
+        else
+        {
+            _run(() => CodexFinish(exe));
+        }
+    }
+
+    private void CodexFinish(string exe)
+    {
+        (CodexUsage.Answer? Answer, string Reason, string Cause) read;
+        try
+        {
+            read = CodexUsage.Read(_seams, _home, exe);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            read = (null, LimitReasons.Network, e is AiflowError ? e.Message : e.GetType().Name);
+        }
+
+        var told = false;
+        lock (_lock)
+        {
+            _codexReading = false;
+            if (!_codexOn)
+            {
+                return; // Codex was disabled meanwhile
+            }
+
+            if (read.Answer is { } answer)
+            {
+                (_codex, _codexReason, _codexCause) = (answer, null, null);
+            }
+            else
+            {
+                // no answer: the last one stays, the log has each cause once
+                told = _codexCause != read.Cause;
+                (_codexReason, _codexCause) = (read.Reason, read.Cause);
+            }
+        }
+
+        if (told)
+        {
+            _log($"лимиты Codex: запрос не удался ({read.Cause})");
+        }
+
+        if (read.Answer?.State == LimitReasons.NoLimits)
+        {
+            EndCodexHold();
+        }
+    }
+
+    // the account of Codex has no limits: nothing to wait for
+    private void EndCodexHold()
+    {
+        try
+        {
+            if (!LimitHolds.Drop(Subscriptions.Codex, _home))
+            {
+                return;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _log($"пауза по лимиту Codex не снята: {e.Message}");
+            return;
+        }
+
+        _log("лимит Codex: у аккаунта нет лимитов подписки, пауза снята");
+        foreach (var root in _roots())
+        {
+            _hurry(root);
+        }
+    }
+
+    // the Codex provider (call under the lock); the windows of the sessions count only over a good answer
+    private ProviderData CodexProvider()
+    {
+        var ok = _codex?.State == CodexUsage.Ok;
+        return new ProviderData(Subscriptions.Codex, Subscriptions.Name(Subscriptions.Codex), _codex?.Plan, CodexUsage.Source,
+            _codexReason is not null ? "error" : ok ? "ok" : "no_data", _codexReason ?? (ok ? null : _codex?.State), _codex?.At,
+            ok ? CodexUsage.Merge(_codex!, _codexSeen) : [], Complete: ok);
     }
 
     /// <summary>
@@ -463,6 +605,7 @@ public sealed class LimitsMonitor : IPanelLimits
     {
         ProviderData claude;
         ProviderData opencode;
+        ProviderData? codex;
         lock (_lock)
         {
             var path = ClaudeSnapshot.PathOf(_home);
@@ -477,9 +620,10 @@ public sealed class LimitsMonitor : IPanelLimits
             opencode = _opencode ?? (GlobalSettings.KeySet(_home)
                 ? new ProviderData("opencode", "opencode", "Go", "opencode_api", "no_data", null, null, [])
                 : OpencodeUsage.NoKey());
+            codex = _codexOn ? CodexProvider() : null;
         }
 
-        return LimitStates.Limits([claude, opencode], Now, settings.WarnPercent);
+        return LimitStates.Limits(codex is null ? [claude, opencode] : [claude, opencode, codex], Now, settings.WarnPercent);
     }
 
     /// <summary>

@@ -5,7 +5,7 @@ export default {
  "version": "0.0.0",
  "lang": "ru",
  "service": true,
- "now": "2026-12-22T10:36:46+00:00",
+ "now": "2026-12-25T13:26:08+00:00",
  "node": null,
  "limits": null,
  "project_groups": [],
@@ -24,19 +24,19 @@ export default {
     "state": "ok",
     "branch": "main",
     "sha": "9f8e7d6c5b4a",
-    "checked_at": "2026-12-22T10:33:46+00:00",
+    "checked_at": "2026-12-25T13:23:08+00:00",
     "url": "https://github.com/example/demo/actions?query=branch%3Amain",
     "workflows": [
      {
       "name": "CI",
       "state": "ok",
-      "at": "2026-12-22T10:28:46+00:00",
+      "at": "2026-12-25T13:18:08+00:00",
       "url": null
      },
      {
       "name": "CD",
       "state": "ok",
-      "at": "2026-12-22T10:28:46+00:00",
+      "at": "2026-12-25T13:18:08+00:00",
       "url": null
      }
     ]
@@ -46,6 +46,7 @@ export default {
    "review_hold": null,
    "review_lock": false,
    "concurrency": 2,
+   "can_design": true,
    "monitor_pid": 4242,
    "tick_error": null,
    "usage": {},
@@ -97,6 +98,7 @@ export default {
      "needs": "круги цели кончились",
      "action": "«Повторить» даст ещё кругов; или снимите цель",
      "hold": null,
+     "limit_hold": null,
      "activity": null,
      "waits_for": [],
      "serve": [],
@@ -107,7 +109,7 @@ export default {
      "models": {},
      "reviewer_session": null,
      "depends_on": [],
-     "state_at": "2026-12-22T01:43:46+00:00",
+     "state_at": "2026-12-25T04:33:08+00:00",
      "split_of": null,
      "split_into": [],
      "goal": null,
@@ -128,7 +130,7 @@ export default {
          "funnel-mart",
          "funnel-tests"
         ],
-        "at": "2026-12-21T09:36:46+00:00",
+        "at": "2026-12-24T12:26:08+00:00",
         "total": 3,
         "merged": 3,
         "running": 0,
@@ -142,7 +144,7 @@ export default {
          "weekly-report",
          "funnel-sql"
         ],
-        "at": "2026-12-21T17:56:46+00:00",
+        "at": "2026-12-24T20:46:08+00:00",
         "total": 2,
         "merged": 2,
         "running": 0,
@@ -156,7 +158,7 @@ export default {
          "funnel-page",
          "funnel-alerts"
         ],
-        "at": "2026-12-22T02:16:46+00:00",
+        "at": "2026-12-25T05:06:08+00:00",
         "total": 2,
         "merged": 1,
         "running": 0,
@@ -165,9 +167,9 @@ export default {
        }
       ]
      },
-     "created_at": "2026-12-21T07:56:46+00:00",
-     "updated_at": "2026-12-22T01:43:46+00:00",
-     "active_at": "2026-12-22T01:43:46+00:00",
+     "created_at": "2026-12-24T10:46:08+00:00",
+     "updated_at": "2026-12-25T04:33:08+00:00",
+     "active_at": "2026-12-25T04:33:08+00:00",
      "open_url": null,
      "launching": false,
      "review_lock": false,
@@ -253,7 +255,7 @@ export default {
        "id": "c-funnel-events-plan",
        "role": "planner",
        "n": 1,
-       "started_at": "2026-12-21T08:16:46+00:00",
+       "started_at": "2026-12-24T11:06:08+00:00",
        "state": "ended",
        "model": "claude-sonnet-5-5",
        "context": 18,
@@ -264,7 +266,7 @@ export default {
        "id": "c-funnel-events-work",
        "role": "worker",
        "n": 2,
-       "started_at": "2026-12-21T08:46:46+00:00",
+       "started_at": "2026-12-24T11:36:08+00:00",
        "state": "ended",
        "model": "claude-sonnet-5-5",
        "context": 18,
@@ -275,7 +277,7 @@ export default {
        "id": "c-funnel-events-r1-review",
        "role": "reviewer",
        "n": 3,
-       "started_at": "2026-12-21T10:36:46+00:00",
+       "started_at": "2026-12-24T13:26:08+00:00",
        "state": "ended",
        "model": "deepseek-v4 · opencode"
       },
@@ -283,7 +285,7 @@ export default {
        "id": "c-funnel-events-r1-fix",
        "role": "worker",
        "n": 4,
-       "started_at": "2026-12-21T10:51:46+00:00",
+       "started_at": "2026-12-24T13:41:08+00:00",
        "state": "ended",
        "model": "claude-sonnet-5-5",
        "context": 41,
@@ -294,7 +296,7 @@ export default {
        "id": "c-funnel-events-r2-review",
        "role": "reviewer",
        "n": 5,
-       "started_at": "2026-12-21T11:11:46+00:00",
+       "started_at": "2026-12-24T14:01:08+00:00",
        "state": "ended",
        "model": "deepseek-v4 · opencode"
       }
@@ -310,7 +312,7 @@ export default {
         "round": null,
         "half": null,
         "label": "План",
-        "started_at": "2026-12-21T08:16:46+00:00",
+        "started_at": "2026-12-24T11:06:08+00:00",
         "state": "ended"
        },
        {
@@ -322,7 +324,7 @@ export default {
         "round": null,
         "half": null,
         "label": "Реализация",
-        "started_at": "2026-12-21T08:46:46+00:00",
+        "started_at": "2026-12-24T11:36:08+00:00",
         "state": "ended"
        },
        {
@@ -334,7 +336,7 @@ export default {
         "round": 1,
         "half": "review",
         "label": "р1 · ревью",
-        "started_at": "2026-12-21T10:36:46+00:00",
+        "started_at": "2026-12-24T13:26:08+00:00",
         "state": "ended"
        },
        {
@@ -346,7 +348,7 @@ export default {
         "round": 1,
         "half": "fix",
         "label": "р1 · правки",
-        "started_at": "2026-12-21T10:51:46+00:00",
+        "started_at": "2026-12-24T13:41:08+00:00",
         "state": "ended"
        },
        {
@@ -358,7 +360,7 @@ export default {
         "round": 2,
         "half": "review",
         "label": "р2 · ревью",
-        "started_at": "2026-12-21T11:11:46+00:00",
+        "started_at": "2026-12-24T14:01:08+00:00",
         "state": "ended"
        }
       ],
@@ -391,6 +393,7 @@ export default {
      "needs": null,
      "action": null,
      "hold": null,
+     "limit_hold": null,
      "activity": null,
      "waits_for": [],
      "serve": [],
@@ -401,15 +404,15 @@ export default {
      "models": {},
      "reviewer_session": null,
      "depends_on": [],
-     "state_at": "2026-12-21T11:36:46+00:00",
+     "state_at": "2026-12-24T14:26:08+00:00",
      "split_of": null,
      "split_into": [],
      "goal": "funnel-dashboard",
      "goal_round": 1,
      "goal_info": null,
-     "created_at": "2026-12-21T09:36:46+00:00",
-     "updated_at": "2026-12-21T11:36:46+00:00",
-     "active_at": "2026-12-22T02:16:46+00:00",
+     "created_at": "2026-12-24T12:26:08+00:00",
+     "updated_at": "2026-12-24T14:26:08+00:00",
+     "active_at": "2026-12-25T05:06:08+00:00",
      "open_url": null,
      "launching": false,
      "review_lock": false,
@@ -495,7 +498,7 @@ export default {
        "id": "c-funnel-mart-plan",
        "role": "planner",
        "n": 1,
-       "started_at": "2026-12-21T09:56:46+00:00",
+       "started_at": "2026-12-24T12:46:08+00:00",
        "state": "ended",
        "model": "claude-sonnet-5-5",
        "context": 18,
@@ -506,7 +509,7 @@ export default {
        "id": "c-funnel-mart-work",
        "role": "worker",
        "n": 2,
-       "started_at": "2026-12-21T10:26:46+00:00",
+       "started_at": "2026-12-24T13:16:08+00:00",
        "state": "ended",
        "model": "claude-sonnet-5-5",
        "context": 18,
@@ -517,7 +520,7 @@ export default {
        "id": "c-funnel-mart-r1-review",
        "role": "reviewer",
        "n": 3,
-       "started_at": "2026-12-21T12:16:46+00:00",
+       "started_at": "2026-12-24T15:06:08+00:00",
        "state": "ended",
        "model": "deepseek-v4 · opencode"
       },
@@ -525,7 +528,7 @@ export default {
        "id": "c-funnel-mart-r1-fix",
        "role": "worker",
        "n": 4,
-       "started_at": "2026-12-21T12:31:46+00:00",
+       "started_at": "2026-12-24T15:21:08+00:00",
        "state": "ended",
        "model": "claude-sonnet-5-5",
        "context": 41,
@@ -536,7 +539,7 @@ export default {
        "id": "c-funnel-mart-r2-review",
        "role": "reviewer",
        "n": 5,
-       "started_at": "2026-12-21T12:51:46+00:00",
+       "started_at": "2026-12-24T15:41:08+00:00",
        "state": "ended",
        "model": "deepseek-v4 · opencode"
       }
@@ -552,7 +555,7 @@ export default {
         "round": null,
         "half": null,
         "label": "План",
-        "started_at": "2026-12-21T09:56:46+00:00",
+        "started_at": "2026-12-24T12:46:08+00:00",
         "state": "ended"
        },
        {
@@ -564,7 +567,7 @@ export default {
         "round": null,
         "half": null,
         "label": "Реализация",
-        "started_at": "2026-12-21T10:26:46+00:00",
+        "started_at": "2026-12-24T13:16:08+00:00",
         "state": "ended"
        },
        {
@@ -576,7 +579,7 @@ export default {
         "round": 1,
         "half": "review",
         "label": "р1 · ревью",
-        "started_at": "2026-12-21T12:16:46+00:00",
+        "started_at": "2026-12-24T15:06:08+00:00",
         "state": "ended"
        },
        {
@@ -588,7 +591,7 @@ export default {
         "round": 1,
         "half": "fix",
         "label": "р1 · правки",
-        "started_at": "2026-12-21T12:31:46+00:00",
+        "started_at": "2026-12-24T15:21:08+00:00",
         "state": "ended"
        },
        {
@@ -600,7 +603,7 @@ export default {
         "round": 2,
         "half": "review",
         "label": "р2 · ревью",
-        "started_at": "2026-12-21T12:51:46+00:00",
+        "started_at": "2026-12-24T15:41:08+00:00",
         "state": "ended"
        }
       ],
@@ -633,6 +636,7 @@ export default {
      "needs": null,
      "action": null,
      "hold": null,
+     "limit_hold": null,
      "activity": null,
      "waits_for": [],
      "serve": [],
@@ -643,15 +647,15 @@ export default {
      "models": {},
      "reviewer_session": null,
      "depends_on": [],
-     "state_at": "2026-12-21T13:16:46+00:00",
+     "state_at": "2026-12-24T16:06:08+00:00",
      "split_of": null,
      "split_into": [],
      "goal": "funnel-dashboard",
      "goal_round": 1,
      "goal_info": null,
-     "created_at": "2026-12-21T11:16:46+00:00",
-     "updated_at": "2026-12-21T13:16:46+00:00",
-     "active_at": "2026-12-22T02:50:46+00:00",
+     "created_at": "2026-12-24T14:06:08+00:00",
+     "updated_at": "2026-12-24T16:06:08+00:00",
+     "active_at": "2026-12-25T05:40:08+00:00",
      "open_url": null,
      "launching": false,
      "review_lock": false,
@@ -737,7 +741,7 @@ export default {
        "id": "c-funnel-tests-plan",
        "role": "planner",
        "n": 1,
-       "started_at": "2026-12-21T10:16:46+00:00",
+       "started_at": "2026-12-24T13:06:08+00:00",
        "state": "ended",
        "model": "claude-sonnet-5-5",
        "context": 18,
@@ -748,7 +752,7 @@ export default {
        "id": "c-funnel-tests-work",
        "role": "worker",
        "n": 2,
-       "started_at": "2026-12-21T10:46:46+00:00",
+       "started_at": "2026-12-24T13:36:08+00:00",
        "state": "ended",
        "model": "claude-sonnet-5-5",
        "context": 18,
@@ -759,7 +763,7 @@ export default {
        "id": "c-funnel-tests-r1-review",
        "role": "reviewer",
        "n": 3,
-       "started_at": "2026-12-21T12:36:46+00:00",
+       "started_at": "2026-12-24T15:26:08+00:00",
        "state": "ended",
        "model": "deepseek-v4 · opencode"
       },
@@ -767,7 +771,7 @@ export default {
        "id": "c-funnel-tests-r1-fix",
        "role": "worker",
        "n": 4,
-       "started_at": "2026-12-21T12:51:46+00:00",
+       "started_at": "2026-12-24T15:41:08+00:00",
        "state": "ended",
        "model": "claude-sonnet-5-5",
        "context": 41,
@@ -778,7 +782,7 @@ export default {
        "id": "c-funnel-tests-r2-review",
        "role": "reviewer",
        "n": 5,
-       "started_at": "2026-12-21T13:11:46+00:00",
+       "started_at": "2026-12-24T16:01:08+00:00",
        "state": "ended",
        "model": "deepseek-v4 · opencode"
       }
@@ -794,7 +798,7 @@ export default {
         "round": null,
         "half": null,
         "label": "План",
-        "started_at": "2026-12-21T10:16:46+00:00",
+        "started_at": "2026-12-24T13:06:08+00:00",
         "state": "ended"
        },
        {
@@ -806,7 +810,7 @@ export default {
         "round": null,
         "half": null,
         "label": "Реализация",
-        "started_at": "2026-12-21T10:46:46+00:00",
+        "started_at": "2026-12-24T13:36:08+00:00",
         "state": "ended"
        },
        {
@@ -818,7 +822,7 @@ export default {
         "round": 1,
         "half": "review",
         "label": "р1 · ревью",
-        "started_at": "2026-12-21T12:36:46+00:00",
+        "started_at": "2026-12-24T15:26:08+00:00",
         "state": "ended"
        },
        {
@@ -830,7 +834,7 @@ export default {
         "round": 1,
         "half": "fix",
         "label": "р1 · правки",
-        "started_at": "2026-12-21T12:51:46+00:00",
+        "started_at": "2026-12-24T15:41:08+00:00",
         "state": "ended"
        },
        {
@@ -842,7 +846,7 @@ export default {
         "round": 2,
         "half": "review",
         "label": "р2 · ревью",
-        "started_at": "2026-12-21T13:11:46+00:00",
+        "started_at": "2026-12-24T16:01:08+00:00",
         "state": "ended"
        }
       ],
@@ -875,6 +879,7 @@ export default {
      "needs": null,
      "action": null,
      "hold": null,
+     "limit_hold": null,
      "activity": null,
      "waits_for": [],
      "serve": [],
@@ -885,15 +890,15 @@ export default {
      "models": {},
      "reviewer_session": null,
      "depends_on": [],
-     "state_at": "2026-12-21T13:36:46+00:00",
+     "state_at": "2026-12-24T16:26:08+00:00",
      "split_of": null,
      "split_into": [],
      "goal": "funnel-dashboard",
      "goal_round": 1,
      "goal_info": null,
-     "created_at": "2026-12-21T11:36:46+00:00",
-     "updated_at": "2026-12-21T13:36:46+00:00",
-     "active_at": "2026-12-22T02:56:46+00:00",
+     "created_at": "2026-12-24T14:26:08+00:00",
+     "updated_at": "2026-12-24T16:26:08+00:00",
+     "active_at": "2026-12-25T05:46:08+00:00",
      "open_url": null,
      "launching": false,
      "review_lock": false,
@@ -979,7 +984,7 @@ export default {
        "id": "c-weekly-report-plan",
        "role": "planner",
        "n": 1,
-       "started_at": "2026-12-22T03:06:46+00:00",
+       "started_at": "2026-12-25T05:56:08+00:00",
        "state": "ended",
        "model": "claude-sonnet-5-5",
        "context": 18,
@@ -990,7 +995,7 @@ export default {
        "id": "c-weekly-report-work",
        "role": "worker",
        "n": 2,
-       "started_at": "2026-12-22T03:36:46+00:00",
+       "started_at": "2026-12-25T06:26:08+00:00",
        "state": "ended",
        "model": "claude-sonnet-5-5",
        "context": 18,
@@ -1001,7 +1006,7 @@ export default {
        "id": "c-weekly-report-r1-review",
        "role": "reviewer",
        "n": 3,
-       "started_at": "2026-12-22T05:26:46+00:00",
+       "started_at": "2026-12-25T08:16:08+00:00",
        "state": "ended",
        "model": "deepseek-v4 · opencode"
       },
@@ -1009,7 +1014,7 @@ export default {
        "id": "c-weekly-report-r1-fix",
        "role": "worker",
        "n": 4,
-       "started_at": "2026-12-22T05:41:46+00:00",
+       "started_at": "2026-12-25T08:31:08+00:00",
        "state": "ended",
        "model": "claude-sonnet-5-5",
        "context": 41,
@@ -1020,7 +1025,7 @@ export default {
        "id": "c-weekly-report-r2-review",
        "role": "reviewer",
        "n": 5,
-       "started_at": "2026-12-22T06:01:46+00:00",
+       "started_at": "2026-12-25T08:51:08+00:00",
        "state": "ended",
        "model": "deepseek-v4 · opencode"
       }
@@ -1036,7 +1041,7 @@ export default {
         "round": null,
         "half": null,
         "label": "План",
-        "started_at": "2026-12-22T03:06:46+00:00",
+        "started_at": "2026-12-25T05:56:08+00:00",
         "state": "ended"
        },
        {
@@ -1048,7 +1053,7 @@ export default {
         "round": null,
         "half": null,
         "label": "Реализация",
-        "started_at": "2026-12-22T03:36:46+00:00",
+        "started_at": "2026-12-25T06:26:08+00:00",
         "state": "ended"
        },
        {
@@ -1060,7 +1065,7 @@ export default {
         "round": 1,
         "half": "review",
         "label": "р1 · ревью",
-        "started_at": "2026-12-22T05:26:46+00:00",
+        "started_at": "2026-12-25T08:16:08+00:00",
         "state": "ended"
        },
        {
@@ -1072,7 +1077,7 @@ export default {
         "round": 1,
         "half": "fix",
         "label": "р1 · правки",
-        "started_at": "2026-12-22T05:41:46+00:00",
+        "started_at": "2026-12-25T08:31:08+00:00",
         "state": "ended"
        },
        {
@@ -1084,7 +1089,7 @@ export default {
         "round": 2,
         "half": "review",
         "label": "р2 · ревью",
-        "started_at": "2026-12-22T06:01:46+00:00",
+        "started_at": "2026-12-25T08:51:08+00:00",
         "state": "ended"
        }
       ],
@@ -1117,6 +1122,7 @@ export default {
      "needs": null,
      "action": null,
      "hold": null,
+     "limit_hold": null,
      "activity": null,
      "waits_for": [],
      "serve": [],
@@ -1127,15 +1133,15 @@ export default {
      "models": {},
      "reviewer_session": null,
      "depends_on": [],
-     "state_at": "2026-12-22T06:26:46+00:00",
+     "state_at": "2026-12-25T09:16:08+00:00",
      "split_of": null,
      "split_into": [],
      "goal": "funnel-dashboard",
      "goal_round": 2,
      "goal_info": null,
-     "created_at": "2026-12-22T03:56:46+00:00",
-     "updated_at": "2026-12-22T06:26:46+00:00",
-     "active_at": "2026-12-22T08:23:46+00:00",
+     "created_at": "2026-12-25T06:46:08+00:00",
+     "updated_at": "2026-12-25T09:16:08+00:00",
+     "active_at": "2026-12-25T11:13:08+00:00",
      "open_url": null,
      "launching": false,
      "review_lock": false,
@@ -1221,7 +1227,7 @@ export default {
        "id": "c-funnel-sql-plan",
        "role": "planner",
        "n": 1,
-       "started_at": "2026-12-22T03:26:46+00:00",
+       "started_at": "2026-12-25T06:16:08+00:00",
        "state": "ended",
        "model": "claude-sonnet-5-5",
        "context": 18,
@@ -1232,7 +1238,7 @@ export default {
        "id": "c-funnel-sql-work",
        "role": "worker",
        "n": 2,
-       "started_at": "2026-12-22T03:56:46+00:00",
+       "started_at": "2026-12-25T06:46:08+00:00",
        "state": "ended",
        "model": "claude-sonnet-5-5",
        "context": 18,
@@ -1243,7 +1249,7 @@ export default {
        "id": "c-funnel-sql-r1-review",
        "role": "reviewer",
        "n": 3,
-       "started_at": "2026-12-22T05:46:46+00:00",
+       "started_at": "2026-12-25T08:36:08+00:00",
        "state": "ended",
        "model": "deepseek-v4 · opencode"
       },
@@ -1251,7 +1257,7 @@ export default {
        "id": "c-funnel-sql-r1-fix",
        "role": "worker",
        "n": 4,
-       "started_at": "2026-12-22T06:01:46+00:00",
+       "started_at": "2026-12-25T08:51:08+00:00",
        "state": "ended",
        "model": "claude-sonnet-5-5",
        "context": 41,
@@ -1262,7 +1268,7 @@ export default {
        "id": "c-funnel-sql-r2-review",
        "role": "reviewer",
        "n": 5,
-       "started_at": "2026-12-22T06:21:46+00:00",
+       "started_at": "2026-12-25T09:11:08+00:00",
        "state": "ended",
        "model": "deepseek-v4 · opencode"
       }
@@ -1278,7 +1284,7 @@ export default {
         "round": null,
         "half": null,
         "label": "План",
-        "started_at": "2026-12-22T03:26:46+00:00",
+        "started_at": "2026-12-25T06:16:08+00:00",
         "state": "ended"
        },
        {
@@ -1290,7 +1296,7 @@ export default {
         "round": null,
         "half": null,
         "label": "Реализация",
-        "started_at": "2026-12-22T03:56:46+00:00",
+        "started_at": "2026-12-25T06:46:08+00:00",
         "state": "ended"
        },
        {
@@ -1302,7 +1308,7 @@ export default {
         "round": 1,
         "half": "review",
         "label": "р1 · ревью",
-        "started_at": "2026-12-22T05:46:46+00:00",
+        "started_at": "2026-12-25T08:36:08+00:00",
         "state": "ended"
        },
        {
@@ -1314,7 +1320,7 @@ export default {
         "round": 1,
         "half": "fix",
         "label": "р1 · правки",
-        "started_at": "2026-12-22T06:01:46+00:00",
+        "started_at": "2026-12-25T08:51:08+00:00",
         "state": "ended"
        },
        {
@@ -1326,7 +1332,7 @@ export default {
         "round": 2,
         "half": "review",
         "label": "р2 · ревью",
-        "started_at": "2026-12-22T06:21:46+00:00",
+        "started_at": "2026-12-25T09:11:08+00:00",
         "state": "ended"
        }
       ],
@@ -1359,6 +1365,7 @@ export default {
      "needs": null,
      "action": null,
      "hold": null,
+     "limit_hold": null,
      "activity": null,
      "waits_for": [],
      "serve": [],
@@ -1369,15 +1376,15 @@ export default {
      "models": {},
      "reviewer_session": null,
      "depends_on": [],
-     "state_at": "2026-12-22T06:46:46+00:00",
+     "state_at": "2026-12-25T09:36:08+00:00",
      "split_of": null,
      "split_into": [],
      "goal": "funnel-dashboard",
      "goal_round": 2,
      "goal_info": null,
-     "created_at": "2026-12-22T04:16:46+00:00",
-     "updated_at": "2026-12-22T06:46:46+00:00",
-     "active_at": "2026-12-22T08:30:46+00:00",
+     "created_at": "2026-12-25T07:06:08+00:00",
+     "updated_at": "2026-12-25T09:36:08+00:00",
+     "active_at": "2026-12-25T11:20:08+00:00",
      "open_url": null,
      "launching": false,
      "review_lock": false,
@@ -1463,7 +1470,7 @@ export default {
        "id": "c-funnel-page-plan",
        "role": "planner",
        "n": 1,
-       "started_at": "2026-12-22T06:36:46+00:00",
+       "started_at": "2026-12-25T09:26:08+00:00",
        "state": "ended",
        "model": "claude-sonnet-5-5",
        "context": 18,
@@ -1474,7 +1481,7 @@ export default {
        "id": "c-funnel-page-work",
        "role": "worker",
        "n": 2,
-       "started_at": "2026-12-22T07:06:46+00:00",
+       "started_at": "2026-12-25T09:56:08+00:00",
        "state": "ended",
        "model": "claude-sonnet-5-5",
        "context": 18,
@@ -1485,7 +1492,7 @@ export default {
        "id": "c-funnel-page-r1-review",
        "role": "reviewer",
        "n": 3,
-       "started_at": "2026-12-22T08:56:46+00:00",
+       "started_at": "2026-12-25T11:46:08+00:00",
        "state": "ended",
        "model": "deepseek-v4 · opencode"
       },
@@ -1493,7 +1500,7 @@ export default {
        "id": "c-funnel-page-r1-fix",
        "role": "worker",
        "n": 4,
-       "started_at": "2026-12-22T09:11:46+00:00",
+       "started_at": "2026-12-25T12:01:08+00:00",
        "state": "ended",
        "model": "claude-sonnet-5-5",
        "context": 41,
@@ -1504,7 +1511,7 @@ export default {
        "id": "c-funnel-page-r2-review",
        "role": "reviewer",
        "n": 5,
-       "started_at": "2026-12-22T09:31:46+00:00",
+       "started_at": "2026-12-25T12:21:08+00:00",
        "state": "ended",
        "model": "deepseek-v4 · opencode"
       }
@@ -1520,7 +1527,7 @@ export default {
         "round": null,
         "half": null,
         "label": "План",
-        "started_at": "2026-12-22T06:36:46+00:00",
+        "started_at": "2026-12-25T09:26:08+00:00",
         "state": "ended"
        },
        {
@@ -1532,7 +1539,7 @@ export default {
         "round": null,
         "half": null,
         "label": "Реализация",
-        "started_at": "2026-12-22T07:06:46+00:00",
+        "started_at": "2026-12-25T09:56:08+00:00",
         "state": "ended"
        },
        {
@@ -1544,7 +1551,7 @@ export default {
         "round": 1,
         "half": "review",
         "label": "р1 · ревью",
-        "started_at": "2026-12-22T08:56:46+00:00",
+        "started_at": "2026-12-25T11:46:08+00:00",
         "state": "ended"
        },
        {
@@ -1556,7 +1563,7 @@ export default {
         "round": 1,
         "half": "fix",
         "label": "р1 · правки",
-        "started_at": "2026-12-22T09:11:46+00:00",
+        "started_at": "2026-12-25T12:01:08+00:00",
         "state": "ended"
        },
        {
@@ -1568,7 +1575,7 @@ export default {
         "round": 2,
         "half": "review",
         "label": "р2 · ревью",
-        "started_at": "2026-12-22T09:31:46+00:00",
+        "started_at": "2026-12-25T12:21:08+00:00",
         "state": "ended"
        }
       ],
@@ -1601,6 +1608,7 @@ export default {
      "needs": null,
      "action": null,
      "hold": null,
+     "limit_hold": null,
      "activity": null,
      "waits_for": [],
      "serve": [],
@@ -1611,15 +1619,15 @@ export default {
      "models": {},
      "reviewer_session": null,
      "depends_on": [],
-     "state_at": "2026-12-22T09:56:46+00:00",
+     "state_at": "2026-12-25T12:46:08+00:00",
      "split_of": null,
      "split_into": [],
      "goal": "funnel-dashboard",
      "goal_round": 3,
      "goal_info": null,
-     "created_at": "2026-12-22T07:16:46+00:00",
-     "updated_at": "2026-12-22T09:56:46+00:00",
-     "active_at": "2026-12-22T09:30:46+00:00",
+     "created_at": "2026-12-25T10:06:08+00:00",
+     "updated_at": "2026-12-25T12:46:08+00:00",
+     "active_at": "2026-12-25T12:20:08+00:00",
      "open_url": null,
      "launching": false,
      "review_lock": false,
@@ -1668,6 +1676,7 @@ export default {
      "needs": null,
      "action": null,
      "hold": null,
+     "limit_hold": null,
      "activity": null,
      "waits_for": [],
      "serve": [],
@@ -1678,15 +1687,15 @@ export default {
      "models": {},
      "reviewer_session": null,
      "depends_on": [],
-     "state_at": "2026-12-22T09:36:46+00:00",
+     "state_at": "2026-12-25T12:26:08+00:00",
      "split_of": null,
      "split_into": [],
      "goal": "funnel-dashboard",
      "goal_round": 3,
      "goal_info": null,
-     "created_at": "2026-12-22T07:36:46+00:00",
-     "updated_at": "2026-12-22T09:36:46+00:00",
-     "active_at": "2026-12-22T09:36:46+00:00",
+     "created_at": "2026-12-25T10:26:08+00:00",
+     "updated_at": "2026-12-25T12:26:08+00:00",
+     "active_at": "2026-12-25T12:26:08+00:00",
      "open_url": null,
      "launching": false,
      "review_lock": false,
@@ -1698,7 +1707,7 @@ export default {
     }
    ],
    "events": [],
-   "now": "2026-12-22T10:36:46+00:00",
+   "now": "2026-12-25T13:26:08+00:00",
    "stats": null,
    "folders": [
     {
@@ -1714,7 +1723,7 @@ export default {
      "status": "ok",
      "files": 240,
      "files_capped": false,
-     "modified": "2026-12-20T08:36:46+00:00"
+     "modified": "2026-12-23T11:26:08+00:00"
     },
     {
      "path": "D:\\specs\\funnel-metrics",

@@ -233,8 +233,9 @@ public static class DemoFixture
     /// <summary>
     /// The <c>limits</c> of <c>/api/state</c> in the shape of the service (<c>LimitModels.cs</c>). The board has every
     /// window state with data: Claude 5 h ok and week above the pace, opencode 5 h almost used up, week used up, month
-    /// not started. <c>limitsedge</c> has Claude without a snapshot and opencode with a network error that keeps its
-    /// last windows, the month without data; its week reached the threshold and waits for the permission of the user.
+    /// not started; Codex has only a week. <c>limitsedge</c> has Claude without a snapshot, opencode with a network error
+    /// that keeps its last windows, the month without data, and Codex with an API key; the week of opencode reached the
+    /// threshold and waits for the permission of the user.
     /// </summary>
     public static JsonObject Limits(string scenario, DateTimeOffset now)
     {
@@ -260,7 +261,10 @@ public static class DemoFixture
                             Window(now, "five_hour", "ok", 22, 0.5, 5 * hour),
                             Window(now, "week", "ok", 41, 0.6, week),
                             NoWindow("month", month),
-                        ])),
+                        ]),
+                    Provider("codex", "Codex", null, "codex_app_server", "no_data", "no_limits",
+                        Lang.L("вход по ключу API: лимитов подписки нет", "login with an API key: there are no subscription limits"),
+                        Ago(now, 2), null, [NoWindow("five_hour", 5 * hour), NoWindow("week", week)])),
                 ["holds"] = new JsonArray(new JsonObject
                 {
                     ["provider"] = "opencode",
@@ -292,7 +296,9 @@ public static class DemoFixture
                     Window(now, "five_hour", "high", 93, 0.7, 5 * hour),
                     Window(now, "week", "out", 100, 0.8, week),
                     IdleWindow("month", month),
-                ])),
+                ]),
+                Provider("codex", "Codex", "Plus", "codex_app_server", "ok", null, null, Ago(now, 2), "ok",
+                    [Window(now, "week", "ok", 28, 0.5, week)])),
             ["holds"] = new JsonArray(),
         };
     }

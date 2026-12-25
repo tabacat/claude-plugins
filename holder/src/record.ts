@@ -138,7 +138,7 @@ export interface SessionRecord {
   /** A compaction runs now. */
   compacting?: boolean;
   /** What the adapter keeps across holder restarts (acp: `cost`, `preface_due`; claude: `started`, `totals`,
-   * `window`, `rate_limits`, `rate_limits_at`; opencode 1: `copied`). */
+   * `window`, `rate_limits`, `rate_limits_at`; codex: `rate_limits` with a time in each window; opencode 1: `copied`). */
   adapter_state?: Record<string, unknown> | null;
   [key: string]: unknown;
 }

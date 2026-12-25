@@ -14,6 +14,9 @@ public static class Subscriptions
     /// <summary>opencode Go: the turns of OpenCode on a model of <see cref="GoModels"/>.</summary>
     public const string OpencodeGo = "opencode";
 
+    /// <summary>The ChatGPT subscription: every turn of Codex CLI, whatever its model.</summary>
+    public const string Codex = "codex";
+
     /// <summary>The start of the model ids that opencode Go pays for.</summary>
     public const string GoModels = "opencode-go/";
 
@@ -25,6 +28,7 @@ public static class Subscriptions
     [
         new(Claude, "Claude", ["five_hour", "week"]),
         new(OpencodeGo, "opencode", ["five_hour", "week", "month"]),
+        new(Codex, "Codex", ["five_hour", "week"]),
     ];
 
     /// <summary>The subscription with this id, or null.</summary>
@@ -43,6 +47,11 @@ public static class Subscriptions
         if (tool == CliCatalog.Claude)
         {
             return Claude;
+        }
+
+        if (tool == CliCatalog.Codex)
+        {
+            return Codex;
         }
 
         if (tool != CliCatalog.Opencode)

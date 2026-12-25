@@ -862,8 +862,9 @@ limit has not reset yet, the session stops again and the pause is extended.
 
 <a id="your-permission-at-a-limit"></a>
 Your permission at a limit. You can stop the work before a limit is used up: Settings → Limits →
-“Wait for permission from” sets a percent for each window of a subscription, Claude (5 hours, week) and
-opencode Go (5 hours, week, month). All thresholds are off by default. When the use reaches the threshold:
+“Wait for permission from” sets a percent for each window of a subscription: Claude (5 hours, week),
+opencode Go (5 hours, week, month) and Codex (5 hours, week). All thresholds are off by default. When the
+use reaches the threshold:
 
 - No task of any project on this computer starts a new agent turn on that subscription. A turn or a
   review round that already runs finishes, so the real use goes somewhat above the threshold.
@@ -879,8 +880,13 @@ switching the threshold off does. What you write in a chat yourself is always se
 `limits_approval` in `~/.aiflow/config.json` (whole percents from 1 to 99):
 
 ```json
-{ "limits_approval": { "claude": { "five_hour": 80, "week": 60 }, "opencode": { "month": 90 } } }
+{ "limits_approval": { "claude": { "five_hour": 80, "week": 60 }, "opencode": { "month": 90 }, "codex": { "week": 85 } } }
 ```
+
+The use of Codex comes from Codex itself: while it is enabled in Settings → Tools, aiflow asks the installed
+Codex once in 5 minutes and also takes what the Codex sessions report. aiflow does not read or keep the login
+of Codex. A plan can have only one of the two windows; then only that one is shown. With an API key
+there are no subscription limits: the panel says so, nothing is held, and a wait that began on a subscription ends.
 
 Splitting into several PRs. If a task is too big for one PR (more than about 1500 lines of diff, or
 several independent parts), the planner says so in the plan and proposes parts. You decide: answer

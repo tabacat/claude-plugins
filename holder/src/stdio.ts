@@ -9,6 +9,8 @@ export class RpcError extends Error {
   constructor(
     message: string,
     readonly code: number | null,
+    /** `error.data` of the answer. */
+    readonly data?: unknown,
   ) {
     super(message);
   }
@@ -123,7 +125,7 @@ export class JsonRpc {
     if (message.error) {
       const error = message.error as Obj;
       const text = typeof error.message === "string" ? error.message : JSON.stringify(error);
-      call.reject(new RpcError(`${call.method}: ${text}`, typeof error.code === "number" ? error.code : null));
+      call.reject(new RpcError(`${call.method}: ${text}`, typeof error.code === "number" ? error.code : null, error.data));
     } else {
       call.resolve(message.result ?? null);
     }

@@ -18,12 +18,15 @@
   const providers = $derived(store.state?.limits?.providers ?? []);
   const claude = $derived(providers.find(({ id }) => id === "claude"));
   const opencode = $derived(providers.find(({ id }) => id === "opencode"));
+  /** Only while Codex is enabled in the tools and found. */
+  const codex = $derived(providers.find(({ id }) => id === "codex"));
 
   function source(provider: LimitProvider | undefined): string {
     const from = {
       claude_code: T("данные из Claude Code на этом компьютере", "data from Claude Code on this computer"),
       claude_api: T("от Claude по входу Claude Code, раз в 5 минут", "from Claude by the Claude Code login, every 5 minutes"),
       opencode_api: T("по ключу opencode", "by the opencode key"),
+      codex_app_server: T("от Codex по его входу, раз в 5 минут", "from Codex by its own login, every 5 minutes"),
     }[provider?.source ?? ""];
     return [provider?.plan && T("план ", "plan ") + provider.plan, from].filter(Boolean).join(" · ");
   }
@@ -72,15 +75,19 @@
   ] as const);
 </script>
 
+{#snippet about(provider: LimitProvider | undefined)}
+  {const from = $derived(source(provider))}
+  {const word = $derived(received(provider))}
+  {from}{#if word}{from ? " · " : ""}<span class={provider?.status === "ok" ? "ok" : "warn"}>{word}</span>{/if}
+{/snippet}
+
 <div class="grid">
   <span class="label">Claude</span>
   <span class="source">
     {#if !providers.length}
       <span class="muted">{T("лимиты видны в панели службы", "limits are shown in the service panel")}</span>
     {:else}
-      {const from = $derived(source(claude))}
-      {const word = $derived(received(claude))}
-      {from}{#if word}{from ? " · " : ""}<span class={claude?.status === "ok" ? "ok" : "warn"}>{word}</span>{/if}
+      {@render about(claude)}
     {/if}
   </span>
 
@@ -101,6 +108,17 @@
       <Button type="submit" variant="primary" class="small" disabled={saving}>{T("Сохранить", "Save")}</Button>
       <Button class="small" onclick={() => ask(false)}>{T("Отмена", "Cancel")}</Button>
     </form>
+  {/if}
+
+  {#if providers.length}
+    <span class="label">Codex</span>
+    <span class="source">
+      {#if codex}
+        {@render about(codex)}
+      {:else}
+        <span class="muted">{T("не запрашивается: Codex выключен или не найден, включить его можно в «Инструментах»", "not asked: Codex is disabled or not found; enable it in “Tools”")}</span>
+      {/if}
+    </span>
   {/if}
 
   <label for="settings-warn" class="label">{T("Предупреждать с", "Warn from")}</label>

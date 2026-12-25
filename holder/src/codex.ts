@@ -14,7 +14,7 @@ import {
 import { type Diff, type Event, explained, type Question } from "./events";
 import { perQuestion } from "./opencode2";
 import type { Launch } from "./record";
-import type { JsonRpc } from "./stdio";
+import { type JsonRpc, RpcError, startStdio } from "./stdio";
 import { Version } from "./version";
 
 type Obj = Record<string, unknown>;
@@ -87,6 +87,125 @@ function minus(a: Tokens, b: Tokens): Tokens {
   };
 }
 
+/** The first messages of a connection: after them the app-server takes requests. */
+async function handshake(rpc: JsonRpc, ms: number): Promise<void> {
+  const hello = {
+    clientInfo: { name: "aiflow-holder", title: "aiflow", version: Version },
+    capabilities: { experimentalApi: true, optOutNotificationMethods: QuietNotifications },
+  };
+  await rpc.request("initialize", hello, ms);
+  rpc.notify("initialized");
+}
+
+/** A usage window of the subscription; `resets_at` in Unix seconds, 0: codex tells no time. */
+export interface LimitWindow {
+  percent: number;
+  resets_at: number;
+}
+
+/** The windows that aiflow shows, by their length in minutes: codex can have any of them as `primary`. */
+const WindowMinutes = { five_hour: 300, week: 10_080 } as const;
+
+/** The id of the limit of the subscription; the others are limits of single models. */
+const SubscriptionLimit = "codex";
+
+/** The snapshot is of the limit of the subscription: a missing id means it. */
+const ofSubscription = (snapshot: Obj): boolean => (snapshot.limitId ?? SubscriptionLimit) === SubscriptionLimit;
+
+/**
+ * The windows of a `RateLimitSnapshot` of codex. A window of another length is left out, and so is one with use but
+ * without a reset time. Throws when a window has not the form that codex documents.
+ */
+export function limitWindows(snapshot: Obj): Record<string, LimitWindow> {
+  const windows: Record<string, LimitWindow> = {};
+  for (const value of [snapshot.primary, snapshot.secondary]) {
+    if (value == null) {
+      continue;
+    }
+    const { usedPercent: percent, windowDurationMins: minutes, resetsAt } = obj(value);
+    const number = (v: unknown) => typeof v === "number" && Number.isFinite(v);
+    if (!number(percent) || !(minutes == null || number(minutes)) || !(resetsAt == null || number(resetsAt))) {
+      throw new Error("a window of the usage limits has an unknown form");
+    }
+    const id = Object.entries(WindowMinutes).find(([, length]) => Math.abs(num(minutes) - length) <= length * 0.05)?.[0];
+    if (id && (num(percent) <= 0 || num(resetsAt) > 0)) {
+      windows[id] = { percent: num(percent), resets_at: num(resetsAt) };
+    }
+  }
+  return windows;
+}
+
+/** What `aiflow-holder codex-limits` prints. */
+export interface CodexLimits {
+  /** `no_login`: no account; `no_limits`: an account that is not ChatGPT; `unavailable`: the provider in the settings of codex tells no usage. */
+  state: "ok" | "no_login" | "no_limits" | "unavailable";
+  /** The plan as codex names it. */
+  plan: string | null;
+  windows: Record<string, LimitWindow>;
+}
+
+/**
+ * Asks codex for the usage windows of its account, without a thread. Rejects when it does not answer within `ms` (all
+ * requests together) or answers something else: then nothing is known about the use.
+ */
+export async function readLimits(rpc: JsonRpc, ms: number): Promise<CodexLimits> {
+  const until = Date.now() + ms;
+  const left = () => Math.max(1, until - Date.now());
+  await handshake(rpc, left());
+  const answer = obj(await rpc.request("account/read", {}, left()));
+  if (answer.account === null) {
+    return { state: "no_login", plan: null, windows: {} };
+  }
+  const account = obj(answer.account);
+  if (typeof account.type !== "string") {
+    throw new Error("account/read: an unknown answer"); // the answer itself is not named: it has the email of the user
+  }
+  if (account.type !== "chatgpt") {
+    return { state: "no_limits", plan: null, windows: {} };
+  }
+  const plan = str(account.planType) || null;
+  let limits: Obj;
+  try {
+    limits = obj(await rpc.request("account/rateLimits/read", { excludeResetCreditDetails: true }, left()));
+  } catch (e) {
+    if (e instanceof RpcError && obj(e.data).reason === "usageUnavailable") {
+      return { state: "unavailable", plan, windows: {} };
+    }
+    throw e;
+  }
+  const snapshot = obj(obj(limits.rateLimitsByLimitId)[SubscriptionLimit] ?? limits.rateLimits);
+  if (!ofSubscription(snapshot) || !("primary" in snapshot || "secondary" in snapshot)) {
+    throw new Error("account/rateLimits/read: the answer has no usage limits of the subscription");
+  }
+  return { state: "ok", plan: plan ?? (str(snapshot.planType) || null), windows: limitWindows(snapshot) };
+}
+
+/** How long a stopped app-server gets to end. */
+const StopMs = 2000;
+
+/** `readLimits` with an app-server of its own in the folder `cwd`, which has ended when this settles. */
+export async function codexLimits(argv: string[], cwd: string, ms: number): Promise<CodexLimits> {
+  const server = startStdio(argv, cwd, undefined);
+  try {
+    return await readLimits(server.rpc as JsonRpc, ms);
+  } finally {
+    server.kill();
+    const ended = await Promise.race([server.exited.then(() => true), Bun.sleep(StopMs).then(() => false)]);
+    if (!ended && server.pid) {
+      try {
+        process.kill(server.pid, "SIGKILL");
+      } catch {
+        // it has just ended
+      }
+    }
+  }
+}
+
+/** The windows of the record as an earlier holder of the session wrote them. */
+function savedWindows(state: Record<string, unknown>): Record<string, Obj> {
+  return Object.fromEntries(Object.entries(obj(state.rate_limits)).filter(([, w]) => typeof obj(w).at === "string")) as Record<string, Obj>;
+}
+
 /**
  * Codex through `codex app-server` (JSON-RPC on stdio, verified on codex-cli 0.179.0). The thread and turn settings
  * come ready from the service in `launch.codex` (`thread`: the params of `thread/start` / `thread/resume`; `turn`: the
@@ -106,15 +225,19 @@ export class Codex implements Adapter {
   private usageTurn: string | null = null;
   private baseline: Tokens | null = null;
   private compacting: Compacting | null = null;
+  /** The usage windows that the session saw; `at`: when codex last told this one. */
+  private limits: Record<string, Obj>;
 
   constructor(
     readonly launch: Launch,
     server: Server,
     readonly timeouts: RequestTimeouts = DefaultRequestTimeouts,
+    state: Record<string, unknown> = {},
   ) {
     if (!server.rpc) {
       throw new Error("the codex adapter needs a stdio server");
     }
+    this.limits = savedWindows(state);
     this.rpc = server.rpc;
     this.rpc.onNotification = (method, params) => this.onNotification(method, params);
     this.rpc.onRequest = (id, method, params) => this.onRequest(id, method, params);
@@ -135,15 +258,10 @@ export class Codex implements Adapter {
 
   async open(threadId: string | null): Promise<string> {
     try {
-      const hello = {
-        clientInfo: { name: "aiflow-holder", title: "aiflow", version: Version },
-        capabilities: { experimentalApi: true, optOutNotificationMethods: QuietNotifications },
-      };
-      await this.rpc.request("initialize", hello, this.timeouts.handshake);
+      await handshake(this.rpc, this.timeouts.handshake);
     } catch (e) {
       throw new Error(`${this.version}: app-server failed: ${e instanceof Error ? e.message : String(e)}`);
     }
-    this.rpc.notify("initialized");
     const params = obj(obj(this.launch.codex).thread);
     let result: Obj;
     if (threadId) {
@@ -364,6 +482,9 @@ export class Codex implements Adapter {
       case "thread/tokenUsage/updated":
         this.usage(str(params.turnId), obj(params.tokenUsage));
         break;
+      case "account/rateLimits/updated":
+        this.onLimits(obj(params.rateLimits));
+        break;
       case "serverRequest/resolved": {
         const [askId] = [...this.pending].find(([, p]) => p.rpcId === params.requestId) ?? [];
         if (askId !== undefined) {
@@ -372,6 +493,33 @@ export class Codex implements Adapter {
         }
         break;
       }
+    }
+  }
+
+  /**
+   * An update names only the windows that it has news of: the others keep their time, or an old value would look new. It
+   * comes with every model step, so the record gets it only when a value changed.
+   */
+  private onLimits(snapshot: Obj): void {
+    if (!ofSubscription(snapshot)) {
+      return;
+    }
+    let windows: Record<string, LimitWindow>;
+    try {
+      windows = limitWindows(snapshot);
+    } catch (e) {
+      process.stderr.write(`account/rateLimits/updated: ${String(e)}\n`);
+      return;
+    }
+    const at = new Date().toISOString();
+    let changed = false;
+    for (const [id, window] of Object.entries(windows)) {
+      const before = this.limits[id];
+      changed ||= before?.percent !== window.percent || before.resets_at !== window.resets_at;
+      this.limits = { ...this.limits, [id]: { ...window, at } };
+    }
+    if (changed) {
+      this.sink?.state({ rate_limits: this.limits });
     }
   }
 

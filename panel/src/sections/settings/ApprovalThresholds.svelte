@@ -14,6 +14,7 @@
   const PROVIDERS = [
     { id: "claude", name: "Claude", windows: ["five_hour", "week"] },
     { id: "opencode", name: "opencode", windows: ["five_hour", "week", "month"] },
+    { id: "codex", name: "Codex", windows: ["five_hour", "week"] },
   ];
   const label = $derived<Record<string, string>>({ five_hour: T("5 часов", "5 hours"), week: T("неделя", "week"), month: T("месяц", "month") });
   /** A value that was written into the file by hand stays in the list. */

@@ -253,6 +253,50 @@ public sealed class LimitHoldTests : GoalCase
     }
 
     [Fact]
+    public void Launch_and_wake_of_codex_wait_while_a_task_on_claude_goes_on()
+    {
+        var codex = new FakeCodex(Store.Root) { RunTurns = false };
+        List<JsonObject> Pass() => new Dispatcher(Store, new SessionClis([Claude, codex.Cli]), Gh, Spawners).Tick();
+        Planning("b"); // on Claude
+        Claude.FinishTurn(Sid("b", "planner"), minutesAgo: 5);
+        SetConfig(new JsonObject { ["planner_tool"] = "codex" });
+        Add("a");
+
+        Hold("codex");
+        Pass();
+        Pass();
+        Assert.Equal(("codex", "planner"), Held("a"));
+        Assert.Empty(codex.Turns);
+        Assert.Single(Claude.Resumed); // the reminder of "b"
+        Assert.Null(Held("b").Item1);
+
+        Allow("codex");
+        Pass();
+        Pass();
+        Assert.Equal("planning", State("a"));
+        Assert.Single(codex.Turns);
+
+        var sid = Sid("a", "planner");
+        codex.Finish(sid);
+        HostedSessions.Update(sid, r =>
+        {
+            r["turn_at"] = Ago(35);
+            r["ended_at"] = Ago(30);
+        });
+        Patch("a", new JsonObject { ["state_at"] = Ago(30) });
+        Hold("codex");
+        Pass();
+        Pass();
+        Assert.Equal(("codex", "planner"), Held("a"));
+        Assert.Single(codex.Turns);
+
+        Allow("codex");
+        Pass();
+        Assert.Equal(2, codex.Turns.Count);
+        Assert.Null(Held("a").Item1);
+    }
+
+    [Fact]
     public void Wake_after_an_api_failure_waits()
     {
         Planning();
@@ -567,6 +611,20 @@ public sealed class LimitHoldTests : GoalCase
         WaitsThenStartsOnce("a", "reviewer", "opencode");
         Assert.Single(Spawned);
         Assert.Equal("in_review", State("a"));
+    }
+
+    [Fact]
+    public void Review_on_codex_waits_while_the_planner_on_claude_starts()
+    {
+        ReadyForAutoReview();
+        SetConfig(new JsonObject { ["reviewer_tool"] = "codex", ["reviewer_model"] = "gpt" });
+        Hold("codex");
+        Add("b");
+        Tick();
+        Assert.Equal(("planning", null), (State("b"), Held("b").Item1));
+
+        WaitsThenStartsOnce("a", "reviewer", "codex");
+        Assert.Single(Spawned);
     }
 
     [Fact]

@@ -9,11 +9,12 @@ export default {
    "id": "que_1",
    "text": "Как сортировать подсказки?"
   },
-  "model": "deepseek-v4",
+  "model": "deepseek/deepseek-v4",
   "effort": "high",
+  "model_source": "project",
   "mode": null,
   "thread_id": "ses_demo",
-  "turn_at": "2026-12-22T10:31:14+00:00",
+  "turn_at": "2026-12-25T13:23:09+00:00",
   "ended_at": null,
   "error": null,
   "window": 200000,
@@ -21,23 +22,24 @@ export default {
   "window_setting": "",
   "compact": true,
   "compacting": false,
+  "queued": [],
   "live": true
  },
  "events": [
   {
    "v": 1,
    "seq": 1,
-   "at": "2026-12-22T10:22:14+00:00",
+   "at": "2026-12-25T13:14:09+00:00",
    "turn": 1,
    "kind": "turn_start",
-   "model": "deepseek-v4",
+   "model": "deepseek/deepseek-v4",
    "effort": "high",
    "agent": "build"
   },
   {
    "v": 1,
    "seq": 2,
-   "at": "2026-12-22T10:22:14+00:00",
+   "at": "2026-12-25T13:14:09+00:00",
    "turn": 1,
    "kind": "user",
    "id": "msg_u1",
@@ -47,7 +49,7 @@ export default {
   {
    "v": 1,
    "seq": 3,
-   "at": "2026-12-22T10:23:14+00:00",
+   "at": "2026-12-25T13:15:09+00:00",
    "turn": 1,
    "kind": "text",
    "id": "prt_x1",
@@ -56,7 +58,7 @@ export default {
   {
    "v": 1,
    "seq": 4,
-   "at": "2026-12-22T10:23:14+00:00",
+   "at": "2026-12-25T13:15:09+00:00",
    "turn": 1,
    "kind": "tool",
    "id": "prt_t1",
@@ -71,7 +73,7 @@ export default {
   {
    "v": 1,
    "seq": 5,
-   "at": "2026-12-22T10:25:14+00:00",
+   "at": "2026-12-25T13:17:09+00:00",
    "turn": 1,
    "kind": "tool",
    "id": "prt_t2",
@@ -94,7 +96,7 @@ export default {
   {
    "v": 1,
    "seq": 6,
-   "at": "2026-12-22T10:27:14+00:00",
+   "at": "2026-12-25T13:19:09+00:00",
    "turn": 1,
    "kind": "tool",
    "id": "prt_t3",
@@ -109,7 +111,7 @@ export default {
   {
    "v": 1,
    "seq": 7,
-   "at": "2026-12-22T10:27:14+00:00",
+   "at": "2026-12-25T13:19:09+00:00",
    "turn": 1,
    "kind": "usage",
    "id": "step_1",
@@ -125,7 +127,7 @@ export default {
   {
    "v": 1,
    "seq": 8,
-   "at": "2026-12-22T10:28:14+00:00",
+   "at": "2026-12-25T13:20:09+00:00",
    "turn": 1,
    "kind": "system",
    "code": "restarted",
@@ -134,7 +136,7 @@ export default {
   {
    "v": 1,
    "seq": 9,
-   "at": "2026-12-22T10:30:14+00:00",
+   "at": "2026-12-25T13:22:09+00:00",
    "turn": 1,
    "kind": "text",
    "id": "prt_x2",
@@ -143,7 +145,7 @@ export default {
   {
    "v": 1,
    "seq": 10,
-   "at": "2026-12-22T10:31:14+00:00",
+   "at": "2026-12-25T13:23:09+00:00",
    "turn": 1,
    "kind": "ask",
    "id": "que_1",
@@ -180,7 +182,7 @@ export default {
   {
    "v": 1,
    "seq": 11,
-   "at": "2026-12-22T10:31:14+00:00",
+   "at": "2026-12-25T13:23:09+00:00",
    "turn": 1,
    "kind": "usage",
    "id": "step_2",
@@ -196,7 +198,7 @@ export default {
   {
    "v": 1,
    "seq": 12,
-   "at": "2026-12-22T10:31:14+00:00",
+   "at": "2026-12-25T13:23:09+00:00",
    "turn": 1,
    "kind": "context",
    "id": "context",
