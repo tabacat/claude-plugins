@@ -841,7 +841,11 @@ type check run as usual. Sessions that are not from the aiflow queue are not aff
 that itself runs a test runner on this computer (`dotnet test Server.sln {args}`) only tells the sessions
 which command to use: the hook then refuses nothing, or it would refuse that command too.
 
-Worktrees. Every task works in its own copy of the repository, `.claude/worktrees/<id>`, and with its
+Worktrees. Every task works in its own copy of the repository, `.claude/worktrees/<id>`. aiflow fetches
+the base branch right before it creates the copy, so a task starts from what origin has now. The base
+branch in your main checkout is moved forward at the same moment (fast-forward only), when it is checked
+out, has no uncommitted changes and no commits of its own; otherwise your folder stays as it is and the
+log says why. With its
 build output and `node_modules` a copy takes gigabytes. An hour after a task ends (merged, done or
 cancelled), when none of its sessions is working and no review is running, aiflow removes the copy in
 a background process, one at a time per project. The `ai/<id>` branch stays. Uncommitted work (and new

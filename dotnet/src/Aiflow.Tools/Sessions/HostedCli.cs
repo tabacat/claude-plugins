@@ -770,7 +770,8 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
     /// The working copy of the task <paramref name="id"/>, <c>.claude/worktrees/&lt;id&gt;</c>, the folder that Claude Code
     /// itself uses; created with <c>git worktree add --detach</c> when it is missing (the session switches to the task
     /// branch itself), on the base branch as origin has it now (<see cref="FreshBase"/>), with the ignored files that the
-    /// project wants there (<see cref="CopyIgnored"/>).
+    /// project wants there (<see cref="CopyIgnored"/>). The main checkout follows origin too, when nothing of the user is
+    /// in the way (<see cref="UpdateMainCheckout"/>).
     /// </summary>
     public (string? Path, string? Error) EnsureWorktree(string id)
     {
@@ -784,6 +785,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
         if (FreshBase() is { } start)
         {
             add.Add(start);
+            UpdateMainCheckout(start);
         }
 
         var r = Seams.Run(add, Root, 120, null);
@@ -815,7 +817,7 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
             return null;
         }
 
-        var remote = "refs/remotes/origin/" + name;
+        var remote = OriginRefs + name;
         var why = Git(60, "fetch", "-q", "origin", $"+{BranchName.FullRef(name!)}:{remote}");
         if (Git(30, "rev-parse", "--verify", "--quiet", remote) is not null)
         {
@@ -830,17 +832,52 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
         return remote;
     }
 
+    private const string OriginRefs = "refs/remotes/origin/";
+
+    // the coordinator reads the files of the main checkout: its base branch is moved forward to origin, only when it is
+    // checked out without uncommitted changes and has no commits of its own. Otherwise the folder stays as it is, with a
+    // line in the log. It never stops the launch
+    private void UpdateMainCheckout(string remote)
+    {
+        var name = remote[OriginRefs.Length..];
+        var local = BranchName.FullRef(name);
+        if (Git(30, "merge-base", "--is-ancestor", remote, local) is null)
+        {
+            return; // it has everything that origin has
+        }
+
+        string? why;
+        if (Ask(30, "symbolic-ref", "--quiet", "HEAD").Text != local)
+        {
+            why = "another branch is checked out";
+        }
+        else
+        {
+            var (error, changes) = Ask(60, "status", "--porcelain", "--untracked-files=no");
+            why = error ?? (changes.Length > 0 ? "it has uncommitted changes" : Git(120, "merge", "--ff-only", "--quiet", remote));
+        }
+
+        if (why is not null)
+        {
+            Seams.Log($"{Root}: the local {name} is behind origin and is not updated: {why}");
+        }
+    }
+
     // a git command in the main checkout: null when it succeeded, else why not
-    private string? Git(int timeout, params string[] args)
+    private string? Git(int timeout, params string[] args) => Ask(timeout, args).Error;
+
+    // the same with its output
+    private (string? Error, string Text) Ask(int timeout, params string[] args)
     {
         try
         {
             var r = Seams.Run(["git", "-C", Root, .. args], Root, timeout, null);
-            return r.ExitCode == 0 ? null : r.Stderr.Trim() is { Length: > 0 } text ? text : $"git {args[0]}: {r.ExitCode}";
+            var error = r.ExitCode == 0 ? null : r.Stderr.Trim() is { Length: > 0 } text ? text : $"git {args[0]}: {r.ExitCode}";
+            return (error, r.Stdout.Trim());
         }
         catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception or RunTimeoutException)
         {
-            return e.Message;
+            return (e.Message, string.Empty);
         }
     }
 

@@ -319,6 +319,55 @@ public sealed class ClaudeSessionTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("clean", "new", null)]
+    [InlineData("changed", "edited", "uncommitted changes")]
+    [InlineData("branch", "old", "another branch")]
+    [InlineData("commit", "old", "fast-forward")]
+    public void The_main_checkout_follows_origin_only_when_nothing_of_the_user_is_in_the_way(string state, string text, string? why)
+    {
+        var origin = Path.Combine(_env.Dir, "origin.git");
+        Git("init", "-q", "-b", "master");
+        Git("config", "user.name", "t");
+        Git("config", "user.email", "t@example.com");
+        Git("init", "-q", "--bare", "-b", "master", origin);
+        Git("remote", "add", "origin", origin);
+        Put("app.txt", "old");
+        Git("add", "app.txt");
+        Git("commit", "-q", "-m", "old");
+        Put("app.txt", "new");
+        Git("commit", "-q", "-a", "-m", "new");
+        Git("push", "-q", "origin", "master");
+        Git("reset", "-q", "--hard", "HEAD~1");
+        switch (state)
+        {
+            case "changed":
+                Put("app.txt", "edited");
+                break;
+            case "branch":
+                Git("switch", "-q", "-c", "own");
+                break;
+            case "commit":
+                Git("commit", "-q", "--allow-empty", "-m", "own");
+                break;
+        }
+
+        var log = new List<string>();
+        var cli = new ClaudeHolderCli(_root, _fake.Seams with { Run = ProcessRunner.Default, Log = log.Add });
+
+        // the task starts from origin in every case
+        Assert.Equal("new", File.ReadAllText(Path.Combine(cli.EnsureWorktree("a").Path!, "app.txt")));
+        Assert.Equal(text, File.ReadAllText(Path.Combine(_root, "app.txt")));
+        if (why is null)
+        {
+            Assert.Empty(log);
+        }
+        else
+        {
+            Assert.Contains(why, Assert.Single(log), StringComparison.Ordinal);
+        }
+    }
+
     [Fact]
     public void A_file_that_cannot_be_copied_does_not_stop_the_launch()
     {
