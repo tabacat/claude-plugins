@@ -12,6 +12,8 @@ export interface MachineSettings {
   limits_warn_percent: number;
   limits_pace_notify: boolean;
   limits_on_exhausted: "pause" | "ask";
+  /** An older service does not have it: all off. */
+  limits_approval?: LimitsApproval;
   /** An older service has neither of these two: the poll is on, the channel is stable. */
   claude_usage_poll?: boolean;
   update_channel?: Channel;
@@ -19,6 +21,9 @@ export interface MachineSettings {
 }
 
 export type Channel = "stable" | "prerelease";
+
+/** Provider → window → the percent of use from which its agents wait for the user. Absent: off. */
+export type LimitsApproval = Record<string, Record<string, number>>;
 
 /** GET /api/version, only on the local panel. */
 export interface VersionInfo {
