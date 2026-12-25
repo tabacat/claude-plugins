@@ -107,14 +107,19 @@ public sealed class ClaudeHolderTests : IDisposable
     }
 
     [Fact]
-    public void A_reviewer_does_not_take_the_cache_lifetime_of_the_worker_that_started_it()
+    public void A_reviewer_and_a_session_do_not_take_the_cache_lifetime_of_the_session_that_started_them()
     {
+        var fake = Fake();
+        _env.Trust(_env.Dir);
         Environment.SetEnvironmentVariable(ClaudeEnv.CacheTtlMark, "5m");
         try
         {
-            var env = ((HolderCli)Fake().Cli).ReviewerLaunch(Spec())!["env"]!;
+            var env = ((HolderCli)fake.Cli).ReviewerLaunch(Spec())!["env"]!;
+            var (sid, output) = fake.Cli.Launch(new LaunchSpec { Name = "a", Prompt = "do it" });
 
             Assert.Equal(string.Empty, Ttl(env));
+            Assert.True(sid is not null, output);
+            Assert.Equal(string.Empty, Ttl(Assert.Single(fake.Turns)["launch"]!["env"]!));
         }
         finally
         {

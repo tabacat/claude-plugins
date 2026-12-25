@@ -217,13 +217,6 @@ public sealed partial class ClaudeHolderCli(string root, HostedSeams? seams = nu
         };
         var env = OwnEnv(spec.EnvObject(), job);
         env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1";
-        // the review that a worker starts inherits the lifetime of the worker: "" takes it away
-        if (Environment.GetEnvironmentVariable(ClaudeEnv.CacheTtlMark) is { Length: > 0 })
-        {
-            env[ClaudeEnv.CacheTtlVariable] = string.Empty;
-            env[ClaudeEnv.CacheTtlMark] = string.Empty;
-        }
-
         if (CacheTtl("reviewer_cache_ttl") is { Length: > 0 } ttl)
         {
             env[ClaudeEnv.CacheTtlVariable] = ttl;
@@ -256,6 +249,13 @@ public sealed partial class ClaudeHolderCli(string root, HostedSeams? seams = nu
         }
 
         env["CLAUDE_JOB_DIR"] = job;
+        // a session or a review that a session starts inherits the cache lifetime of that session: "" takes it away
+        if (Environment.GetEnvironmentVariable(ClaudeEnv.CacheTtlMark) is { Length: > 0 })
+        {
+            env[ClaudeEnv.CacheTtlVariable] = string.Empty;
+            env[ClaudeEnv.CacheTtlMark] = string.Empty;
+        }
+
         return env;
     }
 
