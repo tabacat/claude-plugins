@@ -61,6 +61,7 @@ export class Config {
   readonly project: string | null;
   #save: Promise<void> = Promise.resolve();
   #loads = 0;
+  #lists = 0;
   #closed = false;
 
   constructor(panel: Panel, project: string | null) {
@@ -169,7 +170,8 @@ export class Config {
     const load = ++this.#loads;
     await this.#save; // else the answer can be older than it
     try {
-      const answer = await this.#panel.api.action<ConfigAnswer>(this.#request("get"));
+      // The options come at once; the lists of models that the service must ask the tools for come later.
+      const answer = await this.#panel.api.action<ConfigAnswer>(this.#request("get", { cached: true }));
       if (load !== this.#loads || this.#closed) return;
       this.error = "";
       this.#take(answer);
@@ -183,17 +185,34 @@ export class Config {
 
   #take(answer: ConfigAnswer): void {
     this.answer = answer;
-    void this.#loadTools(answer);
+    const lists = ++this.#lists;
+    /** The two lists come in any order; those of an older answer are dropped. */
+    const add = (models: ConfigAnswer["models"]) => {
+      if (lists === this.#lists && !this.#closed) this.answer = { ...this.answer!, models: { ...this.answer!.models, ...models } };
+    };
+    void this.#loadModels(answer, add);
+    void this.#loadTools(answer, add);
   }
 
-  /** The service has not looked for the tools yet. The server does not know this action. */
-  async #loadTools(answer: ConfigAnswer): Promise<void> {
-    if (this.#panel.server || answer.models?.tools?.length !== 0) return;
+  /** The service has no list of opencode yet, or an old one. */
+  async #loadModels(answer: ConfigAnswer, add: (models: ConfigAnswer["models"]) => void): Promise<void> {
+    if (!answer.models?.loading) return;
+    try {
+      const { models } = await this.#panel.api.action<ConfigAnswer>(this.#request("get"));
+      add({ opencode: models?.opencode, opencode_error: models?.opencode_error, loading: false });
+    } catch (error) {
+      add({ opencode_error: (error as Error).message, loading: false });
+    }
+  }
+
+  /** The service has not looked for the tools yet, or long ago. The server does not know this action. */
+  async #loadTools(answer: ConfigAnswer, add: (models: ConfigAnswer["models"]) => void): Promise<void> {
+    if (this.#panel.server || !(answer.models?.tools_old || answer.models?.tools?.length === 0)) return;
     try {
       const { tools } = await this.#panel.api.action<ToolsAnswer>({ action: "get_tools" });
-      if (this.answer === answer && Array.isArray(tools)) this.answer = { ...answer, models: { ...answer.models, tools } };
+      if (Array.isArray(tools)) add({ tools });
     } catch {
-      // The rows show the saved tool as a text.
+      // The rows show the saved tool as a text, or the tools of the last look.
     }
   }
 

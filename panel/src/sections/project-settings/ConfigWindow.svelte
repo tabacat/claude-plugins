@@ -11,7 +11,8 @@
   import ConfigGroup from "./ConfigGroup.svelte";
   import ConfigMenu, { type MenuItem } from "./ConfigMenu.svelte";
   import FieldRow from "./FieldRow.svelte";
-  import type { ConfigField } from "./types.ts";
+  import { Spot } from "./spot.svelte.ts";
+  import type { ConfigField, ConfigSection } from "./types.ts";
 
   let { project, onclose }: { project: string | null; onclose: () => void } = $props();
   const panel = getPanel();
@@ -33,9 +34,11 @@
   const sections = $derived(config.answer?.sections ?? []);
   const section = $derived(sections.find(({ id }) => id === chosen)?.id ?? sections[0]?.id);
   const words = $derived(query.trim());
-  const matches = (field: ConfigField) => [field.label, field.hint, ...keysOf(field)].join("\n").toLowerCase().includes(words.toLowerCase());
+  // The role of an option is only in the title of its group.
+  const matches = (field: ConfigField, { groups }: ConfigSection) =>
+    [field.label, groups?.find(({ id }) => id === field.group)?.title, field.hint, ...keysOf(field)].join("\n").toLowerCase().includes(words.toLowerCase());
   const shown = $derived(words
-    ? sections.map((part) => ({ ...part, fields: part.fields.filter(matches) })).filter(({ fields }) => fields.length)
+    ? sections.map((part) => ({ ...part, fields: part.fields.filter((field) => matches(field, part)) })).filter(({ fields }) => fields.length)
     : sections.filter(({ id }) => id === section));
   const count = $derived((words ? shown : sections).flatMap(({ fields }) => fields.flatMap(keysOf)).length);
   const changed = $derived(config.changed.length);
@@ -65,15 +68,25 @@
     groups: groups?.map((group) => entry(group.id, group.title, fields.filter((field) => field.group === group.id))),
   })));
 
+  const spot = new Spot();
+  const groups = $derived(menu.find(({ id }) => id === section)?.groups ?? []);
+  const at = $derived((groups.find(({ id }) => id === spot.group) ?? groups[0])?.id);
+
   async function show(id: string, group?: string): Promise<void> {
     // A group of the section on the screen is scrolled to from where the reader is.
     const away = !group || words !== "" || id !== section;
+    spot.pick(group);
     chosen = id;
     query = "";
     if (away) body.scrollTop = 0;
     if (!group) return;
     await tick();
     places[group]?.reveal();
+  }
+
+  function searched(): void {
+    body.scrollTop = 0;
+    spot.pick();
   }
 
   async function clearSearch(): Promise<void> {
@@ -102,7 +115,7 @@
         {/if}
       </div>
       <input type="search" placeholder={T("Найти опцию: название или ключ", "Find an option: name or key")} aria-label={T("Найти опцию", "Find an option")} spellcheck="false" autocomplete="off"
-        bind:value={query} bind:this={search} oninput={() => (body.scrollTop = 0)} />
+        bind:value={query} bind:this={search} oninput={searched} />
       <Button variant="icon" class="close" aria-label={T("Закрыть", "Close")} onclick={close} data-autofocus><Icon name="close" /></Button>
     </header>
     {#if forAll}
@@ -113,8 +126,8 @@
       </div>
     {/if}
     <div class="main">
-      <ConfigMenu items={menu} current={words ? undefined : section} onpick={show} />
-      <div class="body" bind:this={body}>
+      <ConfigMenu items={menu} current={words ? undefined : section} spot={at} onpick={show} />
+      <div class="body" bind:this={body} {@attach spot.watch}>
         {#each shown as { id, title, intro, fields, groups } (id)}
           {const loose = $derived(fields.filter((field) => !groups?.some((group) => group.id === field.group)))}
           <section aria-labelledby="config-{id}">
@@ -123,7 +136,7 @@
             {#each groups ?? [] as group (group.id)}
               {const own = $derived(fields.filter((field) => field.group === group.id))}
               {#if own.length}
-                <ConfigGroup title={group.title} bind:this={places[group.id]}>
+                <ConfigGroup group={group.id} title={group.title} bind:this={places[group.id]}>
                   {#each own as field (keysOf(field).join())}<FieldRow {config} {field} {forAll} />{/each}
                 </ConfigGroup>
               {/if}

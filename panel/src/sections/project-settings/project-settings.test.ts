@@ -192,6 +192,36 @@ describe("the role row", () => {
     expect(actions("get_tools")).toHaveLength(1);
   });
 
+  test("the options are there at once, the lists of models come later in any order and keep the draft", async () => {
+    let models = () => {};
+    let tools = () => {};
+    await open({
+      get_project_config: ({ value }) => ((value as { cached?: boolean } | undefined)?.cached
+        ? config({}, { opencode: [], loading: true, tools: TOOLS.tools!.slice(0, 2), tools_old: true })
+        : new Promise((resolve) => (models = () => resolve(config({ base_branch: ["other", "master", true] }))))),
+      get_tools: () => new Promise((resolve) => (tools = () => resolve({ tools: TOOLS.tools }))),
+    });
+    await type(field("Base branch"), "main");
+    await section("Models");
+    const names = () => within(within(row("Worker")).getByRole("radiogroup", { name: /tool/ })).getAllByRole("radio").length;
+    expect(names()).toBe(2);
+    tools();
+    await settle();
+    expect(names()).toBe(5);
+    await fireEvent.click(model("Reviewer"));
+    await settle();
+    expect(screen.getByText("The list of models is being updated…")).toBeTruthy();
+    models();
+    await settle();
+    expect(screen.queryByText("The list of models is being updated…")).toBeNull();
+    expect(screen.getByText("beta/large")).toBeTruthy();
+    expect(names()).toBe(5);
+    await section("General");
+    expect(field("Base branch").value).toBe("main");
+    await press("Undo changes");
+    expect(field("Base branch").value).toBe("develop");
+  });
+
   test("the server shows the saved tool as it is and asks for nothing local", async () => {
     await open({ get_project_config: () => config({}, { opencode: [], tools: [] }) }, "n1/shop-api", "server");
     await section("Models");
@@ -247,12 +277,43 @@ describe("the groups of a section", () => {
     await pick("Reviews");
     expect(screen.getByRole<HTMLInputElement>("searchbox").value).toBe("");
     expect(document.activeElement!.textContent).toBe("Reviews");
-    await vi.waitFor(() => expect(lights).toHaveLength(1));
-    expect(lights[0]).toMatchObject({ group: "Reviews", duration: 1000, cancelled: false });
+    expect(lights).toHaveLength(1);
+    expect(lights[0]).toMatchObject({ group: "Reviews", duration: 1600, cancelled: false });
     expect(scrolls).toEqual([{ block: "start", behavior: "smooth" }]);
     await pick("Reviews");
-    await vi.waitFor(() => expect(lights).toHaveLength(2));
     expect(lights.map(({ cancelled }) => cancelled)).toEqual([true, false]);
+  });
+
+  test("the menu marks the group that the reader is at, and a picked one until the reader scrolls", async () => {
+    await open({ get_project_config: grouped });
+    const marked = () => within(menu()).getAllByRole("button").filter((one) => one.getAttribute("aria-current") === "location").map((one) => one.textContent!.trim().split(/\s/)[0]);
+    expect(marked()).toEqual([]);
+    await section("Models");
+    expect(marked()).toEqual(["Workers"]);
+    // A window of 400 px over 1000 px of options: the second group begins at 700 and never reaches the top.
+    const body = document.querySelector<HTMLElement>(".body")!;
+    Object.defineProperties(body, { scrollHeight: { value: 1000 }, clientHeight: { value: 400 } });
+    for (const [group, top] of [["worker", 60], ["reviewer", 700]] as const)
+      body.querySelector(`[data-group=${group}]`)!.getBoundingClientRect = () => ({ top: top - body.scrollTop }) as DOMRect;
+    const scroll = async (top: number) => { body.scrollTop = top; await fireEvent.scroll(body); await settle(); };
+    await scroll(200);
+    expect(marked()).toEqual(["Workers"]);
+    await scroll(600);
+    expect(marked()).toEqual(["Reviews"]);
+    await pick("Workers");
+    await scroll(550); // the smooth scroll on its way
+    expect(marked()).toEqual(["Workers"]);
+    await fireEvent.wheel(body);
+    await scroll(590);
+    expect(marked()).toEqual(["Reviews"]);
+    await type(screen.getByRole("searchbox"), "tasks at");
+    expect(marked()).toEqual([]);
+  });
+
+  test("search finds the options of a group by its title", async () => {
+    await open({ get_project_config: grouped });
+    await type(screen.getByRole("searchbox"), "reviews");
+    expect(screen.getAllByRole("group").map((one) => one.getAttribute("aria-label"))).toEqual(["Reviewer"]);
   });
 
   test("a press from another section opens the section of the group", async () => {
@@ -373,7 +434,8 @@ describe("the window", () => {
     const { sections } = answer("projectConfig");
     for (const { title, fields } of sections) {
       await section(title);
-      for (const { label } of fields) expect(row(label)).toBeTruthy();
+      // Two groups can have options with the same name.
+      for (const { label } of fields) expect(screen.getAllByRole("group", { name: label })).toHaveLength(fields.filter((one) => one.label === label).length);
     }
   });
 });

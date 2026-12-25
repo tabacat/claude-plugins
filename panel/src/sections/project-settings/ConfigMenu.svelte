@@ -10,18 +10,36 @@
     dirty: number;
     groups?: MenuItem[];
   }
-  let { items, current, onpick }: { items: MenuItem[]; current: string | undefined; onpick: (section: string, group?: string) => void } = $props();
+  interface Props {
+    items: MenuItem[];
+    /** The section on the screen. */
+    current: string | undefined;
+    /** The group of it that the reader is at. */
+    spot: string | undefined;
+    onpick: (section: string, group?: string) => void;
+  }
+  let { items, current, spot, onpick }: Props = $props();
+  let nav: HTMLElement;
+
+  // In a low window the menu scrolls too: the marked group stays on the screen.
+  $effect(() => {
+    const marked = spot && nav.querySelector('[aria-current="location"]');
+    if (!marked) return;
+    const [place, frame] = [marked.getBoundingClientRect(), nav.getBoundingClientRect()];
+    if (place.top < frame.top) nav.scrollTop -= frame.top - place.top;
+    else if (place.bottom > frame.bottom) nav.scrollTop += place.bottom - frame.bottom;
+  });
 </script>
 
 {#snippet entry(item: MenuItem, section: string, group?: string)}
-  <button type="button" class={{ sub: group }} aria-current={!group && item.id === current} onclick={() => onpick(section, group)}>
+  <button type="button" class={{ sub: group }} aria-current={group ? section === current && group === spot && "location" : item.id === current} onclick={() => onpick(section, group)}>
     <span>{item.title}</span>
     {#if item.dirty}<i role="img" aria-label={T("изменено: ", "changed: ") + item.dirty}></i>{/if}
     <small>{item.count}</small>
   </button>
 {/snippet}
 
-<nav aria-label={T("Разделы настроек", "Settings sections")}>
+<nav aria-label={T("Разделы настроек", "Settings sections")} bind:this={nav}>
   {#each items as item (item.id)}
     {@render entry(item, item.id)}
     {#each item.groups ?? [] as group (group.id)}{@render entry(group, item.id, group.id)}{/each}
@@ -38,6 +56,7 @@
   button[aria-current="true"] { background: var(--step); font-weight: 600; }
   .sub { margin-left: 14px; padding: 5px 10px; font-size: 13px; font-weight: 400; color: var(--muted); }
   .sub:hover { color: var(--ink); }
+  .sub[aria-current="location"] { background: var(--menu-focus); color: var(--ink); font-weight: 600; }
   span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   small { font-size: 12px; line-height: 17px; font-weight: inherit; color: var(--faint); font-variant-numeric: tabular-nums; }
   i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--run); }

@@ -183,26 +183,41 @@ public sealed partial class CliDetector(ServiceSeams seams)
     /// <summary>
     /// The CLIs as the last detection left them, without a probe: the rows of <see cref="Tools"/> cut to what a role row
     /// of the settings window needs (<c>id, name, state, why, models, models_at, models_error, efforts, session, reviews</c>).
-    /// Empty when a CLI was never probed, its detection is older than <see cref="CacheFor"/> or its models were not asked
-    /// for: the window then asks <c>get_tools</c> itself.
+    /// Empty when a CLI was never probed, its detection is older than <see cref="CacheFor"/>, its models were not asked
+    /// for or a detection runs right now: the window then asks <c>get_tools</c> itself.
     /// </summary>
-    public JsonArray Cached()
+    public JsonArray Cached() => Last() is { Old: false } last ? last.Rows : [];
+
+    /// <summary>
+    /// <see cref="Cached"/> with the rows of an old detection too (<c>Old</c>). It never waits: the probes of a detection
+    /// that runs take many seconds.
+    /// </summary>
+    public (JsonArray Rows, bool Old) Last()
     {
         var config = GlobalSettings.ReadTools();
         var customs = CliToolConfig.Customs(config);
-        lock (_gate)
+        if (!Monitor.TryEnter(_gate))
         {
-            var now = seams.Clock.GetUtcNow();
-            var ids = CliCatalog.All.Select(s => s.Id).Concat(customs.Select(c => c.Id));
-            if (ids.Any(id => !_probes.TryGetValue(id, out var p) || now - p.At >= CacheFor) || CliCatalog.All.Any(Unlisted))
+            return ([], true);
+        }
+
+        try
+        {
+            var ids = CliCatalog.All.Select(s => s.Id).Concat(customs.Select(c => c.Id)).ToList();
+            if (ids.Any(id => !_probes.ContainsKey(id)) || CliCatalog.All.Any(Unlisted))
             {
-                return [];
+                return ([], true);
             }
 
+            var now = seams.Clock.GetUtcNow();
             var rows = CliCatalog.All.Select(s => Item(s, config)).Concat(customs.Select(Item));
             string[] keep = ["id", "name", "state", "why", "models", "models_at", "models_error", "efforts", "session", "reviews"];
-            return new JsonArray([.. rows.Select(r => (JsonNode?)new JsonObject(keep.Select(k =>
-                KeyValuePair.Create(k, r[k]?.DeepClone()))))]);
+            return (new JsonArray([.. rows.Select(r => (JsonNode?)new JsonObject(keep.Select(k =>
+                KeyValuePair.Create(k, r[k]?.DeepClone()))))]), ids.Any(id => now - _probes[id].At >= CacheFor));
+        }
+        finally
+        {
+            Monitor.Exit(_gate);
         }
     }
 
