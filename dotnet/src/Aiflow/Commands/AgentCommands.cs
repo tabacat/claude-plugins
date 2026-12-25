@@ -66,6 +66,7 @@ public static class AgentCommands
         // the numbers the service has computed already: without them every transcript of every task is parsed here
         SessionStore.SeedFrom(ServiceClient.Home());
         var state = ViewState.BuildState(store, sessions, RepoUrl(c, store.Root), c.Clock, c.Seams.Links);
+        state["limit_holds"] = new JsonArray([.. LimitHolds.Read().Select(h => (JsonNode?)h.Key)]); // of the machine, not of the project
         var active = c.Args.Flag("active");
         if (active && state["tasks"] is JsonArray tasks)
         {

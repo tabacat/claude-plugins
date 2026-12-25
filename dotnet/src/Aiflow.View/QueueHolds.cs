@@ -168,6 +168,13 @@ internal static class QueueHolds
         };
     }
 
+    /// <summary>The line of a task whose next step waits for the permission of the user (<see cref="LimitHolds"/>).</summary>
+    public static string LimitHoldText(string provider)
+    {
+        var name = Subscriptions.Name(provider);
+        return Lang.L($"ждёт разрешения: лимит {name}", $"waits for your permission: the limit of {name}");
+    }
+
     /// <summary>The line of a paused task: why, and what to do so that it goes on.</summary>
     public static string HoldText(JsonObject t)
     {

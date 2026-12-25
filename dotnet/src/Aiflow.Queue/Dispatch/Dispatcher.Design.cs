@@ -28,6 +28,12 @@ public partial class Dispatcher
         var id = JsonRead.Str(t["id"]);
         if (DesignStage.Refusal(Cfg, t) is { } why)
         {
+            if (HeldWake(t, "planner"))
+            {
+                Unread(t);
+                return;
+            }
+
             Store.Log(id, new JsonObject { ["report_rejected"] = why });
             Emit(t, "report_rejected", Lang.L($"{id}: этап дизайна не начат — {why}", $"{id}: the design stage did not start: {why}"),
                 key: $"rejected:{JsonRead.Str(rep["rid"])}");
@@ -84,6 +90,11 @@ public partial class Dispatcher
     private void StartDesigner(JsonObject t)
     {
         var (model, effort) = Models.DesignerChoice(Cfg, t);
+        if (HeldLaunch(t, DesignStage.Role, model))
+        {
+            return;
+        }
+
         if (Launch(t, DesignStage.Role, P.DesignerPrompt(Store, t, Cfg), model, effort))
         {
             t.Remove("retry_pending");

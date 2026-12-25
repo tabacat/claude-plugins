@@ -315,6 +315,7 @@ public static partial class ViewState
             ["needs"] = needs,
             ["action"] = st == "needs_human" ? C(t["human_action"]) : null,
             ["hold"] = terminal ? null : C(t["hold"]),
+            ["limit_hold"] = TaskStates.HeldBy(t) is null ? null : C(t[TaskKeys.LimitHold]),
             ["activity"] = activity,
             ["waits_for"] = new JsonArray([.. waitsFor.Select(w => (JsonNode?)w)]),
             ["serve"] = terminal ? new JsonArray() : new JsonArray([.. ServeFile.View(store, id)]),
@@ -604,6 +605,11 @@ public static partial class ViewState
         if (JsonRead.Truthy(t["hold"]) && !terminal)
         {
             return HoldText(t);
+        }
+
+        if (TaskStates.HeldBy(t) is { } provider)
+        {
+            return QueueHolds.LimitHoldText(provider);
         }
 
         if (doingSelf)

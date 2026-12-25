@@ -703,6 +703,26 @@ public sealed class ViewStateTests : ViewCase
         Assert.Equal(("ses_b", "opencode-0000abcd"), ((string?)last["session"], (string?)last["hosted_sid"]));
     }
 
+    // -- the permission at a limit
+
+    [Fact]
+    public void TaskThatWaitsForThePermissionSaysSoInItsRowAndInTheStatus()
+    {
+        var hold = J("""{"provider": "claude", "role": "worker", "at": "2026-03-01T10:00:00+00:00"}""");
+        AddNew("a", new JsonObject { ["state"] = "in_progress", ["limit_hold"] = hold.DeepClone() });
+        AddNew("b", new JsonObject { ["state"] = "merged", ["limit_hold"] = hold.DeepClone() });
+        var state = State();
+        state["limit_holds"] = new JsonArray("claude");
+
+        var rows = ((JsonArray)state["tasks"]!).ToDictionary(t => (string)t!["id"]!, t => (JsonObject)t!);
+        Assert.Equal(("ждёт разрешения: лимит Claude", "worker"), ((string?)rows["a"]["activity"], (string?)rows["a"]["limit_hold"]!["role"]));
+        Assert.Null(rows["b"]["limit_hold"]); // a finished task waits for nothing
+        var text = Status.Text(state, Clock);
+        Assert.Contains("ждёт разрешения по лимиту: Claude", text.Split('\n')[0]);
+        Assert.Contains("  a: ждёт разрешения: лимит Claude\n", text);
+        Assert.DoesNotContain("  b: ", text);
+    }
+
     // -- the cache share in the status
 
     [Fact]

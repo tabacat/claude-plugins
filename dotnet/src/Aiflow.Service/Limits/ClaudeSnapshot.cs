@@ -31,6 +31,18 @@ public static class ClaudeSnapshot
     public const double SameWindowSeconds = 60;
 
     /// <summary>
+    /// Sessions that answer at the same time report the use a little out of order: a newer value lower by at most this
+    /// many percent points is such a dip, not a reset.
+    /// </summary>
+    public const double DipPoints = 5;
+
+    /// <summary>
+    /// The user redeemed a limit reset: the use of the window fell, though its <c>resets_at</c> stays the same (the week
+    /// still ends at its usual time). <paramref name="now"/> is the newer value.
+    /// </summary>
+    public static bool WasReset(double before, double now) => before - now > DipPoints;
+
+    /// <summary>
     /// Brings the windows of the Claude <paramref name="records"/> (the reviewers too: one account pays for all) into the
     /// file, the oldest first. A record holds them as <c>adapter_state.rate_limits</c> (<c>percent</c>, <c>resets_at</c>)
     /// with the time <c>rate_limits_at</c>; one without the time, or older than the file, is skipped. The file is written
@@ -89,8 +101,9 @@ public static class ClaudeSnapshot
     /// <summary>
     /// The windows of <paramref name="fresh"/> over those of <paramref name="stored"/>, one by one: a later
     /// <c>resets_at</c> (a new window) replaces the stored one; an earlier one (a stale value of the previous window)
-    /// is ignored; the same window keeps the larger <c>used_percentage</c>, so the shown use never goes down. A window
-    /// the fresh input lacks stays as stored; a window without a reset time is taken as given.
+    /// is ignored; the same window keeps the larger <c>used_percentage</c>, except after a redeemed limit reset
+    /// (<see cref="WasReset"/>). A window the fresh input lacks stays as stored; a window without a reset time is taken
+    /// as given.
     /// </summary>
     public static JsonObject Merge(JsonObject? stored, JsonObject fresh)
     {
@@ -119,7 +132,7 @@ public static class ClaudeSnapshot
             }
             else if (newReset <= oldReset + SameWindowSeconds
                 && Number(before["used_percentage"]) is { } oldUsed
-                && (Number(now["used_percentage"]) is not { } newUsed || oldUsed > newUsed))
+                && (Number(now["used_percentage"]) is not { } newUsed || (oldUsed > newUsed && !WasReset(oldUsed, newUsed))))
             {
                 now["used_percentage"] = before["used_percentage"]!.DeepClone();
             }

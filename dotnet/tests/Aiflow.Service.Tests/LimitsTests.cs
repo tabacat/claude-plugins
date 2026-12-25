@@ -263,14 +263,30 @@ public sealed class ClaudeSnapshotTests : ServiceCase
     }
 
     [Fact]
-    public void Use_never_goes_down_within_a_window_and_a_stale_window_changes_nothing()
+    public void Redeemed_limit_reset_lowers_the_week_though_its_reset_time_stays()
+    {
+        var week = Clock.Now.AddDays(4).ToUnixTimeSeconds();
+        void Take(int minutes, double percent) =>
+            ClaudeSnapshot.Take(Home, [Record(Clock.Now.AddMinutes(minutes), ("seven_day", percent, week))]);
+
+        Take(0, 62);
+        Take(30, 1);
+        Assert.Equal(("week", 1.0, (long?)week), Assert.Single(InFile()));
+        Take(20, 62); // a session that last answered before the reset
+        Assert.Equal(1, Assert.Single(InFile()).Used);
+        Take(40, 2);
+        Assert.Equal(2, Assert.Single(InFile()).Used);
+    }
+
+    [Fact]
+    public void Small_dip_within_a_window_and_a_stale_window_change_nothing()
     {
         var reset = Clock.Now.AddHours(1).ToUnixTimeSeconds();
         void Take(int minutes, double percent, long resetsAt) =>
             ClaudeSnapshot.Take(Home, [Record(Clock.Now.AddMinutes(minutes), ("five_hour", percent, resetsAt))]);
 
         Take(0, 40, reset);
-        Take(1, 30, reset + 20); // the same window, seen by a session that had not seen the 40
+        Take(1, 37, reset + 20); // the same window, seen by a session that had not seen the 40
         Assert.Equal(40, Assert.Single(InFile()).Used);
         Take(2, 90, reset - 5 * 3600); // the previous window
         Assert.Equal(40, Assert.Single(InFile()).Used);
@@ -480,6 +496,17 @@ public sealed class ClaudeUsageTests : ServiceCase
         Assert.Equal((25.0, reset), (same.Window.UsedPercent, same.Window.ResetsAt!.Value)); // the poll's reset, the larger use
         Assert.Same(snapSame, same.Source);
         Assert.Null(LimitsMonitor.Choose(null, Now, null, Now));
+    }
+
+    [Fact]
+    public void After_a_redeemed_reset_the_newer_capture_wins_from_either_source()
+    {
+        var full = new LimitWindowData("week", 62, Now.AddDays(4));
+        var empty = new LimitWindowData("week", 1, Now.AddDays(4));
+
+        Assert.Same(empty, LimitsMonitor.Choose(full, Now.AddMinutes(-5), empty, Now)!.Value.Window);
+        Assert.Same(empty, LimitsMonitor.Choose(empty, Now, full, Now.AddMinutes(-5))!.Value.Window);
+        Assert.Equal(62, LimitsMonitor.Choose(empty, Now.AddMinutes(-5), full, Now)!.Value.Window.UsedPercent);
     }
 
     [Fact]
@@ -963,7 +990,55 @@ public sealed class LimitsMonitorTests : ServiceCase
     }
 
     [Fact]
-    public void Shown_use_never_goes_down_within_one_window_and_a_stale_snapshot_does_not_beat_the_poll()
+    public void Redeemed_reset_is_shown_and_a_limit_used_up_again_notifies_and_pauses_again()
+    {
+        var reset = Clock.Now.AddHours(2.5);
+        Login();
+        _http.Body = ClaudeBody(100, reset);
+        var monitor = Monitor();
+        monitor.Tick();
+        Assert.Single(Texts());
+        Assert.Single(Commands());
+
+        Clock.Now += TimeSpan.FromMinutes(5);
+        _http.Body = ClaudeBody(0, reset);
+        monitor.Tick();
+        var shown = FiveHour(Provider(monitor.Limits(), "claude"));
+        Assert.Equal(("ok", 0.0, reset),
+            (JsonRead.AsString(shown["state"]), (double)shown["used_percent"]!, Time.ParseIso(JsonRead.AsString(shown["resets_at"]))!.Value));
+
+        Clock.Now += TimeSpan.FromMinutes(5);
+        _http.Body = ClaudeBody(100, reset);
+        monitor.Tick();
+        monitor.Tick();
+        Assert.Equal(2, Texts().Count);
+        Assert.Equal("limit_pause", JsonRead.AsString(Assert.Single(Commands())["cmd"]));
+    }
+
+    [Fact]
+    public void Redeemed_reset_ends_the_permission_of_its_window()
+    {
+        Assert.Null(GlobalSettings.SetApproval("claude", "five_hour", 80));
+        var reset = Clock.Now.AddHours(2.5);
+        Login();
+        _http.Body = ClaudeBody(85, reset);
+        var monitor = Monitor();
+        monitor.Tick();
+        monitor.Allow("claude", ["five_hour"]);
+        monitor.Tick();
+        Assert.Empty(Holds(monitor));
+
+        foreach (var used in new[] { 0, 85 })
+        {
+            Clock.Now += TimeSpan.FromMinutes(5);
+            _http.Body = ClaudeBody(used, reset);
+            monitor.Tick();
+            Assert.Equal(used == 0 ? 0 : 1, Holds(monitor).Count);
+        }
+    }
+
+    [Fact]
+    public void Small_dip_is_not_shown_and_a_stale_snapshot_does_not_beat_the_poll()
     {
         var reset = Clock.Now.AddHours(2.5);
         Login();

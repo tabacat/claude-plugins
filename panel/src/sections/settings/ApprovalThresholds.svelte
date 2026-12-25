@@ -37,8 +37,8 @@
       {/each}
     </div>
   {/each}
-  <p>{T("Задачи, чей агент работает на этой подписке, начатый ход закончат, а новый не начнут, пока вы не нажмёте «Разрешить работу». Сброс окна паузу не снимает.",
-    "Tasks whose agent runs on this subscription finish the turn that runs and start no new one until you press “Allow the work”. The reset of the window does not end the pause.")}</p>
+  <p>{T("Задачи, чей агент работает на этой подписке, начатый ход закончат, а новый не начнут, пока вы не нажмёте «Разрешить работу». Сброс окна паузу не снимает. Запуск opencode без указанной модели считается работой на opencode Go, когда задан ключ.",
+    "Tasks whose agent runs on this subscription finish the turn that runs and start no new one until you press “Allow the work”. The reset of the window does not end the pause. A run of opencode without a named model counts as opencode Go when the key is set.")}</p>
 </div>
 
 <style>

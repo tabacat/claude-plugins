@@ -401,6 +401,11 @@ public partial class Dispatcher
             return true;
         }
 
+        if (HeldWake(t, role))
+        {
+            return true; // the session waits for the command as before: it is stopped only to go on at once
+        }
+
         handled.Add(jobId);
         if (!Clis.Of(JsonRead.Str(e["id"])).Stop(JsonRead.Str(e["id"])))
         {
@@ -436,12 +441,20 @@ public partial class Dispatcher
         return true;
     }
 
-    /// <summary>The worker of a task without a plan does it at once by the text and the planner's notes.</summary>
+    /// <summary>
+    /// The worker of a task without a plan does it at once by the text and the planner's notes. False: it did not start,
+    /// also when its start is held.
+    /// </summary>
     public bool StartDirect(JsonObject t)
     {
+        var (model, effort) = Models.WorkerChoice(Cfg, t);
+        if (HeldLaunch(t, "worker", model))
+        {
+            return false;
+        }
+
         var retry = JsonRead.Truthy(t["retry_pending"]);
         t.Remove("retry_pending");
-        var (model, effort) = Models.WorkerChoice(Cfg, t);
         var session = JsonRead.AsString(t["kind"]) == "session";
         var prompt = (session ? P.SessionPrompt(Store, t, Cfg) : P.DirectPrompt(Store, t, Cfg)) + P.LaunchAmendments(t);
         SetDefault(t, "comments_seen_at", Iso());

@@ -169,8 +169,10 @@ export class Actions {
     if (action === "resume") {
       // "Resume" does not lift every pause: when a reason stays, say it.
       const kept = findProject(this.#store.state, project)?.paused?.kept ?? [];
-      return kept.length ? T("Очередь всё ещё стоит: ", "The queue is still stopped: ") + kept.map(({ lifts }) => lifts).join("; ")
-        : T("Очередь продолжает", "Queue resumed");
+      const held = this.#store.state?.limits?.holds?.map(({ name }) => name).join(", ");
+      return (kept.length ? T("Очередь всё ещё стоит: ", "The queue is still stopped: ") + kept.map(({ lifts }) => lifts).join("; ")
+        : T("Очередь продолжает", "Queue resumed"))
+        + (held ? T(`. По лимиту ждут разрешения: ${held} — «Разрешить работу» под списком проектов`, `. At a limit, waiting for your permission: ${held} — “Allow the work” below the list of projects`) : "");
     }
     switch (action) {
       case "add_files": return T("Файлы приложены — их пути получит сессия задачи", "Files attached — the task session will get their paths");

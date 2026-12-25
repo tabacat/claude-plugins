@@ -148,6 +148,22 @@ public sealed class LimitHoldsTests : IDisposable
     }
 
     [Fact]
+    public void Window_reset_before_its_time_ends_its_permission_and_no_hold()
+    {
+        Threshold("week", 80);
+        Threshold("five_hour", 70);
+        var both = Limits("claude", Window("week", 85, Now.AddDays(2)), Window("five_hour", 75, Now.AddHours(2)));
+        Update(both);
+        LimitHolds.Allow("claude", ["week"], _home);
+
+        LimitHolds.Forget("claude", "week", _home);
+        LimitHolds.Forget("claude", "five_hour", _home);
+        Assert.Equal(["five_hour"], Held());
+        Update(both);
+        Assert.Equal(["five_hour", "week"], Held().Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public void Permission_does_not_lift_a_window_that_the_user_did_not_see()
     {
         Threshold("week", 80);

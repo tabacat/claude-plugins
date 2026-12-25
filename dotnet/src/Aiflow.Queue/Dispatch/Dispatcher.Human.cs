@@ -37,7 +37,10 @@ public partial class Dispatcher
         if (input || labels.Contains(Label("retry")))
         {
             t["retry_requested"] = true;
-            DoRetry(t);
+            if (!HeldRetry(t))
+            {
+                DoRetry(t);
+            }
         }
     }
 

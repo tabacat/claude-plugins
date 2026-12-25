@@ -43,6 +43,11 @@ public partial class Dispatcher
         var counts = SetDefaultObject(t, "nudged");
         if (Count(counts, role) < 1)
         {
+            if (HeldWake(t, role))
+            {
+                return;
+            }
+
             if (role == "worker" && !Withdraw(t, keepRecord: true))
             {
                 return; // its round could enable auto-merge before it ended: the next pass reminds it
@@ -108,7 +113,7 @@ public partial class Dispatcher
             var text = $"Nobody will answer the question of task {id}: it belongs to a goal, which runs unattended. "
                 + "Take the option that you recommend, record the decision and its reason (in the plan or the PR), go "
                 + "on and do not ask again.";
-            if (Fresh(e))
+            if (Fresh(e) || HeldWake(t, role))
             {
                 return;
             }
@@ -192,7 +197,17 @@ public partial class Dispatcher
             return; // just resumed: the session map of this pass can still show the old state
         }
 
-        if (StoppedByLimit(t, role, e) || (role == "worker" && !Withdraw(t, keepRecord: true)))
+        if (StoppedByLimit(t, role, e))
+        {
+            return;
+        }
+
+        if (Count(SetDefaultObject(t, "auto_resumed"), role) < Count(Cfg, "auto_resume") && HeldWake(t, role))
+        {
+            return;
+        }
+
+        if (role == "worker" && !Withdraw(t, keepRecord: true))
         {
             return;
         }
@@ -207,7 +222,7 @@ public partial class Dispatcher
 
     /// <summary>
     /// Starts a session of the role. <paramref name="agent"/> is the plugin agent instead of the one named as the role:
-    /// an interactive session is the role worker with the agent session.
+    /// an interactive session is the role worker with the agent session. The caller asks <see cref="HeldLaunch"/> first.
     /// </summary>
     public bool Launch(JsonObject t, string role, string prompt, JsonNode? model = null, JsonNode? effort = null,
         string? agent = null)
@@ -449,7 +464,8 @@ public partial class Dispatcher
     /// <summary>
     /// Continue the conversation of the role's session with a new turn, in the same session. A session of an older
     /// aiflow goes on in a new one with the same conversation. <paramref name="why"/> is why it is woken (<c>nudge</c>,
-    /// <c>resume</c>, <c>report</c> …): it goes into the entry of the new session.
+    /// <c>resume</c>, <c>report</c> …): it goes into the entry of the new session. The caller asks <see cref="HeldWake"/>
+    /// first.
     /// </summary>
     public bool Wake(JsonObject t, string role, string prompt, string? why = null)
     {

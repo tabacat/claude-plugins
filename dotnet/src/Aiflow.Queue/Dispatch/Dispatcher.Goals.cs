@@ -35,6 +35,12 @@ public partial class Dispatcher
             var queued = GoalChildren(t, n).Where(c => !TaskStates.Terminal.Contains(JsonRead.AsString(c["state"]) ?? string.Empty)).ToList();
             if (queued.Count == 0)
             {
+                if (HeldWake(t, "planner"))
+                {
+                    Unread(t);
+                    return;
+                }
+
                 // a round report without tasks: one reminder, then a human
                 Nudge(t, "planner", "goal_working", Lang.L("сессия цели отчиталась о круге, но не поставила задач",
                     "the goal session reported a round but queued no tasks"));
@@ -145,6 +151,11 @@ public partial class Dispatcher
             ToHuman(t, Lang.L($"цель прошла все {n} кругов и не отчиталась о результате. «Повторить» даст ещё {more}",
                 $"the goal went through all {n} rounds and did not report a result. Retry gives {more} more"), "goal_rounds");
             return;
+        }
+
+        if (HeldWake(t, "planner"))
+        {
+            return; // not a stop of the goal: the round result waits with it
         }
 
         t.Remove("nudged");

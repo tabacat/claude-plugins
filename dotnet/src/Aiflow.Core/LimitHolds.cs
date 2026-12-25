@@ -151,6 +151,25 @@ public static class LimitHolds
         return lifted;
     }
 
+    /// <summary>The window was reset before its time: the permission for it is over. A hold of it stays.</summary>
+    public static void Forget(string provider, string window, string? home = null)
+    {
+        if ((AiflowJson.Read(PathOf(home))?["allowed"]?[provider] as JsonObject)?.ContainsKey(window) != true)
+        {
+            return;
+        }
+
+        Locked(home, (_, allowed) =>
+        {
+            if (allowed[provider] is JsonObject mine && mine.Remove(window) && mine.Count == 0)
+            {
+                allowed.Remove(provider);
+            }
+
+            return [];
+        });
+    }
+
     // one change of the file at a time, from the round of the service and from the button
     private static Change Locked(string? home, Func<JsonObject, JsonObject, List<Started>> change)
     {

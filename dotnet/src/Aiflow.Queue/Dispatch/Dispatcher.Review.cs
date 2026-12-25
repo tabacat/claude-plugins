@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Aiflow.Core;
+using Aiflow.Queue.Review;
 using Aiflow.Tools;
 using P = Aiflow.Queue.Prompts.Prompts;
 
@@ -56,7 +57,7 @@ public partial class Dispatcher
             return true;
         }
 
-        if (locks.Count >= ReviewLimit)
+        if (Busy(locks) >= ReviewLimit)
         {
             return false;
         }
@@ -87,7 +88,7 @@ public partial class Dispatcher
     /// <summary>The task whose shared files make the PR wait though there is room. No room: null.</summary>
     public string? ReviewBlocker(JsonObject t, JsonArray locks, IReadOnlyList<JsonObject>? waiting = null)
     {
-        if (locks.Count >= ReviewLimit || !SharedFilesInTurn())
+        if (Busy(locks) >= ReviewLimit || !SharedFilesInTurn())
         {
             return null;
         }
@@ -107,7 +108,8 @@ public partial class Dispatcher
 
     /// <summary>
     /// The review queue: in the order the PRs became ready, up to <c>review_concurrency</c> at once (with
-    /// <c>review_shared_files: in_turn</c> only PRs without shared files at the same time).
+    /// <c>review_shared_files: in_turn</c> only PRs without shared files at the same time). A PR whose next turn is held
+    /// takes no place among them.
     /// </summary>
     public void ScheduleReviews(List<JsonObject> tasks, Dictionary<string, JsonObject> byId)
     {
@@ -122,9 +124,10 @@ public partial class Dispatcher
         var skipped = new List<JsonObject>();
         foreach (var t in ready)
         {
-            if (locks.Count >= limit)
+            if (Busy(locks) >= limit)
             {
-                break;
+                HeldReview(t); // there is no place for it, but the panel says what it waits for besides
+                continue;
             }
 
             if (SState(Cur(t, "worker")) == "working" || !ReviewFree(t, locks, skipped))
@@ -142,9 +145,20 @@ public partial class Dispatcher
                 continue;
             }
 
+            if (HeldReview(t))
+            {
+                if (t.Remove("review_wait"))
+                {
+                    Store.SaveTask(t);
+                }
+
+                skipped.Add(t);
+                continue;
+            }
+
             // a round that aiflow starts turns auto-merge off itself; a woken worker must not find it on
             var woke = StartAutoReview(t)
-                || (Withdraw(t, keepRecord: true) && WakeForReview(t, P.ReviewPrompt(t, Cfg), "review"));
+                || (!HeldWorker(t) && Withdraw(t, keepRecord: true) && WakeForReview(t, P.ReviewPrompt(t, Cfg), "review"));
             if (woke)
             {
                 t.Remove("review_wait");
@@ -165,7 +179,10 @@ public partial class Dispatcher
         }
     }
 
-    /// <summary>Wakes the worker for the review; when that fails, launches a new one with the task context.</summary>
+    /// <summary>
+    /// Wakes the worker for the review; when that fails, launches a new one with the task context. The caller asks
+    /// <see cref="HeldWorker"/> first; false can also mean that the new one is held (<see cref="IsHeld"/>).
+    /// </summary>
     public bool WakeForReview(JsonObject t, string prompt, string why)
     {
         if (Wake(t, "worker", prompt, why))
@@ -174,7 +191,7 @@ public partial class Dispatcher
         }
 
         var (model, effort) = Models.WorkerChoice(Cfg, t);
-        if (!Launch(t, "worker", prompt + "\n\nTask context: " + P.WorkerPrompt(Store, t, Cfg), model, effort))
+        if (HeldLaunch(t, "worker", model) || !Launch(t, "worker", prompt + "\n\nTask context: " + P.WorkerPrompt(Store, t, Cfg), model, effort))
         {
             return false;
         }
@@ -251,7 +268,7 @@ public partial class Dispatcher
                 return true; // it runs: the worker session idles meanwhile, and that is normal
             }
 
-            if (!Withdraw(t, keepRecord: true))
+            if (HeldWorker(t) || !Withdraw(t, keepRecord: true))
             {
                 return true; // the process could enable auto-merge before it ended
             }
@@ -260,6 +277,12 @@ public partial class Dispatcher
             Store.Log(id, new JsonObject { ["auto_review_lost"] = info });
             if (!WakeForReview(t, P.ReviewPrompt(t, Cfg), "review"))
             {
+                if (IsHeld(t))
+                {
+                    t["auto_review"] = info; // the session could not go on, and a new one is held
+                    return true;
+                }
+
                 ToHuman(t, Lang.L("ревью не запустилось, а исполнителя не удалось разбудить",
                     "the review did not start, and the worker could not be woken"), "session");
             }
@@ -271,9 +294,15 @@ public partial class Dispatcher
             return true;
         }
 
-        t.Remove("auto_review");
         var status = JsonRead.AsString(rv["status"]);
-        if (status is "changes_requested" or "ci_failed" or "merge_conflict" or "human_input")
+        var forWorker = status is "changes_requested" or "ci_failed" or "merge_conflict" or "human_input";
+        if (forWorker && HeldWorker(t))
+        {
+            return true; // the result waits in review.json
+        }
+
+        t.Remove("auto_review");
+        if (forWorker)
         {
             // the model has work to do: the worker is woken with the result, and it leads the cycle from here
             var why = status switch
@@ -282,9 +311,13 @@ public partial class Dispatcher
                 "merge_conflict" => "conflict",
                 _ => "review_fix",
             };
-            if (WakeForReview(t, P.ReviewResultPrompt(Store, t, Cfg, status), why))
+            if (WakeForReview(t, P.ReviewResultPrompt(Store, t, Cfg, status!), why))
             {
                 Touch(t, "worker");
+            }
+            else if (IsHeld(t))
+            {
+                t["auto_review"] = info; // the session could not go on, and a new one is held
             }
             else
             {
@@ -426,7 +459,10 @@ public partial class Dispatcher
                 }
                 else
                 {
-                    SetState(t, "ready", Lang.L("ревью отложено: очередь на паузе", "review postponed: queue paused"));
+                    var limit = reasons.Any(r => JsonRead.AsString(r) == ReviewTexts.LimitApproval);
+                    SetState(t, "ready", limit
+                        ? Lang.L("ревью отложено: лимит ревьюера ждёт разрешения", "review postponed: the limit of the reviewer waits for a permission")
+                        : Lang.L("ревью отложено: очередь на паузе", "review postponed: queue paused"));
                 }
 
                 return;
@@ -528,7 +564,7 @@ public partial class Dispatcher
 
             if (failed.Count > 0 && !JsonNode.DeepEquals(t["ci_wake"], head))
             {
-                if (!Withdraw(t))
+                if (HeldWake(t, "worker") || !Withdraw(t))
                 {
                     return;
                 }
@@ -669,6 +705,9 @@ public partial class Dispatcher
 
     // the setting merge_wait_minutes; 60 when it is not set or 0
     private double MergeWaitMinutes => Number(Cfg["merge_wait_minutes"]) is var m && m != 0 ? m : 60;
+
+    // the places of the review queue in use
+    private int Busy(JsonArray locks) => locks.Count(i => !_heldTasks.Contains(JsonRead.Str(i)));
 
     // the tasks under review other than t, then the ones that wait before it
     private List<JsonObject> Others(JsonObject t, JsonArray locks, IReadOnlyList<JsonObject>? waiting)

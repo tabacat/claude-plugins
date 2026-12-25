@@ -172,6 +172,12 @@ public partial class Dispatcher
             return false;
         }
 
+        if (Count(t["bounced"] as JsonObject, "planner") < 2 && HeldWake(t, "planner"))
+        {
+            Unread(t);
+            return true;
+        }
+
         var id = JsonRead.Str(t["id"]);
         var waits = DependsOn(t).Where(d => DepStatus(t, d).Status != "ok").ToList();
         var names = string.Join(", ", waits);

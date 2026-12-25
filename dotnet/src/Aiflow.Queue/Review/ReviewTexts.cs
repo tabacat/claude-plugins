@@ -484,6 +484,14 @@ public static partial class ReviewTexts
         $"the aiflow queue is paused ({string.Join(", ", reasons)}): the review and the merge wait. End your turn with "
         + "one line. aiflow wakes you when the queue continues";
 
+    /// <summary>The reason of a paused round whose reviewer waits for the permission of the user (<see cref="LimitHolds"/>).</summary>
+    public const string LimitApproval = "limit_approval";
+
+    /// <summary>The message of a round whose reviewer runs on the held subscription <paramref name="provider"/>.</summary>
+    public static string LimitMessage(string provider) =>
+        $"the reviewer runs on the subscription {Subscriptions.Name(provider)}, its use reached the threshold of the user, and new "
+        + "turns wait for the user's permission. End your turn with one line. aiflow starts the review after the permission";
+
     /// <summary>
     /// The task is on hold and must not be merged. The fresh task file: the hold may have come during the review.
     /// </summary>

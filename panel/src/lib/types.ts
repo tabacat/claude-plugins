@@ -238,6 +238,8 @@ export interface Task {
   needs: string | null;
   action: string | null;
   hold: { at: string; reason: string } | null;
+  /** The next step waits for the permission of the user at a limit of this provider. An older service does not have it. */
+  limit_hold?: { provider: string; role: string; at: string } | null;
   activity: string | null;
   waits_for: string[];
   serve: ServeProcess[];

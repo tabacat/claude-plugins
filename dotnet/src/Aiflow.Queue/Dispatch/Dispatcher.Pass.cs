@@ -13,6 +13,7 @@ public partial class Dispatcher
     public List<JsonObject> Tick()
     {
         Events = [];
+        ReadHolds();
         Cfg = Store.Config();
         Q = Store.Queue();
         var missing = (Gh as MissingTool)?.Error;
@@ -81,6 +82,7 @@ public partial class Dispatcher
             Schedule(tasks, [.. tasks.Where(t => TaskStates.BlockingPauses(pauses, t).Count == 0)]);
         }
 
+        SaveHolds(tasks);
         CollectUsage(tasks);
         SyncSearchGuard(tasks);
         CollectCoordinatorUsage();
@@ -222,7 +224,16 @@ public partial class Dispatcher
         if (JsonRead.Truthy(t["retry_requested"]) && st == "needs_human"
             && !(JsonRead.Truthy(t["pr"]) && JsonRead.AsString(Gh.Seen(PrNumber(t))?["state"]) == "MERGED")) // the stage finishes a merged one
         {
-            DoRetry(t);
+            if (!HeldRetry(t))
+            {
+                DoRetry(t);
+            }
+            else if (ContinuedByHuman(t))
+            {
+                NotHeld(t); // the user went on with the session in its chat: that is the retry
+                t["retry_requested"] = false;
+            }
+
             return;
         }
 
