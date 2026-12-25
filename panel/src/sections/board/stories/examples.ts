@@ -38,6 +38,8 @@ export function brickTasks(): Task[] {
     makeTask("question", { ...at, title: T("Ждёт вас: вопрос", "Waits for you: a question"), state: "plan_review", stage: 2, needs: T("ответьте на вопрос", "answer the question"), questions: [T("Хранить ли удалённые заказы?", "Keep the deleted orders?")], session: { ...session, role: "planner", state: "idle" } }),
     makeTask("stuck", { ...at, title: T("Застряла", "Stuck"), state: "needs_human", stage: 3, needs: T("нужен ключ платёжной системы", "the key of the payment provider is missing"), action: T("добавьте ключ и нажмите «Повторить»", "add the key and press “Retry”") }),
     makeTask("paths", { ...at, title: T("Застряла: защищённый путь", "Stuck: a protected path"), state: "needs_human", stage: 3, needs: T("защищённый путь .github/**", "protected path .github/**"), asks_paths: true, wants_paths: [".github/**"] }),
+    makeTask("limit", { ...at, title: T("Ждёт разрешения по лимиту", "Waits for the permission at a limit"), limit_hold: { provider: "claude", role: "worker", at: minutesAgo(12) },
+      activity: T("ждёт разрешения: лимит Claude", "waits for your permission: the limit of Claude") }),
     makeTask("paused", { ...at, title: T("На паузе", "Paused"), hold: { at: minutesAgo(12), reason: "manual" } }),
     makeTask("queued", { ...at, title: T("В очереди", "Queued"), state: "new", stage: 0 }),
     makeTask("blocked", { ...at, title: T("Ждёт другие задачи", "Waits for other tasks"), state: "new", stage: 0, depends_on: ["working", "stuck", "docs/other"], waits_for: ["working", "stuck", "docs/other"] }),

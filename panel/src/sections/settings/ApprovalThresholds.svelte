@@ -23,7 +23,7 @@
 
 <div class="rows">
   {#each PROVIDERS as { id, name, windows } (id)}
-    <div class="row" role="group" aria-label={name}>
+    <div class="row" role="group" aria-label={T(`Порог разрешения: ${name}`, `Permission threshold: ${name}`)}>
       <span class="name">{name}</span>
       {#each windows as window (window)}
         {const value = $derived(values?.[id]?.[window] ?? undefined)}

@@ -247,11 +247,15 @@ public sealed class LimitHoldTests : GoalCase
         var path = Env.Transcript($"{JsonRead.Str(Claude.Sessions[sid]["sessionId"])}.jsonl", string.Join('\n',
             Row("assistant", new JsonObject
             {
-                ["type"] = "tool_use", ["id"] = "toolu_1", ["name"] = "Bash", ["input"] = new JsonObject { ["command"] = "bash tools/check.sh" },
+                ["type"] = "tool_use",
+                ["id"] = "toolu_1",
+                ["name"] = "Bash",
+                ["input"] = new JsonObject { ["command"] = "bash tools/check.sh" },
             }).ToJsonString(),
             Row("user", new JsonObject
             {
-                ["type"] = "tool_result", ["tool_use_id"] = "toolu_1",
+                ["type"] = "tool_result",
+                ["tool_use_id"] = "toolu_1",
                 ["content"] = $"Command was moved to the background (ID: bg1). Output is being written to: {output}. You will be notified when it completes.",
             }).ToJsonString()) + "\n", "p");
         File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(-45));
@@ -599,7 +603,10 @@ public sealed class LimitHoldTests : GoalCase
         Hold("opencode");
         WriteReview("a", new JsonObject
         {
-            ["at"] = Ago(-0.05), ["pr"] = 1, ["status"] = "paused", ["reasons"] = new JsonArray("limit_approval"),
+            ["at"] = Ago(-0.05),
+            ["pr"] = 1,
+            ["status"] = "paused",
+            ["reasons"] = new JsonArray("limit_approval"),
         });
         Report("a", "worker", "paused", 1, summary: "лимит");
         var turns = Turns;

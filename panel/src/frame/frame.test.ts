@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { fakePanel, fixture, json, type Routes } from "../fixtures/index.ts";
+import { fakeActions, fakePanel, fixture, json, type Routes } from "../fixtures/index.ts";
 import type { DockNode } from "../kit/dock.ts";
 import { addScrim } from "../kit/scrims.svelte.ts";
 import { setLang } from "../lib/lang.svelte.ts";
@@ -52,6 +52,24 @@ test("each mode has its tabs, and arrows move between them", async () => {
   cleanup();
   await open({}, { mode: "server" });
   expect(tabs()).toEqual(["Tasks", "Usage", "Events", "Nodes", "Audit log", "Settings"]);
+});
+
+test("the permission at a limit is given below the projects, only on the local panel, and the new state comes at once", async () => {
+  const held = fixture("board");
+  held.limits!.holds = [{ provider: "claude", name: "Claude", at: held.now, waiting: 1, windows: [{ id: "week", used_percent: 85, threshold_percent: 80, resets_at: held.now }] }];
+  let sent: unknown;
+  const routes: Routes = {
+    "GET /api/state": () => (sent ? fixture("board") : held),
+    ...fakeActions({ allow_limit: (request) => ((sent = request), { ok: true }) }),
+  };
+  await open(routes);
+  press("Allow the work");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(sent).toEqual({ action: "allow_limit", provider: "claude", windows: ["week"] });
+  expect(screen.queryByRole("button", { name: "Allow the work" })).toBeNull();
+  cleanup();
+  await open({ "GET /api/state": () => ({ ...fixture("board", "server"), limits: held.limits }) }, { mode: "server" });
+  expect(screen.queryByRole("button", { name: "Allow the work" })).toBeNull();
 });
 
 test("a tab that was open keeps its page when another one shows", async () => {
