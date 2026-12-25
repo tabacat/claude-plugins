@@ -82,6 +82,8 @@ public static class ActionRegistry
         new("set_limits_warn_percent", false, ActionNeed.None),
         new("set_limits_pace_notify", false, ActionNeed.None),
         new("set_limits_on_exhausted", false, ActionNeed.None),
+        new("set_limits_approval", false, ActionNeed.None),
+        new("allow_limit", false, ActionNeed.None),
         new("set_claude_usage_poll", false, ActionNeed.None),
         new("set_update_channel", false, ActionNeed.None),
         new("set_opencode_key", false, ActionNeed.None),

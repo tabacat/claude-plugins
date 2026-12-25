@@ -297,6 +297,14 @@ public static partial class TaskStates
         // a planner that asked the user in the card of its chat: the answer can take hours
         || (JsonRead.AsString(t["state"]) == "planning" && JsonRead.Truthy((t["waits"] as JsonObject)?["ask"]));
 
+    /// <summary>
+    /// The subscription whose permission the next step of the task waits for (<c>limit_hold</c>, written by the queue);
+    /// null: it waits for none.
+    /// </summary>
+    public static string? HeldBy(JsonObject t) =>
+        t[TaskKeys.LimitHold] is JsonObject hold && !Terminal.Contains(JsonRead.AsString(t["state"]) ?? string.Empty)
+            ? JsonRead.AsString(hold["provider"]) : null;
+
     /// <summary>A task without a plan, the worker does it at once.</summary>
     public static bool IsDirect(JsonObject t) => JsonRead.Truthy(t["direct"]) || JsonRead.AsString(t["complexity"]) == "trivial";
 

@@ -89,6 +89,8 @@ public sealed partial class PanelActions
             ["set_claude_usage_poll"] = (_, b, _) => MachineSettingsActions.SetGlobal(GlobalSettings.ClaudeUsagePoll, b),
             ["set_update_channel"] = (_, b, _) => MachineSettingsActions.SetGlobal(GlobalSettings.UpdateChannel, b),
             ["set_opencode_key"] = (_, b, _) => machine.SetOpencodeKey(b),
+            ["set_limits_approval"] = (_, b, _) => MachineSettingsActions.SetLimitsApproval(b),
+            ["allow_limit"] = (_, b, _) => machine.AllowLimit(b),
             ["refresh_limits"] = (_, _, _) => machine.RefreshLimits(),
             ["get_machine_settings"] = (_, _, _) => (200, MachineSettingsActions.MachineSettings(new JsonObject())),
             ["goal_rounds"] = (s, b, _) => a.GoalRounds(s!, b),

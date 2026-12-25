@@ -190,6 +190,12 @@ public static class TaskKeys
     /// <summary>The session stopped on the usage limit: sid, role, at; it is woken after the reset.</summary>
     public const string LimitStopped = "limit_stopped";
 
+    /// <summary>
+    /// The next step of the task waits for the user's permission to spend a subscription: provider, role, at
+    /// (<see cref="Aiflow.Core.LimitHolds"/>); it goes when the step is not held any more.
+    /// </summary>
+    public const string LimitHold = "limit_hold";
+
     /// <summary>API connection failures by session: sid → n (in a row), error_at.</summary>
     public const string ApiRetries = "api_retries";
 
@@ -363,7 +369,7 @@ public static class TaskKeys
         State, StateAt, History, Stations, Pr, Complexity, PlanApproved, Route, RouteNote, SelfExecuted, Direct,
         Brief, BaseFix, Answer,
         Sessions, Launching, Usage, Waits, Setup, FilesDropped, AfterMerge,
-        ReportSeen, ReportPrev, Bounced, Nudged, AutoResumed, HungJobs, LimitHits, LimitStopped, ApiRetries,
+        ReportSeen, ReportPrev, Bounced, Nudged, AutoResumed, HungJobs, LimitHits, LimitStopped, LimitHold, ApiRetries,
         PlanCheck, PlanSeenAt, PlanQuestions, Hold, PlanAt, PlanOwed, Revising, ApproveHold, FolderTimes,
         Amendments, AmendLostTold, CommentsSeenAt, CommentsFloor, ForeignTold, LastCommand,
         DepsChecked, DepsPublished, DepsWaitMerge,

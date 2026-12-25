@@ -702,6 +702,60 @@ public sealed class LimitsMonitorTests : ServiceCase
         Assert.Single(Commands());
     }
 
+    private static JsonArray Holds(LimitsMonitor monitor) => (JsonArray)monitor.Limits()!["holds"]!;
+
+    [Fact]
+    public void Threshold_of_the_pause_holds_the_subscription_once_and_shows_who_waits()
+    {
+        Assert.Null(GlobalSettings.SetApproval("claude", "five_hour", 80));
+        Snapshot(92, Clock.Now.AddHours(1)); // over the warning too: one notification for both
+        using var other = new Testing.TempProject();
+        var monitor = Monitor(Root, other.Root);
+        Assert.Empty(Holds(monitor));
+
+        monitor.Tick();
+        monitor.Tick();
+        foreach (var (store, id, state) in new[] { (Store, "a", "new"), (other.Store, "b", "in_progress"), (other.Store, "c", "done") })
+        {
+            store.SaveTask(new JsonObject { ["id"] = id, ["state"] = state, ["limit_hold"] = new JsonObject { ["provider"] = "claude" } });
+        }
+
+        Clock.Now += TimeSpan.FromHours(3); // the window has reset, a new monitor is a restart of the service
+        monitor = Monitor(Root, other.Root);
+        monitor.Tick();
+
+        var toast = Assert.Single(Shown.SelectMany(b => b));
+        Assert.True(toast.Loud);
+        Assert.Contains("92% лимита 5 часов", toast.Text, StringComparison.Ordinal);
+        Assert.Contains("разрешения", toast.Text, StringComparison.Ordinal);
+        var hold = Assert.Single(Holds(monitor))!;
+        Assert.Equal(("claude", "Claude", 2), (JsonRead.AsString(hold["provider"]), JsonRead.AsString(hold["name"]), (int)hold["waiting"]!));
+        var window = Assert.Single((JsonArray)hold["windows"]!)!;
+        Assert.Equal(("five_hour", 92.0, 80), (JsonRead.AsString(window["id"]), (double)window["used_percent"]!, (int)window["threshold_percent"]!));
+        Assert.Empty(Commands()); // no pause of the queue
+
+        monitor.Allow("claude", ["five_hour"]);
+        Assert.Empty(Holds(monitor));
+        Assert.Equal([Root, other.Root], _hurried);
+    }
+
+    [Fact]
+    public void Hold_without_desktop_notifications_is_silent_and_an_off_threshold_ends_it()
+    {
+        AiflowJson.Write(GlobalSettings.ConfigPath(), new JsonObject { ["desktop_notify"] = false });
+        Assert.Null(GlobalSettings.SetApproval("claude", "five_hour", 80));
+        Snapshot(85, Clock.Now.AddHours(1));
+        var monitor = Monitor();
+
+        monitor.Tick();
+        Assert.Empty(Shown);
+        Assert.Single(Holds(monitor));
+
+        Assert.Null(GlobalSettings.SetApproval("claude", "five_hour", null));
+        monitor.Tick();
+        Assert.Empty(Holds(monitor));
+    }
+
     [Fact]
     public void High_use_notifies_and_pace_only_when_it_is_on()
     {
