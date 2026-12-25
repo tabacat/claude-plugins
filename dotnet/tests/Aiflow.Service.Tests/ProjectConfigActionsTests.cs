@@ -29,6 +29,53 @@ public sealed class ProjectConfigActionsTests : PanelCase
     }
 
     [Fact]
+    public void A_cached_get_never_runs_a_program_and_tells_that_the_list_is_old()
+    {
+        static (bool Loading, int Models) Lists(JsonObject body) =>
+            ((bool)body["models"]!["loading"]!, body["models"]!["opencode"]!.AsArray().Count);
+        var actions = Actions();
+        JsonObject Cached() => Run("get_project_config", new JsonObject { ["value"] = new JsonObject { ["cached"] = true } }, actions: actions).Body;
+
+        var first = Cached();
+        Assert.Equal((true, 0), Lists(first));
+        Assert.Equal(ProjectOptions.All.Count, Options(first).Count);
+        Assert.Equal(0, ModelRuns);
+
+        Assert.Equal((false, 2), Lists(Run("get_project_config", actions: actions).Body));
+        Assert.Equal((false, 2), Lists(Cached()));
+        Assert.Equal(1, ModelRuns);
+
+        Clock.Now += TimeSpan.FromSeconds(Desktop.OpencodeModels.Ttl + 1);
+        Assert.Equal((true, 2), Lists(Cached())); // the old list until the new one comes
+        Assert.Equal(1, ModelRuns);
+    }
+
+    [Fact]
+    public async Task A_cached_get_does_not_wait_for_a_running_detection()
+    {
+        using var probing = new ManualResetEventSlim();
+        using var go = new ManualResetEventSlim();
+        var actions = Actions(Seams with
+        {
+            Run = (cmd, cwd, timeout, env) =>
+            {
+                probing.Set();
+                go.Wait(TimeSpan.FromSeconds(30));
+                return new ProcessResult(cmd, 0, ModelsOutput, string.Empty);
+            },
+        });
+        var detection = Task.Run(() => Run("get_tools", actions: actions));
+        Assert.True(probing.Wait(TimeSpan.FromSeconds(30)));
+
+        var body = Run("get_project_config", new JsonObject { ["cached"] = true }, actions: actions).Body;
+
+        Assert.False(detection.IsCompleted);
+        Assert.Empty(body["models"]!["tools"]!.AsArray());
+        go.Set();
+        await detection.WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
+    [Fact]
     public void Set_writes_only_the_given_keys_and_reset_removes_a_key()
     {
         Store.SetConfig("custom_key", "keep");
@@ -328,5 +375,14 @@ public sealed class ProjectConfigActionsTests : PanelCase
         var antigravity = body["models"]!["tools"]!.AsArray().OfType<JsonObject>().Single(t => JsonRead.AsString(t["id"]) == "antigravity");
         Assert.Equal((true, false), ((bool)antigravity["session"]!, (bool)antigravity["reviews"]!));
         Assert.DoesNotContain(body["models"]!["tools"]!.AsArray(), t => JsonRead.AsString(t!["id"]) == "gemini");
+        Assert.False((bool)body["models"]!["tools_old"]!);
+
+        // an old detection: the panel shows it and looks again, the server cannot look
+        Clock.Now += CliTools.CliDetector.CacheFor;
+        (_, body) = Run("get_project_config", actions: actions);
+        Assert.True((bool)body["models"]!["tools_old"]!);
+        Assert.NotEmpty(body["models"]!["tools"]!.AsArray());
+        (_, body) = Run("get_project_config", origin: "remote:bob", actions: actions);
+        Assert.Empty(body["models"]!["tools"]!.AsArray());
     }
 }

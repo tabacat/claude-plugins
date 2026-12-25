@@ -16,15 +16,17 @@ namespace Aiflow.Service.Actions;
 public sealed partial class PanelActions
 {
     /// <summary>
-    /// <c>get_project_config</c> <c>{refresh}</c> → <c>{file, mode, sections, options: [{key, value, default, is_set}],
-    /// models: {opencode, opencode_error, tools}}</c>; <c>default</c> is built-in ← the service file. The aiflow server does
-    /// not get the options that only this machine changes (<see cref="ProjectOption.LocalOnly"/>). <c>tools</c> comes from the last detection only, never a probe:
-    /// empty when it is cold, and the window asks <c>get_tools</c>.
+    /// <c>get_project_config</c> <c>{refresh, cached}</c> → <c>{file, mode, sections, options: [{key, value, default, is_set}],
+    /// models: {opencode, opencode_error, loading, tools, tools_old}}</c>; <c>default</c> is built-in ← the service file. The aiflow server does
+    /// not get the options that only this machine changes (<see cref="ProjectOption.LocalOnly"/>). <c>cached</c>: the answer does not
+    /// wait for <c>opencode models</c>; with <c>loading</c> in it the list is old or not there, and the window asks again
+    /// without <c>cached</c>. <c>tools</c> comes from the last detection only, never a probe: empty when it is cold, old
+    /// (<c>tools_old</c>) only for the local panel, and the window asks <c>get_tools</c> in both cases.
     /// </summary>
     private (int, JsonObject) GetProjectConfig(Store store, JsonObject body, string origin)
     {
         var output = ProjectOptions.Snapshot(store.Config(), store.UserConfig() ?? [], origin == LocalActions.Panel, store.DefaultsConfig());
-        output["models"] = ModelList(_c.Models(store), body);
+        output["models"] = ModelList(_c.Models(store), body, origin == LocalActions.Panel);
         return (200, output);
     }
 
@@ -62,11 +64,11 @@ public sealed partial class PanelActions
             _c.Hurry(store); // the hook reads test_command and the queue its settings at the next pass
         }
 
-        return GetProjectConfig(store, new JsonObject(), origin);
+        return GetProjectConfig(store, new JsonObject { ["cached"] = true }, origin);
     }
 
     /// <summary>
-    /// <c>get_default_config</c> <c>{refresh}</c>: the window in the mode of the defaults for all projects; the shape of
+    /// <c>get_default_config</c> <c>{refresh, cached}</c>: the window in the mode of the defaults for all projects; the shape of
     /// <c>get_project_config</c> with <c>file: "~/.aiflow/config.json"</c>, <c>mode: "defaults"</c> and without the
     /// options only a project has. <c>value</c> = built-in ← service file, <c>default</c> = built-in, <c>is_set</c> = the
     /// service file sets it. A damaged service file is an error: the window shows it instead of the built-in values.
@@ -81,7 +83,7 @@ public sealed partial class PanelActions
 
         var output = ProjectOptions.Snapshot(Store.Defaults(home), Store.ServiceDefaults(home), local: true, Settings.DefaultConfig(),
             defaultsMode: true);
-        output["models"] = ModelList(_c.Models(home), body);
+        output["models"] = ModelList(_c.Models(home), body, local: true);
         return (200, output);
     }
 
@@ -114,7 +116,7 @@ public sealed partial class PanelActions
             }
         }
 
-        return GetDefaultConfig(new JsonObject());
+        return GetDefaultConfig(new JsonObject { ["cached"] = true });
     }
 
     /// <summary>
@@ -277,14 +279,29 @@ public sealed partial class PanelActions
         string.Join(", ", values.Keys.Concat(resetKeys.Select(k => k + " ↺")));
 
     // the models for the role rows of the window: opencode's (as before) and every CLI's from the last detection
-    private JsonObject ModelList(OpencodeModels models, JsonObject body)
+    private JsonObject ModelList(OpencodeModels models, JsonObject body, bool local)
     {
-        var (items, error) = models.Get(JsonRead.Truthy(Payload(body)["refresh"]));
+        var fresh = true;
+        List<string> items;
+        string error;
+        if (JsonRead.Truthy(Payload(body)["cached"]))
+        {
+            (items, error, fresh) = models.Last();
+        }
+        else
+        {
+            (items, error) = models.Get(JsonRead.Truthy(Payload(body)["refresh"]));
+        }
+
+        // the aiflow server cannot ask for a new detection: it does not get the rows of an old one
+        var (tools, old) = _c.ToolsDetector.Last();
         return new JsonObject
         {
             ["opencode"] = new JsonArray([.. items.Select(x => (JsonNode?)x)]),
             ["opencode_error"] = error,
-            ["tools"] = _c.ToolsDetector.Cached(),
+            ["loading"] = !fresh,
+            ["tools"] = old && !local ? [] : tools,
+            ["tools_old"] = old,
         };
     }
 

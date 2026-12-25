@@ -14,9 +14,9 @@ public sealed partial class OpencodeModels(string root, ServiceSeams seams)
     public const int Ttl = 600;
 
     private readonly Lock _gate = new();
-    private List<string> _items = [];
-    private string _error = string.Empty;
-    private DateTimeOffset? _at;
+    private volatile Loaded? _last;
+
+    private sealed record Loaded(List<string> Items, string Error, DateTimeOffset At);
 
     /// <summary>
     /// The sorted models and the error of the last load (empty when it went through). Loads when there is no list yet,
@@ -26,16 +26,28 @@ public sealed partial class OpencodeModels(string root, ServiceSeams seams)
     {
         lock (_gate)
         {
-            var now = seams.Clock.GetUtcNow();
-            if (refresh || _at is null || (now - _at.Value).TotalSeconds > Ttl)
+            if (refresh || !Fresh(_last))
             {
-                (_items, _error) = Load();
-                _at = now;
+                var now = seams.Clock.GetUtcNow();
+                var (items, error) = Load();
+                _last = new Loaded(items, error, now);
             }
 
-            return ([.. _items], _error);
+            return ([.. _last!.Items], _last.Error);
         }
     }
+
+    /// <summary>
+    /// The last list as it is, without a load and without the wait for one that runs. <c>Fresh</c> false: there is no
+    /// list yet or it is old, and <see cref="Get"/> would load it.
+    /// </summary>
+    public (List<string> Items, string Error, bool Fresh) Last()
+    {
+        var last = _last;
+        return ([.. last?.Items ?? []], last?.Error ?? string.Empty, Fresh(last));
+    }
+
+    private bool Fresh(Loaded? loaded) => loaded is not null && (seams.Clock.GetUtcNow() - loaded.At).TotalSeconds <= Ttl;
 
     /// <summary>
     /// A model as <c>opencode models</c> prints it: <c>provider/model</c>. An empty value, the default model of the

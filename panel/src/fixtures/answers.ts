@@ -7880,7 +7880,7 @@ export const projectConfig = {
    "intro": "Для каждой роли: инструмент, затем модель из доступных в нём, затем effort. Действует на сессии, запущенные после изменения.",
    "fields": [
     {
-     "label": "Планировщик — сложные задачи",
+     "label": "Сложные задачи",
      "hint": "Каждую задачу сначала получает планировщик: пишет план, поручает исполнителю или делает сам.",
      "kind": "role",
      "project_only": false,
@@ -7905,7 +7905,7 @@ export const projectConfig = {
      "group": "planner"
     },
     {
-     "label": "Планировщик — простые задачи",
+     "label": "Простые задачи",
      "hint": "Задачи, которые планировщик оценил как простые.",
      "kind": "role",
      "project_only": false,
@@ -7930,8 +7930,8 @@ export const projectConfig = {
      "group": "planner"
     },
     {
-     "label": "Окно контекста планировщика",
-     "hint": "Для любого инструмента планировщика. Дойдя до него, сессия сжимает контекст. 0 — как решит сам инструмент (у Claude Code с Sonnet и Opus это ~1 млн). Это только потолок: ход оплачивается по фактическому контексту.",
+     "label": "Окно контекста",
+     "hint": "Для любого инструмента. Дойдя до него, сессия сжимает контекст. 0 — как решит сам инструмент (у Claude Code с Sonnet и Opus это ~1 млн). Это только потолок: ход оплачивается по фактическому контексту.",
      "kind": "controls",
      "project_only": false,
      "controls": [
@@ -7945,7 +7945,7 @@ export const projectConfig = {
      "group": "planner"
     },
     {
-     "label": "Срок кэша планировщика",
+     "label": "Срок кэша",
      "hint": "Только для Claude Code: сколько живёт кэш промпта. Запись на 5 минут дешевле, но после паузы дольше весь контекст пишется заново.",
      "kind": "controls",
      "project_only": false,
@@ -7972,7 +7972,7 @@ export const projectConfig = {
      "group": "planner"
     },
     {
-     "label": "Дизайнер интерфейса",
+     "label": "Инструмент и модель",
      "hint": "Этап «дизайн интерфейса» перед планировщиком: только когда вы его попросили и у проекта задан предпросмотр интерфейса.",
      "kind": "role",
      "project_only": false,
@@ -7997,8 +7997,8 @@ export const projectConfig = {
      "group": "designer"
     },
     {
-     "label": "Окно контекста дизайнера",
-     "hint": "Для любого инструмента дизайнера. Дойдя до него, сессия сжимает контекст; 0 — как решит сам инструмент.",
+     "label": "Окно контекста",
+     "hint": "Для любого инструмента. Дойдя до него, сессия сжимает контекст; 0 — как решит сам инструмент.",
      "kind": "controls",
      "project_only": false,
      "controls": [
@@ -8012,7 +8012,7 @@ export const projectConfig = {
      "group": "designer"
     },
     {
-     "label": "Исполнитель — лёгкие задачи",
+     "label": "Лёгкие задачи",
      "hint": "trivial: механическая правка по точным указаниям, без плана.",
      "kind": "role",
      "project_only": false,
@@ -8037,7 +8037,7 @@ export const projectConfig = {
      "group": "worker"
     },
     {
-     "label": "Исполнитель — обычные задачи",
+     "label": "Обычные задачи",
      "hint": "simple: обычная задача.",
      "kind": "role",
      "project_only": false,
@@ -8062,7 +8062,7 @@ export const projectConfig = {
      "group": "worker"
     },
     {
-     "label": "Исполнитель — сложные задачи",
+     "label": "Сложные задачи",
      "hint": "complex: сложная реализация по плану.",
      "kind": "role",
      "project_only": false,
@@ -8087,8 +8087,8 @@ export const projectConfig = {
      "group": "worker"
     },
     {
-     "label": "Effort исполнителя на Opus",
-     "hint": "Когда исполнитель — Claude Code с Opus, этот effort перекрывает effort по сложности.",
+     "label": "Effort на Opus",
+     "hint": "На Claude Code с Opus этот effort перекрывает effort по сложности.",
      "kind": "controls",
      "project_only": false,
      "controls": [
@@ -8126,8 +8126,8 @@ export const projectConfig = {
      "group": "worker"
     },
     {
-     "label": "Окно контекста исполнителя",
-     "hint": "Для любого инструмента исполнителя. Дойдя до него, сессия сжимает контекст; 0 — как решит сам инструмент. 220 000: сжатий вдвое меньше, чем при 180 000, а цена почти та же. Выше 260 000 заметно дороже.",
+     "label": "Окно контекста",
+     "hint": "Для любого инструмента. Дойдя до него, сессия сжимает контекст; 0 — как решит сам инструмент. 220 000: сжатий вдвое меньше, чем при 180 000, а цена почти та же. Выше 260 000 заметно дороже.",
      "kind": "controls",
      "project_only": false,
      "controls": [
@@ -8141,7 +8141,7 @@ export const projectConfig = {
      "group": "worker"
     },
     {
-     "label": "Срок кэша исполнителя",
+     "label": "Срок кэша",
      "hint": "Только для Claude Code: сколько живёт кэш промпта. Запись на 5 минут дешевле, но после паузы дольше весь контекст пишется заново.",
      "kind": "controls",
      "project_only": false,
@@ -8168,7 +8168,7 @@ export const projectConfig = {
      "group": "worker"
     },
     {
-     "label": "Ревьюер",
+     "label": "Инструмент и модель",
      "hint": "Ревьюит PR и, если включена проверка плана, план до вас. Лучше брать модель другого семейства, чем у исполнителя. Применяется со следующего раунда ревью.",
      "kind": "role",
      "project_only": false,
@@ -8193,7 +8193,7 @@ export const projectConfig = {
      "group": "reviewer"
     },
     {
-     "label": "Срок кэша ревьюера",
+     "label": "Срок кэша",
      "hint": "Только для Claude Code: сколько живёт кэш промпта. Запись на 5 минут дешевле, но после паузы дольше весь контекст пишется заново.",
      "kind": "controls",
      "project_only": false,
@@ -8270,7 +8270,7 @@ export const projectConfig = {
      "group": "talk"
     },
     {
-     "label": "Координатор — чат «Дать задачу»",
+     "label": "Чат «Дать задачу»",
      "hint": "Сменили — следующее нажатие «Дать задачу» запустит чат заново.",
      "kind": "role",
      "project_only": false,
@@ -8295,7 +8295,7 @@ export const projectConfig = {
      "group": "coordinator"
     },
     {
-     "label": "Цель",
+     "label": "Инструмент и модель",
      "hint": "Сессия цели: кругами ставит задачи и решает, что делать дальше.",
      "kind": "role",
      "project_only": false,
@@ -10170,7 +10170,7 @@ export const projectConfigTools = {
    "intro": "Для каждой роли: инструмент, затем модель из доступных в нём, затем effort. Действует на сессии, запущенные после изменения.",
    "fields": [
     {
-     "label": "Планировщик — сложные задачи",
+     "label": "Сложные задачи",
      "hint": "Каждую задачу сначала получает планировщик: пишет план, поручает исполнителю или делает сам.",
      "kind": "role",
      "project_only": false,
@@ -10195,7 +10195,7 @@ export const projectConfigTools = {
      "group": "planner"
     },
     {
-     "label": "Планировщик — простые задачи",
+     "label": "Простые задачи",
      "hint": "Задачи, которые планировщик оценил как простые.",
      "kind": "role",
      "project_only": false,
@@ -10220,8 +10220,8 @@ export const projectConfigTools = {
      "group": "planner"
     },
     {
-     "label": "Окно контекста планировщика",
-     "hint": "Для любого инструмента планировщика. Дойдя до него, сессия сжимает контекст. 0 — как решит сам инструмент (у Claude Code с Sonnet и Opus это ~1 млн). Это только потолок: ход оплачивается по фактическому контексту.",
+     "label": "Окно контекста",
+     "hint": "Для любого инструмента. Дойдя до него, сессия сжимает контекст. 0 — как решит сам инструмент (у Claude Code с Sonnet и Opus это ~1 млн). Это только потолок: ход оплачивается по фактическому контексту.",
      "kind": "controls",
      "project_only": false,
      "controls": [
@@ -10235,7 +10235,7 @@ export const projectConfigTools = {
      "group": "planner"
     },
     {
-     "label": "Срок кэша планировщика",
+     "label": "Срок кэша",
      "hint": "Только для Claude Code: сколько живёт кэш промпта. Запись на 5 минут дешевле, но после паузы дольше весь контекст пишется заново.",
      "kind": "controls",
      "project_only": false,
@@ -10262,7 +10262,7 @@ export const projectConfigTools = {
      "group": "planner"
     },
     {
-     "label": "Дизайнер интерфейса",
+     "label": "Инструмент и модель",
      "hint": "Этап «дизайн интерфейса» перед планировщиком: только когда вы его попросили и у проекта задан предпросмотр интерфейса.",
      "kind": "role",
      "project_only": false,
@@ -10287,8 +10287,8 @@ export const projectConfigTools = {
      "group": "designer"
     },
     {
-     "label": "Окно контекста дизайнера",
-     "hint": "Для любого инструмента дизайнера. Дойдя до него, сессия сжимает контекст; 0 — как решит сам инструмент.",
+     "label": "Окно контекста",
+     "hint": "Для любого инструмента. Дойдя до него, сессия сжимает контекст; 0 — как решит сам инструмент.",
      "kind": "controls",
      "project_only": false,
      "controls": [
@@ -10302,7 +10302,7 @@ export const projectConfigTools = {
      "group": "designer"
     },
     {
-     "label": "Исполнитель — лёгкие задачи",
+     "label": "Лёгкие задачи",
      "hint": "trivial: механическая правка по точным указаниям, без плана.",
      "kind": "role",
      "project_only": false,
@@ -10327,7 +10327,7 @@ export const projectConfigTools = {
      "group": "worker"
     },
     {
-     "label": "Исполнитель — обычные задачи",
+     "label": "Обычные задачи",
      "hint": "simple: обычная задача.",
      "kind": "role",
      "project_only": false,
@@ -10352,7 +10352,7 @@ export const projectConfigTools = {
      "group": "worker"
     },
     {
-     "label": "Исполнитель — сложные задачи",
+     "label": "Сложные задачи",
      "hint": "complex: сложная реализация по плану.",
      "kind": "role",
      "project_only": false,
@@ -10377,8 +10377,8 @@ export const projectConfigTools = {
      "group": "worker"
     },
     {
-     "label": "Effort исполнителя на Opus",
-     "hint": "Когда исполнитель — Claude Code с Opus, этот effort перекрывает effort по сложности.",
+     "label": "Effort на Opus",
+     "hint": "На Claude Code с Opus этот effort перекрывает effort по сложности.",
      "kind": "controls",
      "project_only": false,
      "controls": [
@@ -10416,8 +10416,8 @@ export const projectConfigTools = {
      "group": "worker"
     },
     {
-     "label": "Окно контекста исполнителя",
-     "hint": "Для любого инструмента исполнителя. Дойдя до него, сессия сжимает контекст; 0 — как решит сам инструмент. 220 000: сжатий вдвое меньше, чем при 180 000, а цена почти та же. Выше 260 000 заметно дороже.",
+     "label": "Окно контекста",
+     "hint": "Для любого инструмента. Дойдя до него, сессия сжимает контекст; 0 — как решит сам инструмент. 220 000: сжатий вдвое меньше, чем при 180 000, а цена почти та же. Выше 260 000 заметно дороже.",
      "kind": "controls",
      "project_only": false,
      "controls": [
@@ -10431,7 +10431,7 @@ export const projectConfigTools = {
      "group": "worker"
     },
     {
-     "label": "Срок кэша исполнителя",
+     "label": "Срок кэша",
      "hint": "Только для Claude Code: сколько живёт кэш промпта. Запись на 5 минут дешевле, но после паузы дольше весь контекст пишется заново.",
      "kind": "controls",
      "project_only": false,
@@ -10458,7 +10458,7 @@ export const projectConfigTools = {
      "group": "worker"
     },
     {
-     "label": "Ревьюер",
+     "label": "Инструмент и модель",
      "hint": "Ревьюит PR и, если включена проверка плана, план до вас. Лучше брать модель другого семейства, чем у исполнителя. Применяется со следующего раунда ревью.",
      "kind": "role",
      "project_only": false,
@@ -10483,7 +10483,7 @@ export const projectConfigTools = {
      "group": "reviewer"
     },
     {
-     "label": "Срок кэша ревьюера",
+     "label": "Срок кэша",
      "hint": "Только для Claude Code: сколько живёт кэш промпта. Запись на 5 минут дешевле, но после паузы дольше весь контекст пишется заново.",
      "kind": "controls",
      "project_only": false,
@@ -10560,7 +10560,7 @@ export const projectConfigTools = {
      "group": "talk"
     },
     {
-     "label": "Координатор — чат «Дать задачу»",
+     "label": "Чат «Дать задачу»",
      "hint": "Сменили — следующее нажатие «Дать задачу» запустит чат заново.",
      "kind": "role",
      "project_only": false,
@@ -10585,7 +10585,7 @@ export const projectConfigTools = {
      "group": "coordinator"
     },
     {
-     "label": "Цель",
+     "label": "Инструмент и модель",
      "hint": "Сессия цели: кругами ставит задачи и решает, что делать дальше.",
      "kind": "role",
      "project_only": false,
@@ -12404,7 +12404,7 @@ export const defaultConfig = {
    "intro": "Для каждой роли: инструмент, затем модель из доступных в нём, затем effort. Действует на сессии, запущенные после изменения.",
    "fields": [
     {
-     "label": "Планировщик — сложные задачи",
+     "label": "Сложные задачи",
      "hint": "Каждую задачу сначала получает планировщик: пишет план, поручает исполнителю или делает сам.",
      "kind": "role",
      "project_only": false,
@@ -12429,7 +12429,7 @@ export const defaultConfig = {
      "group": "planner"
     },
     {
-     "label": "Планировщик — простые задачи",
+     "label": "Простые задачи",
      "hint": "Задачи, которые планировщик оценил как простые.",
      "kind": "role",
      "project_only": false,
@@ -12454,8 +12454,8 @@ export const defaultConfig = {
      "group": "planner"
     },
     {
-     "label": "Окно контекста планировщика",
-     "hint": "Для любого инструмента планировщика. Дойдя до него, сессия сжимает контекст. 0 — как решит сам инструмент (у Claude Code с Sonnet и Opus это ~1 млн). Это только потолок: ход оплачивается по фактическому контексту.",
+     "label": "Окно контекста",
+     "hint": "Для любого инструмента. Дойдя до него, сессия сжимает контекст. 0 — как решит сам инструмент (у Claude Code с Sonnet и Opus это ~1 млн). Это только потолок: ход оплачивается по фактическому контексту.",
      "kind": "controls",
      "project_only": false,
      "controls": [
@@ -12469,7 +12469,7 @@ export const defaultConfig = {
      "group": "planner"
     },
     {
-     "label": "Срок кэша планировщика",
+     "label": "Срок кэша",
      "hint": "Только для Claude Code: сколько живёт кэш промпта. Запись на 5 минут дешевле, но после паузы дольше весь контекст пишется заново.",
      "kind": "controls",
      "project_only": false,
@@ -12496,7 +12496,7 @@ export const defaultConfig = {
      "group": "planner"
     },
     {
-     "label": "Дизайнер интерфейса",
+     "label": "Инструмент и модель",
      "hint": "Этап «дизайн интерфейса» перед планировщиком: только когда вы его попросили и у проекта задан предпросмотр интерфейса.",
      "kind": "role",
      "project_only": false,
@@ -12521,8 +12521,8 @@ export const defaultConfig = {
      "group": "designer"
     },
     {
-     "label": "Окно контекста дизайнера",
-     "hint": "Для любого инструмента дизайнера. Дойдя до него, сессия сжимает контекст; 0 — как решит сам инструмент.",
+     "label": "Окно контекста",
+     "hint": "Для любого инструмента. Дойдя до него, сессия сжимает контекст; 0 — как решит сам инструмент.",
      "kind": "controls",
      "project_only": false,
      "controls": [
@@ -12536,7 +12536,7 @@ export const defaultConfig = {
      "group": "designer"
     },
     {
-     "label": "Исполнитель — лёгкие задачи",
+     "label": "Лёгкие задачи",
      "hint": "trivial: механическая правка по точным указаниям, без плана.",
      "kind": "role",
      "project_only": false,
@@ -12561,7 +12561,7 @@ export const defaultConfig = {
      "group": "worker"
     },
     {
-     "label": "Исполнитель — обычные задачи",
+     "label": "Обычные задачи",
      "hint": "simple: обычная задача.",
      "kind": "role",
      "project_only": false,
@@ -12586,7 +12586,7 @@ export const defaultConfig = {
      "group": "worker"
     },
     {
-     "label": "Исполнитель — сложные задачи",
+     "label": "Сложные задачи",
      "hint": "complex: сложная реализация по плану.",
      "kind": "role",
      "project_only": false,
@@ -12611,8 +12611,8 @@ export const defaultConfig = {
      "group": "worker"
     },
     {
-     "label": "Effort исполнителя на Opus",
-     "hint": "Когда исполнитель — Claude Code с Opus, этот effort перекрывает effort по сложности.",
+     "label": "Effort на Opus",
+     "hint": "На Claude Code с Opus этот effort перекрывает effort по сложности.",
      "kind": "controls",
      "project_only": false,
      "controls": [
@@ -12650,8 +12650,8 @@ export const defaultConfig = {
      "group": "worker"
     },
     {
-     "label": "Окно контекста исполнителя",
-     "hint": "Для любого инструмента исполнителя. Дойдя до него, сессия сжимает контекст; 0 — как решит сам инструмент. 220 000: сжатий вдвое меньше, чем при 180 000, а цена почти та же. Выше 260 000 заметно дороже.",
+     "label": "Окно контекста",
+     "hint": "Для любого инструмента. Дойдя до него, сессия сжимает контекст; 0 — как решит сам инструмент. 220 000: сжатий вдвое меньше, чем при 180 000, а цена почти та же. Выше 260 000 заметно дороже.",
      "kind": "controls",
      "project_only": false,
      "controls": [
@@ -12665,7 +12665,7 @@ export const defaultConfig = {
      "group": "worker"
     },
     {
-     "label": "Срок кэша исполнителя",
+     "label": "Срок кэша",
      "hint": "Только для Claude Code: сколько живёт кэш промпта. Запись на 5 минут дешевле, но после паузы дольше весь контекст пишется заново.",
      "kind": "controls",
      "project_only": false,
@@ -12692,7 +12692,7 @@ export const defaultConfig = {
      "group": "worker"
     },
     {
-     "label": "Ревьюер",
+     "label": "Инструмент и модель",
      "hint": "Ревьюит PR и, если включена проверка плана, план до вас. Лучше брать модель другого семейства, чем у исполнителя. Применяется со следующего раунда ревью.",
      "kind": "role",
      "project_only": false,
@@ -12717,7 +12717,7 @@ export const defaultConfig = {
      "group": "reviewer"
     },
     {
-     "label": "Срок кэша ревьюера",
+     "label": "Срок кэша",
      "hint": "Только для Claude Code: сколько живёт кэш промпта. Запись на 5 минут дешевле, но после паузы дольше весь контекст пишется заново.",
      "kind": "controls",
      "project_only": false,
@@ -12794,7 +12794,7 @@ export const defaultConfig = {
      "group": "talk"
     },
     {
-     "label": "Координатор — чат «Дать задачу»",
+     "label": "Чат «Дать задачу»",
      "hint": "Сменили — следующее нажатие «Дать задачу» запустит чат заново.",
      "kind": "role",
      "project_only": false,
@@ -12819,7 +12819,7 @@ export const defaultConfig = {
      "group": "coordinator"
     },
     {
-     "label": "Цель",
+     "label": "Инструмент и модель",
      "hint": "Сессия цели: кругами ставит задачи и решает, что делать дальше.",
      "kind": "role",
      "project_only": false,
