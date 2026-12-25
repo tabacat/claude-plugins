@@ -73,7 +73,7 @@
             <span class="number">{shape.numbers && sum(bars) ? short(sum(bars)) : ""}</span>
             {#each series.toReversed() as { key, color } (key)}
               {const size = $derived(heights[series.findIndex((one) => one.key === key)]!)}
-              {#if size}<span class="part" style:height="{size}px" style:background={color}></span>{/if}
+              {#if size}<span class={["part", size > 2 && "edged"]} style:height="{size}px" style:background={color}></span>{/if}
             {/each}
           </div>
         {:else}
@@ -121,10 +121,12 @@
   .day { flex: 1; min-width: 0; height: 100%; display: flex; align-items: flex-end; justify-content: center; gap: 2px; border-radius: 4px 4px 0 0; }
   .on { background: color-mix(in srgb, var(--ink) 5%, transparent); }
   .bar { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; font-size: 10.5px; }
-  .stacked { gap: 1px; font-size: 11px; }
+  .stacked { font-size: 11px; }
   .number { flex: none; display: flex; justify-content: center; margin-bottom: 2px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .part { display: block; flex: none; }
   .number + .part { border-radius: 3px 3px 0 0; }
+  /* The line between two parts is inside the lower one: a gap would make the bar higher than its sum. */
+  .part + .edged { box-shadow: inset 0 1px var(--surface); }
   .days { display: flex; font-size: 11px; color: var(--faint); }
   .days span { flex: 1; min-width: 0; display: flex; justify-content: center; white-space: nowrap; }
   .days .today { color: var(--ink); font-weight: 650; }

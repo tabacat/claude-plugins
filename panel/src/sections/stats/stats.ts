@@ -33,7 +33,7 @@ export interface DailyRow {
   cache?: InputTokens;
   cache_claude?: InputTokens;
   cache_reviewer?: InputTokens;
-  /** `kinds`: the added lines by the kind of the file; a PR without the split is only in the totals. */
+  /** `kinds`: the added lines by the kind of the file; a PR without the split is only in the totals, see `unsplit`. */
   lines?: { added: number; deleted: number; prs: number; kinds?: Partial<Record<LineKind, number>> };
 }
 
@@ -42,6 +42,9 @@ export type LineKind = (typeof LINE_KINDS)[number];
 
 export const total = (values: Partial<Record<string, number>> | undefined): number => Object.values(values ?? {}).reduce<number>((all, value) => all + finite(value), 0);
 const over = (rows: DailyRow[], value: (row: DailyRow) => number | undefined): number => rows.reduce((all, row) => all + finite(value(row)), 0);
+
+/** The added lines of a day in PRs without the split by kind. */
+export const unsplit = (row: DailyRow): number => Math.max(0, finite(row.lines?.added) - total(row.lines?.kinds));
 
 /** The tokens of a day with the cache reads. */
 export const allTokens = (row: DailyRow): number => total(row.tokens) + finite(row.cache?.cache_read);
@@ -61,6 +64,7 @@ export interface Totals {
   prs: number;
   /** The added lines by kind. */
   kinds: Record<LineKind, number>;
+  unsplit: number;
   cache: string;
   cacheClaude: string;
   cacheReviewer: string;
@@ -84,6 +88,7 @@ export function totals(rows: DailyRow[]): Totals {
     deleted: over(rows, (row) => row.lines?.deleted),
     prs: over(rows, (row) => row.lines?.prs),
     kinds: Object.fromEntries(LINE_KINDS.map((kind) => [kind, over(rows, (row) => row.lines?.kinds?.[kind])])) as Record<LineKind, number>,
+    unsplit: over(rows, unsplit),
     cache: hit("cache"),
     cacheClaude: hit("cache_claude"),
     cacheReviewer: hit("cache_reviewer"),
@@ -151,13 +156,26 @@ export function axisTicks(peak: number, whole = false): number[] {
   return Array.from({ length: Math.ceil(peak / step - 1e-9) + 1 }, (_, index) => Number((index * step).toPrecision(12)));
 }
 
-/** `max`: the top of the scale, else the highest bar is. A value that is not zero is at least 2 px high. */
+/** The parts of one bar: together as high as their sum, so a part that is too small for a pixel has none. */
+function partHeights(day: (number | null)[], peak: number, height: number): number[] {
+  const sum = day.reduce<number>((all, value) => all + (value ?? 0), 0);
+  if (!sum) return day.map(() => 0);
+  const full = Math.max(2, Math.round((sum / peak) * height));
+  let below = 0;
+  return day.map((value) => {
+    const from = Math.round((below / sum) * full);
+    below += value ?? 0;
+    return Math.round((below / sum) * full) - from;
+  });
+}
+
+/** `max`: the top of the scale, else the highest bar is. A bar that is not zero is at least 2 px high. */
 export function chartShape(values: (number | null)[][], stacked: boolean, height: number, max?: number): ChartShape {
   const n = values.length;
   const peak = max ?? Math.max(1e-9, peakOf(values, stacked));
   const step = n <= 14 ? 1 : n <= 30 ? 5 : 14;
   return {
-    heights: values.map((day) => day.map((value) => (value ? Math.max(2, Math.round((value / peak) * height)) : 0))),
+    heights: values.map((day) => stacked ? partHeights(day, peak, height) : day.map((value) => (value ? Math.max(2, Math.round((value / peak) * height)) : 0))),
     numbers: n <= 14,
     labelled: values.map((_, index) => (n - 1 - index) % step === 0),
     gap: n <= 7 ? 10 : n <= 30 ? 3 : 1,
@@ -248,10 +266,16 @@ export function modelUses(tasks: TaskUse[], roles: Role[]): ModelUse[] {
 /** With fewer tasks a median says little: no comparison. */
 export const ENOUGH_TASKS = 5;
 
-/** The change of the tokens from the nearest model before it that has enough tasks, in percent; null when there is nothing to compare. */
+/** The name without the version: claude-opus-5-6 and claude-opus-5-5 are one family. */
+const familyOf = (model: string): string => model.split("-").map((part) => part.replace(/v?\d+(\.\d+)*$/, "")).filter(Boolean).join("-");
+
+/**
+ * The change of the tokens from the version of the same model used before it that has enough tasks, in percent; null when there is
+ * nothing to compare. Another model that worked at the same time does other work: it is not what this one replaced.
+ */
 export function change(uses: ModelUse[], index: number): number | null {
   const now = uses[index]!;
-  const before = uses.slice(index + 1).find(({ tasks }) => tasks >= ENOUGH_TASKS);
+  const before = uses.slice(index + 1).find(({ model, tasks }) => tasks >= ENOUGH_TASKS && familyOf(model) === familyOf(now.model));
   return now.tasks >= ENOUGH_TASKS && before?.tokens ? Math.round((now.tokens / before.tokens - 1) * 100) : null;
 }
 
