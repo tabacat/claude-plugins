@@ -344,7 +344,7 @@ describe("the two modes", () => {
     expect(panel.ui.project).toBe("shop");
   });
 
-  test("the window of the checks stands below and to the right of the chips in the list of projects, and under the chip on the board", async () => {
+  test("the window of the checks stands at the lower right corner of the CI chip in the list of projects, not of the card, and under the chip on the board", async () => {
     const base_ci = { state: "ok", branch: "master", sha: "abc", url: null, workflows: [{ name: "nightly", state: "ok", url: null, at: null }] } as unknown as Project["base_ci"];
     await open([webshop([makeTask("a", checks)], { base_ci, cd: "ok" })]);
     const at = (element: Element, x: number, y: number, width: number) => vi.spyOn(element, "getBoundingClientRect").mockReturnValue(new DOMRect(x, y, width, 22));
@@ -357,7 +357,7 @@ describe("the two modes", () => {
     at(inList, 180, 100, 70);
     at(inList.parentElement!, 174, 100, 136);
     await click(inList);
-    expect(place()).toEqual({ left: "310px", top: "128px" });
+    expect(place()).toEqual({ left: "250px", top: "128px" });
     await click(inList);
 
     const onBoard = rowOf("a").querySelector<HTMLElement>("button.ci")!;
@@ -366,17 +366,17 @@ describe("the two modes", () => {
     expect(place()).toEqual({ left: "600px", top: "228px" });
   });
 
-  test("with the list at the right edge the window stands to the left of the chips; it follows its chip and goes away with it", async () => {
+  test("with the list at the right edge the window stands to the left of the chip; it follows its chip and goes away with it", async () => {
     const base_ci = { state: "ok", branch: "master", sha: "abc", url: null, workflows: [{ name: "nightly", state: "ok", url: null, at: null }] } as unknown as Project["base_ci"];
     const size = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(400);
     await open([webshop([makeTask("a")], { base_ci })]);
     const chip = within(document.querySelector<HTMLElement>(".project-row")!).getByRole("button", { name: /^CI master/ });
-    const chips = vi.spyOn(chip.parentElement!, "getBoundingClientRect").mockReturnValue(new DOMRect(1700, 100, 136, 22));
+    const place = vi.spyOn(chip, "getBoundingClientRect").mockReturnValue(new DOMRect(1700, 100, 70, 22));
     await click(chip);
     expect(screen.getByRole("dialog").style.left).toBe("1300px");
-    chips.mockReturnValue(new DOMRect(174, 100, 136, 22)); // the user docks the list on the left
+    place.mockReturnValue(new DOMRect(180, 100, 70, 22)); // the user docks the list on the left
     await vi.advanceTimersByTimeAsync(20);
-    expect(screen.getByRole("dialog").style.left).toBe("310px");
+    expect(screen.getByRole("dialog").style.left).toBe("250px");
     seeChip(true);
     await tick();
     expect(screen.getByRole("dialog")).toBeTruthy();
