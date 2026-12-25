@@ -18,6 +18,7 @@ public static class Settings
           "planner_model": {"complex": "opus", "simple": "opus"},
           "planner_effort": {"complex": "medium", "simple": "medium"},
           "planner_context": 400000,
+          "planner_cache_ttl": "",
           "designer_tool": "claude",
           "designer_model": "opus",
           "designer_effort": "medium",
@@ -48,6 +49,7 @@ public static class Settings
           "worker_effort": {"trivial": "high", "simple": "medium", "complex": "high"},
           "worker_context": 220000,
           "worker_opus_effort": "medium",
+          "worker_cache_ttl": "",
           "explorer": "aiflow",
           "search_guard": "deny",
           "description": "",
@@ -55,6 +57,7 @@ public static class Settings
           "reviewer_tool": "opencode",
           "reviewer_model": "",
           "reviewer_effort": "",
+          "reviewer_cache_ttl": "",
           "review_identity": "self",
           "gh_account": "",
           "plan_check": "advisory",
@@ -101,6 +104,13 @@ public static class Settings
           ]
         }
         """;
+
+    /// <summary>
+    /// The prompt cache lifetime that the option <paramref name="key"/> (<c>worker_cache_ttl</c>) sets: <c>5m</c> or
+    /// <c>1h</c>; empty for no option, an empty one or an unknown value of a hand-edited file.
+    /// </summary>
+    public static string CacheTtl(JsonObject config, string? key) =>
+        key is { Length: > 0 } && JsonRead.AsString(config[key]) is "5m" or "1h" ? JsonRead.Str(config[key]) : string.Empty;
 
     /// <summary>
     /// Events that wait for the user: desktop notifications, and monitor lines at <c>notify: important</c>.

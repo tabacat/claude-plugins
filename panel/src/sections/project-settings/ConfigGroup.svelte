@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { onDestroy, type Snippet } from "svelte";
   import { prefersReducedMotion } from "svelte/motion";
 
   /** A group of options with its title. `reveal` scrolls to it and lights it up for a second. */
@@ -7,15 +7,33 @@
   const id = $props.id();
   let place: HTMLElement;
   let heading: HTMLElement;
+  let waiting = 0;
+  onDestroy(() => cancelAnimationFrame(waiting));
+
+  function light(calm: boolean): void {
+    const color = getComputedStyle(place).getPropertyValue("--light");
+    place.animate([{ backgroundColor: color }, { backgroundColor: color, offset: calm ? 0.99 : 0.4 }, {}], { duration: 1000, easing: "ease-out" });
+  }
 
   export function reveal(): void {
     const calm = prefersReducedMotion.current;
+    // A second press starts the light again.
+    cancelAnimationFrame(waiting);
+    for (const running of place.getAnimations()) running.cancel();
     place.scrollIntoView({ block: "start", behavior: calm ? "auto" : "smooth" });
     heading.focus({ preventScroll: true });
-    // A second press starts the light again.
-    for (const running of place.getAnimations()) running.cancel();
-    const light = getComputedStyle(place).getPropertyValue("--light");
-    place.animate([{ backgroundColor: light }, { backgroundColor: light, offset: calm ? 0.99 : 0.4 }, {}], { duration: 1000, easing: "ease-out" });
+    if (calm) return light(calm);
+    // The light starts when the smooth scroll has arrived: the group stays in its place for a few frames.
+    let last = Number.NaN;
+    let still = 0;
+    const arrive = () => {
+      const { top } = place.getBoundingClientRect();
+      still = top === last ? still + 1 : 0;
+      last = top;
+      if (still < 5) waiting = requestAnimationFrame(arrive);
+      else light(calm);
+    };
+    waiting = requestAnimationFrame(arrive);
   }
 </script>
 

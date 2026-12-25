@@ -1,5 +1,5 @@
 import { fireEvent, screen, within } from "@testing-library/svelte";
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { answer, json } from "../../fixtures/index.ts";
 import { settingsRoutes } from "../../fixtures/settings.ts";
 import { button, field, nextState, openSection, press, settle, testPage, type } from "../../fixtures/testing.ts";
@@ -8,6 +8,9 @@ import { openProjectSettings, ProjectSettingsWindow } from "./index.ts";
 import type { ConfigAnswer, ConfigSection } from "./types.ts";
 
 testPage();
+// The reader asks for less motion: the media query of Svelte is read once, before a test could answer it.
+const motion = vi.hoisted(() => ({ current: false }));
+vi.mock("svelte/motion", async (original) => ({ ...(await original<object>()), prefersReducedMotion: motion }));
 const TOOLS = { opencode: ["alpha/small", "beta/large"], tools: [
   { id: "claude", name: "Claude Code", state: "ok", why: "", models: [], session: true, efforts: ["low", "high"] },
   { id: "opencode", name: "opencode", state: "ok", why: "", models: ["alpha/small", "beta/large"], session: true, efforts: ["low"] },
@@ -197,6 +200,76 @@ describe("the role row", () => {
     await fireEvent.click(within(row("Worker")).getByRole("radio", { name: "low" }));
     await save();
     expect(sent.map(({ action, project }) => [action, project])).toEqual([["get_project_config", "n1/shop-api"], ["set_project_config", "n1/shop-api"]]);
+  });
+});
+
+describe("the groups of a section", () => {
+  const grouped = (): ConfigAnswer => ({
+    ...config(),
+    sections: [SECTIONS[0]!, { ...SECTIONS[1]!, groups: [{ id: "worker", title: "Workers" }, { id: "reviewer", title: "Reviews" }],
+      fields: SECTIONS[1]!.fields.map((one) => ({ ...one, group: one.label.toLowerCase() })) }],
+  });
+  const menu = () => screen.getByRole("navigation");
+  const item = (name: string) => within(menu()).getByRole("button", { name: new RegExp(`^${name}`) });
+  // jsdom has no layout and no animations
+  let lights: { group: string; frames: Keyframe[]; duration: unknown; cancelled: boolean }[];
+  let scrolls: ScrollIntoViewOptions[];
+  beforeEach(() => {
+    lights = [];
+    scrolls = [];
+    motion.current = false;
+    const running = new Map<Element, Animation[]>();
+    Element.prototype.scrollIntoView = function (options) { scrolls.push(options as ScrollIntoViewOptions); };
+    Element.prototype.getAnimations = function () { return running.get(this) ?? []; };
+    Element.prototype.animate = function (this: Element, frames, options) {
+      const light = { group: this.querySelector("h4")!.textContent!, frames: frames as Keyframe[], duration: (options as KeyframeAnimationOptions).duration, cancelled: false };
+      lights.push(light);
+      const animation = { cancel: () => (light.cancelled = true) } as unknown as Animation;
+      running.set(this, [animation]);
+      return animation;
+    };
+  });
+  const pick = async (name: string) => { await fireEvent.click(item(name)); await settle(); };
+
+  test("stand in the menu under their section, with the number of options and the mark of changes", async () => {
+    await open({ get_project_config: grouped });
+    expect(within(menu()).getAllByRole("button").map((one) => one.textContent!.replace(/\s+/g, " ").trim())).toEqual(["General 4", "Models 6", "Workers 3", "Reviews 3"]);
+    await section("Models");
+    await fireEvent.click(within(row("Worker")).getByRole("radio", { name: "Codex" }));
+    await settle();
+    expect(within(item("Workers")).getByRole("img", { name: /changed/ })).toBeTruthy();
+    expect(within(item("Reviews")).queryByRole("img")).toBeNull();
+  });
+
+  test("a press opens the section, clears the search, moves the focus to the group and lights it up once", async () => {
+    await open({ get_project_config: grouped });
+    await type(screen.getByRole("searchbox"), "tasks at");
+    await pick("Reviews");
+    expect(screen.getByRole<HTMLInputElement>("searchbox").value).toBe("");
+    expect(document.activeElement!.textContent).toBe("Reviews");
+    await vi.waitFor(() => expect(lights).toHaveLength(1));
+    expect(lights[0]).toMatchObject({ group: "Reviews", duration: 1000, cancelled: false });
+    expect(scrolls).toEqual([{ block: "start", behavior: "smooth" }]);
+    await pick("Reviews");
+    await vi.waitFor(() => expect(lights).toHaveLength(2));
+    expect(lights.map(({ cancelled }) => cancelled)).toEqual([true, false]);
+  });
+
+  test("with reduced motion the scroll is instant and the light does not fade", async () => {
+    motion.current = true;
+    await open({ get_project_config: grouped });
+    await pick("Workers");
+    expect(scrolls).toEqual([{ block: "start", behavior: "auto" }]);
+    expect(lights).toHaveLength(1);
+    expect(lights[0]!.frames[1]!.offset).toBe(0.99);
+  });
+
+  test("a section of an older node has no groups", async () => {
+    await open();
+    await section("Models");
+    expect(within(menu()).getAllByRole("button")).toHaveLength(2);
+    expect(screen.queryByRole("heading", { level: 4 })).toBeNull();
+    expect(row("Worker")).toBeTruthy();
   });
 });
 

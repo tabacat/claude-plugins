@@ -34,6 +34,12 @@ public sealed record LaunchSpec
     /// <summary>The project setting <see cref="WindowDefault"/> comes from (<c>worker_context</c>); null when from none.</summary>
     public string? WindowSetting { get; init; }
 
+    /// <summary>
+    /// The project option with the prompt cache lifetime (<c>worker_cache_ttl</c>), read at each start of a holder;
+    /// empty: the session has none; null: as it was.
+    /// </summary>
+    public string? CacheSetting { get; init; }
+
     /// <summary>Text added to the session's own instructions.</summary>
     public string? System { get; init; }
 

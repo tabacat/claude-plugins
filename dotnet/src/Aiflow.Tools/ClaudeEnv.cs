@@ -11,6 +11,15 @@ public static partial class ClaudeEnv
     /// </summary>
     public const string SessionSettings = "{\"env\":{\"CLAUDE_CODE_FORK_SUBAGENT\":\"0\"}}";
 
+    /// <summary>The variable of Claude Code with the lifetime of its prompt cache: <c>5m</c> or <c>1h</c>.</summary>
+    public const string CacheTtlVariable = "CLAUDE_CODE_PROMPT_CACHE_TTL";
+
+    /// <summary>
+    /// Set beside <see cref="CacheTtlVariable"/>: aiflow gave the value to a session. A process that the session starts
+    /// inherits both, and by this a reviewer does not take the lifetime of that session for its own.
+    /// </summary>
+    public const string CacheTtlMark = "AIFLOW_CACHE_TTL";
+
     /// <summary>The <c>bin</c> folder of an installed aiflow plugin.</summary>
     [GeneratedRegex(@"[\\/]plugins[\\/]cache[\\/][^\\/]+[\\/]aiflow[\\/][^\\/]+[\\/]bin[\\/]?$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]

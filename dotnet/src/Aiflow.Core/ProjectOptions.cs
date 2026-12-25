@@ -108,14 +108,24 @@ public sealed record OptionField(string LabelRu, string LabelEn, string HintRu, 
     /// <summary>Only a project has it (its description, branch, commands); defaults for all projects would not.</summary>
     public bool ProjectOnly { get; init; }
 
+    /// <summary>The group of its section (<see cref="OptionSection.Groups"/>); empty in a section without groups.</summary>
+    public string Group { get; init; } = string.Empty;
+
     /// <summary><c>role</c> (a tool, a model and an effort), <c>list</c>, <c>folders</c> or <c>controls</c>.</summary>
     public string Kind => Options.Any(o => o.Kind == OptionKind.Model) ? "role"
         : Options.Any(o => o.Kind == OptionKind.List) ? "list"
         : Options.Any(o => o.Kind == OptionKind.Folders) ? "folders" : "controls";
 }
 
+/// <summary>A titled group of the fields of a section; the menu shows it under the section.</summary>
+public sealed record OptionGroup(string Id, string TitleRu, string TitleEn);
+
 /// <summary>A section of the menu of the settings window.</summary>
-public sealed record OptionSection(string Id, string TitleRu, string TitleEn, string IntroRu, string IntroEn, IReadOnlyList<OptionField> Fields);
+public sealed record OptionSection(string Id, string TitleRu, string TitleEn, string IntroRu, string IntroEn, IReadOnlyList<OptionField> Fields)
+{
+    /// <summary>The groups in the order of the window; empty: the fields are one list.</summary>
+    public IReadOnlyList<OptionGroup> Groups { get; init; } = [];
+}
 
 /// <summary>
 /// Every option of <c>.aiflow/config.json</c> that the project settings window edits: its section, kind, limits and
@@ -222,6 +232,7 @@ public static partial class ProjectOptions
         foreach (var s in Sections)
         {
             var fields = new JsonArray();
+            var groups = new HashSet<string>(StringComparer.Ordinal);
             foreach (var f in s.Fields)
             {
                 var shown = f.Options.Where(o => local || !o.LocalOnly).ToList();
@@ -230,25 +241,39 @@ public static partial class ProjectOptions
                     continue;
                 }
 
-                fields.Add(new JsonObject
+                var field = new JsonObject
                 {
                     ["label"] = Lang.L(f.LabelRu, f.LabelEn),
                     ["hint"] = Lang.L(f.HintRu, f.HintEn),
                     ["kind"] = f.Kind,
                     ["project_only"] = f.ProjectOnly,
                     ["controls"] = new JsonArray([.. shown.Select(o => (JsonNode?)Control(o))]),
-                });
+                };
+                if (f.Group.Length > 0)
+                {
+                    field["group"] = f.Group;
+                    groups.Add(f.Group);
+                }
+
+                fields.Add(field);
             }
 
             if (fields.Count > 0)
             {
-                sections.Add(new JsonObject
+                var section = new JsonObject
                 {
                     ["id"] = s.Id,
                     ["title"] = Lang.L(s.TitleRu, s.TitleEn),
                     ["intro"] = Lang.L(s.IntroRu, s.IntroEn),
                     ["fields"] = fields,
-                });
+                };
+                if (groups.Count > 0)
+                {
+                    section["groups"] = new JsonArray([.. s.Groups.Where(g => groups.Contains(g.Id))
+                        .Select(g => (JsonNode?)new JsonObject { ["id"] = g.Id, ["title"] = Lang.L(g.TitleRu, g.TitleEn) })]);
+                }
+
+                sections.Add(section);
             }
         }
 
@@ -563,6 +588,15 @@ public static partial class ProjectOptions
             new ProjectOption($"{role}_effort{tail}", OptionKind.Effort) { ToolKey = toolKey });
     }
 
+    private static IEnumerable<OptionField> In(string group, params OptionField[] fields) => fields.Select(f => f with { Group = group });
+
+    private static OptionField CacheTtl(string labelRu, string labelEn, string role) =>
+        F(labelRu, labelEn,
+            "Только для Claude Code: сколько живёт кэш промпта. Запись на 5 минут дешевле, но после паузы дольше весь контекст пишется заново.",
+            "Claude Code only: how long the prompt cache lives. A five-minute write is cheaper, but after a longer pause the whole context is written again.",
+            Seg(role + "_cache_ttl", C("", "Как решит Claude Code", "As Claude Code decides"), C("5m", "5 минут", "5 minutes"),
+                C("1h", "1 час", "1 hour")));
+
     /// <summary>An id of the CLI registry: a catalogue id or <c>custom-&lt;slug&gt;</c>.</summary>
     [System.Text.RegularExpressions.GeneratedRegex(@"^[a-z0-9][a-z0-9._\-]{0,79}$")]
     private static partial System.Text.RegularExpressions.Regex ToolId();
@@ -623,6 +657,7 @@ public static partial class ProjectOptions
             "Для каждой роли: инструмент, затем модель из доступных в нём, затем effort. Действует на сессии, запущенные после изменения.",
             "For each role: the tool, then a model it offers, then the effort. Applies to sessions started after the change.",
         [
+            .. In("planner",
             Role("Планировщик — сложные задачи", "Planner — complex tasks",
                 "Каждую задачу сначала получает планировщик: пишет план, поручает исполнителю или делает сам.",
                 "Every task goes to the planner first: it writes a plan, hands the task to a worker or does it itself.", "planner", "complex"),
@@ -633,13 +668,16 @@ public static partial class ProjectOptions
                 "Для любого инструмента планировщика. Дойдя до него, сессия сжимает контекст. 0 — как решит сам инструмент (у Claude Code с Sonnet и Opus это ~1 млн). Это только потолок: ход оплачивается по фактическому контексту.",
                 "For any planner tool. On reaching it the session compacts its context. 0: as the tool decides (~1M for Claude Code with Sonnet and Opus). It is only a ceiling: a turn costs its actual context.",
                 Num("planner_context", "токенов", "tokens")),
+            CacheTtl("Срок кэша планировщика", "Planner cache lifetime", "planner")),
+            .. In("designer",
             Role("Дизайнер интерфейса", "Interface designer",
                 "Этап «дизайн интерфейса» перед планировщиком: только когда вы его попросили и у проекта задан предпросмотр интерфейса.",
                 "The stage \"interface design\" before the planner: only when you asked for it and the project has a UI preview.", "designer"),
             F("Окно контекста дизайнера", "Designer context window",
                 "Для любого инструмента дизайнера. Дойдя до него, сессия сжимает контекст; 0 — как решит сам инструмент.",
                 "For any designer tool. On reaching it the session compacts its context; 0: as the tool decides.",
-                Num("designer_context", "токенов", "tokens")),
+                Num("designer_context", "токенов", "tokens"))),
+            .. In("worker",
             Role("Исполнитель — лёгкие задачи", "Worker — trivial tasks",
                 "trivial: механическая правка по точным указаниям, без плана.", "trivial: a mechanical edit by exact instructions, without a plan.", "worker", "trivial"),
             Role("Исполнитель — обычные задачи", "Worker — simple tasks", "simple: обычная задача.", "simple: an ordinary task.", "worker", "simple"),
@@ -653,18 +691,36 @@ public static partial class ProjectOptions
                 "Для любого инструмента исполнителя. Дойдя до него, сессия сжимает контекст; 0 — как решит сам инструмент. 220 000: сжатий вдвое меньше, чем при 180 000, а цена почти та же. Выше 260 000 заметно дороже.",
                 "For any worker tool. On reaching it the session compacts its context; 0: as the tool decides. 220,000: half as many compactions as at 180,000 at nearly the same price. Above 260,000 it costs notably more.",
                 Num("worker_context", "токенов", "tokens")),
-            Role("Обсуждение идеи", "Idea discussion", "Сессия задачи «Обсудить».", "The session of a \"Discuss\" task.", "discuss"),
-            Role("Вопрос о коде", "Question about the code", "Сессия задачи «Спросить».", "The session of an \"Ask\" task.", "ask"),
-            Role("Координатор — чат «Дать задачу»", "Coordinator — the \"Give a task\" chat",
-                "Сменили — следующее нажатие «Дать задачу» запустит чат заново.",
-                "After a change, the next click on \"Give a task\" starts the chat anew.", "coordinator"),
-            Role("Цель", "Goal", "Сессия цели: кругами ставит задачи и решает, что делать дальше.",
-                "The goal session: queues tasks in rounds and decides what to do next.", "goal"),
+            CacheTtl("Срок кэша исполнителя", "Worker cache lifetime", "worker")),
+            .. In("reviewer",
             Role("Ревьюер", "Reviewer",
                 "Ревьюит PR и, если включена проверка плана, план до вас. Лучше брать модель другого семейства, чем у исполнителя. Применяется со следующего раунда ревью.",
                 "Reviews PRs and, when the plan check is on, the plan before you. A model of another family than the worker's is better. Applies from the next review round.",
                 "reviewer", session: false),
-        ]),
+            CacheTtl("Срок кэша ревьюера", "Reviewer cache lifetime", "reviewer")),
+            .. In("talk",
+            Role("Обсуждение идеи", "Idea discussion", "Сессия задачи «Обсудить».", "The session of a \"Discuss\" task.", "discuss"),
+            Role("Вопрос о коде", "Question about the code", "Сессия задачи «Спросить».", "The session of an \"Ask\" task.", "ask")),
+            .. In("coordinator",
+            Role("Координатор — чат «Дать задачу»", "Coordinator — the \"Give a task\" chat",
+                "Сменили — следующее нажатие «Дать задачу» запустит чат заново.",
+                "After a change, the next click on \"Give a task\" starts the chat anew.", "coordinator")),
+            .. In("goal",
+            Role("Цель", "Goal", "Сессия цели: кругами ставит задачи и решает, что делать дальше.",
+                "The goal session: queues tasks in rounds and decides what to do next.", "goal")),
+        ])
+        {
+            Groups =
+            [
+                new("planner", "Планировщик", "Planner"),
+                new("designer", "Дизайнер", "Designer"),
+                new("worker", "Исполнитель", "Worker"),
+                new("reviewer", "Ревьюер", "Reviewer"),
+                new("talk", "Обсуждение и вопросы", "Discussion and questions"),
+                new("coordinator", "Координатор", "Coordinator"),
+                new("goal", "Цель", "Goal"),
+            ],
+        },
         new("goals", "Цели", "Goals", "Задачи, которые ведёт их сессия: ставит задачи кругами.",
             "Tasks led by their own session, which queues tasks in rounds.",
         [
