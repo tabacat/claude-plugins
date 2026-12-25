@@ -9,7 +9,7 @@
   import Markdown from "../Markdown.svelte";
   import { prChip, scriptsChip } from "../model/ci.ts";
   import type { LiveTask } from "../model/live.ts";
-  import { describe, sessionErrorLine } from "../model/look.ts";
+  import { describe, limitLine, sessionErrorLine } from "../model/look.ts";
   import { AWAITING_REVIEW, REVIEW, stepNames, stepNumber, stepSince } from "../model/steps.ts";
   import { questionsOf, waitActions } from "../model/tasks.ts";
   import { boardOf } from "../state.svelte.ts";
@@ -37,6 +37,7 @@
   const buttons = $derived(waits ? waitActions(task, board.access) : []);
   const main = $derived(buttons.filter((one) => one !== "open"));
   const questions = $derived(questionsOf(task));
+  const limit = $derived(limitLine(task));
   const paused = $derived(!!task.hold && !isClosed(task));
   const busy = $derived(actions.isBusy(project.key, task.id));
   const expanded = $derived(board.expanded.has(live.ref));
@@ -69,6 +70,7 @@
           <div class="faint">· {task.title}</div>
           {#if questions.length}<ol>{#each questions as question, index (index)}<li><Markdown text={question} /></li>{/each}</ol>{/if}
           {#if task.action}<div class="todo"><b>{T("Что сделать:", "What to do:")}</b><Markdown text={task.action} /></div>{/if}
+          {#if limit}<div>{limit}</div>{/if}
         </div>
       </div>
       {#if clipped || expanded}

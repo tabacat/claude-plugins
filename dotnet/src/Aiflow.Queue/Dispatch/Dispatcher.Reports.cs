@@ -119,6 +119,12 @@ public partial class Dispatcher
             return true;
         }
 
+        if (Count(t["bounced"] as JsonObject, role) < 2 && HeldWake(t, role))
+        {
+            Unread(t);
+            return false;
+        }
+
         var counts = SetDefaultObject(t, "bounced");
         counts[role] = Count(counts, role) + 1;
         Store.Log(id, new JsonObject { ["report_rejected"] = problem });

@@ -21,6 +21,7 @@ public sealed class ReviewMainTests : RussianTests
         """{"severity": "nit", "file": "src/other.py", "line": 7, "text": "файла в PR нет"}""",
     ];
 
+    private readonly TempEnv _env = new(); // the round reads the holds of the machine
     private readonly TempProject _p = new();
     private readonly FakeReviewRunner _r;
     private readonly List<string> _reviewerCalls = [];
@@ -68,6 +69,7 @@ public sealed class ReviewMainTests : RussianTests
     public override void Dispose()
     {
         _p.Dispose();
+        _env.Dispose();
         base.Dispose();
     }
 
@@ -186,6 +188,66 @@ public sealed class ReviewMainTests : RussianTests
         Assert.Empty(_reviewerCalls);
         Assert.Empty(_r.Merges);
         Assert.Equal("paused", JsonRead.Str(LastReport()["status"]));
+    }
+
+    private static void HoldLimit(string provider) => AiflowJson.Write(LimitHolds.PathOf(), new JsonObject
+    {
+        ["holds"] = new JsonObject { [provider] = new JsonObject { ["windows"] = new JsonObject { ["week"] = new JsonObject() } } },
+    });
+
+    [Fact]
+    public void RoundWaitsForThePermissionBeforeItsReviewer()
+    {
+        Config("""{"reviewer_tool": "opencode", "reviewer_model": "opencode-go/glm"}""");
+        HoldLimit("opencode");
+        var res = RunReview();
+        Assert.Equal(("paused", "limit_approval"), (JsonRead.Str(res["status"]), JsonRead.Str(Assert.Single((JsonArray)res["reasons"]!))));
+        Assert.Contains("subscription opencode", JsonRead.Str(res["message"]), StringComparison.Ordinal);
+        Assert.Empty(_reviewerCalls);
+        Assert.Empty(_r.Published);
+
+        LimitHolds.Allow("opencode", ["week"]);
+        HoldLimit("claude"); // the subscription of the worker, not of the reviewer
+        Assert.Equal("approved", Status());
+        Assert.Single(_reviewerCalls);
+    }
+
+    /// <summary>What needs no reviewer does not wait for one: the turn of the worker that asked for the round goes on.</summary>
+    [Fact]
+    public void CommentOfAHumanGoesToTheWorkerDuringTheHoldOfTheReviewer()
+    {
+        Config("""{"reviewer_tool": "opencode", "reviewer_model": "opencode-go/glm"}""");
+        _r.Pr["comments"] = new JsonArray(J("""{"author": {"login": "me"}, "authorAssociation": "OWNER", "body": "<!-- human -->\nпоправь", "createdAt": "2099-01-01T00:00:00Z"}"""));
+        HoldLimit("opencode");
+        Assert.Equal("human_input", Status());
+        Assert.Empty(_reviewerCalls);
+    }
+
+    [Fact]
+    public void RoundThatRunsWhenTheHoldComesFinishesWithTheMerge()
+    {
+        Config("""{"reviewer_tool": "opencode", "reviewer_model": "opencode-go/glm"}""");
+        Reviewer = _ =>
+        {
+            HoldLimit("opencode");
+            return _answer;
+        };
+        Assert.Equal("approved", Status());
+        Assert.Contains("--auto", Assert.Single(_r.Merges));
+    }
+
+    [Fact]
+    public void ApprovalThatStandsIsMergedDuringTheHold()
+    {
+        Config("""{"reviewer_tool": "opencode", "reviewer_model": "opencode-go/glm"}""");
+        _r.Behind = 1;
+        Assert.Equal("merge_conflict", Status());
+        _r.Behind = 0;
+        _r.Reviews = [MarkerReview(1)];
+        HoldLimit("opencode");
+        Assert.Equal("approved", Status());
+        Assert.Single(_reviewerCalls);
+        Assert.NotEmpty(_r.Merges);
     }
 
     [Fact]

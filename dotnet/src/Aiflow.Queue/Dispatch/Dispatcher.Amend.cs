@@ -275,6 +275,12 @@ public partial class Dispatcher
             return false; // failed, stopped or gone: delivered when the session is resumed
         }
 
+        // The approval is withdrawn before this check, not after it: an auto-merge would merge the PR without the amendment.
+        if (HeldWake(t, role))
+        {
+            return false;
+        }
+
         if (!string.IsNullOrEmpty(sid))
         {
             Unlink(Path.Combine(inbox, $"{sid}.json"));

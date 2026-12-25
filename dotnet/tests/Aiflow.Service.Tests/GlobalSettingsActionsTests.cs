@@ -139,9 +139,60 @@ public sealed class GlobalSettingsActionsTests : PanelCase
             Assert.Equal("stable", JsonRead.AsString(body["update_channel"])); // stable by default
             Assert.False((bool)body["console_close_finished"]!); // off by default
             Assert.Equal((8765, 45), ((int)body["ui_port"]!, (int)body["tick_seconds"]!));
-            Assert.Equal(11, body.Count);
+            Assert.Empty((JsonObject)body["limits_approval"]!); // no threshold: no agent waits
+            Assert.Equal(12, body.Count);
             Assert.DoesNotContain("sk-secret-2", AiflowJson.Line(body), StringComparison.Ordinal);
         }
+    }
+
+    [Fact]
+    public void Threshold_of_the_pause_is_written_by_window_and_null_switches_it_off()
+    {
+        static JsonObject Body(string provider, string window, JsonNode? percent) =>
+            new() { ["provider"] = provider, ["window"] = window, ["percent"] = percent };
+
+        Assert.Equal(400, Run("set_limits_approval", Body("claude", "month", 80)).Status);
+        Assert.Equal(400, Run("set_limits_approval", Body("claude", "week", 100)).Status);
+        Assert.Equal(400, Run("set_limits_approval", Body("claude", "week", "80")).Status);
+        Assert.False(File.Exists(GlobalSettings.ConfigPath()));
+
+        Assert.Equal(200, Run("set_limits_approval", Body("claude", "week", 80)).Status);
+        var (status, body) = Run("set_limits_approval", Body("opencode", "month", 60));
+
+        Assert.Equal(200, status);
+        const string both = "{\"claude\": {\"week\": 80}, \"opencode\": {\"month\": 60}}";
+        Assert.Equal(both, AiflowJson.Line(body["limits_approval"]));
+        Assert.Equal(both, AiflowJson.Line(Run("get_machine_settings").Body["limits_approval"]));
+
+        Run("set_limits_approval", Body("claude", "week", null));
+        Assert.Equal("{\"opencode\": {\"month\": 60}}", AiflowJson.Line(Run("get_settings").Body["limits_approval"]));
+    }
+
+    [Fact]
+    public void Permission_lifts_the_named_windows_and_only_the_service_panel_gives_it()
+    {
+        Assert.Null(GlobalSettings.SetApproval("claude", "week", 80));
+        AiflowJson.Write(LimitHolds.PathOf(), JsonNode.Parse($$$"""
+            {"holds": {"claude": {"at": "{{{Time.Iso(Clock)}}}", "windows": {
+              "week": {"used_percent": 82, "threshold_percent": 80, "resets_at": "{{{Time.Iso(Clock.Now.AddDays(2))}}}"},
+              "five_hour": {"used_percent": 91, "threshold_percent": 90, "resets_at": "{{{Time.Iso(Clock.Now.AddHours(2))}}}"} } } },
+             "allowed": {}}
+            """));
+        var service = PanelHost.ActionsOf(new LocalProjects(() => [Root], Clock), new ServiceHost(Seams), () => { }, Seams);
+        static JsonObject Body(string provider, params string[] windows) =>
+            new() { ["provider"] = provider, ["windows"] = new JsonArray([.. windows.Select(w => (JsonNode)w)]) };
+
+        Assert.Equal(400, Run("allow_limit", Body("claude", "week")).Status); // aiflow ui has no limits
+        Assert.Equal(400, Run("allow_limit", Body("claude"), actions: service).Status);
+        Assert.Equal(400, Run("allow_limit", Body("claude", "year"), actions: service).Status);
+
+        var (status, body) = Run("allow_limit", Body("claude", "week"), actions: service);
+
+        Assert.Equal(200, status);
+        var hold = Assert.Single((JsonArray)body["limits"]!["holds"]!)!;
+        Assert.Equal("five_hour", JsonRead.AsString(Assert.Single((JsonArray)hold["windows"]!)!["id"]));
+        Assert.Empty((JsonArray)Run("allow_limit", Body("claude", "five_hour"), actions: service).Body["limits"]!["holds"]!);
+        Assert.Empty(LimitHolds.Read());
     }
 
     [Fact]

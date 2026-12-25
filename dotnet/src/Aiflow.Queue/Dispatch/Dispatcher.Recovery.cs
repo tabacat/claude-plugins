@@ -140,7 +140,7 @@ public partial class Dispatcher
     /// A session of a goal task waits and asks for a protected path: aiflow answers for the user. True: answered (or the
     /// goal session decides); false: the session asks something else, or for a path that is not given.
     /// </summary>
-    private bool AnswerPathAsk(JsonObject t, JsonObject e)
+    private bool AnswerPathAsk(JsonObject t, string role, JsonObject e)
     {
         var question = QuestionOf(e);
         var said = question ?? Transcripts.LastWords(SessionUuid(e));
@@ -149,9 +149,9 @@ public partial class Dispatcher
             return false;
         }
 
-        if (Fresh(e))
+        if (Fresh(e) || HeldWake(t, role))
         {
-            return true; // woken just now: its words in this pass are old
+            return true; // woken just now: its words in this pass are old; held: the answer waits with the turn
         }
 
         NotePathAsk(t, said);

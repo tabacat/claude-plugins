@@ -127,6 +127,21 @@ public sealed class QueueControlCommandTests : ControlCase
     }
 
     [Fact]
+    public void ResumeDoesNotGiveThePermissionAtALimitAndSaysWhereItIs()
+    {
+        AiflowJson.Write(LimitHolds.PathOf(), new JsonObject
+        {
+            ["holds"] = new JsonObject { ["claude"] = new JsonObject { ["windows"] = new JsonObject { ["week"] = new JsonObject() } } },
+        });
+        var (code, stdout, _) = Run("resume");
+        Assert.Equal(0, code);
+        Assert.Contains("ждут вашего разрешения по лимиту: Claude", stdout);
+        Assert.Contains("«Разрешить работу»", stdout);
+        Assert.Equal("claude", Assert.Single(LimitHolds.Read()).Key);
+        Assert.Contains("ждёт разрешения по лимиту: Claude", Run("status").Out);
+    }
+
+    [Fact]
     public void ManualPauseOnTopOfARedBaseIsAPause()
     {
         SetPauses("integration_red", "manual");

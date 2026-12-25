@@ -48,7 +48,7 @@ function blockerKind(task: Task | null): BlockerKind {
   if (task.state === "cancelled" || task.state === "needs_human") return "fail";
   if (["merged", "done", "answered"].includes(task.state)) return "done";
   if (task.needs) return "wait";
-  return task.hold || ["new", "approved", "ready"].includes(task.state) ? "hold" : "run";
+  return task.hold || task.limit_hold || ["new", "approved", "ready"].includes(task.state) ? "hold" : "run";
 }
 
 /** The dependencies between all loaded tasks of one state. */

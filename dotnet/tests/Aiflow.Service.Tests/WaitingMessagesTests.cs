@@ -99,6 +99,26 @@ public sealed class WaitingMessagesTests : ServiceCase
     }
 
     [Fact]
+    public void While_the_subscription_waits_for_the_permission_they_stay_and_no_attempt_is_counted()
+    {
+        HostedSessions.Update(_sid, r => r["model"] = "opencode-go/glm");
+        Assert.Null(GlobalSettings.SetApproval("opencode", "week", 80));
+        AiflowJson.Write(LimitHolds.PathOf(), JsonNode.Parse("""
+            {"holds": {"opencode": {"windows": {"week": {"resets_at": "2026-03-01T10:00:00Z"}}}}}
+            """));
+
+        Round(33);
+        Round(33);
+        Assert.Empty(_agent.Turns);
+        Assert.Equal(1, JsonRead.Int(Record()["limit_wait"]!["tries"]));
+
+        LimitHolds.Allow("opencode", ["week"]);
+        Round(1);
+        Round(1);
+        Assert.Equal("fix it", JsonRead.Str(Assert.Single(_agent.Turns)["prompt"]));
+    }
+
+    [Fact]
     public void A_start_that_fails_is_not_tried_in_each_round()
     {
         _agent.Installed = false;

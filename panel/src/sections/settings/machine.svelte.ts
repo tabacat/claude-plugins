@@ -2,14 +2,21 @@
 import { toastFailure, isSilent, type Api } from "../../lib/api.ts";
 import { T } from "../../lib/lang.svelte.ts";
 import { perPanel } from "../../lib/panel.svelte.ts";
-import type { MachineSettings } from "./types.ts";
+import type { AnyActionRequest } from "../../lib/types.ts";
+import type { LimitsApproval, MachineSettings } from "./types.ts";
 
 const MOVE_MS = 15_000;
 const PROBE_MS = 1_500;
 const PROBE_EVERY_MS = 1_000;
 
-/** The options that `set_<name>` saves. */
+/** The options that a change shows at once. */
 type Option = Exclude<keyof MachineSettings, "ui_port" | "opencode_key_set">;
+
+/** The thresholds with this one changed; without one that is off. */
+function withThreshold(all: LimitsApproval | undefined, provider: string, window: string, percent: number | null): LimitsApproval {
+  const { [window]: _, ...others } = all?.[provider] ?? {};
+  return { ...all, [provider]: percent === null ? others : { ...others, [window]: percent } };
+}
 
 /** Does a panel answer at `url`? Only an image: the CSP of this page allows nothing else from another port. */
 function probe(url: string): Promise<boolean> {
@@ -68,16 +75,29 @@ export class Machine {
   };
 
   /** Shows the new value, and the old one again after a refusal. True: it was changed. */
-  async save<K extends Option>(key: K, value: NonNullable<MachineSettings[K]>): Promise<boolean> {
+  async save<K extends Exclude<Option, "limits_approval">>(key: K, value: NonNullable<MachineSettings[K]>): Promise<boolean> {
     if (!this.values || this.values[key] === value) return false;
+    return this.#change(key, value, { action: `set_${key}`, value }, () => value);
+  }
+
+  /** Null: off. Each window is its own change: a refusal of one keeps the others. */
+  async saveThreshold(provider: string, window: string, percent: number | null): Promise<boolean> {
+    if (!this.values) return false;
+    const change = (all: LimitsApproval | undefined) => withThreshold(all, provider, window, percent);
+    return this.#change("limits_approval", change(this.values.limits_approval), { action: "set_limits_approval", provider, window, percent },
+      () => change(this.#saved?.limits_approval));
+  }
+
+  /** `kept`: the value after the answer of the service. */
+  async #change<K extends Option>(key: K, value: MachineSettings[K], action: AnyActionRequest, kept: () => MachineSettings[K]): Promise<boolean> {
     this.#sent = { ...this.#sent, [key]: value };
     const turn = ++this.#saves;
     this.#turns[key] = turn;
-    const request = this.#queue.then(() => this.#api.action({ action: `set_${key}`, value }));
+    const request = this.#queue.then(() => this.#api.action(action));
     this.#queue = request.catch(() => undefined);
     try {
       await request;
-      this.#keep({ [key]: value });
+      this.#keep({ [key]: kept() });
       return true;
     } catch (error) {
       toastFailure(error);

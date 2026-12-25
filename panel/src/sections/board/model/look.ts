@@ -33,6 +33,7 @@ export function lookOf(deps: Deps, project: Project, task: Task): TaskLook {
   if (state === "needs_human") return look("fail", T("застряла", "stuck"), "fail");
   if (task.hold) return look("hold", T("на паузе", "paused"), "idle");
   if (task.needs) return look("wait", T("ждёт вас", "waiting for you"), "waiting");
+  if (task.limit_hold) return look("hold", T("ждёт разрешения", "needs permission"), "idle");
   if (blockers.length) return look("blocked", T("ждёт задачу", "waiting for a task"), worst === "fail" ? "fail" : "idle", "blocked");
   if (waiting) return look("queue", T("в очереди", "queued"), "idle");
   // In other states (ready, in_review) the reviewer works without this session: only the line of `describe` tells.
@@ -62,10 +63,13 @@ export function describe(task: Task, look: TaskLook): string {
   return [sessionErrorLine(task), stateText(task, look)].filter(Boolean).join("\n");
 }
 
+/** Which limit stops a task that needs the user for another reason too, for example after his "Retry"; empty without one. */
+export const limitLine = ({ limit_hold: hold, needs, activity }: Task): string => (hold && needs && activity ? capital(activity) : "");
+
 function stateText(task: Task, look: TaskLook): string {
   if (task.state === "needs_human")
-    return capital(task.needs || T("нужен человек", "needs you")) + (task.action ? "\n" + T("Что сделать: ", "What to do: ") + task.action : "");
-  if (task.needs) return capital(task.needs);
+    return [capital(task.needs || T("нужен человек", "needs you")), task.action && T("Что сделать: ", "What to do: ") + task.action, limitLine(task)].filter(Boolean).join("\n");
+  if (task.needs) return [capital(task.needs), limitLine(task)].filter(Boolean).join("\n");
   if (look.blockers.length) return T("Начнётся после:", "Starts after:");
   const at = time(task.state_at || task.updated_at);
   switch (task.state) {

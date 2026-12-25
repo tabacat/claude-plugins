@@ -30,6 +30,8 @@ describe("what a task is now", () => {
     ["cancelled", { state: "cancelled", needs: "old text" }, "cancelled"],
     ["stuck, also when it is paused", { state: "needs_human", hold: { at: "", reason: "" }, needs: "help" }, "fail"],
     ["paused, also when it waits for the user", { state: "plan_review", hold: { at: "", reason: "" }, needs: "plan" }, "hold"],
+    ["waits for the permission at a limit", { state: "in_progress", limit_hold: { provider: "claude", role: "worker", at: "" } }, "hold"],
+    ["asks the user while the permission is missing", { state: "plan_review", needs: "plan", limit_hold: { provider: "claude", role: "planner", at: "" } }, "wait"],
     ["waits for the user", { state: "plan_review", needs: "plan" }, "wait"],
     ["new", { state: "new" }, "queue"],
     ["approved", { state: "approved" }, "queue"],
@@ -58,6 +60,10 @@ describe("what a task is now", () => {
     };
     expect(text({ state: "needs_human", needs: "tests fail", action: "fix them" })).toBe("Tests fail\nWhat to do: fix them");
     expect(text({ state: "in_progress", activity: "runs the tests" })).toBe("Runs the tests");
+    const held = { limit_hold: { provider: "claude", role: "worker", at: "" }, activity: "waits for your permission: the limit of Claude" };
+    expect(text({ state: "new", ...held })).toBe("Waits for your permission: the limit of Claude");
+    // the user pressed "Retry": the text says why the task is still here
+    expect(text({ state: "needs_human", needs: "tests fail", ...held })).toBe("Tests fail\nWaits for your permission: the limit of Claude");
     expect(text({ state: "in_review", rounds: 2, max_rounds: 5 })).toContain("round 2 of 5");
     expect(text({ state: "teleporting" })).toBe("");
   });

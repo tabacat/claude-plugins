@@ -30,6 +30,13 @@
   ключи машины `tools` и `tools_setup` в проекты не копируются), проверки версий, входа и моделей с кэшем на 60 с —
   `Aiflow.Service/CliTools/CliDetector`, действия карточки «Инструменты» и мастера первого запуска —
   `Actions/PanelActions.Tools.cs`, разметка — `panel/src/sections/settings/` (только локальная панель).
+  Порог лимита, после которого агенты ждут разрешения пользователя (`limits_approval` файла службы): паузы подписок —
+  `Aiflow.Core/LimitHolds` (`<home>/limits/approval.json`, пишет только служба), их ставит `Aiflow.Service/Limits/LimitsMonitor`,
+  снимает действие `allow_limit`. Подписку хода определяет `Subscriptions.Of` (CLI, модель, есть ли ключ opencode Go),
+  а `LimitGate` отвечает, ждёт ли она. Каждое место, которое само начинает ход, спрашивает до первого своего действия:
+  в очереди — `HeldLaunch`/`HeldWake`/`HeldReview` (`Dispatch/Dispatcher.LimitHold.cs`), раунд ревью — `RoundSetup`,
+  сообщения после сброса лимита — `WaitingMessages`. Новый запуск или пробуждение в очереди обязаны спросить так же:
+  проверки внутри `Launch` и `Wake` нет, отложенный шаг — не сбой, его повторит следующий проход.
 - `plugins/aiflow/cli/` — плагин aiflow для других агентских CLI (ручная работа в них): `codex/` (локальный
   маркетплейс и плагин Codex), `gemini/`, `qwen/` (расширения), `opencode/` (агент), общий `AIFLOW.md`; навыки —
   общие `plugins/aiflow/skills/`. Приложение встраивает их с префиксом `plugin/` (`AppFiles.PluginFiles`) и пишет

@@ -137,6 +137,13 @@ test("resume says when a reason of the pause stays", async () => {
   expect(toasts.text).toBe("The queue is still stopped: the limit resets at 12:00");
 });
 
+test("resume names the subscriptions that still wait for the permission at a limit", async () => {
+  state.limits!.holds = [{ provider: "claude", name: "Claude", at: state.now, waiting: 1, windows: [] }];
+  const { actions } = await open();
+  await actions.act({ action: "resume", project });
+  expect(toasts.text).toBe("Queue resumed. At a limit, waiting for your permission: Claude — “Allow the work” below the list of projects");
+});
+
 test("when the terminal does not open, the command goes to the clipboard", async () => {
   const writeText = vi.fn(async () => undefined);
   vi.stubGlobal("navigator", { clipboard: { writeText } });
