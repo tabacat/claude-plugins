@@ -448,6 +448,11 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
             record["window_setting"] = OwnWindow is null ? spec.WindowSetting ?? string.Empty : string.Empty;
         }
 
+        if (spec.CacheSetting is not null)
+        {
+            record["cache_setting"] = spec.CacheSetting;
+        }
+
         if (spec.Dirs is not null)
         {
             record["dirs"] = new JsonArray([.. spec.Dirs.Select(d => (JsonNode?)d)]);

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Aiflow.Core;
@@ -81,9 +82,17 @@ public sealed partial class ClaudeHolderCli(string root, HostedSeams? seams = nu
         var env = OwnEnv([], job);
         env["PATH"] = ClaudeEnv.Env().GetValueOrDefault("PATH", string.Empty);
         env[HeadlessBrowser] = "true"; // Claude Code gives its environment to the MCP servers
+        var settings = (JsonObject)AiflowJson.Parse(ClaudeEnv.SessionSettings)!;
+        // in the settings of the session: the option of the project wins over the settings file of the user
+        if (CacheTtl(JsonRead.AsString(record["cache_setting"])) is { Length: > 0 } ttl)
+        {
+            settings["env"]![ClaudeEnv.CacheTtlVariable] = ttl;
+            settings["env"]![ClaudeEnv.CacheTtlMark] = ttl;
+        }
+
         var claude = new JsonObject
         {
-            ["settings"] = AiflowJson.Parse(ClaudeEnv.SessionSettings),
+            ["settings"] = settings,
             ["additionalDirectories"] = Strings(Dirs(record).Prepend(job)),
         };
         if (JsonRead.AsString(record["agent"]) is { Length: > 0 } agent)
@@ -208,7 +217,25 @@ public sealed partial class ClaudeHolderCli(string root, HostedSeams? seams = nu
         };
         var env = OwnEnv(spec.EnvObject(), job);
         env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1";
+        if (CacheTtl("reviewer_cache_ttl") is { Length: > 0 } ttl)
+        {
+            env[ClaudeEnv.CacheTtlVariable] = ttl;
+        }
+
         return LaunchObject(spec.Cwd, env, claude, spec.Model, spec.Effort);
+    }
+
+    // the value of the option now; none when the config cannot be read
+    private string CacheTtl(string? option)
+    {
+        try
+        {
+            return option is { Length: > 0 } ? Settings.CacheTtl(new Store(Root, home: Seams.Home).Config(), option) : string.Empty;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or AiflowError)
+        {
+            return string.Empty;
+        }
     }
 
     private static JsonObject SystemPrompt(string append) =>

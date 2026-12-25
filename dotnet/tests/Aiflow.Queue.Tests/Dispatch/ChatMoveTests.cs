@@ -127,6 +127,7 @@ public sealed class ChatMoveTests : ProjectCase
 
         Assert.Equal((250_000L, 250_000L, "planner_context"),
             (JsonRead.Int(record["window"]), JsonRead.Int(record["window_default"]), JsonRead.Str(record["window_setting"])));
+        Assert.Equal("planner_cache_ttl", JsonRead.AsString(record["cache_setting"]));
         Assert.Equal(250_000, JsonRead.Int(Last("a", "planner")["window"]));
         Assert.False(Last("a", "planner").ContainsKey("model"));
     }

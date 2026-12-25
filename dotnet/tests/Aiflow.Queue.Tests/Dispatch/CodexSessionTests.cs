@@ -78,6 +78,58 @@ public sealed class CodexSessionTests : ProjectCase
         }
     }
 
+    [Theory]
+    [InlineData(null, "planner", "planner_cache_ttl")]
+    [InlineData("goal", "planner", "")]
+    [InlineData("discuss", "planner", "")]
+    [InlineData("ask", "planner", "")]
+    [InlineData("session", "worker", "")]
+    public void The_record_of_a_session_names_the_cache_option_of_a_task_that_has_one(string? kind, string role, string option)
+    {
+        SetConfig(new JsonObject
+        {
+            ["planner_tool"] = "codex",
+            ["worker_tool"] = "codex",
+            ["goal_tool"] = "codex",
+            ["discuss_tool"] = "codex",
+            ["ask_tool"] = "codex",
+        });
+        Add("a", kind is null ? null : new JsonObject { ["kind"] = kind });
+        Tick();
+
+        var record = HostedSessions.Read(JsonRead.Str(Entry("a", role)["id"]))!;
+        Assert.Equal(option, JsonRead.AsString(record["cache_setting"]));
+    }
+
+    [Fact]
+    public void The_worker_of_a_delegated_task_takes_the_option_of_the_worker()
+    {
+        SetConfig(new JsonObject { ["planner_tool"] = "codex", ["worker_tool"] = "codex" });
+        Add("a");
+        Tick();
+        EndTurn(JsonRead.Str(Entry("a", "planner")["id"]));
+        Report("a", "planner", "delegate", summary: "поручаю");
+        Tick();
+
+        var record = HostedSessions.Read(JsonRead.Str(Entry("a", "worker")["id"]))!;
+        Assert.Equal("worker_cache_ttl", JsonRead.AsString(record["cache_setting"]));
+    }
+
+    [Fact]
+    public void A_wake_of_the_queue_names_the_cache_option_in_the_record_of_an_older_session()
+    {
+        SetConfig(new JsonObject { ["planner_tool"] = "codex" });
+        Add("a");
+        Tick();
+        var sid = JsonRead.Str(Entry("a", "planner")["id"]);
+        EndTurn(sid);
+        HostedSessions.Update(sid, r => r.Remove("cache_setting"));
+
+        Assert.True(NewDispatcher().Wake(Task("a"), "planner", "go on", why: "nudge"));
+
+        Assert.Equal("planner_cache_ttl", JsonRead.AsString(HostedSessions.Read(sid)!["cache_setting"]));
+    }
+
     [Fact]
     public void A_worker_on_codex_works_in_the_task_worktree_that_aiflow_creates()
     {

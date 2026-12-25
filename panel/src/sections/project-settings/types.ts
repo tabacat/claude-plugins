@@ -19,6 +19,8 @@ export interface ConfigSection {
   title: string;
   intro: string;
   fields: ConfigField[];
+  /** A section whose fields go in titled groups; the answer of an older node has none. */
+  groups?: { id: string; title: string }[];
 }
 
 export interface ConfigField {
@@ -28,6 +30,8 @@ export interface ConfigField {
   controls: Control[];
   /** Not among the defaults for all projects. */
   project_only?: boolean;
+  /** The group of its section. */
+  group?: string;
 }
 
 export interface Control {
