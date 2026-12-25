@@ -48,6 +48,42 @@ public sealed class UpdateDownloadTests
     }
 
     [Fact]
+    public void The_whole_package_instead_of_too_many_differences_stays_a_download()
+    {
+        long received = 0;
+        var told = new List<UpdateProgress>();
+        new UpdateDownload("2.0.0", Full: 1000, Deltas: 50, () => Volatile.Read(ref received)).Run(async (percent, _) =>
+        {
+            Volatile.Write(ref received, 30);
+            await Until(() => told.Count == 2);
+            Volatile.Write(ref received, 800);
+            await Until(() => told.Count == 3);
+            percent(90);
+            await Until(() => told.Count == 4);
+        }, told.Add, Tick, TimeSpan.FromSeconds(30));
+
+        Assert.Equal([(50, 0, false), (1000, 3, false), (1000, 80, false), (1000, 90, false)], told.Select(p => (p.Size, p.Percent, p.Preparing)));
+    }
+
+    [Fact]
+    public void A_file_that_a_stopped_update_has_left_is_not_progress()
+    {
+        long received = 900;
+        var told = new List<UpdateProgress>();
+        new UpdateDownload("2.0.0", Full: 1000, Deltas: 50, () => Volatile.Read(ref received)).Run(async (percent, _) =>
+        {
+            percent(35);
+            await Until(() => told.Count == 2);
+            percent(70);
+            await Until(() => told.Count == 3);
+            Volatile.Write(ref received, 100);
+            await Until(() => told.Count == 4);
+        }, told.Add, Tick, TimeSpan.FromSeconds(30));
+
+        Assert.Equal([(50, 0, false), (50, 50, false), (1000, 0, true), (1000, 10, true)], told.Select(p => (p.Size, p.Percent, p.Preparing)));
+    }
+
+    [Fact]
     public void Putting_the_package_together_from_the_differences_is_measured_by_its_file()
     {
         long received = 0;

@@ -30,7 +30,8 @@ internal sealed record UpdateDownload(string Version, long Full, long Deltas, Fu
         using var giveUp = new CancellationTokenSource();
         var told = 0;
         var whole = Deltas == 0;
-        var last = (Told: 0, Received: 0L);
+        var old = Received(); // a file that a stopped update has left
+        var last = (Told: 0, Received: old);
         var prepared = 0;
         var news = Stopwatch.StartNew();
         report(new UpdateProgress(Version, whole ? Full : Deltas, 0));
@@ -48,17 +49,19 @@ internal sealed record UpdateDownload(string Version, long Full, long Deltas, Fu
                 continue;
             }
 
-            whole |= now.Told < last.Told; // the differences did not fit: the whole package comes instead
-            var onDisk = (int)Math.Min(100, now.Received * 100 / Math.Max(1, Full));
-            if (!whole && now.Told >= DeltasReceived)
+            // the whole package comes instead of the differences when they did not fit (the percentage starts again), or at
+            // once when they are too many or too large: only then its file grows before the differences are here
+            whole |= now.Told < last.Told || (now.Told < DeltasReceived && now.Received > last.Received);
+            var onDisk = now.Received == old ? 0 : (int)Math.Min(100, now.Received * 100 / Math.Max(1, Full));
+            if (whole)
+            {
+                // the downloader tells every second percent, minutes apart on a slow line: the file on the disk is exact
+                report(new UpdateProgress(Version, Full, Math.Max(onDisk, now.Told)));
+            }
+            else if (now.Told >= DeltasReceived)
             {
                 prepared = Math.Max(prepared, onDisk); // the complete package gets another name: its file is "gone"
                 report(new UpdateProgress(Version, Full, prepared, Preparing: true));
-            }
-            else if (whole)
-            {
-                // the downloader tells every second percent, minutes apart on a slow line: the file on the disk is exact
-                report(new UpdateProgress(Version, Full, Deltas == 0 ? onDisk : now.Told));
             }
             else
             {

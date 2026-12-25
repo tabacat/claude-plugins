@@ -41,6 +41,27 @@ public sealed class UpdateCommandTests : CliCase
         Assert.Equal(1, _applied);
     }
 
+    [Fact]
+    public void The_download_and_the_putting_together_are_told_every_ten_percent()
+    {
+        CheckUpdate = () => AppUpdate.Compare("1.0.4", "1.0.9");
+        ApplyUpdate = report =>
+        {
+            report(new UpdateProgress("1.0.9", 5_000_000, 0));
+            report(new UpdateProgress("1.0.9", 5_000_000, 4));
+            report(new UpdateProgress("1.0.9", 300_000_000, 0, Preparing: true)); // the same percentage, another step
+            report(new UpdateProgress("1.0.9", 300_000_000, 57, Preparing: true));
+            report(new UpdateProgress("1.0.9", 300_000_000, 59, Preparing: true));
+            report(new UpdateProgress("1.0.9", 300_000_000, 100, Installing: true));
+            return "installing";
+        };
+
+        var (_, stdout, _) = Run("update");
+
+        Assert.Equal(["скачиваю 5 МБ: 0%", "собираю новую версию из изменений: 0%", "собираю новую версию из изменений: 50%", "installing"],
+            stdout.TrimEnd('\n').Split('\n')[1..]);
+    }
+
     [Theory]
     [InlineData("1.0.9", "1.0.9", "aiflow 1.0.9 — последняя версия\n")]
     [InlineData("0.0.0-dev", "1.0.9", "aiflow 0.0.0-dev — сборка для разработки; последний выпуск: 1.0.9\n")]
