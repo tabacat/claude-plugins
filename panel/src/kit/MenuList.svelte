@@ -51,7 +51,11 @@
       <div class="separator" role="separator"></div>
     {:else}
       <button type="button" role="menuitem" class={["item", item.danger && "danger"]} disabled={item.disabled} title={item.title}
-        onpointermove={() => { moved = true; onpoint?.(item); }} onpointerenter={() => { if (moved) onpoint?.(item); }} onpointerleave={() => onpoint?.(null)} onblur={() => onpoint?.(null)}        onclick={() => { const { run } = item; onclose(true); run(); }}>
+        onpointermove={() => { moved = true; onpoint?.(item); }}
+        onpointerenter={() => { if (moved) onpoint?.(item); }}
+        onpointerleave={() => onpoint?.(null)}
+        onblur={() => onpoint?.(null)}
+        onclick={() => { const { run } = item; onclose(true); run(); }}>
         <span>{item.label}</span>{#if item.meta}<span class="meta">{item.meta}</span>{/if}
       </button>
     {/if}

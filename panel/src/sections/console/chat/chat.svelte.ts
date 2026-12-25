@@ -175,7 +175,7 @@ export class Chat {
 
   /** Another chat takes what it has missed: the service sends it first, then the status, and the stream closes. */
   peek(): void {
-    if (!this.#live &&this.phase === "ready" && !this.#stream) this.#follow();
+    if (!this.#live && this.phase === "ready" && !this.#stream) this.#follow();
   }
 
   /** The chat has one connection: the next one or the end cuts it. */
