@@ -21,7 +21,7 @@ public sealed partial class PanelActions
     /// not get the options that only this machine changes (<see cref="ProjectOption.LocalOnly"/>). <c>cached</c>: the answer does not
     /// wait for <c>opencode models</c>; with <c>loading</c> in it the list is old or not there, and the window asks again
     /// without <c>cached</c>. <c>tools</c> comes from the last detection only, never a probe: empty when it is cold, old
-    /// (<c>tools_old</c>) only for the local panel, and the window asks <c>get_tools</c> in both cases.
+    /// (<c>tools_old</c>) only for the local panel with <c>cached</c>, and the window asks <c>get_tools</c> in both cases.
     /// </summary>
     private (int, JsonObject) GetProjectConfig(Store store, JsonObject body, string origin)
     {
@@ -284,7 +284,8 @@ public sealed partial class PanelActions
         var fresh = true;
         List<string> items;
         string error;
-        if (JsonRead.Truthy(Payload(body)["cached"]))
+        var cached = JsonRead.Truthy(Payload(body)["cached"]);
+        if (cached)
         {
             (items, error, fresh) = models.Last();
         }
@@ -293,14 +294,15 @@ public sealed partial class PanelActions
             (items, error) = models.Get(JsonRead.Truthy(Payload(body)["refresh"]));
         }
 
-        // the aiflow server cannot ask for a new detection: it does not get the rows of an old one
+        // the aiflow server cannot ask for a new detection, and an older page (without `cached`) asks only when there are
+        // no rows: neither gets the rows of an old one
         var (tools, old) = _c.ToolsDetector.Last();
         return new JsonObject
         {
             ["opencode"] = new JsonArray([.. items.Select(x => (JsonNode?)x)]),
             ["opencode_error"] = error,
             ["loading"] = !fresh,
-            ["tools"] = old && !local ? [] : tools,
+            ["tools"] = old && !(cached && local) ? [] : tools,
             ["tools_old"] = old,
         };
     }

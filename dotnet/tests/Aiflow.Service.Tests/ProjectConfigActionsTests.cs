@@ -377,12 +377,14 @@ public sealed class ProjectConfigActionsTests : PanelCase
         Assert.DoesNotContain(body["models"]!["tools"]!.AsArray(), t => JsonRead.AsString(t!["id"]) == "gemini");
         Assert.False((bool)body["models"]!["tools_old"]!);
 
-        // an old detection: the panel shows it and looks again, the server cannot look
+        // an old detection: the panel shows it and looks again; the server cannot look, an older page looks only without rows
         Clock.Now += CliTools.CliDetector.CacheFor;
-        (_, body) = Run("get_project_config", actions: actions);
+        (_, body) = Run("get_project_config", new JsonObject { ["cached"] = true }, actions: actions);
         Assert.True((bool)body["models"]!["tools_old"]!);
         Assert.NotEmpty(body["models"]!["tools"]!.AsArray());
-        (_, body) = Run("get_project_config", origin: "remote:bob", actions: actions);
+        (_, body) = Run("get_project_config", actions: actions);
+        Assert.Empty(body["models"]!["tools"]!.AsArray());
+        (_, body) = Run("get_project_config", new JsonObject { ["cached"] = true }, "remote:bob", actions);
         Assert.Empty(body["models"]!["tools"]!.AsArray());
     }
 }
