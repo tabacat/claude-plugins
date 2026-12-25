@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { beside } from "../../kit/beside.ts";
   import { T } from "../../lib/lang.svelte.ts";
   import type { SessionStep } from "../../lib/types.ts";
   import Dot from "./Dot.svelte";
@@ -50,7 +51,7 @@
       <span class="count">{T(`сессий: ${count}`, `sessions: ${count}`)}</span><Glyph name="down" />
     </button>
     {#if open}
-      <div class="list" role="listbox" aria-label={T("Сессии задачи", "The task's sessions")}>
+      <div class="list" role="listbox" aria-label={T("Сессии задачи", "The task's sessions")} {@attach beside(() => button!, () => (open = false), { height: 432 })}>
         {#each sessionGroups(task) as group, i (i)}
           <div class="group" role="presentation">{group.name}</div>
           {#each group.rows as { item, label, role } (item.key)}
@@ -76,7 +77,7 @@
   .role { color: var(--muted); }
   .count { font-size: 11.5px; color: var(--faint); }
   .list {
-    position: absolute; z-index: 20; top: 46px; left: 12px; box-sizing: content-box; width: 340px; max-width: calc(100% - 24px); max-height: 420px;
+    position: fixed; z-index: 90; width: 352px; max-width: calc(100vw - 16px);
     overflow-y: auto; padding: 6px; border-radius: 10px; background: var(--surface); box-shadow: var(--sh-pop);
   }
   .group { padding: 8px 8px 3px; font-size: 11.5px; font-weight: 600; color: var(--faint); }

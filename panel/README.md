@@ -107,6 +107,8 @@ Good to know:
 - The preview never opens without the user: a press on the button, the chat of the designer, a link in the chat. Its frames stay loaded while the
   tab of their task is open. It asks `serve_ready` only while it is on screen and the process has not answered yet.
 - `actions.act({ action: "open_session", … })` opens the external terminal, not the console of the panel.
+- A list, a menu or a window that opens at a button takes its place from `beside` (`src/kit/beside.ts`): it stays whole inside the browser window and no
+  scrolling parent cuts it. Do not place one with `position: absolute`.
 - `Escape` closes the drawer, but not inside `data-console`: there it is a key of the session. Menus and windows of the kit keep their
   own `Escape`.
 - Event streams, sockets and the channel between windows go through `panel.connections`, not through `EventSource` and `WebSocket` directly. In a

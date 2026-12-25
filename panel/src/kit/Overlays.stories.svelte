@@ -3,6 +3,7 @@
   import { T } from "../lib/lang.svelte.ts";
   import Button from "./Button.svelte";
   import Dialog from "./Dialog.svelte";
+  import ListBox from "./ListBox.svelte";
   import Menu, { type MenuItem } from "./Menu.svelte";
   import { tip } from "./tip.ts";
   import { toast, toastError } from "./toast.svelte.ts";
@@ -24,6 +25,14 @@
 
 <Story name="Menu" asChild>
   <div class="menu"><Menu {items} label={T("Действия", "Actions")} /></div>
+</Story>
+
+<!-- A scrolling box at the bottom of the window: the menu and the list open over their buttons and are not cut. -->
+<Story name="Menu and list, at the bottom" asChild>
+  <div class="bottom">
+    <ListBox label={T("Модель", "Model")} value="1" onchange={() => undefined} options={Array.from({ length: 12 }, (_, i) => ({ value: `${i}`, label: `Model ${i}` }))} />
+    <Menu {items} label={T("Действия", "Actions")} />
+  </div>
 </Story>
 
 <Story name="Tooltip" asChild>
@@ -65,6 +74,7 @@
 
 <style>
   .menu { width: 260px; display: flex; justify-content: flex-end; min-height: 220px; }
+  .bottom { position: fixed; inset: auto 0 0; padding: 8px; overflow: auto; display: flex; justify-content: space-between; border-top: 1px solid var(--line); }
   .center { padding: 60px 120px; }
   .row { display: flex; gap: 10px; }
 </style>

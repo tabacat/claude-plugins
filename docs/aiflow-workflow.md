@@ -148,6 +148,8 @@ An interactive session (`kind: session`) goes from `new` straight to `in_progres
 
 `concurrency` (default 2) limits planning and implementation sessions. Review runs on top of that limit, up to `review_concurrency` PRs. A session that waits in `ready` takes no slot. A discussion and an interface design take no slot.
 
+The slots are shared between levels: each goal is a level, and all tasks without a goal are one more. A free slot goes to the level that holds the fewest slots; of equal ones, to the level whose last session started the earliest. Inside a level the oldest task is first. A level that has nothing to start gives its share to the others.
+
 ## 5. Intake
 
 The orchestrator treats every message as tasks, unless it is a question about the queue or a reply. It reads the current intake rules from `aiflow status --intake-rules`; `/aiflow:intake <tasks>` gives the same rules directly. This is the only place where a model decides the scope of the work.

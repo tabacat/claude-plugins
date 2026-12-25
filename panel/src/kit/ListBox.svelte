@@ -9,10 +9,11 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { T } from "../lib/lang.svelte.ts";
+  import { beside } from "./beside.ts";
   import Icon from "./Icon.svelte";
 
   /**
-   * One of many options: a button with a list under it. `search` adds a filter field. With `free` its text can be taken as it
+   * One of many options: a button with a list under it, or over it when there is no room. `search` adds a filter field. With `free` its text can be taken as it
    * is when no option matches; a function says which texts are possible values.
    */
   interface Props {
@@ -29,7 +30,7 @@
     note?: string;
     mono?: boolean;
     warn?: boolean;
-    /** The list opens over the button: for a place at the bottom of the screen. */
+    /** The list opens over the button also when there is room under it. */
     up?: boolean;
     /** The button and the list are as wide as the place, a flex row. */
     fill?: boolean;
@@ -54,7 +55,6 @@
     open = true;
     await tick();
     wrap.querySelector<HTMLElement>("input, [role=listbox]")?.focus();
-    wrap.querySelector(".pop")?.scrollIntoView({ block: "nearest" });
     reveal();
   }
 
@@ -117,7 +117,7 @@
   <button type="button" class={["button", mono && "mono", warn && "warn"]} aria-haspopup="listbox" aria-expanded={open} aria-label="{label}: {text}" bind:this={button}
     onclick={() => (open ? hide(true) : show())}><span>{text}</span><i><Icon name="chevron" size={10} /></i></button>
   {#if open}
-    <div class={["pop", { up }]}>
+    <div class="pop" {@attach beside(() => button, () => hide(false), { up, fill })}>
       {#if search}
         <input type="text" role="combobox" aria-expanded="true" aria-controls="{id}-list" aria-activedescendant={shown.length || takes ? `${id}-${active}` : undefined}
           aria-label={search} placeholder={search} spellcheck="false" autocomplete="off" bind:value={query} oninput={() => (active = 0)} />
@@ -143,16 +143,15 @@
   .button.warn span { color: var(--st-warn); }
   .button i { display: flex; justify-content: center; width: 12px; color: var(--muted); transform: rotate(90deg); }
   .pop {
-    position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; width: 340px; max-width: calc(100vw - 32px); background: var(--surface);
-    border-radius: 10px; box-shadow: var(--sh-pop); padding: 6px;
+    position: fixed; z-index: 90; width: 340px; max-width: calc(100vw - 16px); display: flex; flex-direction: column; overflow: hidden;
+    background: var(--surface); border-radius: 10px; box-shadow: var(--sh-pop); padding: 6px;
   }
-  .pop.up { top: auto; bottom: calc(100% + 4px); }
+  .pop > :not(.list) { flex: none; }
   .fill { flex: 1; min-width: 0; }
   .fill .button { width: 100%; min-width: 0; max-width: none; }
-  .fill .pop { width: 100%; }
   .fill .list { max-height: 196px; }
   input { width: 100%; height: 32px; padding: 0 10px; margin-bottom: 4px; }
-  .list { max-height: 280px; overflow-y: auto; outline: none; }
+  .list { max-height: 280px; min-height: 0; overflow-y: auto; outline: none; }
   .group { font-size: 11.5px; font-weight: 600; color: var(--faint); padding: 8px 8px 4px; text-transform: uppercase; letter-spacing: .04em; }
   .option { font-size: 13px; line-height: 1; display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 6px; cursor: pointer; }
   .option.mono { font-family: var(--mono); font-size: 12.5px; }

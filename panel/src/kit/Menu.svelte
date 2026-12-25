@@ -4,6 +4,7 @@
 
 <script lang="ts">
   import { tick } from "svelte";
+  import { beside } from "./beside.ts";
   import MenuList, { type MenuItem } from "./MenuList.svelte";
 
   /** The "⋯" button with its menu. */
@@ -42,12 +43,11 @@
 <div class="wrap" bind:this={wrap} onkeydown={keydown}>
   <button type="button" aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label} {disabled}
     bind:this={button} onclick={() => (open ? hide(true) : show())}>⋯</button>
-  {#if open}<div class="place"><MenuList {items} {label} onclose={hide} bind:this={list} /></div>{/if}
+  {#if open}<div class="place" {@attach beside(() => button, () => hide(false), { end: true })}><MenuList {items} {label} onclose={hide} bind:this={list} /></div>{/if}
 </div>
 
 <style>
-  .wrap { position: relative; }
-  .place { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; width: 240px; }
+  .place { position: fixed; z-index: 90; width: 240px; overflow: hidden auto; border-radius: 10px; box-shadow: var(--sh-menu); scrollbar-width: thin; }
   button {
     font: inherit; cursor: pointer; min-height: 28px; padding: 0 8px; font-size: 18px; line-height: 1; font-weight: 400; color: var(--muted);
     background: transparent; border: 1px solid transparent; border-radius: 6px;
