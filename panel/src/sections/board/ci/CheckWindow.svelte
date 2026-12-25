@@ -36,11 +36,10 @@
     const at = anchor.getBoundingClientRect();
     const { offsetWidth: width, offsetHeight: height } = box;
     const last = innerWidth - width - EDGE;
-    // In a list the chips stand one under another: the window goes to the right of them, else it covers the ones below. A list at the right
-    // edge has its room on the left.
-    const column = anchor.closest("[data-ci-beside]")?.getBoundingClientRect();
-    const beside = column && (column.right > last && column.left - width >= EDGE ? column.left - width : column.right);
-    left = Math.max(EDGE, Math.min(last, beside ?? at.left));
+    // In a list the chips stand one under another: the window goes to the lower right corner of its own chip, else it covers the ones below.
+    // A list at the right edge has its room on the left.
+    const beside = at.right > last && at.left - width >= EDGE ? at.left - width : at.right;
+    left = Math.max(EDGE, Math.min(last, anchor.closest("[data-ci-beside]") ? beside : at.left));
     const below = at.bottom + GAP;
     const above = at.top - GAP - height;
     top = below + height > innerHeight - EDGE && above >= EDGE ? above : Math.max(EDGE, below);
