@@ -248,6 +248,7 @@ public partial class Dispatcher
                     auto: false))
             {
                 Touch(t, role);
+                SeenAwake(Cur(t, role));
             }
             else
             {
@@ -256,6 +257,19 @@ public partial class Dispatcher
             }
 
             Store.SaveTask(t);
+        }
+    }
+
+    // the task goes through its stage in the same pass, and the session map was read before the wake: with the old state
+    // in it the stop on the limit looks like a question to the user, or like a new stop
+    private void SeenAwake(JsonObject? e)
+    {
+        if (Sess(e) is { } seen)
+        {
+            seen["state"] = "working";
+            seen.Remove("error");
+            seen.Remove("waitingFor");
+            seen.Remove("question");
         }
     }
 
