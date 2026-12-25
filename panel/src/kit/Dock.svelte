@@ -1,5 +1,6 @@
 <script lang="ts" module>
   import type { Snippet } from "svelte";
+  import type { MenuItem } from "./MenuList.svelte";
 
   export interface DockPanel {
     title: string;
@@ -9,11 +10,24 @@
     waiting?: number | undefined;
     /** The width that the panel has until the user changes it. */
     width: number;
-    body: Snippet;
+    /** It gets the id of the panel, and so does `mark`: one snippet can draw several panels. */
+    body: Snippet<[string]>;
     /** Under the title of the collapsed panel at the side. */
     strip?: Snippet;
     /** The user pressed the title with the pointer: the focus can go into the body. The keyboard leaves it on the title. */
     focus?: () => void;
+    /** Before the title. */
+    mark?: Snippet<[string]>;
+    /** After the title, in a quiet colour. */
+    note?: string | undefined;
+    /** The title has a button that closes the panel, with this name. */
+    close?: { label: string; run: () => void };
+    /** What the menu of the title has before the moves. */
+    items?: MenuItem[];
+    /** While the layout has no place for this panel, it lies in the body of this one, under its bar. */
+    within?: string;
+    /** Of the panels that lie in this one: which is on screen, and the height of the bar that has their titles. */
+    inner?: { top: string | undefined; bar: number };
   }
 </script>
 
@@ -23,10 +37,9 @@
   import ContextMenu, { menuPoint } from "./ContextMenu.svelte";
   import Count from "./Count.svelte";
   import {
-    arrange, type Box, collapse, type Direction, type DockNode, expand, HEAD, move, type Placed, resetSize, resize, show, type Side, type Stack, stackOf, type Target,
+    arrange, type Box, collapse, type Direction, type DockNode, expand, HEAD, move, type Placed, resetSize, resize, show, type Side, type Stack, stackOf, type Target, without,
   } from "./dock.ts";
   import Icon from "./Icon.svelte";
-  import type { MenuItem } from "./MenuList.svelte";
   import { moveChoice } from "./radio.ts";
 
   /**
@@ -49,8 +62,10 @@
     onclose?: () => void;
     /** The user holds a border or a panel. */
     busy?: boolean;
+    /** Panels came into the bar of the panel that they belong to, before this one of it or last. */
+    onhome?: (ids: string[], before: string | undefined) => void;
   }
-  let { layout = $bindable(), panels, centre, initial, expanded, side = $bindable(), over = false, open = false, onclose, busy = $bindable(false) }: Props = $props();
+  let { layout = $bindable(), panels, centre, initial, expanded, side = $bindable(), over = false, open = false, onclose, busy = $bindable(false), onhome }: Props = $props();
 
   let place = $state<HTMLElement>();
   let width = $state(0);
@@ -69,17 +84,25 @@
     ...now.stacks.map((one) => ({ ...one, drawer: false })),
     ...(side ? [{ stack: side, box: { x: width - sideWidth, y: 0, w: sideWidth, h: height }, dir: "row", first: false, strip: false, expanded: false, drawer: over } satisfies Shown] : []),
   ]);
+  const placeOf = (id: string): Shown | undefined => stacks.find(({ stack }) => stack.panels.includes(id));
   const bodies = $derived(Object.entries(panels).map(([id, panel]) => {
-    const at = stacks.find(({ stack }) => stack.panels.includes(id));
-    return { id, panel, at, shown: !!at && !at.stack.collapsed && at.stack.active === id && (!at.drawer || open) };
+    const own = placeOf(id);
+    const at = own ?? (panel.within === undefined ? undefined : placeOf(panel.within));
+    const inner = own || !panel.within ? undefined : panels[panel.within]?.inner;
+    const onTop = own ? id : inner?.top === id ? panel.within : null;
+    return { id, panel, at, bar: inner?.bar ?? 0, shown: !!at && !at.stack.collapsed && at.stack.active === onTop && (!at.drawer || open) };
   }));
 
   const css = ({ x, y, w, h }: Box): string => `left:${x}px;top:${y}px;width:${w}px;height:${h}px`;
   const drawerCss = (size: number | undefined, top = 0): string => `inset:${top}px 0 0 auto;width:${size === undefined ? "100vw" : `min(${size}px, 100vw)`}`;
-  const bodyCss = ({ stack, box, drawer }: Shown): string => (drawer ? drawerCss(stack.size, HEAD) : css({ ...box, y: box.y + HEAD, h: Math.max(0, box.h - HEAD) }));
+  const bodyCss = ({ stack, box, drawer }: Shown, bar: number): string =>
+    (drawer ? drawerCss(stack.size, HEAD + bar) : css({ ...box, y: box.y + HEAD + bar, h: Math.max(0, box.h - HEAD - bar) }));
+  /** The name of a panel in the ids of the page: these have no spaces. */
+  const domId = encodeURIComponent;
   const inside = ({ x, y, w, h }: Box, at: { x: number; y: number }): boolean => at.x >= x && at.x < x + w && at.y >= y && at.y < y + h;
 
-  const focusTitle = (id: string): void => place?.querySelector<HTMLElement>(`[data-dock-panel="${id}"]`)?.focus();
+  const focusTitle = (id: string): void => [...(place?.querySelectorAll<HTMLElement>("[data-dock-panel], [data-dock-inner]") ?? [])]
+    .find(({ dataset }) => (dataset.dockPanel ?? dataset.dockInner) === id)?.focus();
   /** A change by a button or by the menu: they can be gone after it, so the focus goes to the title of the panel. */
   function change(next: DockNode, id: string): void {
     layout = next;
@@ -95,15 +118,23 @@
   const SIDES: Side[] = ["left", "right", "top", "bottom"];
   const GUIDE = 36;
   const FAR = 5;
+  /** `home`: back into the panel that it belongs to. */
+  type Drop = Target | { to: "home"; panel: string; before?: string | undefined };
   interface Guide {
-    target: Target;
+    target: Drop;
     side: Side | "fill";
     x: number;
     y: number;
   }
   let pressed: { panels: string[]; x: number; y: number } | null = null;
   let moved = $state.raw<{ panels: string[]; x: number; y: number } | null>(null);
-  let target = $state.raw<Target | null>(null);
+  let target = $state.raw<Drop | null>(null);
+  /** The panel that all of these belong to. */
+  const homeOf = (ids: string[]): string | undefined => {
+    const home = panels[ids[0]!]?.within;
+    return ids.every((id) => panels[id]?.within === home) ? home : undefined;
+  };
+  const after = (ids: string[], where: Drop): DockNode => (where.to === "home" ? show(without(layout, ids), where.panel) : move(layout, ids, where));
 
   const edgeGuides = $derived<Guide[]>(SIDES.map((side) => ({
     target: { to: "edge", side }, side,
@@ -121,41 +152,70 @@
     // The place of what is moved, and nothing stays there.
     if (over && over.stack.panels.every((id) => point.panels.includes(id))) return [];
     const [x, y, step] = [box.x + box.w / 2, box.y + box.h / 2, GUIDE + 4];
+    const home = homeOf(point.panels);
+    // Over the body of the panel that they belong to the middle takes them back into it.
+    const back = over && home && over.stack.active === home ? home : null;
+    const middle: Drop | null = back ? (stackOf(layout, point.panels[0]!) ? { to: "home", panel: back } : null)
+      : panel && !over!.stack.panels.includes(point.panels[0]!) ? { to: "stack", panel } : null;
     return [
       ...SIDES.map((side): Guide => ({
         target: { to: "beside", panel, side }, side,
         x: x + (side === "left" ? -step : side === "right" ? step : 0), y: y + (side === "top" ? -step : side === "bottom" ? step : 0),
       })),
-      ...(panel && !over!.stack.panels.includes(point.panels[0]!) ? [{ target: { to: "stack", panel }, side: "fill", x, y } satisfies Guide] : []),
+      ...(middle ? [{ target: middle, side: "fill", x, y } satisfies Guide] : []),
     ];
   });
   const guides = $derived(moved ? [...edgeGuides, ...cross] : []);
   const preview = $derived.by(() => {
-    if (!moved || !target) return null;
-    const [first] = moved.panels;
-    return drawn(move(layout, moved.panels, target)).stacks.find(({ stack }) => stack.panels.includes(first!))?.box ?? null;
+    const id = moved ? moved.panels[0]! : menu?.id;
+    const next = moved ? target && after(moved.panels, target) : pointed;
+    if (id === undefined || !next) return null;
+    const at = stackOf(next, id) ? id : panels[id]?.within;
+    return drawn(next).stacks.find(({ stack }) => at !== undefined && stack.panels.includes(at))?.box ?? null;
   });
 
-  function targetAt(event: PointerEvent, point: { x: number; y: number }, own: string[]): Target | null {
+  function targetAt(event: PointerEvent, point: { x: number; y: number }, own: string[]): Drop | null {
     const guide = guides.find(({ x, y }) => Math.abs(point.x - x) <= GUIDE / 2 && Math.abs(point.y - y) <= GUIDE / 2);
     if (guide) return guide.target;
+    const under = (name: "dockPanel" | "dockInner") =>
+      document.elementsFromPoint(event.clientX, event.clientY).find((element) => element instanceof HTMLElement && element.dataset[name]) as HTMLElement | undefined;
+    /** The one that follows the title under the pointer, or this one itself over its first half. */
+    const beforeOf = (title: HTMLElement, id: string, all: string[]) => {
+      const { left, width: size } = title.getBoundingClientRect();
+      const rest = all.filter((one) => !own.includes(one));
+      return event.clientX < left + size / 2 ? id : rest[rest.indexOf(id) + 1];
+    };
+    // Over the bar of the panel that they belong to they come back into it.
+    const home = homeOf(own);
+    const host = home === undefined ? undefined : bodies.find(({ id }) => id === home);
+    if (home && host?.shown && host.at && !host.at.expanded && inside({ ...host.at.box, y: host.at.box.y + HEAD, h: panels[home]!.inner?.bar ?? 0 }, point)) {
+      const tab = under("dockInner");
+      const id = tab?.dataset.dockInner;
+      if (!tab || !id) return { to: "home", panel: home };
+      if (own.includes(id)) return null;
+      const all = [...place!.querySelectorAll<HTMLElement>("[data-dock-inner]")].map(({ dataset }) => dataset.dockInner!);
+      return { to: "home", panel: home, before: beforeOf(tab, id, all) };
+    }
     // Over a header the panel joins its tabs, before or after the title under the pointer.
     const over = now.stacks.find(({ box, strip, expanded }) => !strip && !expanded && inside({ ...box, h: HEAD }, point));
     if (!over || over.stack.panels.every((id) => own.includes(id))) return null;
     const { panels: ids } = over.stack;
-    const title = document.elementsFromPoint(event.clientX, event.clientY).find((element) => element instanceof HTMLElement && element.dataset.dockPanel) as HTMLElement | undefined;
+    const title = under("dockPanel");
     const id = title?.dataset.dockPanel;
     if (!title || !id) return { to: "stack", panel: ids[0]! };
     if (own.includes(id)) return null;
-    const { left, width: size } = title.getBoundingClientRect();
-    const rest = ids.filter((one) => !own.includes(one));
-    return { to: "stack", panel: id, before: event.clientX < left + size / 2 ? id : rest[rest.indexOf(id) + 1] };
+    return { to: "stack", panel: id, before: beforeOf(title, id, ids) };
   }
 
   function press(event: PointerEvent, { expanded }: Shown, ids: string[]): void {
     event.stopPropagation(); // the header takes the whole stack
     if (event.button || fixed || expanded) return;
     pressed = { panels: ids, x: event.clientX, y: event.clientY };
+  }
+  /** For the title of a panel in the bar of the one that it belongs to. */
+  export function grab(event: PointerEvent, id: string): void {
+    const at = placeOf(panels[id]?.within ?? "");
+    if (at) press(event, at, [id]);
   }
   function drag(event: PointerEvent): void {
     if (!pressed || (!moved && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < FAR)) return;
@@ -169,7 +229,10 @@
     target = targetAt(event, point, pressed.panels);
   }
   function drop(): void {
-    if (moved && target) layout = move(layout, moved.panels, target);
+    if (moved && target) {
+      layout = after(moved.panels, target);
+      if (target.to === "home") onhome?.(moved.panels, target.before);
+    }
     stop();
   }
   function stop(): void {
@@ -232,17 +295,34 @@
   });
 
   // The menu does the same without a mouse.
-  let menu = $state.raw<{ id: string; x: number; y: number } | null>(null);
+  let menu = $state.raw<{ id: string; x: number; y: number; moves: boolean } | null>(null);
+  /** The layout that the item under the pointer gives. */
+  let pointed = $state.raw<DockNode | null>(null);
+  type Move = Exclude<MenuItem, string> & { next: DockNode };
   function openMenu(event: MouseEvent & { currentTarget: HTMLElement }, { expanded }: Shown, id: string): void {
-    if (fixed || expanded) return;
+    const moves = !fixed && !expanded;
+    if (!moves && !panels[id]!.items?.length) return;
     event.preventDefault();
-    menu = { id, ...menuPoint(event, event.currentTarget) };
+    pointed = null;
+    menu = { id, ...menuPoint(event, event.currentTarget), moves };
   }
-  function menuItems(id: string): MenuItem[] {
-    const to = (label: string, where: Target): MenuItem => ({ label, run: () => change(move(layout, [id], where), id) });
+  /** As `grab`. */
+  export function openInnerMenu(event: MouseEvent & { currentTarget: HTMLElement }, id: string): void {
+    const at = placeOf(panels[id]?.within ?? "");
+    if (at) openMenu(event, at, id);
+  }
+  function menuItems(id: string, moves: boolean): MenuItem[] {
+    const first = panels[id]!.items ?? [];
+    return !moves ? first : first.length ? [...first, "separator", ...moveItems(id)] : moveItems(id);
+  }
+  function moveItems(id: string): MenuItem[] {
+    const item = (label: string, next: DockNode, done?: () => void): Move => ({ label, next, run: () => { change(next, id); done?.(); } });
+    const to = (label: string, where: Target): MenuItem => item(label, move(layout, [id], where));
     const own = stackOf(layout, id);
+    const { within: home } = panels[id]!;
     const others = Object.entries(panels).filter(([other]) => other !== id && stackOf(layout, other));
     return [
+      ...(home && own ? [item(T(`Вернуть в панель «${panels[home]!.title}»`, `Back into “${panels[home]!.title}”`), after([id], { to: "home", panel: home }), () => onhome?.([id], undefined))] : []),
       to(T("Прикрепить слева", "Dock left"), { to: "beside", panel: null, side: "left" }),
       to(T("Прикрепить справа", "Dock right"), { to: "beside", panel: null, side: "right" }),
       to(T("Прикрепить сверху", "Dock at the top"), { to: "beside", panel: null, side: "top" }),
@@ -251,12 +331,12 @@
       to(T("Снизу на всю ширину", "Bottom, full width"), { to: "edge", side: "bottom" }),
       ...others.flatMap(([other, { title }]): MenuItem[] => [
         "separator",
-        ...(own?.panels.includes(other) ? [] : [to(T(`Вкладкой к панели «${title}»`, `As a tab of “${title}”`), { to: "stack", panel: other })]),
+        ...(own?.panels.includes(other) || other === home ? [] : [to(T(`Вкладкой к панели «${title}»`, `As a tab of “${title}”`), { to: "stack", panel: other })]),
         to(T(`Справа от панели «${title}»`, `Right of “${title}”`), { to: "beside", panel: other, side: "right" }),
         to(T(`Под панелью «${title}»`, `Below “${title}”`), { to: "beside", panel: other, side: "bottom" }),
       ]),
       "separator",
-      { label: T("Раскладка по умолчанию", "Default layout"), run: () => change(show(initial, id), id) },
+      item(T("Раскладка по умолчанию", "Default layout"), show(initial, home ?? id)),
     ];
   }
   function closeMenu(back: boolean): void {
@@ -269,13 +349,16 @@
 <svelte:window onkeydowncapture={onkeydown} />
 
 {#snippet title(at: Shown, id: string)}
-  {const { title, count, waiting } = $derived(panels[id]!)}
+  {const { title, count, waiting, mark, note, close } = $derived(panels[id]!)}
   {const on = $derived(at.stack.active === id && !at.stack.collapsed)}
-  <button type="button" role="tab" id="dock-title-{id}" data-dock-panel={id} class={["title", { on, moved: moved?.panels.includes(id) }]} aria-selected={on} aria-controls="dock-{id}"
+  <button type="button" role="tab" id="dock-title-{domId(id)}" data-dock-panel={id} class={["title", { on, moved: moved?.panels.includes(id) }]} aria-selected={on} aria-controls="dock-{domId(id)}"
     tabindex={at.stack.active === id ? 0 : -1} onclick={(event) => choose(at, id, event)} oncontextmenu={(event) => openMenu(event, at, id)} onpointerdown={(event) => press(event, at, [id])}
     title={fixed || at.expanded ? undefined : T("Потяните, чтобы переместить панель; правая кнопка — меню", "Drag to move the panel; right-click for the menu")}>
-    <span class="name">{title}</span>{#if count}<span class="number">{count}</span>{/if}<Count value={waiting ?? 0} title={T(`Ждут вас: ${waiting}`, `Waiting for you: ${waiting}`)} />
+    {@render mark?.(id)}<span class="name">{title}{#if note && !at.strip}{" "}<span class="note">{note}</span>{/if}</span>{#if count}<span class="number">{count}</span>{/if}<Count value={waiting ?? 0} title={T(`Ждут вас: ${waiting}`, `Waiting for you: ${waiting}`)} />
   </button>
+  {#if close && !at.strip}
+    <button type="button" class={["cross", { on }]} aria-label={close.label} title={close.label} onclick={close.run} onpointerdown={(event) => event.stopPropagation()}><Icon name="close" size={12} /></button>
+  {/if}
 {/snippet}
 
 <div class={["dock", { moving: moved, held, fixed }]} bind:this={place} bind:clientWidth={width} bind:clientHeight={height} role="presentation"
@@ -310,9 +393,9 @@
     </div>
   {/each}
 
-  {#each bodies as { id, panel, at, shown } (id)}
-    <div class={["body", { drawer: at?.drawer }]} id="dock-{id}" role="tabpanel" aria-labelledby="dock-title-{id}" hidden={!shown} data-drawer={at?.drawer || undefined}
-      style={at && shown ? bodyCss(at) : undefined}>{@render panel.body()}</div>
+  {#each bodies as { id, panel, at, bar, shown } (id)}
+    <div class={["body", { drawer: at?.drawer }]} id="dock-{domId(id)}" role="tabpanel" aria-labelledby="dock-title-{domId(id)}" hidden={!shown} data-drawer={at?.drawer || undefined}
+      style={at && shown ? bodyCss(at, bar) : undefined}>{@render panel.body(id)}</div>
   {/each}
 
   {#each borders as border (border.key)}
@@ -323,9 +406,9 @@
       onpointerdown={(event) => hold(event, border)} onpointermove={pull} onlostpointercapture={() => (held = null)} ondblclick={border.reset} onkeydown={(event) => nudge(event, border)}></div>
   {/each}
 
+  {#if preview}<div class="preview" style={css(preview)}></div>{/if}
   {#if moved}
     <div class="shade"></div>
-    {#if preview}<div class="preview" style={css(preview)}></div>{/if}
     {#each guides as guide (`${JSON.stringify(guide.target)}`)}
       <div class={["guide", guide.side, { on: JSON.stringify(guide.target) === JSON.stringify(target) }]} style="left:{guide.x - GUIDE / 2}px;top:{guide.y - GUIDE / 2}px"><i></i></div>
     {/each}
@@ -334,7 +417,8 @@
 </div>
 
 {#if menu}
-  {#key menu}<ContextMenu label={panels[menu.id]!.title} x={menu.x} y={menu.y} onclose={closeMenu} items={menuItems(menu.id)} />{/key}
+  {#key menu}<ContextMenu label={panels[menu.id]!.title} x={menu.x} y={menu.y} onclose={closeMenu} items={menuItems(menu.id, menu.moves)}
+    onpoint={(item) => (pointed = item && item !== "separator" && "next" in item ? (item as Move).next : null)} />{/key}
 {/if}
 
 <style>
@@ -362,6 +446,11 @@
   .title:focus-visible { outline-offset: -3px; }
   .title.moved { opacity: .45; }
   .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
+  .note { color: var(--faint); font-weight: 400; }
+  .cross { flex: none; display: flex; align-items: center; justify-content: center; width: 24px; padding: 0 8px 0 0; color: var(--faint); cursor: pointer; }
+  .cross:hover { color: var(--ink); }
+  .cross.on { background: var(--surface); box-shadow: inset -1px 0 0 var(--rule), inset 0 2px 0 var(--ink); }
+  .title.on:has(+ .cross) { box-shadow: inset 1px 0 0 var(--rule), inset 0 2px 0 var(--ink); }
   .number { color: var(--faint); font-weight: 500; font-variant-numeric: tabular-nums; }
   .toggle { flex: none; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin: 4px 4px 4px auto; padding: 0; border-radius: 6px; color: var(--muted); cursor: pointer; }
   .toggle:hover { background: var(--ghost-hover); color: var(--ink); }

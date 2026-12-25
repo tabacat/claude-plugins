@@ -10,13 +10,23 @@
   import type { Tab } from "./tab.svelte.ts";
 
   /** The strip of the console tabs, above the console. */
+  interface Props {
+    /** The consoles without a place of their own in the dock, and the one of them on screen. */
+    tabs?: Tab[];
+    top?: Tab | null;
+    /** The name of a tab in the dock, which moves it and opens its menu. */
+    dockId?: (tab: Tab) => string;
+    ongrab?: (event: PointerEvent, id: string) => void;
+    onmenu?: (event: MouseEvent & { currentTarget: HTMLElement }, id: string) => void;
+  }
   const consoles = getConsoles(getPanel());
+  let { tabs = consoles.tabs, top = consoles.active, dockId, ongrab, onmenu }: Props = $props();
   let strip = $state<HTMLElement>();
   let menu = $state.raw<{ tab: Tab; x: number; y: number } | null>(null);
 
   // A new tab or a newly shown one comes into view. Nothing else moves what the user has scrolled.
   $effect(() => {
-    if (consoles.tabs.length && consoles.active) strip?.querySelector("[aria-selected=true]")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    if (tabs.length && top) strip?.querySelector("[aria-selected=true]")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   });
 
   /** The wheel scrolls sideways. */
@@ -31,6 +41,7 @@
   }
 
   function openMenu(event: MouseEvent & { currentTarget: HTMLElement }, tab: Tab) {
+    if (dockId && onmenu) return onmenu(event, dockId(tab));
     event.preventDefault();
     menu = { tab, ...menuPoint(event, event.currentTarget) };
   }
@@ -50,16 +61,16 @@
     tab.taskData ? `${tab.taskData.title || tab.task} — ${[session, role].filter(Boolean).join(", ")}` : tabName(tab);
 </script>
 
-{#if consoles.active}
+{#if top}
   <div class="strip" role="tablist" aria-label={T("Консоли", "Consoles")} bind:this={strip} {@attach wheel}>
-    {#each consoles.tabs as tab (tab.key)}
+    {#each tabs as tab (tab.key)}
       {const info = $derived(tabInfo(tab))}
       {const session = $derived(tabSession(tab))}
       {const name = $derived(tabName(tab))}
       {const after = $derived(session.replace(" · ", " ") || info.role)}
-      <span class={["tab", { on: consoles.active === tab }]} role="none" oncontextmenu={(event) => openMenu(event, tab)}>
-        <button type="button" class="name" role="tab" id="console-tab-{tab.number}" data-key={tab.key} aria-selected={consoles.active === tab}
-          aria-controls="console-body" title={hint(tab, session, info.role)} onclick={() => consoles.show(tab)}>
+      <span class={["tab", { on: top === tab }]} role="none" oncontextmenu={(event) => openMenu(event, tab)}>
+        <button type="button" class="name" role="tab" id="console-tab-{tab.number}" data-key={tab.key} data-dock-inner={dockId?.(tab)} aria-selected={top === tab}
+          aria-controls="console-body" title={hint(tab, session, info.role)} onclick={() => consoles.show(tab)} onpointerdown={dockId && ((event) => ongrab?.(event, dockId(tab)))}>
           <Dot tone={tabDot(tab, info)} />
           {#if tab.pinned}<span class="pin" title={T("Закреплена", "Pinned")}><Glyph name="pin" /></span>{/if}
           <span class="label">{name}{#if after}{" "}<span class="after">{after}</span>{/if}</span>

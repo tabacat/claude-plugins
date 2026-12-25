@@ -18,8 +18,10 @@
     x: number;
     y: number;
     onclose: (back: boolean) => void;
+    /** The item that the user points at, also with the keyboard. */
+    onpoint?: (item: MenuItem | null) => void;
   }
-  let { items, label, x, y, onclose }: Props = $props();
+  let { items, label, x, y, onclose, onpoint }: Props = $props();
   const EDGE = 4;
   let place: HTMLElement;
   let list: MenuList;
@@ -40,13 +42,14 @@
   }
 </script>
 
-<svelte:window onpointerdowncapture={outside} onresize={() => onclose(false)} onscrollcapture={() => onclose(false)} onblur={() => onclose(false)} />
+<svelte:window onpointerdowncapture={outside} onresize={() => onclose(false)} onscrollcapture={outside} onblur={() => onclose(false)} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="place" bind:this={place} style:left="{at.left}px" style:top="{at.top}px" onkeydown={keydown}>
-  <MenuList {items} {label} {onclose} bind:this={list} />
+  <MenuList {items} {label} {onclose} {onpoint} bind:this={list} />
 </div>
 
 <style>
-  .place { position: fixed; z-index: 80; width: 200px; }
+  /* A long menu scrolls in itself. */
+  .place { position: fixed; z-index: 80; width: 230px; max-height: calc(100vh - 8px); overflow: hidden auto; border-radius: 10px; box-shadow: var(--sh-menu); scrollbar-width: thin; }
 </style>

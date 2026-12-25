@@ -93,7 +93,8 @@ function rebuild(node: DockNode, change: (leaf: Stack | Centre) => DockNode | nu
 }
 
 const resized = (node: DockNode, size: number | undefined): DockNode => (node.kind === "centre" ? node : { ...node, size });
-const without = (node: DockNode, panels: string[]): DockNode =>
+/** The tree without these panels. */
+export const without = (node: DockNode, panels: string[]): DockNode =>
   rebuild(node, (leaf) => {
     if (leaf.kind === "centre" || !leaf.panels.some((panel) => panels.includes(panel))) return leaf;
     const left = leaf.panels.filter((panel) => !panels.includes(panel));
@@ -116,9 +117,9 @@ export function move(root: DockNode, panels: string[], target: Target): DockNode
 }
 
 function moved(root: DockNode, panels: string[], target: Target): DockNode {
+  // A panel that lies in another one has no stack yet.
   const from = stackOf(root, panels[0]!);
-  if (!from) return root;
-  const active = panels.includes(from.active) ? from.active : panels[0]!;
+  const active = from && panels.includes(from.active) ? from.active : panels[0]!;
   const added: Stack = { kind: "stack", panels, active };
   if (target.to === "edge") return toEdge(without(root, panels), added, target.side);
   // The place is known by a panel that stays there: the moved ones leave it first.

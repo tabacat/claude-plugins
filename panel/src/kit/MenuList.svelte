@@ -6,7 +6,14 @@
 
 <script lang="ts">
   /** The open list of a menu. Who shows it sets the place, the width and what `onclose` does with the focus. */
-  let { items, label, onclose }: { items: MenuItem[]; label: string; onclose: (back: boolean) => void } = $props();
+  interface Props {
+    items: MenuItem[];
+    label: string;
+    onclose: (back: boolean) => void;
+    /** The item under the pointer or with the focus of the keyboard; null when there is none any more. */
+    onpoint?: ((item: MenuItem | null) => void) | undefined;
+  }
+  let { items, label, onclose, onpoint }: Props = $props();
   let list: HTMLElement;
 
   const enabled = () => [...list.querySelectorAll<HTMLButtonElement>("[role=menuitem]:not(:disabled)")];
@@ -40,6 +47,8 @@
       <div class="separator" role="separator"></div>
     {:else}
       <button type="button" role="menuitem" class={["item", item.danger && "danger"]} disabled={item.disabled} title={item.title}
+        onpointerenter={() => onpoint?.(item)} onpointerleave={() => onpoint?.(null)} onblur={() => onpoint?.(null)}
+        onfocus={({ currentTarget }) => { if (currentTarget.matches(":focus-visible")) onpoint?.(item); }}
         onclick={() => { const { run } = item; onclose(true); run(); }}>
         <span>{item.label}</span>{#if item.meta}<span class="meta">{item.meta}</span>{/if}
       </button>
