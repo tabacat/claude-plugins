@@ -49,7 +49,7 @@ public static class DemoFixture
         (Offline, now => Board(now, GoalView.Board)),
         (OfflineStale, now => Board(now, GoalView.Board)),
         // the board with the limits in their edge states: Claude without data, opencode with an error
-        (LimitsEdge, now => Board(now, GoalView.Board)),
+        (LimitsEdge, now => HeldAtTheLimit(Board(now, GoalView.Board), now)),
         // a task in every console mode; the open actions and the terminal WebSocket answer only here (DemoPanel)
         (ConsoleName, ConsoleBoard),
         // one board with a task row in every state of the design's «Строка задачи — все состояния» (RowsBoard)
@@ -140,6 +140,7 @@ public static class DemoFixture
         ["limits_warn_percent"] = 90,
         ["limits_pace_notify"] = true,
         ["limits_on_exhausted"] = "pause",
+        ["limits_approval"] = new JsonObject { ["claude"] = new JsonObject { ["week"] = 80 }, ["opencode"] = new JsonObject { ["week"] = 40 } },
         ["claude_usage_poll"] = true,
         ["update_channel"] = "stable",
         ["opencode_key_set"] = true,
@@ -233,7 +234,7 @@ public static class DemoFixture
     /// The <c>limits</c> of <c>/api/state</c> in the shape of the service (<c>LimitModels.cs</c>). The board has every
     /// window state with data: Claude 5 h ok and week above the pace, opencode 5 h almost used up, week used up, month
     /// not started. <c>limitsedge</c> has Claude without a snapshot and opencode with a network error that keeps its
-    /// last windows, the month without data.
+    /// last windows, the month without data; its week reached the threshold and waits for the permission of the user.
     /// </summary>
     public static JsonObject Limits(string scenario, DateTimeOffset now)
     {
@@ -260,6 +261,20 @@ public static class DemoFixture
                             Window(now, "week", "ok", 41, 0.6, week),
                             NoWindow("month", month),
                         ])),
+                ["holds"] = new JsonArray(new JsonObject
+                {
+                    ["provider"] = "opencode",
+                    ["name"] = "opencode",
+                    ["at"] = Ago(now, 130),
+                    ["windows"] = new JsonArray(new JsonObject
+                    {
+                        ["id"] = "week",
+                        ["used_percent"] = 41,
+                        ["threshold_percent"] = 40,
+                        ["resets_at"] = Ago(now, -week * 2 / 5 / 60),
+                    }),
+                    ["waiting"] = 1,
+                }),
             };
         }
 
@@ -278,6 +293,7 @@ public static class DemoFixture
                     Window(now, "week", "out", 100, 0.8, week),
                     IdleWindow("month", month),
                 ])),
+            ["holds"] = new JsonArray(),
         };
     }
 
@@ -1105,6 +1121,15 @@ public static class DemoFixture
             ]);
     }
 
+    // the task that waits for the permission of Limits(LimitsEdge)
+    private static JsonArray HeldAtTheLimit(JsonArray projects, DateTimeOffset now)
+    {
+        var task = projects.SelectMany(p => p!["tasks"] as JsonArray ?? []).First(t => JsonRead.AsString(t!["id"]) == "tax-rates")!;
+        task["limit_hold"] = new JsonObject { ["provider"] = "opencode", ["role"] = "planner", ["at"] = Ago(now, 12) };
+        task["activity"] = Lang.L("ждёт разрешения: лимит opencode", "waits for your permission: the limit of opencode");
+        return projects;
+    }
+
     private static JsonObject BillingWorker(DateTimeOffset now)
     {
         var invoice = Spent(Task("invoice-pdf", "PDF-счета с QR-кодом оплаты", "in_review", now, 300, pr: 88), 133_000, 0.47);
@@ -1642,6 +1667,7 @@ public static class DemoFixture
             ["action"] = null,
             // the task's hold object {at, reason?} when held, else null (as ViewState.TaskRow)
             ["hold"] = null,
+            ["limit_hold"] = null,
             ["activity"] = null,
             ["waits_for"] = new JsonArray(),
             ["serve"] = new JsonArray(),

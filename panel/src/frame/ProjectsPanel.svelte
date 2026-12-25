@@ -2,19 +2,31 @@
   import Button from "../kit/Button.svelte";
   import Icon from "../kit/Icon.svelte";
   import Waiting from "../kit/Waiting.svelte";
+  import { isSilent } from "../lib/api.ts";
   import { T } from "../lib/lang.svelte.ts";
   import { getPanel } from "../lib/panel.svelte.ts";
   import type { ProjectSort } from "../lib/ui.svelte.ts";
   import { openAddProject, openLegend, ProjectList } from "../sections/board/index.ts";
   import { openCoordinator } from "../sections/console/index.ts";
-  import { LimitsCard } from "../sections/limits/index.ts";
+  import { LimitHolds, LimitsCard } from "../sections/limits/index.ts";
   import { waitingTexts } from "./texts.ts";
 
   /** The panel "Projects" of the dock, which draws its title. */
   const panel = getPanel();
-  const { store, ui, server } = panel;
+  const { api, store, ui, server } = panel;
   const add = $derived(T("Добавить проект", "Add project"));
   const legend = $derived(T("Что значат индикаторы", "What the indicators mean"));
+
+  /** → why it did not work. The new state is loaded before the button is free again. */
+  async function allowLimit(provider: string, windows: string[]): Promise<string | null> {
+    try {
+      await api.action({ action: "allow_limit", provider, windows });
+      await store.load();
+    } catch (error) {
+      if (!isSilent(error)) return T("Не получилось: ", "Failed: ") + (error as Error).message;
+    }
+    return null;
+  }
 </script>
 
 <div class="top">
@@ -45,7 +57,7 @@
     <Waiting small failed={!!store.trouble} title={waitingTexts(server, !!store.trouble).title} />
   {/if}
 </div>
-{#if !server}<div class="limits"><LimitsCard /></div>{/if}
+{#if !server}<div class="limits"><LimitHolds holds={store.state?.limits?.holds ?? []} allow={allowLimit} /><LimitsCard /></div>{/if}
 
 <style>
   .offline { opacity: .6; }

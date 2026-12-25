@@ -15,9 +15,10 @@ public partial class Dispatcher
     {
         var byId = ByIdOf(tasks);
         var conc = JsonRead.Int(Cfg["concurrency"]) ?? 0;
-        // an interactive task waits for a human, not for a model: it holds no concurrency slot; a paused task neither
+        // an interactive task waits for a human, not for a model: it holds no concurrency slot; a paused task neither,
+        // nor one whose step waits for the permission of the user
         var active = tasks.Count(t => (TaskStates.Implementing.Contains(JsonRead.AsString(t["state"]) ?? string.Empty)
-                || JsonRead.Truthy(t["launching"])) && !TaskStates.HoldsNoSlot(t) && !JsonRead.Truthy(t["hold"]));
+                || JsonRead.Truthy(t["launching"])) && !TaskStates.HoldsNoSlot(t) && !JsonRead.Truthy(t["hold"]) && !IsHeld(t));
         foreach (var t in tasks)
         {
             var kind = JsonRead.AsString(t["kind"]);
@@ -57,6 +58,11 @@ public partial class Dispatcher
                 // the session of a goal thinks between rounds and waits for their tasks: it holds no concurrency slot
                 var (model, effort) = Models.PlannerChoice(Cfg, t,
                     (JsonRead.Or(Cfg["goal_model"], JsonValue.Create("opus")), JsonRead.Or(Cfg["goal_effort"], null)));
+                if (HeldLaunch(t, "planner", model))
+                {
+                    continue;
+                }
+
                 if (Launch(t, "planner", P.GoalPrompt(Store, t, Cfg) + P.LaunchAmendments(t), model, effort))
                 {
                     P.MarkDelivered(t, "launch", _clock);
@@ -71,8 +77,13 @@ public partial class Dispatcher
             {
                 // a talk waits for a human, not for a model: it holds no concurrency slot
                 var ask = kind == "ask";
-                var prompt = (ask ? P.AskPrompt(Store, t, Cfg) : P.DiscussPrompt(Store, t, Cfg)) + P.LaunchAmendments(t);
                 var (model, effort) = Models.PlannerChoice(Cfg, t, TalkDefault(ask));
+                if (HeldLaunch(t, "planner", model))
+                {
+                    continue;
+                }
+
+                var prompt = (ask ? P.AskPrompt(Store, t, Cfg) : P.DiscussPrompt(Store, t, Cfg)) + P.LaunchAmendments(t);
                 if (Launch(t, "planner", prompt, model, effort))
                 {
                     P.MarkDelivered(t, "launch", _clock);
@@ -95,6 +106,11 @@ public partial class Dispatcher
             else if (open && kind != "goal")
             {
                 var (model, effort) = Models.PlannerChoice(Cfg, t);
+                if (HeldLaunch(t, "planner", model))
+                {
+                    continue;
+                }
+
                 // after the design stage the designer has the earlier amendments, and this planner has not seen them
                 var amendments = DesignStage.Done(t) ? P.AllAmendments(t) : P.LaunchAmendments(t);
                 if (Launch(t, "planner", P.PlannerPrompt(Store, t, Cfg) + amendments, model, effort))
@@ -123,9 +139,14 @@ public partial class Dispatcher
             }
             else if (st == "approved")
             {
+                var (model, effort) = Models.WorkerChoice(Cfg, t);
+                if (HeldLaunch(t, "worker", model))
+                {
+                    continue;
+                }
+
                 var retry = JsonRead.Truthy(t["retry_pending"]);
                 t.Remove("retry_pending");
-                var (model, effort) = Models.WorkerChoice(Cfg, t);
                 SetDefault(t, "comments_floor", Iso());
                 if (Launch(t, "worker", P.WorkerPrompt(Store, t, Cfg, retry) + P.LaunchAmendments(t), model, effort))
                 {

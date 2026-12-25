@@ -36,6 +36,26 @@ export interface ProjectGroup {
 export interface Limits {
   warn_percent: number;
   providers: LimitProvider[];
+  /** The subscriptions that wait for the permission of the user. An older service does not have it. */
+  holds?: LimitHold[];
+}
+
+/** The use of a subscription reached a threshold of the user: its agents start no new turn until the user allows it. */
+export interface LimitHold {
+  /** The id of the provider. */
+  provider: string;
+  name: string;
+  at: string;
+  windows: LimitHoldWindow[];
+  /** The tasks of all projects that wait for this permission. */
+  waiting: number;
+}
+
+export interface LimitHoldWindow {
+  id: string;
+  used_percent: number;
+  threshold_percent: number;
+  resets_at: string;
 }
 
 export interface LimitProvider {
@@ -218,6 +238,8 @@ export interface Task {
   needs: string | null;
   action: string | null;
   hold: { at: string; reason: string } | null;
+  /** The next step waits for the permission of the user at a limit of this provider. An older service does not have it. */
+  limit_hold?: { provider: string; role: string; at: string } | null;
   activity: string | null;
   waits_for: string[];
   serve: ServeProcess[];

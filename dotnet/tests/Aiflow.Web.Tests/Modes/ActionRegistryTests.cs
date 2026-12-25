@@ -63,6 +63,8 @@ public sealed class ActionRegistryTests
         ("set_limits_warn_percent", LocalOnly, ActionNeed.None),
         ("set_limits_pace_notify", LocalOnly, ActionNeed.None),
         ("set_limits_on_exhausted", LocalOnly, ActionNeed.None),
+        ("set_limits_approval", LocalOnly, ActionNeed.None),
+        ("allow_limit", LocalOnly, ActionNeed.None),
         ("set_claude_usage_poll", LocalOnly, ActionNeed.None),
         ("set_update_channel", LocalOnly, ActionNeed.None),
         ("set_opencode_key", LocalOnly, ActionNeed.None),
@@ -97,7 +99,7 @@ public sealed class ActionRegistryTests
     [Fact]
     public void Registry_has_every_action_in_order_with_its_rights_and_needs()
     {
-        Assert.Equal(81, ActionRegistry.All.Count);
+        Assert.Equal(83, ActionRegistry.All.Count);
         Assert.Equal(Expected, ActionRegistry.All.Select(a => (a.Name, a.RemoteOk, a.Need)));
         Assert.Equal(21, ActionRegistry.All.Count(a => a.RemoteOk));
     }

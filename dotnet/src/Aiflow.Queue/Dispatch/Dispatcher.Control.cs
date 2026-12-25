@@ -51,6 +51,12 @@ public partial class Dispatcher
 
         if (t is not null)
         {
+            if (JsonNode.DeepEquals((JsonRead.Or(t["limit_stopped"], null) as JsonObject)?["sid"], entry["id"])
+                && HeldWake(t, RoleOf(t, entry)))
+            {
+                return true; // the pause of this stop is over, and its wake is held: not a new stop
+            }
+
             if (StoppedByLimit(t, RoleOf(t, entry), entry))
             {
                 return true;
@@ -97,6 +103,10 @@ public partial class Dispatcher
             t["limit_stopped"] = new JsonObject { ["sid"] = e["id"]?.DeepClone(), ["role"] = role, ["at"] = hit.At };
             Store.Log(JsonRead.Str(t["id"]), new JsonObject { ["limit"] = Head(hit.Text, 200), ["role"] = role });
         }
+        else if (HeldWake(t, role))
+        {
+            return true; // the pause of this stop is over, and its wake is held: not a new stop
+        }
 
         if (hit.Reset is not { } reset || reset > Now())
         {
@@ -138,7 +148,7 @@ public partial class Dispatcher
             return true; // wait: the connection may not be back yet
         }
 
-        if (role == "worker" && !Withdraw(t, keepRecord: true))
+        if (HeldWake(t, role) || (role == "worker" && !Withdraw(t, keepRecord: true)))
         {
             return true; // the next pass wakes it
         }
@@ -223,7 +233,7 @@ public partial class Dispatcher
                 continue;
             }
 
-            if (role == "worker" && !Withdraw(t, keepRecord: true))
+            if (HeldWake(t, role) || (role == "worker" && !Withdraw(t, keepRecord: true)))
             {
                 Store.SaveTask(t);
                 continue; // the next pass wakes it
@@ -532,6 +542,12 @@ public partial class Dispatcher
         }
 
         Unpause(TaskStates.ManualPauses, Lang.L("очередь возобновлена", "queue resumed"));
+        if (_gate.Held.Count > 0)
+        {
+            var names = string.Join(", ", _gate.Held.Select(Subscriptions.Name));
+            Emit(null, "pause_kept", Lang.L($"шаги на подписке ждут вашего разрешения по лимиту: {names}. Кнопка «Разрешить работу» — в панели",
+                $"the steps on a subscription wait for your permission at its limit: {names}. The button \"Allow the work\" is in the panel"));
+        }
     }
 
     private void Amend(JsonObject t, JsonObject c)
@@ -627,7 +643,7 @@ public partial class Dispatcher
             return false;
         }
 
-        if (role == "worker" && !Withdraw(t))
+        if (HeldWake(t, role) || (role == "worker" && !Withdraw(t)))
         {
             return false; // the next pass tells it
         }

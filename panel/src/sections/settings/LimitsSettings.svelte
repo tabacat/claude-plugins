@@ -7,6 +7,7 @@
   import { T } from "../../lib/lang.svelte.ts";
   import { getPanel } from "../../lib/panel.svelte.ts";
   import type { LimitProvider } from "../../lib/types.ts";
+  import ApprovalThresholds from "./ApprovalThresholds.svelte";
   import { machine } from "./machine.svelte.ts";
 
   const panel = getPanel();
@@ -110,6 +111,9 @@
     <span class="hint">{T("окно лимита краснеет в левой панели, приходит уведомление", "the limit window turns red in the left panel, a notification comes")}</span>
   </span>
 
+  <span class="label top">{T("Ждать разрешения с", "Wait for permission from")}</span>
+  <ApprovalThresholds values={values ? (values.limits_approval ?? {}) : undefined} save={(provider, window, percent) => settings.saveThreshold(provider, window, percent)} />
+
   <span class="label">{T("Темп выше цели", "Pace above target")}</span>
   <Checkbox checked={values?.limits_pace_notify ?? false} disabled={!values} onchange={(event) => settings.save("limits_pace_notify", event.currentTarget.checked)}>
     <span class="text">{T("уведомлять, если при нынешнем темпе лимит кончится до сброса", "notify if at the current pace the limit runs out before the reset")}</span>
@@ -134,6 +138,7 @@
 <style>
   .grid { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 12px 24px; align-items: center; }
   .label { font-size: 13.5px; }
+  .top { align-self: start; margin-top: 7px; }
   .second { grid-column: 2; }
   .line { display: inline-flex; align-items: center; gap: 10px; }
   .wrap { flex-wrap: wrap; }

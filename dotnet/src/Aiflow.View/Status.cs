@@ -32,6 +32,12 @@ public static class Status
             head += " · " + what + Lang.L(": ревью и мерж ждут", ": review and merge wait");
         }
 
+        var held = (state["limit_holds"] as JsonArray ?? []).Select(p => Subscriptions.Name(JsonRead.Str(p))).ToList();
+        if (held.Count > 0)
+        {
+            head += Lang.L(" · ждёт разрешения по лимиту: ", " · waits for your permission at the limit: ") + string.Join(", ", held);
+        }
+
         head += JsonRead.Truthy(state["monitor_pid"]) ? string.Empty : Lang.L(" · монитор не запущен", " · monitor is not running");
         Print(head);
         var tasks = (state["tasks"] as JsonArray ?? []).OfType<JsonObject>().ToList();
@@ -83,6 +89,16 @@ public static class Status
             var unpriced = state["unpriced"] as JsonArray ?? [];
             Print(Lang.L($"Всего по проекту: ${cost} по ценам API", $"Project total: ${cost} at API prices")
                 + (unpriced.Count > 0 ? Lang.L(" (без цены: ", " (no price: ") + string.Join(", ", unpriced.Select(JsonRead.Str)) + ")" : string.Empty));
+        }
+
+        var standing = tasks.Where(t => JsonRead.Truthy(t["limit_hold"])).ToList();
+        if (standing.Count > 0)
+        {
+            Print(Lang.L("\nСтоят до кнопки «Разрешить работу» в панели:", "\nStand until the button \"Allow the work\" in the panel:"));
+            foreach (var t in standing)
+            {
+                Print($"  {JsonRead.Str(t["id"])}: {QueueHolds.LimitHoldText(JsonRead.Str(t["limit_hold"]!["provider"]))}");
+            }
         }
 
         var waiting = tasks.Where(t => JsonRead.Truthy(t["needs"])).ToList();

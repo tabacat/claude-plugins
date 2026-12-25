@@ -5,7 +5,7 @@ import type { MachineSettings, ToolsAnswer, VersionInfo } from "../sections/sett
 import type { DailyReport } from "../sections/stats/stats.ts";
 import type { UsageReport } from "../sections/usage/usage.ts";
 
-export const capturedAt = "2026-12-25T01:56:01.770Z";
+export const capturedAt = "2026-12-25T10:36:09.477Z";
 
 export const usage = {
  "period": "week",
@@ -6938,16 +6938,16 @@ export const limitsEdge = {
    "status": "error",
    "reason": "network",
    "note": "Не удалось связаться с opencode: показаны данные двухчасовой давности.",
-   "fetched_at": "2026-12-24T23:51:01+00:00",
+   "fetched_at": "2026-12-25T08:31:09+00:00",
    "state": "ok",
    "windows": [
     {
      "id": "five_hour",
      "state": "ok",
      "used_percent": 22,
-     "resets_at": "2026-12-25T04:26:01+00:00",
+     "resets_at": "2026-12-25T13:06:09+00:00",
      "window_seconds": 18000,
-     "started_at": "2026-12-24T23:26:01+00:00",
+     "started_at": "2026-12-25T08:06:09+00:00",
      "elapsed": 0.5,
      "target_percent": 50,
      "runs_out_at": null
@@ -6956,9 +6956,9 @@ export const limitsEdge = {
      "id": "week",
      "state": "ok",
      "used_percent": 41,
-     "resets_at": "2026-12-27T21:08:01+00:00",
+     "resets_at": "2026-12-28T05:48:09+00:00",
      "window_seconds": 604800,
-     "started_at": "2026-12-20T21:08:01+00:00",
+     "started_at": "2026-12-21T05:48:09+00:00",
      "elapsed": 0.6,
      "target_percent": 60,
      "runs_out_at": null
@@ -6975,6 +6975,22 @@ export const limitsEdge = {
      "runs_out_at": null
     }
    ]
+  }
+ ],
+ "holds": [
+  {
+   "provider": "opencode",
+   "name": "opencode",
+   "at": "2026-12-25T08:26:09+00:00",
+   "windows": [
+    {
+     "id": "week",
+     "used_percent": 41,
+     "threshold_percent": 40,
+     "resets_at": "2026-12-28T05:48:09+00:00"
+    }
+   ],
+   "waiting": 1
   }
  ]
 } satisfies Limits as Limits;
@@ -7004,6 +7020,14 @@ export const machine = {
  "limits_warn_percent": 90,
  "limits_pace_notify": true,
  "limits_on_exhausted": "pause",
+ "limits_approval": {
+  "claude": {
+   "week": 80
+  },
+  "opencode": {
+   "week": 40
+  }
+ },
  "claude_usage_poll": true,
  "update_channel": "stable",
  "opencode_key_set": true

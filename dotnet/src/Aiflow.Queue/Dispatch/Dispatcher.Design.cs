@@ -28,6 +28,12 @@ public partial class Dispatcher
         var id = JsonRead.Str(t["id"]);
         if (DesignStage.Refusal(Cfg, t) is { } why)
         {
+            if (HeldWake(t, "planner"))
+            {
+                Unread(t);
+                return;
+            }
+
             Store.Log(id, new JsonObject { ["report_rejected"] = why });
             Emit(t, "report_rejected", Lang.L($"{id}: этап дизайна не начат — {why}", $"{id}: the design stage did not start: {why}"),
                 key: $"rejected:{JsonRead.Str(rep["rid"])}");
@@ -84,6 +90,11 @@ public partial class Dispatcher
     private void StartDesigner(JsonObject t)
     {
         var (model, effort) = Models.DesignerChoice(Cfg, t);
+        if (HeldLaunch(t, DesignStage.Role, model))
+        {
+            return;
+        }
+
         if (Launch(t, DesignStage.Role, P.DesignerPrompt(Store, t, Cfg), model, effort))
         {
             t.Remove("retry_pending");
@@ -131,13 +142,12 @@ public partial class Dispatcher
     /// </summary>
     private bool DesignerAnew(JsonObject t, string why)
     {
-        var counts = SetDefaultObject(t, "auto_resumed");
-        if (Count(counts, NewDesigner) > 0)
+        if (!NewDesignerLeft(t))
         {
             return false;
         }
 
-        counts[NewDesigner] = 1;
+        SetDefaultObject(t, "auto_resumed")[NewDesigner] = 1;
         var id = JsonRead.Str(t["id"]);
         StopSession(Cur(t, DesignStage.Role));
         SetState(t, "new", why);
@@ -145,6 +155,8 @@ public partial class Dispatcher
             $"{id}: the designer session cannot go on ({why}) — a new one continues from the task branch"), key: $"designer_new:{Iso()}");
         return true;
     }
+
+    private static bool NewDesignerLeft(JsonObject t) => Count(t["auto_resumed"] as JsonObject, NewDesigner) == 0;
 
     // the stage shows only the preview: a server that a planner started before it would show another state of the code
     private void KeepOnlyPreview(JsonObject t)
