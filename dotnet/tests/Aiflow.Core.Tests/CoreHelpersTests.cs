@@ -186,6 +186,103 @@ public sealed class CoreHelpersTests : IDisposable
     }
 
     [Fact]
+    public void PermissionOfAiflowDoesNotOpenAFileThatOnlyAPersonAllows()
+    {
+        var cfg = new JsonObject { ["goal_keep_paths"] = new JsonArray("**/.env") };
+        var t = new JsonObject { ["goal_allowed_paths"] = new JsonArray("config/**") };
+        Assert.True(ProtectedPaths.Allows(t, cfg, "config/app.json"));
+        Assert.False(ProtectedPaths.Allows(t, cfg, "config/.env"));
+        Assert.False(ProtectedPaths.Allows(t, cfg, "src/a.cs"));
+        t["allowed_protected_paths"] = new JsonArray("config/.env"); // a person allowed it
+        Assert.True(ProtectedPaths.Allows(t, cfg, "config/.env"));
+        Assert.False(ProtectedPaths.Allows(null, cfg, "config/app.json"));
+    }
+
+    [Theory]
+    [InlineData("План готов.\nprotected path 'package.json': нужна зависимость\n", "package.json")]
+    [InlineData("protected path 'tsconfig*.json': strict", "tsconfig*.json")]
+    [InlineData("protected path 'Dockerfile': the base image", "Dockerfile")]
+    [InlineData("protected path pyproject.toml: a dependency", "pyproject.toml")]
+    [InlineData("protected paths `package.json`, './package-lock.json' and '.github/**' — a dependency", "package.json package-lock.json .github/**")]
+    [InlineData("Можно менять защищённый путь `package.json`?", "package.json")]
+    [InlineData("The protected path is not needed. Next: tests", "")]
+    [InlineData("The protected paths `list` of the project", "")]
+    [InlineData("protected path e.g. a config", "")]
+    [InlineData("protected path 'docs/': all of it", "")]
+    [InlineData(null, "")]
+    public void PathsNamedInTheFormOfThePromptsAreRead(string? text, string paths) =>
+        Assert.Equal(paths.Split(' ', StringSplitOptions.RemoveEmptyEntries), ProtectedPaths.NamedPaths(text));
+
+    [Fact]
+    public void PathsOfAPermissionAreCleaned() =>
+        Assert.Equal(["docs/a.md", ".github/**"], ProtectedPaths.CleanPaths(["`./docs/a.md`", " .github\\** ", ""]));
+
+    [Theory]
+    [InlineData("../other/a.cs")]
+    [InlineData("/etc/hosts")]
+    [InlineData("C:/x/a.cs")]
+    [InlineData("**")]
+    [InlineData("**/*")]
+    [InlineData("")]
+    public void PathOutsideTheLimitsIsRefused(string path) =>
+        Assert.Throws<AiflowError>(() => ProtectedPaths.CleanPaths([path]));
+
+    [Fact]
+    public void OnePermissionGivesTwentyPathsAtMost()
+    {
+        var paths = Enumerable.Range(0, ProtectedPaths.MaxPaths + 1).Select(i => $"docs/{i}.md").ToList();
+        Assert.Equal(ProtectedPaths.MaxPaths, ProtectedPaths.CleanPaths(paths.Take(ProtectedPaths.MaxPaths)).Count);
+        Assert.Throws<AiflowError>(() => ProtectedPaths.CleanPaths(paths));
+    }
+
+    [Fact]
+    public void GoalPathsAreRecordedApartFromThoseOfAPerson()
+    {
+        var cfg = new JsonObject { ["goal_keep_paths"] = new JsonArray("**/.env") };
+        var t = AddTask("a", pr: 1);
+        t["state"] = "needs_human";
+        t["path_request"] = new JsonArray("docs/a.md", "config/.env");
+        t["path_asked"] = true;
+        var grant = ProtectedPaths.ApplyGoalPaths(_p.Store, t, ["docs/a.md", "config/.env", "../b"], cfg);
+        Assert.Equal(["docs/a.md"], grant.Added);
+        Assert.Equal(["config/.env", "../b"], grant.Refused);
+        var saved = _p.Store.Task("a")!;
+        Assert.Equal(["docs/a.md"], saved["goal_allowed_paths"]!.AsArray().Select(x => (string)x!));
+        Assert.False(JsonRead.Truthy(saved["allowed_protected_paths"]));
+        Assert.Equal(["config/.env"], saved["path_request"]!.AsArray().Select(x => (string)x!)); // it waits for a person
+        Assert.Equal("config", (string)_p.Store.Events()[^1]!["kind"]!);
+
+        Assert.Empty(ProtectedPaths.ApplyGoalPaths(_p.Store, saved, ["docs/a.md"], cfg).Added); // it has the path already
+    }
+
+    [Fact]
+    public void DecisionsOfAGoalSessionAreRead()
+    {
+        var list = GoalActions.Parse("""
+            [{"task": "a", "action": "retry", "note": " use SQLite "},
+             {"task": "b", "action": "allow_paths", "paths": ["./docs/a.md"]},
+             {"task": "c", "action": "leave"}]
+            """);
+        Assert.Equal([("a", "retry", "use SQLite"), ("b", "allow_paths", ""), ("c", "leave", "")],
+            list.Select(x => (x.Task, x.Action, x.Note)));
+        Assert.Equal(["docs/a.md"], list[1].Paths);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("not json")]
+    [InlineData("[]")]
+    [InlineData("""{"task": "a", "action": "retry"}""")]
+    [InlineData("""[{"action": "retry"}]""")]
+    [InlineData("""[{"task": "a", "action": "merge"}]""")]
+    [InlineData("""[{"task": "a", "action": "retry", "note": 1}]""")]
+    [InlineData("""[{"task": "a", "action": "allow_paths"}]""")]
+    [InlineData("""[{"task": "a", "action": "allow_paths", "paths": []}]""")]
+    [InlineData("""[{"task": "a", "action": "allow_paths", "paths": ["**"]}]""")]
+    [InlineData("""[{"task": "a", "action": "retry"}, {"task": "a", "action": "leave"}]""")]
+    public void WrongDecisionsAreRefused(string text) => Assert.Throws<AiflowError>(() => GoalActions.Parse(text));
+
+    [Fact]
     public void EveryAdviceHasAStatisticsLabel()
     {
         Assert.Subset(HumanCodes.Codes.Keys.ToHashSet(), HumanCodes.WhatToDo.Keys.ToHashSet());

@@ -844,6 +844,11 @@ public static partial class ProjectOptions
         ]),
         new("paths", "Защищённые пути", "Protected paths", "Шаблоны glob от корня репозитория.", "Glob patterns from the repository root.",
         [
+            F("Только человек, и в режиме цели", "Only a person, also for a goal",
+                "Задаче цели aiflow сам разрешает защищённый путь, который ей нужен: ночью спросить некого. Эти пути он не разрешает никогда. «**» — не разрешать ничего.",
+                "A task of a goal gets the protected path it needs from aiflow itself: at night there is nobody to ask. These paths it never allows. \"**\": allow nothing.",
+                Lst("goal_keep_paths", "например: src/Server/Auth/**", "for example: src/Server/Auth/**",
+                    "Задаче цели aiflow разрешит любой путь.", "aiflow allows a task of a goal any path.") with { LocalOnly = true }),
             F("Защищённые пути", "Protected paths",
                 "PR, который меняет эти пути, aiflow не мержит сам — он ждёт человека. «**/auth/**» здесь нет намеренно: он задевает и экран входа во фронтенде; серверную аутентификацию защищайте путём проекта.",
                 "A PR that changes these paths is not merged by aiflow itself: it waits for a human. \"**/auth/**\" is left out on purpose: it also hits the sign-in screen of a frontend; protect server authentication with a path of the project.",

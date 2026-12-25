@@ -445,8 +445,8 @@ not on a plain `http://` local run.
 | `GET /api/settings?project=<node_id>/<key>` | `get_settings` through the node, answered like `POST /api/action`. `test_command` and `worktree_setup` are always removed. |
 
 Some options of a project are changed only on its machine, in the local panel or in `.aiflow/config.json`. They are the
-commands that run there and the rules of approval and merge: `protected_paths`, `plan_check`, `goal_auto_approve`,
-`review_identity`, `nit_rounds`, `max_diff_chars`, `review_shared_files`, `require_ci`, `ci_appear_minutes`,
+commands that run there and the rules of approval and merge: `protected_paths`, `goal_keep_paths`, `plan_check`,
+`goal_auto_approve`, `review_identity`, `nit_rounds`, `max_diff_chars`, `review_shared_files`, `require_ci`, `ci_appear_minutes`,
 `watch_integration`, `wait_workflows`, `labels.*`, `base_branch`, `gh_account`, `permission_mode`. `get_project_config`
 does not send them to the hub. A `set_project_config` that sets or resets one of them is refused by the node as a whole:
 `400` with the option in `fields`, and nothing is written.

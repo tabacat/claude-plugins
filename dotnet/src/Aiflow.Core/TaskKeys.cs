@@ -99,6 +99,26 @@ public static class TaskKeys
     /// <summary>The plan questions of a goal task stayed after that: it waits for a person.</summary>
     public const string GoalQuestionsLeft = "goal_questions_left";
 
+    /// <summary>
+    /// Protected paths aiflow itself allowed to this task of a goal; the files of <c>goal_keep_paths</c> stay closed.
+    /// </summary>
+    public const string GoalAllowedPaths = "goal_allowed_paths";
+
+    /// <summary>A goal: the fix tasks for a red base branch since the last green build.</summary>
+    public const string GoalBaseFixes = "goal_base_fixes";
+
+    /// <summary>How many times the queue or the goal session retried this stopped task; a person's Retry resets it.</summary>
+    public const string GoalRetries = "goal_retries";
+
+    /// <summary>
+    /// The task stopped and aiflow handles the stop: at, code, by (queue: it retries; goal: the goal session decides),
+    /// told_at (the goal session has it).
+    /// </summary>
+    public const string GoalStop = "goal_stop";
+
+    /// <summary>A goal: the actions of its session that the queue refused, for the next prompt to it.</summary>
+    public const string GoalRefused = "goal_refused";
+
     // -- where the task is now
 
     /// <summary>The stage: <see cref="TaskStates.Station"/> and <see cref="TaskStates.SideStates"/>.</summary>
@@ -366,6 +386,7 @@ public static class TaskKeys
         DesignDoneAt, PlannerModel, PlannerEffort,
         PlannerContext, DesignerModel, DesignerEffort, DesignerContext, WorkerModel, WorkerEffort, WorkerContext, AllowedProtectedPaths, CreatedAt, SplitOf, SplitInto, Goal, GoalRound,
         GoalMaxRounds, GoalExtraRounds, GoalLog, GoalQuestionWakes, GoalQuestionsLeft,
+        GoalAllowedPaths, GoalBaseFixes, GoalRetries, GoalStop, GoalRefused,
         State, StateAt, History, Stations, Pr, Complexity, PlanApproved, Route, RouteNote, SelfExecuted, Direct,
         Brief, BaseFix, Answer,
         Sessions, Launching, Usage, Waits, Setup, FilesDropped, AfterMerge,

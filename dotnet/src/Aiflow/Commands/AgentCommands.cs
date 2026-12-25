@@ -21,8 +21,24 @@ public static class AgentCommands
         var a = c.Args;
         var details = a.Str("details_file") is { Length: > 0 } file ? c.ReadText(file) : string.Empty;
         DesignCommands.CheckReport(c, a.Str("id")!, a.Str("role")!, a.Str("status")!, details);
+        if (a.Str("status") == "resolve")
+        {
+            CheckResolve(c, a.Str("id")!, a.Str("role")!, details);
+        }
+
         return Send(c, a.Str("id")!, a.Str("role")!, a.Str("status")!, a.Int("pr"), a.Str("summary") ?? string.Empty,
             details, a.Str("complexity"), a.Str("model"), a.Str("effort"), a.Str("context"));
+    }
+
+    // the decisions of a goal session: a file that the queue could not read is refused while the session is there to correct it
+    private static void CheckResolve(CliContext c, string id, string role, string details)
+    {
+        if (role != "planner" || JsonRead.AsString(c.Store(c.Root).Task(id)?["kind"]) != "goal")
+        {
+            throw new AiflowError(L("resolve отправляет только сессия цели (--role planner)", "only the session of a goal reports resolve (--role planner)"));
+        }
+
+        GoalActions.Parse(details);
     }
 
     /// <summary>Writes a report, says so and pokes the service.</summary>

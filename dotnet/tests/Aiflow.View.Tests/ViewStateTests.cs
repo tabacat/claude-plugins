@@ -511,6 +511,31 @@ public sealed class ViewStateTests : ViewCase
         Assert.Null(ViewState.PausedState(new JsonObject { ["paused"] = null }));
     }
 
+    [Theory]
+    [InlineData("queue", "aiflow скоро повторит сам: ")]
+    [InlineData("goal", "решает сессия цели: ")]
+    public void StopThatAiflowHandlesDoesNotWaitForYou(string by, string line)
+    {
+        AddNew("s", new JsonObject
+        {
+            ["state"] = "needs_human",
+            ["human_reason"] = "упала сборка",
+            ["goal"] = "g",
+            ["goal_stop"] = new JsonObject { ["by"] = by },
+            ["allowed_protected_paths"] = new JsonArray("docs/a.md"),
+            ["goal_allowed_paths"] = new JsonArray("docs/b.md", "docs/a.md"),
+        });
+        var row = Row("s");
+        Assert.Null(row["needs"]);
+        Assert.StartsWith(line, (string?)row["activity"]);
+        Assert.Equal("""["docs/a.md","docs/b.md"]""", Compact(row["allowed_paths"]));
+
+        var t = Store.Task("s")!;
+        t.Remove("goal_stop"); // left to the user
+        Store.SaveTask(t);
+        Assert.NotNull(Row("s")["needs"]);
+    }
+
     // -- the questions of the plan, an amendment that is not in the plan yet
 
     [Fact]

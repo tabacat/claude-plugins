@@ -7,51 +7,10 @@ namespace Aiflow.Queue.Tests.Dispatch;
 /// The goal session queues tasks in rounds, and the result of a round wakes it.
 /// The approval of the plans of goal tasks is in <see cref="GoalApprovalTests"/>.
 /// </summary>
-public sealed class GoalTests : ProjectCase
+public sealed class GoalTests : GoalCase
 {
     private static readonly string Questions =
         FakeGh.Plan + "\n## Open questions\n- Postgres или SQLite?\n## Acceptance criteria\n- [ ] работает\n";
-
-    private string StartGoal(JsonObject? fields = null)
-    {
-        var all = new JsonObject { ["kind"] = "goal", ["title"] = "Приложение заметок" };
-        foreach (var (key, value) in fields ?? [])
-        {
-            all[key] = value?.DeepClone();
-        }
-
-        Add("g", all);
-        Tick();
-        return Sid("g", "planner");
-    }
-
-    // the tasks get the goal and the round, as aiflow enqueue --goal g gives them, then the goal session reports the
-    // round
-    private void QueueRound(params string[] ids)
-    {
-        if (ids.Length == 0)
-        {
-            ids = ["a", "b"];
-        }
-
-        var n = (JsonRead.Int(Task("g")["goal_round"]) ?? 0) + (State("g") == "goal_waiting" ? 0 : 1);
-        foreach (var id in ids)
-        {
-            Add(id, new JsonObject { ["title"] = id, ["goal"] = "g", ["goal_round"] = n });
-        }
-
-        Report("g", "planner", "round", summary: "каркас", details: "критерии: 1) собирается");
-        Claude.FinishTurn(Sid("g", "planner"));
-    }
-
-    private void Plan(string tid, int pr, string? body = null)
-    {
-        Gh.AddPr(pr, tid, body: body ?? FakeGh.Plan);
-        Report(tid, "planner", "plan_ready", pr, complexity: "complex");
-        Claude.FinishTurn(Sid(tid, "planner"));
-    }
-
-    private string Woken(string sid) => JsonRead.Str(Claude.Resumed.Last(r => JsonRead.Str(r["sid"]) == sid)["prompt"]);
 
     [Fact]
     public void GoalSessionStartsWithoutASlotAndGetsTheGoalBrief()

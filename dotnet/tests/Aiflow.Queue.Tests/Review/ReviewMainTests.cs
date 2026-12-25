@@ -1079,6 +1079,27 @@ public sealed class ReviewMainTests : RussianTests
     }
 
     [Fact]
+    public void PathThatAiflowAllowedToATaskOfAGoalGoesToTheReviewer()
+    {
+        Patch("a", new JsonObject { ["goal_allowed_paths"] = new JsonArray(".github/workflows/*.yml") });
+        _r.Files = ["src/a.py", ".github/workflows/ci.yml"];
+        Assert.Equal("approved", Status());
+        Assert.Single(_reviewerCalls);
+    }
+
+    [Fact]
+    public void WideGlobOfAGoalDoesNotOpenAFileThatOnlyAPersonAllows()
+    {
+        Config("""{"protected_paths": ["config/**"], "goal_keep_paths": ["**/.env"]}""");
+        Patch("a", new JsonObject { ["goal_allowed_paths"] = new JsonArray("config/**") });
+        _r.Files = ["config/app.json", "config/.env"];
+        var review = RunReview();
+        Assert.Equal("changes_requested", JsonRead.Str(review["status"]));
+        Assert.Equal("config/.env", JsonRead.Str(Assert.Single((JsonArray)review["comments"]!)!["file"]));
+        Assert.Empty(_reviewerCalls);
+    }
+
+    [Fact]
     public void ProtectedPathFindingAsksForThePathAndDoesNotOrderARevert()
     {
         const string file = ".github/workflows/ci.yml";

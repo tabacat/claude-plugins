@@ -59,9 +59,11 @@ public partial class Dispatcher
                 .Replace("{pr}", JsonRead.Str(t["pr"]), StringComparison.Ordinal);
             var text = $"You ended your turn on task {id} without a final report, so the queue does not know the "
                 + "result. If the work is not complete, complete it. If you need a reply or a decision from a human, "
-                + $"run aiflow report {id} --role {role} --status blocked --summary \"<what you need>\". " + finish;
+                + $"run aiflow report {id} --role {role} --status blocked --summary \"<what you need>\". " + finish
+                + P.GoalRefusedNote(t);
             if (Wake(t, role, text, why: "nudge"))
             {
+                t.Remove("goal_refused");
                 counts[role] = Count(counts, role) + 1;
                 Touch(t, role);
                 Emit(t, "nudged", Lang.L($"{id}: {role} закончил ход без отчёта — напомнили",
@@ -107,6 +109,11 @@ public partial class Dispatcher
 
         var id = JsonRead.Str(t["id"]);
         var question = QuestionOf(e);
+        if (AnswerPathAsk(t, role, e))
+        {
+            return; // a task of a goal asked for a protected path: aiflow answers, not the user
+        }
+
         if (question is not null && InGoal(t))
         {
             // the message of the queue withdraws the question; a session woken just now can still look blocked

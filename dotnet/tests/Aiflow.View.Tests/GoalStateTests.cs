@@ -36,6 +36,16 @@ public sealed class GoalStateTests
     }
 
     [Fact]
+    public void Stop_that_the_queue_retries_does_not_wait_for_the_human()
+    {
+        var goal = Goal("needs_human", "tool");
+        goal["goal_stop"] = new JsonObject { ["by"] = "queue" };
+        Assert.Equal("deciding", ViewState.GoalState(goal, null));
+        goal["hold"] = true;
+        Assert.Equal("human", ViewState.GoalState(goal, null));
+    }
+
+    [Fact]
     public void A_question_of_a_working_goal_session_waits_for_the_human() =>
         Assert.Equal("human", ViewState.GoalState(Goal("goal_working"), "Строить на вчерашних данных?"));
 }

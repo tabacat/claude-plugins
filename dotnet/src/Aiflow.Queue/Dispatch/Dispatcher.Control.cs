@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json.Nodes;
 using Aiflow.Core;
 using Aiflow.Tools;
+using P = Aiflow.Queue.Prompts.Prompts;
 
 namespace Aiflow.Queue.Dispatch;
 
@@ -395,7 +396,7 @@ public partial class Dispatcher
                 Amend(t, c);
                 break;
             case "retry" when t is not null:
-                t["retry_requested"] = true;
+                RetryByPerson(t);
                 Store.SaveTask(t);
                 break;
             case "hold" or "unhold" when t is not null:
@@ -598,7 +599,7 @@ public partial class Dispatcher
 
         if (ProtectedPaths.ApplyAllowedPaths(Store, t, paths, _clock))
         {
-            t["retry_requested"] = true;
+            RetryByPerson(t);
             Store.SaveTask(t);
         }
         else
@@ -624,8 +625,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// Tells the session which protected paths the user allowed; a session that works finds it out itself. True: the
-    /// session was woken in this pass.
+    /// Tells the session which protected paths the user (or, for a task of a goal, aiflow itself) allowed; a session
+    /// that works finds it out itself. True: the session was woken in this pass.
     /// </summary>
     private bool TellPaths(JsonObject t)
     {
@@ -647,8 +648,7 @@ public partial class Dispatcher
             return false; // the next pass tells it
         }
 
-        if (!Wake(t, role, $"The user allowed these protected paths for task {JsonRead.Str(t["id"])}: "
-            + string.Join(", ", paths.Select(JsonRead.Str)) + ". You can change them now. Continue the work.", why: "paths"))
+        if (!Wake(t, role, P.PathsAllowedPrompt(t, Cfg, [.. paths.Select(JsonRead.Str)]), why: "paths"))
         {
             return false; // the next pass tells it
         }

@@ -12,7 +12,7 @@ internal static class QueueHolds
     public static string BaseFixNote(JsonObject q, JsonObject? cfg, IReadOnlyDictionary<string, JsonObject>? byId, TimeProvider? clock = null)
     {
         var byHand = Lang.L("почините ветку или перезапустите упавшую сборку", "fix the branch or rerun the failed build");
-        var mode = TaskStates.BaseFixMode(cfg);
+        var mode = Goals.BaseFixMode(cfg, byId?.Values ?? []);
         var fix = Obj(q["base_fix"]) ?? [];
         if (mode == "off" && !JsonRead.Truthy(fix["wanted"]) && !JsonRead.Truthy(fix["task"]))
         {

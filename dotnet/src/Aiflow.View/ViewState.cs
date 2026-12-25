@@ -300,7 +300,9 @@ public static partial class ViewState
             ["pr_url"] = JsonRead.Truthy(pr) && repoUrl.Length > 0 ? $"{repoUrl}/pull/{JsonRead.Str(pr)}" : null,
             ["rounds"] = C(review["round"]),
             ["max_rounds"] = maxRounds,
-            ["allowed_paths"] = C(JsonRead.Or(t["allowed_protected_paths"], new JsonArray())),
+            // allowed by a person, then by aiflow itself (a task of a goal)
+            ["allowed_paths"] = new JsonArray([.. Items(t["allowed_protected_paths"]).Concat(Items(t["goal_allowed_paths"]))
+                .Select(JsonRead.Str).Distinct(StringComparer.Ordinal).Select(p => (JsonNode?)p)]),
             ["tokens"] = Usage.TaskTokens(t),
             ["cycles"] = Usage.TaskCycles(t),
             ["steps"] = new JsonArray([.. Usage.TaskSteps(t, clock)]),
@@ -550,6 +552,11 @@ public static partial class ViewState
             return needs;
         }
 
+        if (StopText(t, st) is not null)
+        {
+            return null; // aiflow handles the stop itself
+        }
+
         if (st == "needs_human")
         {
             var reason = HumanCodes.ShortReason(Text(t["human_reason"]));
@@ -597,6 +604,21 @@ public static partial class ViewState
         return null;
     }
 
+    // a stop of a goal or of its task that aiflow handles without the user; null for any other
+    private static string? StopText(JsonObject t, string? st)
+    {
+        if (st != "needs_human" || JsonRead.Truthy(t["hold"]) || Obj(t["goal_stop"]) is not { } stop)
+        {
+            return null;
+        }
+
+        var why = HumanCodes.ShortReason(Text(t["human_reason"]));
+        var next = JsonRead.Truthy(t["retry_requested"]) ? Lang.L("aiflow продолжает задачу", "aiflow sends the task on")
+            : JsonRead.AsString(stop["by"]) == "queue" ? Lang.L("aiflow скоро повторит сам", "aiflow retries it soon")
+            : Lang.L("решает сессия цели", "the goal session decides");
+        return why.Length > 0 ? $"{next}: {why}" : next;
+    }
+
     // the line under the task title on the board
     private static string? Activity(Store store, JsonObject t, string? st, bool terminal, bool doingSelf, List<string> waitsFor,
         bool reworking, List<JsonObject> unplanned, JsonObject q, string? curState, long maxRounds, TimeProvider? clock,
@@ -622,6 +644,11 @@ public static partial class ViewState
         if (JsonRead.Truthy(t["limit_stopped"]) && !terminal)
         {
             return LimitText(q, clock);
+        }
+
+        if (StopText(t, st) is { } stopped)
+        {
+            return stopped;
         }
 
         if (waitsFor.Count > 0)

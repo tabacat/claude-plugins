@@ -9,7 +9,7 @@ namespace Aiflow.Queue.Tests.Dispatch;
 /// The turns that wait for the permission of the user (<see cref="LimitHolds"/>): each step of the queue that starts a
 /// turn stays as it is over any number of passes, and starts one time after the permission.
 /// </summary>
-public sealed class LimitHoldTests : ProjectCase
+public sealed class LimitHoldTests : GoalCase
 {
     private const string Question = "Синий или зелёный?";
 
@@ -402,6 +402,44 @@ public sealed class LimitHoldTests : ProjectCase
         Assert.Equal("plan_review", State("a"));
         WaitsThenStartsOnce("a", "planner");
         Assert.Contains("Postgres или SQLite?", LastResumed, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Stop_that_the_goal_session_decides_waits_with_it_and_the_user_is_not_called()
+    {
+        Round("a", "b");
+        Hold("claude"); // before the stop: the goal session gets it in the same pass
+        Stop("a", "ci", "не выходит");
+        WaitsThenStartsOnce("g", "planner");
+        Assert.Contains("- a (a) — stopped: не выходит", LastResumed, StringComparison.Ordinal);
+        Assert.True(Task("a").ContainsKey("goal_stop"));
+    }
+
+    [Fact]
+    public void Retry_of_a_goal_task_by_the_queue_waits_and_is_counted_once()
+    {
+        Round("a", "b");
+        Stop("a", "session");
+        RetryTimeCame("a");
+        Hold("claude");
+        var turns = Turns;
+        Tick();
+        Tick();
+        Assert.Equal(("needs_human", ("claude", "planner"), turns), (State("a"), Held(), Turns));
+        Allow();
+        Tick();
+        Tick();
+        Assert.Equal(("planning", turns + 1, 1), (State("a"), Turns, JsonRead.Int(Task("a")["goal_retries"])));
+    }
+
+    [Fact]
+    public void Answer_about_a_protected_path_waits()
+    {
+        Round("a", "b");
+        Says("a", "protected path .github/workflows/ci.yml: нужен раннер");
+        Claude.Sessions[Sid("a", "planner")]["state"] = "blocked";
+        WaitsThenStartsOnce("a", "planner");
+        Assert.Contains(".github/workflows/ci.yml", LastResumed, StringComparison.Ordinal);
     }
 
     // -- the check of the plan

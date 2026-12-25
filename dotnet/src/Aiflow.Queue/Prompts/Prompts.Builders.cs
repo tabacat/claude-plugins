@@ -26,6 +26,9 @@ public static partial class Prompts
         ["goal_working"] = "Complete the round you were deciding: queue its tasks with aiflow enqueue --goal {id} if you did "
             + "not yet, and report aiflow report {id} --role planner (round, done or blocked), as in the first "
             + "message of this session.",
+        ["goal_waiting"] = "If you were deciding the stopped tasks of the goal, complete that and report aiflow report {id} "
+            + "--role planner --status resolve, as the message about them says; otherwise end your turn: aiflow wakes you when "
+            + "the round is finished.",
         ["planning"] = "Complete the route that you selected and report aiflow report {id} --role planner (plan_ready, "
             + "delegate, ready_for_review or done), as in your instructions.",
         [DesignStage.State] = "You draw the interface together with the user: if you were in the middle of a step, complete it, "
