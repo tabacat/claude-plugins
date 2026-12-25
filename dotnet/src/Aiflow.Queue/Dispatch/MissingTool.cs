@@ -35,6 +35,10 @@ public sealed class MissingTool(AiflowError error) : IGh
 
     public HashSet<string>? PrFiles(int number) => throw Fail();
 
+    public PrFileLines? PrLines(int number) => throw Fail();
+
+    public void SetPrBody(int number, string body) => throw Fail();
+
     public ProcessResult CreateLabel(string name) => throw Fail();
 
     public void RemoveLabel(int number, string label) => throw Fail();

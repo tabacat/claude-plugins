@@ -104,6 +104,29 @@ public sealed class RateLimitTests : ProjectCase
         Assert.Equal("planning", State("a"));
     }
 
+    [Fact]
+    public void ASessionThatStopsAtTheLimitDuringThePauseIsWokenAfterIt()
+    {
+        var first = Start();
+        Add("b");
+        Tick();
+        Fails(first, "usage limit reached", "blocked");
+        Tick();
+        Assert.True(Pauses().ContainsKey("rate_limit"));
+        var late = Sid("b", "planner");
+        Fails(late, "usage limit reached", "blocked");
+        Tick();
+        Assert.Equal((late, "planner"), (JsonRead.Str(Task("b")["limit_stopped"]!["sid"]), JsonRead.Str(Task("b")["limit_stopped"]!["role"])));
+        Assert.False(Task("b").ContainsKey("limit_hits")); // the pause is not of this session
+        Assert.Empty(Claude.Resumed);
+
+        var q = Store.Queue();
+        q["pauses"]!["rate_limit"]!["until"] = Ago(1);
+        Store.SaveQueue(q);
+        Tick();
+        Assert.Equal(new[] { first, late }.Order(), Claude.Resumed.Select(r => JsonRead.Str(r["sid"])).Order());
+    }
+
     [Theory]
     [InlineData("grep -n \"429|Retry|RateLimit\" src/App", false)] // a permission for a command
     [InlineData("Add an API key? It only gives a higher rate limit.", true)] // a question to the user

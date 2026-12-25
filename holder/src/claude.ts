@@ -20,7 +20,7 @@ import {
   type SpawnOptions,
 } from "@anthropic-ai/claude-agent-sdk";
 import { list, obj, str } from "./acp";
-import { type Adapter, type Ask, CompactionStopped, num, type Rewound, type Server, type Sink, type Source, sleep, toolTitle, Withdrawn } from "./adapter";
+import { type Adapter, type Ask, CompactionStopped, num, type Rewound, type Server, type Sink, type Source, sleep, toolTitle, type UsageLimit, Withdrawn } from "./adapter";
 import { lineDiff } from "./diff";
 import { type ContextEvent, type Diff, explained, type Question } from "./events";
 import { perQuestion } from "./opencode2";
@@ -305,6 +305,10 @@ export class Claude implements Adapter {
   /** A background task ended and the main loop has not spoken since. */
   private taskEnded = false;
   private wroteText = false;
+  /** The kind of the API error that the CLI told in this turn. */
+  private errorKind = "";
+  /** When the used-up limit is reset, in Unix seconds, as the CLI told it with the refusal; 0: it did not. */
+  private resetsAt = 0;
 
   private readonly tools = new Map<string, Tool>();
   private readonly asks: Pending[] = [];
@@ -641,6 +645,7 @@ export class Claude implements Adapter {
 
   private onAssistant(message: Extract<SDKMessage, { type: "assistant" }>): void {
     if (message.error && message.message.model === "<synthetic>") {
+      this.errorKind = message.error;
       return; // the words of an API error: the `result` repeats them
     }
     this.begin();
@@ -712,7 +717,7 @@ export class Claude implements Adapter {
       return; // the next message of the queue goes on with this turn
     }
     if (error) {
-      this.finish("error", error);
+      this.finish("error", error, this.usageLimit());
       return;
     }
     if (!this.wroteText && result.subtype === "success" && result.result.trim()) {
@@ -738,10 +743,24 @@ export class Claude implements Adapter {
     this.interrupting = false;
     this.taskEnded = false;
     this.wroteText = false;
+    this.errorKind = "";
     this.sink?.turnStarted();
   }
 
-  private finish(reason: "stop" | "interrupted" | "error", error?: string): void {
+  /** Whether the error of the turn is the usage limit; undefined: the CLI did not name the cause. */
+  private usageLimit(): UsageLimit | null | undefined {
+    if (!this.errorKind || this.errorKind === "unknown") {
+      return undefined;
+    }
+    if (this.errorKind !== "rate_limit") {
+      return null;
+    }
+    const usedUp = Object.values(this.limits).map(obj).filter((w) => num(w.percent) >= 100);
+    const at = this.resetsAt || Math.max(0, ...usedUp.map((w) => num(w.resets_at)));
+    return at ? { resets_at: at } : {};
+  }
+
+  private finish(reason: "stop" | "interrupted" | "error", error?: string, limit?: UsageLimit | null): void {
     if (!this.inTurn) {
       return;
     }
@@ -754,7 +773,7 @@ export class Claude implements Adapter {
       this.sink?.part({ kind: "tool", id, ...tool, status: reason === "stop" ? "done" : "error", output: "" });
     }
     this.tools.clear();
-    this.sink?.turnEnded(reason, error);
+    this.sink?.turnEnded(reason, error, undefined, limit);
   }
 
   /** The CLI works again, or there is nothing more to wait for. */
@@ -866,6 +885,9 @@ export class Claude implements Adapter {
 
   // the CLI sends the windows as a fraction; the typings of the SDK do not have them yet
   private onLimits(info: Obj): void {
+    if (info.status) {
+      this.resetsAt = info.status === "rejected" ? num(info.resetsAt) : 0;
+    }
     const windows: Obj = {};
     for (const [name, value] of Object.entries(obj(info.unifiedWindows))) {
       const window = obj(value);

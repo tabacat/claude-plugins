@@ -46,6 +46,10 @@ public sealed class SessionFeed(string? home = null) : ISessionFeed
         // the status is `running` from the claim of a start on, seconds before the log has these messages
         status["arriving"] = new JsonArray([.. HolderStart.Arriving(record).Select(m =>
             (JsonNode?)new JsonObject { ["id"] = m.Id, ["text"] = m.Text, ["source"] = m.Source })]);
+        // the usage limit holds those messages back; `at` null: aiflow does not send them by itself any more
+        status["limit"] = HolderStart.AtLimit(record) && record["holder"] is not JsonObject && record["starting"] is not JsonObject && HolderStart.AnyWaits(record)
+            ? new JsonObject { ["at"] = !HolderStart.GaveUp(record) && HolderStart.SendAt(record, home) is { } at ? Time.Iso(at) : null }
+            : null;
         status["live"] = record["holder"] is JsonObject;
         // the stopped turn whose message the user can change; `rewind`: the agent forgets the old message
         status["edit"] = JsonRead.AsString(record["status"]) is not (HostedSessions.Running or HostedSessions.Waiting) && HolderStart.Edit(record) is { } edit

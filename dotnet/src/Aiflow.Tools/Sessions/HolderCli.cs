@@ -15,7 +15,8 @@ namespace Aiflow.Tools.Sessions;
 /// those messages, <c>server_pid</c>, <c>status</c> (with <c>waiting</c> and <c>waiting_for</c>), <c>thread_id</c>,
 /// <c>turn_at</c>, <c>ended_at</c> and <c>error</c>. A message to a live holder goes into its session at once (also
 /// mid-turn; while the session waits for an answer, the message answers it); during a start it joins the messages of the
-/// record; to a session without a holder it starts one on the same thread. An idle holder closes itself after
+/// record; to a session without a holder it starts one on the same thread, but while the usage limit is not reset a
+/// message of the user only joins those that wait (<see cref="HolderStart.SendAt"/>). An idle holder closes itself after
 /// <c>session_idle_minutes</c>.
 /// </summary>
 public abstract class HolderCli(string root, HostedSeams? seams = null) : HostedCli(root, seams)
@@ -119,7 +120,8 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
 
     /// <summary>
     /// A message of the user (<paramref name="source"/> <c>queue</c>, <c>panel</c>): to a live holder at once, to a holder
-    /// that is being started through the record, else a new holder with the message in its first turn.
+    /// that is being started through the record, else a new holder with the message in its first turn. While the usage limit
+    /// is not reset, a message of the panel waits in the record and starts nothing.
     /// </summary>
     public (string? Sid, string Output) Send(string sid, string text, string source) =>
         Open(sid, new PendingMessage(HolderStart.NewId(), text, source), refuseRunning: false);
@@ -260,6 +262,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
                 Set(r, "model", model);
                 Set(r, "effort", effort);
                 r["model_source"] = "session";
+                HolderStart.EndWait(r);
                 return written = true;
             }, Home, Seams.LockWaitSeconds);
         }
@@ -568,7 +571,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
 
     /// <summary>
     /// Opens a closed, stopped or failed session again: a holder on the same thread, status idle, or a turn with the
-    /// messages that the last holder did not deliver. With <paramref name="refuseRunning"/> a session whose turn runs is an
+    /// messages that the last holder did not deliver, also before the usage limit is reset. With <paramref name="refuseRunning"/> a session whose turn runs is an
     /// error; an open idle one is left as it is.
     /// </summary>
     public (string? Sid, string Output) Continue(string sid, bool refuseRunning = true) => Open(sid, null, refuseRunning);
@@ -624,6 +627,9 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
         /// <summary>No holder: the claim of a new one is in the record now.</summary>
         Claimed,
 
+        /// <summary>No holder, and the usage limit is not reset: the message waits in the record.</summary>
+        Limit,
+
         /// <summary>A moved chat without a message for its new agent: the session is idle, the first message starts it.</summary>
         Early,
     }
@@ -645,7 +651,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
             {
                 record = HostedSessions.UpdateIf(sid, r =>
                 {
-                    found = Live(r) ? Found.Holder : Starting(r) ? Found.Start : Early(r) ? Found.Early : ready is null ? Found.Nothing : Found.Claimed;
+                    found = Live(r) ? Found.Holder : Starting(r) ? Found.Start : Limited(r) ? Found.Limit : Early(r) ? Found.Early : ready is null ? Found.Nothing : Found.Claimed;
                     if (found == Found.Early)
                     {
                         r["status"] = HostedSessions.Idle;
@@ -660,13 +666,13 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
                         return true;
                     }
 
-                    if (found != Found.Start || message is null)
+                    if (found is not (Found.Start or Found.Limit) || message is null)
                     {
                         return false;
                     }
 
                     HolderStart.SetPending(r, [.. HolderStart.Pending(r), message]);
-                    if (JsonRead.AsString(r["status"]) == HostedSessions.Idle)
+                    if (found == Found.Start && JsonRead.AsString(r["status"]) == HostedSessions.Idle)
                     {
                         Working(r); // the start was without a turn
                     }
@@ -706,6 +712,8 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
                         : (sid, string.Empty);
             }
         }
+
+        bool Limited(JsonObject r) => message?.Source == "panel" && HolderStart.Waits(r, DateTimeOffset.UtcNow, Home);
 
         // only the message that starts a holder can bring the conversation of the old session: a holder without a message
         // would get the first one over its channel
@@ -773,6 +781,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
 
         Stamp(r);
         HolderStart.Claim(r, claim);
+        HolderStart.Attempt(r);
         var messages = HolderStart.Pending(r);
         if (message is not null)
         {

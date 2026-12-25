@@ -134,6 +134,31 @@ public sealed class SessionActionsTests : PanelCase
     }
 
     [Fact]
+    public void The_status_tells_when_the_messages_held_back_by_the_limit_are_sent()
+    {
+        JsonObject? Limit() => new SessionFeed().Status(Sid)!["limit"] as JsonObject;
+        Session(HostedSessions.Failed, live: false);
+        void Wait(int tries, string? text = "usage limit") => HostedSessions.Update(Sid, r =>
+        {
+            r["pending"] = new JsonArray(Message("m1"));
+            r["limit_wait"] = new JsonObject { ["at"] = "2026-03-01T10:00:00Z", ["text"] = text, ["tries"] = tries };
+        });
+
+        Wait(2);
+        Assert.Equal("2026-03-01T10:32:00+00:00", JsonRead.Str(Limit()!["at"]));
+        Assert.Equal(["m1"], ((JsonArray)new SessionFeed().Status(Sid)!["queued"]!).Select(m => JsonRead.Str(m!["id"])));
+        Wait(HolderStart.LimitTries); // aiflow does not send them by itself any more
+        Assert.True(Limit()!.ContainsKey("at"));
+        Assert.Null(Limit()!["at"]);
+
+        Wait(2, text: null); // the next attempt has begun
+        Assert.Null(Limit());
+        Wait(2);
+        HostedSessions.Update(Sid, r => r["pending"] = new JsonArray());
+        Assert.Null(Limit());
+    }
+
+    [Fact]
     public void Without_a_holder_a_waiting_message_leaves_the_record()
     {
         Session(HostedSessions.Idle, live: false);

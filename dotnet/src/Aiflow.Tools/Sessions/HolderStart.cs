@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Aiflow.Core;
 
@@ -29,11 +30,20 @@ public sealed record MessageEdit(long Turn, string? Ref)
 /// the messages the agent has not accepted yet: the service adds them, the holder sends and removes them. An older aiflow
 /// wrote one message as <c>pending_prompt</c> and <c>pending_source</c>. <c>edit</c>, <c>{ turn, ref }</c>, is written by
 /// the holder when the user has stopped the last turn.
+/// <c>limit_wait</c>, <c>{ at, text?, resets_at?, tries, now? }</c>, is written by the holder when a turn ended at the usage
+/// limit: <c>text</c> is the error, <c>resets_at</c> the reset in Unix seconds, <c>tries</c> the attempts in a row. A new
+/// start leaves <c>at</c> and <c>tries</c> of it, and the first turn that ends without that error removes it.
 /// </summary>
 public static class HolderStart
 {
     /// <summary>A start that takes longer than this is given up: the next message starts another holder.</summary>
     public const double LimitMinutes = 15;
+
+    /// <summary>The attempts in a row that end at the usage limit before aiflow stops sending by itself.</summary>
+    public const int LimitTries = 3;
+
+    // after the reset, as the pause of the queue: the clocks of two machines are not the same
+    private const double AfterResetMinutes = 2;
 
     public static string NewId() => Guid.NewGuid().ToString("N");
 
@@ -119,10 +129,81 @@ public static class HolderStart
         record.Remove("pending_source");
     }
 
-    /// <summary>Drops the claim and the messages: the holder of that start ends without a turn.</summary>
+    /// <summary>
+    /// When the messages that wait for the end of the usage limit are due: the reset time of the CLI, else the one in the
+    /// words of the error, else <c>rate_limit_pause_minutes</c> of the project after the error; two minutes later. Null: the
+    /// record does not wait.
+    /// </summary>
+    public static DateTimeOffset? SendAt(JsonObject record, string? home = null)
+    {
+        if (record["limit_wait"] is not JsonObject wait || Time.ParseIso(JsonRead.AsString(wait["at"])) is not { } at)
+        {
+            return null;
+        }
+
+        if (JsonRead.Truthy(wait["now"]))
+        {
+            return at;
+        }
+
+        // a date that no calendar has is not a time of the reset
+        var told = JsonRead.Int(wait["resets_at"]) is > 0 and < 253_402_300_799 and var seconds
+            ? DateTimeOffset.FromUnixTimeSeconds(seconds) : (DateTimeOffset?)null;
+        var reset = told > at ? told : ApiErrors.ResetTime(JsonRead.AsString(wait["text"]), at);
+        return (reset > at ? reset.Value : at.AddMinutes(PauseMinutes(record, home))).AddMinutes(AfterResetMinutes);
+    }
+
+    /// <summary>The last turn ended at the usage limit, and no other attempt was made since.</summary>
+    public static bool AtLimit(JsonObject record) => JsonRead.AsString((record["limit_wait"] as JsonObject)?["text"]) is { Length: > 0 };
+
+    /// <summary>A new message of the user does not start the agent now: the usage limit is not reset yet.</summary>
+    public static bool Waits(JsonObject record, DateTimeOffset now, string? home = null) => AtLimit(record) && SendAt(record, home) > now;
+
+    /// <summary>aiflow does not send the messages by itself any more: the limit was there at each of the last attempts.</summary>
+    public static bool GaveUp(JsonObject record) =>
+        JsonRead.Int((record["limit_wait"] as JsonObject)?["tries"]) >= LimitTries && !JsonRead.Truthy(record["limit_wait"]!["now"]);
+
+    /// <summary>
+    /// Another attempt is made, by a start or in vain: the holder writes the result, and without one (the computer went
+    /// down) the next attempt is due after the usual pause.
+    /// </summary>
+    public static void Attempt(JsonObject record)
+    {
+        if (record["limit_wait"] is JsonObject wait)
+        {
+            record["limit_wait"] = new JsonObject { ["at"] = Time.Iso(), ["tries"] = (JsonRead.Int(wait["tries"]) ?? 0) + 1 };
+        }
+    }
+
+    /// <summary>The waiting messages are due at once: another model can have a limit of its own.</summary>
+    public static void EndWait(JsonObject record)
+    {
+        if (record["limit_wait"] is JsonObject)
+        {
+            record["limit_wait"] = new JsonObject { ["at"] = Time.Iso(), ["tries"] = 0, ["now"] = true };
+        }
+    }
+
+    private static double PauseMinutes(JsonObject record, string? home)
+    {
+        const double usual = 30;
+        try
+        {
+            return (JsonRead.AsString(record["root"]) ?? JsonRead.AsString(record["cwd"])) is { Length: > 0 } root
+                && JsonRead.Float(new Store(root, home: home).Config()["rate_limit_pause_minutes"]) is > 0 and var minutes
+                ? minutes : usual;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or AiflowError)
+        {
+            return usual;
+        }
+    }
+
+    /// <summary>Drops the claim, the messages and the wait for the limit: the holder of that start ends without a turn.</summary>
     public static void Clear(JsonObject record)
     {
         record["starting"] = null;
+        record.Remove("limit_wait");
         record["queued"] = new JsonArray();
         SetPending(record, []);
     }

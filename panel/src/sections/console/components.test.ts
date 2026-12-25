@@ -695,6 +695,43 @@ describe("the chat", () => {
     expect(screen.getByText("second")).toBeTruthy();
   });
 
+  describe("messages held back by the usage limit", () => {
+    const queued = [{ id: "m1", text: "first" }, { id: "m2", text: "second" }];
+    const held = (at: string | null) => open(history([], { status: "failed", queued, limit: { at } }));
+
+    test("the last one tells when they go, and the user can send them at once", async () => {
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 4, 10, 15, 0) });
+      await held(new Date(2026, 4, 10, 17, 2).toISOString());
+      const feed = within(screen.getByRole("log"));
+      const line = feed.getByText(/^Usage limit\. Will be sent at 0?5:02 PM$|^Usage limit\. Will be sent at 17:02$/);
+      expect(feed.getByText("second").compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(feed.getAllByRole("button", { name: "Take back" })).toHaveLength(2);
+      await fireEvent.click(feed.getByRole("button", { name: "Send now" }));
+      await settle();
+      expect(service.actions).toMatchObject([{ action: "session_continue" }]);
+    });
+
+    test("a limit that ends on another day names the day", async () => {
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 4, 10, 15, 0) });
+      await held(new Date(2026, 4, 13, 9, 30).toISOString());
+      expect(screen.getByText(/Will be sent .*13.* at 0?9:30/)).toBeTruthy();
+    });
+
+    test("when aiflow has stopped trying, the limit is still in force and the button stays", async () => {
+      await held(null);
+      expect(screen.getByText("The limit is still in force")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Send now" })).toBeTruthy();
+    });
+
+    test("a read-only chat shows the time without the button", async () => {
+      await held(new Date(Date.now() + 36e5).toISOString());
+      chat.readOnly = true;
+      await tick();
+      expect(screen.getByText(/^Usage limit\. Will be sent/)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Send now" })).toBeNull();
+    });
+  });
+
   test("while the agent starts, its messages stand above the line of its work; in the log they show once", async () => {
     const arriving = [{ id: "p1", text: "look at the tests", source: "panel" }, { id: "p2", text: "the plan is approved", source: "queue" }];
     await open(history([], { status: "running", arriving }));

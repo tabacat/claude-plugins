@@ -339,7 +339,9 @@ export class Codex implements Adapter {
         }
         const status = str(turn.status);
         if (status === "failed") {
-          sink.turnEnded("error", str(obj(turn.error).message) || "codex reported a failed turn");
+          const { message, codexErrorInfo: info } = obj(turn.error);
+          const limit = info === "usageLimitExceeded" ? {} : info ? null : undefined;
+          sink.turnEnded("error", str(message) || "codex reported a failed turn", undefined, limit);
         } else {
           sink.turnEnded(status === "interrupted" ? "interrupted" : "stop");
         }

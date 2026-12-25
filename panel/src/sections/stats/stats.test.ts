@@ -11,11 +11,11 @@ const row = (date: string, more: Partial<DailyRow> = {}): DailyRow => ({ date, c
 
 test("the sums of the days: the average is over the days with a cost, the cache over all input", () => {
   const all = totals([
-    row("2026-12-14", { created: 2, cost: { worker: 3, planner: 1 }, tokens: { worker: 100 }, cache: { input: 0, cache_read: 100, cache_write: 0 }, lines: { added: 10, deleted: 1, prs: 1 } }),
+    row("2026-12-14", { created: 2, cost: { worker: 3, planner: 1 }, tokens: { worker: 100 }, cache: { input: 0, cache_read: 100, cache_write: 0 }, lines: { added: 10, deleted: 1, prs: 1, kinds: { code: 6, tests: 3, docs: 0, other: 1 } } }),
     row("2026-12-15"),
     row("2026-12-16", { finished: 1, cancelled: 1, cost: { reviewer: 2 }, cache: { input: 200, cache_read: 0, cache_write: 100 }, lines: { added: 5, deleted: 0, prs: 1 } }),
   ]);
-  expect(all).toMatchObject({ cost: 6, workingDays: 2, tokens: 100, created: 2, finished: 1, cancelled: 1, added: 15, deleted: 1, prs: 2, cache: "25%", cacheClaude: "—" });
+  expect(all).toMatchObject({ cost: 6, workingDays: 2, tokens: 100, created: 2, finished: 1, cancelled: 1, added: 15, deleted: 1, prs: 2, kinds: { code: 6, tests: 3, docs: 0, other: 1 }, cache: "25%", cacheClaude: "—" });
 });
 
 test("an answer without days is zeros, not NaN", () => {
@@ -179,10 +179,27 @@ describe("on the page", () => {
     await open(() => answer);
     const units = {
       "Tasks by day": "tasks", "Cost by role": "$", "Tokens by role": "tokens", "Cost by model": "$", "Tokens by model": "tokens",
-      "Cache hit rate by day": "%", "Lines of code by day": "lines",
+      "Cache hit rate by day": "%", "Lines of code by day": "lines", "Lines added by kind": "lines",
     };
     for (const [name, unit] of Object.entries(units)) expect(region(name).querySelector(".unit")?.textContent, name).toBe(unit);
     expect(screen.getAllByRole("region", { name: "Tokens per task" })[0]!.querySelector(".unit")?.textContent).toBe("tokens");
+  });
+
+  test("the added lines by kind: in the tile, in the table; a PR without the split only in the totals", async () => {
+    const lines = (kinds?: Record<string, number>) => ({ added: 20, deleted: 5, prs: 1, ...(kinds ? { kinds } : {}) });
+    const rows = [row("2026-12-15", { lines: lines() }), row("2026-12-16", { lines: lines({ code: 12, tests: 7, docs: 1, other: 0 }) })];
+    await open(() => ({ days: 7, rows }));
+    expect(tile("Lines")).toBe("Lines+40 / −10merged PRs: 2 · code 12 · tests 7 · docs 1");
+    const table = screen.getByText("Table by day").closest("details")!;
+    const headers = [...table.querySelectorAll("th")].map((header) => header.textContent);
+    const at = headers.indexOf("Code, +");
+    const cells = [...table.querySelectorAll("tbody tr")].map((line) => [...line.querySelectorAll("td")].slice(at, at + 4).map((cell) => cell.textContent));
+    expect(cells).toEqual([["12", "7", "1", "0"], ["0", "0", "0", "0"]]);
+  });
+
+  test("without any split the tile has only the PRs", async () => {
+    await open(() => ({ days: 7, rows: [row("2026-12-15", { lines: { added: 20, deleted: 5, prs: 1 } })] }));
+    expect(tile("Lines")).toBe("Lines+20 / −5merged PRs: 1");
   });
 
   test("a choice of roles changes the charts and the medians at once and is remembered", async () => {

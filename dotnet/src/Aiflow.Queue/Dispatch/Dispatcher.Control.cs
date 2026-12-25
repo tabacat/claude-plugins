@@ -39,6 +39,12 @@ public partial class Dispatcher
 
         if ((JsonRead.Or(Q["pauses"], null) as JsonObject)?.ContainsKey("rate_limit") == true)
         {
+            // the pause has begun for another session, this one is woken after it too
+            if (t is not null && !JsonNode.DeepEquals((JsonRead.Or(t["limit_stopped"], null) as JsonObject)?["sid"], entry["id"]))
+            {
+                t["limit_stopped"] = LimitStopped(t, entry);
+            }
+
             return true;
         }
 
@@ -57,17 +63,15 @@ public partial class Dispatcher
             }
 
             t["limit_hits"] = new JsonObject { ["sid"] = entry["id"]?.DeepClone(), ["n"] = n };
-            t["limit_stopped"] = new JsonObject
-            {
-                ["sid"] = entry["id"]?.DeepClone(),
-                ["role"] = RoleOf(t, entry),
-                ["at"] = Iso(),
-            };
+            t["limit_stopped"] = LimitStopped(t, entry);
         }
 
         LimitPause(null);
         return true;
     }
+
+    private JsonObject LimitStopped(JsonObject t, JsonObject entry) =>
+        new() { ["sid"] = entry["id"]?.DeepClone(), ["role"] = RoleOf(t, entry), ["at"] = Iso() };
 
     /// <summary>
     /// The turn of the session ended with a usage-limit error (the session journal). Then it is not a turn without a
