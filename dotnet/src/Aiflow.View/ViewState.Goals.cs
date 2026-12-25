@@ -25,6 +25,11 @@ public static partial class ViewState
             return "stopped";
         }
 
+        if (StopText(t, st) is not null)
+        {
+            return "deciding"; // the queue retries the session by itself
+        }
+
         if (st == "needs_human")
         {
             return Goals.OutOfRounds(t) ? "out" : "human";

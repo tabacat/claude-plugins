@@ -66,6 +66,9 @@ public static partial class Prompts
             + $"4. Report and end your turn: aiflow report {gid} --role planner --status round --summary \"<round N: what "
             + "and why, one line>\" --details-file <your goal notes in $CLAUDE_JOB_DIR/tmp/: the criteria with their "
             + "status, what is done, what is next>. aiflow keeps these notes and gives them back to you each round.\n"
+            + "aiflow retries a crashed task by itself, allows its tasks most protected paths and queues a task that repairs a "
+            + "red base branch. When a task stops for another cause, aiflow wakes you in the middle of the round with the stop, and "
+            + "you decide it (report --status resolve; the message says how).\n"
             + "When every criterion is met and you checked it on the base branch: aiflow report "
             + $"{gid} --role planner --status done --summary \"<the result, one line>\" --details-file <the final report: "
             + "what is done, how to run and check it, what is left or could be better>.\n"
@@ -76,8 +79,12 @@ public static partial class Prompts
             cfg);
     }
 
-    /// <summary>A round of the goal is finished: the result of its tasks and what to do next.</summary>
-    public static string GoalRoundPrompt(Store store, JsonObject t, JsonObject cfg, IReadOnlyList<JsonObject> children)
+    /// <summary>
+    /// A round of the goal is finished: the result of its tasks and what to do next. <paramref name="waits"/>: the tasks
+    /// that did not start because they wait for a stopped one, with its id.
+    /// </summary>
+    public static string GoalRoundPrompt(Store store, JsonObject t, JsonObject cfg, IReadOnlyList<JsonObject> children,
+        IReadOnlyDictionary<string, string>? waits = null)
     {
         var gid = JsonRead.Str(t["id"]);
         var n = JsonRead.Int(JsonRead.Or(t["goal_round"], 0)) ?? 0;
@@ -85,15 +92,14 @@ public static partial class Prompts
         foreach (var c in children)
         {
             var st = c["state"];
-            var line = $"- {JsonRead.Str(c["id"])} ({StrOr(c["title"])}): {JsonRead.Str(st)}";
-            if (JsonRead.Truthy(c["pr"]))
-            {
-                line += $", PR #{JsonRead.Str(c["pr"])}";
-            }
-
+            var line = $"- {JsonRead.Str(c["id"])} ({StrOr(c["title"])}): {JsonRead.Str(st)}{Pr(c)}";
             if (JsonRead.AsString(st) == "needs_human")
             {
-                line += $" — stopped: {JsonRead.Str(JsonRead.Or(c["human_reason"], "needs a human"))}";
+                line += StopNote(c, store, cfg);
+            }
+            else if (waits?.GetValueOrDefault(JsonRead.Str(c["id"])) is { } dep)
+            {
+                line += $" — not started: it waits for {dep}, which does not go on";
             }
             else if (JsonRead.AsString(st) == "done")
             {
@@ -110,8 +116,12 @@ public static partial class Prompts
         var bb = JsonRead.Str(cfg["base_branch"]);
         return $"Round {n} of the goal {gid} is finished. Its tasks:\n" + (rows.Count > 0 ? string.Join("\n", rows) : "- (none)") + "\n"
             + (File.Exists(notes) ? $"Your goal notes from the last report: {notes}.\n" : string.Empty)
-            + "A task that needs a human will not get one tonight. Decide for each: cancel it (aiflow cancel <id>) and "
-            + "queue a replacement that avoids the cause, or go on without it.\n"
+            + (children.Any(c => JsonRead.AsString(c["state"]) == "needs_human")
+                ? "A stopped task will not get a person tonight. " + Decisions(gid, cfg)
+                  + "Report resolve only when at least one task goes on (retry or allow_paths), and then end your turn: the round "
+                  + "goes on, and aiflow wakes you when it is finished again. A later report replaces an earlier one. When none goes "
+                  + "on, do not report resolve: continue without them, they are left to the user.\n"
+                : string.Empty)
             + "Now check the result on the base branch (git fetch origin; git switch --detach "
             + $"origin/{bb}; build, tests, run the app) against the criteria, and continue as in your "
             + $"first message: the next round (aiflow enqueue --goal {gid}, then report --status round), or report done, "
@@ -119,6 +129,7 @@ public static partial class Prompts
             + (left <= 1
                 ? " This is the last round: make it the one that finishes the most important criteria, and in the report "
                   + "say what is still left."
-                : string.Empty);
+                : string.Empty)
+            + GoalRefusedNote(t);
     }
 }

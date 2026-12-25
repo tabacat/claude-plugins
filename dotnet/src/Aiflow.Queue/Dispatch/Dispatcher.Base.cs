@@ -303,7 +303,7 @@ public partial class Dispatcher
         var @base = BaseBranch;
         if (JsonRead.AsString(r["conclusion"]) is "failure" or "timed_out" or "startup_failure")
         {
-            var mode = TaskStates.BaseFixMode(Cfg);
+            var mode = Goals.BaseFixMode(Cfg, Tasks);
             var sha = RunSha(r);
             var url = JsonRead.AsString(JsonRead.Or(r["url"], null)) ?? string.Empty;
             Q["base_red"] = new JsonObject { ["sha"] = sha, ["url"] = url };
@@ -366,6 +366,11 @@ public partial class Dispatcher
             if (JsonRead.AsString(r["conclusion"]) == "success")
             {
                 CiInfraRecord.Forget(Store.Root); // every job passed: the count of reruns without a runner starts over
+                foreach (var goal in Tasks.Where(t => t.ContainsKey("goal_base_fixes")))
+                {
+                    goal.Remove("goal_base_fixes"); // the branch is repaired: the next breakage gets its own fix tasks
+                    Store.SaveTask(goal);
+                }
             }
 
             Unpause(["integration_red"], Lang.L($"ветка {@base} снова зелёная: ревью и мерж продолжают",

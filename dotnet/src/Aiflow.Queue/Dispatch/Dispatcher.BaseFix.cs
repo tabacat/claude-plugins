@@ -278,7 +278,7 @@ public partial class Dispatcher
                 fix["rerun_attempt"] = attempt;
                 fix["failed"] = failed;
                 var url = JsonRead.Str(fix["url"]);
-                var auto = TaskStates.BaseFixMode(Cfg) == "auto";
+                var auto = Goals.BaseFixMode(Cfg, Tasks) == "auto";
                 var plural = failed.Length > 0 && char.IsDigit(failed[0]) ? "и" : string.Empty;
                 Emit(null, "base_fix", Lang.L($"ветка {@base}: в сборке упал{plural} "
                     + $"{(failed.Length > 0 ? failed : "задания")} — перезапустил упавшие задания {url}: случайный сбой "
@@ -292,7 +292,7 @@ public partial class Dispatcher
             }
         }
 
-        if (TaskStates.BaseFixMode(Cfg) == "ask" && !wanted)
+        if (Goals.BaseFixMode(Cfg, Tasks) == "ask" && !wanted)
         {
             // No task by itself: another task may already fix the branch, and the build may fail not because of the
             // code. It happened: a worker reran yesterday's build of the base branch, it failed because of a runner,
@@ -315,14 +315,15 @@ public partial class Dispatcher
         }
 
         fix.Remove("wanted");
-        fix["task"] = EnqueueBaseFix(r, fix);
+        fix["task"] = EnqueueBaseFix(r, fix, wanted);
     }
 
     /// <summary>
     /// Adds a task that fixes the base branch. It has no plan: the worker starts at once, and the pause "the branch is
-    /// red" does not stop it (<see cref="TaskStates.BlockingPauses"/>).
+    /// red" does not stop it (<see cref="TaskStates.BlockingPauses"/>). While a goal works, the task belongs to it: its
+    /// questions, paths and stops are handled without a person. The one that the user asked for stays an ordinary task.
     /// </summary>
-    public string EnqueueBaseFix(JsonObject r, JsonObject fix)
+    public string EnqueueBaseFix(JsonObject r, JsonObject fix, bool byUser = false)
     {
         var @base = BaseBranch;
         var sha = JsonRead.Str(JsonRead.Or(r["headSha"], string.Empty));
@@ -374,6 +375,14 @@ public partial class Dispatcher
         t["direct"] = true;
         t["complexity"] = "complex";
         t["base_fix"] = true;
+        if (!byUser && Goals.Active(Tasks) is { } goal)
+        {
+            t["goal"] = JsonRead.Str(goal["id"]);
+            t["goal_round"] = Goals.RoundOfNewTask(goal);
+            goal["goal_base_fixes"] = Count(goal, "goal_base_fixes") + 1;
+            Store.SaveTask(goal);
+        }
+
         Store.SaveTask(t);
         Store.Log(tid, new JsonObject { ["created"] = "base_fix", ["run"] = r["url"]?.DeepClone() });
         ById[tid] = t;

@@ -151,7 +151,7 @@ public static partial class Prompts
     public static string ProtectedNote(JsonObject t, JsonObject cfg)
     {
         var prot = Items(cfg["protected_paths"]).Select(JsonRead.Str).ToList();
-        var allowed = Items(t["allowed_protected_paths"]).Select(JsonRead.Str).ToList();
+        var allowed = AllowedPaths(t);
         if (prot.Count == 0)
         {
             return "The project has no protected paths (protected_paths is empty): change any file the plan needs, "
@@ -166,7 +166,44 @@ public static partial class Prompts
 
         return note + " Other files are not protected. A change that the task needs in a protected path that it may "
             + "not change: do not leave it out and do not revert it. Report blocked with the summary \"protected path "
-            + "<glob>: <why>\": the user allows the path, and aiflow wakes you.\n";
+            + "<glob>: <why>\": " + (JsonRead.Truthy(t["goal"]) ? "aiflow answers by itself (this task belongs to a goal)" : "the user allows the path")
+            + ", and aiflow wakes you." + KeptPathsNote(t, cfg) + "\n";
+    }
+
+    // the paths this task may change: allowed by the user, or by aiflow to a task of a goal
+    private static List<string> AllowedPaths(JsonObject t) =>
+        [.. Items(t["allowed_protected_paths"]).Concat(Items(t["goal_allowed_paths"])).Select(JsonRead.Str).Distinct()];
+
+    // the paths that a task of a goal does not get at night
+    private static string KeptPathsNote(JsonObject t, JsonObject cfg) =>
+        JsonRead.Truthy(t["goal"]) && Items(cfg["goal_keep_paths"]).Select(JsonRead.Str).ToList() is { Count: > 0 } kept
+            ? $" Only the user allows these paths, and nobody is there now: {string.Join(", ", kept)}. Do the task without them "
+              + "if you can."
+            : string.Empty;
+
+    /// <summary>
+    /// The answer to a session that asked for protected paths: which it may change now, who allowed them, and for a task
+    /// of a goal the paths that it does not get.
+    /// </summary>
+    public static string PathsAllowedPrompt(JsonObject t, JsonObject cfg, IReadOnlyList<string> paths)
+    {
+        var id = JsonRead.Str(t["id"]);
+        var byUser = Items(t["allowed_protected_paths"]).Select(JsonRead.Str).ToList();
+        var byAiflow = Items(t["goal_allowed_paths"]).Select(JsonRead.Str).Any(p => paths.Contains(p) && !byUser.Contains(p));
+        if (!byAiflow)
+        {
+            return $"The user allowed these protected paths for task {id}: {string.Join(", ", paths)}. You can change them now. "
+                + "Continue the work.";
+        }
+
+        var refused = ProtectedPaths.WantedPaths(t, null, cfg);
+        return $"aiflow itself, not a person, allowed these protected paths for task {id}, because it belongs to a goal that runs "
+            + $"unattended: {string.Join(", ", paths)}. You can change them now. "
+            + (refused.Count > 0
+                ? $"Not allowed: {string.Join(", ", refused)}. Only the user allows them, and nobody is there now: do the task without "
+                  + "them, and say in the PR what is left. "
+                : string.Empty)
+            + "Continue the work.";
     }
 
     /// <summary>
@@ -181,9 +218,17 @@ public static partial class Prompts
             return string.Empty;
         }
 
-        var allowed = Items(t["allowed_protected_paths"]).Select(JsonRead.Str).ToList();
-        return "Protected paths of the project (protected_paths): " + string.Join(", ", prot) + "."
-            + (allowed.Count > 0 ? " This task may change: " + string.Join(", ", allowed) + "." : string.Empty)
+        var allowed = AllowedPaths(t);
+        var head = "Protected paths of the project (protected_paths): " + string.Join(", ", prot) + "."
+            + (allowed.Count > 0 ? " This task may change: " + string.Join(", ", allowed) + "." : string.Empty);
+        if (JsonRead.Truthy(t["goal"]))
+        {
+            return head + " aiflow allows a path to this task by itself, because the task belongs to a goal. If the task needs a "
+                + "change in a path that it may not change, do not leave that change out: name the path in your last message, "
+                + $"with the reason, on its own line: protected path '<glob>': <why>.{KeptPathsNote(t, cfg)}\n";
+        }
+
+        return head
             + " Only the user allows a protected path. If the task needs a change in one that it may not change, do not "
             + "leave that change out of the plan or the instructions: ask the user for the path in your last message, "
             + $"with the reason and the command on its own line: aiflow allow-path {JsonRead.Str(t["id"])} '<glob>'.\n";

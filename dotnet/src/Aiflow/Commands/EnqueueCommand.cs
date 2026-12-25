@@ -124,7 +124,7 @@ public static partial class EnqueueCommand
 
                 // tasks queued while the goal session decides the round belong to the next round; tasks queued later
                 // (after an amendment of the user) to the current one
-                var n = (JsonRead.Int(JsonRead.Or(goal["goal_round"], 0)) ?? 0) + (JsonRead.Str(goal["state"]) == "goal_waiting" ? 0 : 1);
+                var n = Goals.RoundOfNewTask(goal);
                 foreach (var t in tasks)
                 {
                     if (JsonRead.Str(t["kind"]) != "task")

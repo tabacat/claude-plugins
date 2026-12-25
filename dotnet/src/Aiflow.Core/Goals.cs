@@ -30,4 +30,34 @@ public static class Goals
             .LastOrDefault(h => JsonRead.AsString(h["to"]) == "needs_human");
         return JsonRead.AsString(last?["code"]) == "goal_rounds";
     }
+
+    /// <summary>How many fix tasks for a red base branch a goal gets without a green build in between.</summary>
+    public const int BaseFixes = 3;
+
+    /// <summary>A goal at work: it decides or waits for its round, and is not on hold.</summary>
+    public static bool IsActive(JsonObject? t) =>
+        t is not null && JsonRead.AsString(t["kind"]) == "goal"
+        && TaskStates.GoalStates.Contains(JsonRead.AsString(t["state"]) ?? string.Empty) && !JsonRead.Truthy(t["hold"]);
+
+    /// <summary>The goal at work; of several, the oldest one.</summary>
+    public static JsonObject? Active(IEnumerable<JsonObject> tasks) =>
+        tasks.Where(IsActive).OrderBy(t => JsonRead.Str(t["created_at"]), StringComparer.Ordinal).FirstOrDefault();
+
+    /// <summary>
+    /// What to do with a red base branch now: the <c>base_fix</c> setting, but while a goal works there is nobody to
+    /// ask, and <c>ask</c> is <c>auto</c>, until <see cref="BaseFixes"/> fix tasks in a row did not make the branch green.
+    /// </summary>
+    public static string BaseFixMode(JsonObject? cfg, IEnumerable<JsonObject> tasks)
+    {
+        var mode = TaskStates.BaseFixMode(cfg);
+        return mode == "ask" && Active(tasks) is { } goal && (JsonRead.Int(JsonRead.Or(goal["goal_base_fixes"], 0)) ?? 0) < BaseFixes
+            ? "auto"
+            : mode;
+    }
+
+    /// <summary>
+    /// The round of a task added to the goal now: while a round runs, this one; when the goal decides, the next one.
+    /// </summary>
+    public static long RoundOfNewTask(JsonObject goal) =>
+        (JsonRead.Int(JsonRead.Or(goal["goal_round"], 0)) ?? 0) + (JsonRead.AsString(goal["state"]) == "goal_waiting" ? 0 : 1);
 }

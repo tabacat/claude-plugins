@@ -36,7 +36,7 @@ public partial class Dispatcher
         var labels = (pr["labels"] as JsonArray ?? []).Select(lb => JsonRead.AsString(lb?["name"])).ToHashSet();
         if (input || labels.Contains(Label("retry")))
         {
-            t["retry_requested"] = true;
+            RetryByPerson(t);
             DoRetry(t);
         }
     }
@@ -107,6 +107,7 @@ public partial class Dispatcher
         t["human_reason"] = null;
         t.Remove("human_action");
         t.Remove("human_watch");
+        t.Remove("goal_stop");
         t.Remove("auto_resumed");
         if (JsonRead.Truthy(t["pr"]))
         {
@@ -156,8 +157,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// The human pressed "Retry". First the same session with its context, in the same stage; otherwise a new one, at
-    /// the stage the task can go on from.
+    /// The human pressed "Retry", or aiflow retries a task of a goal (<c>goal_stop</c>). First the same session with its
+    /// context, in the same stage; otherwise a new one, at the stage the task can go on from.
     /// </summary>
     public void DoRetry(JsonObject t)
     {
@@ -168,6 +169,14 @@ public partial class Dispatcher
 
         var id = JsonRead.Str(t["id"]);
         t["retry_requested"] = false;
+        var stop = StopOf(t); // not null: no person did it
+        t.Remove("goal_stop");
+        if (stop is not null)
+        {
+            t.Remove("goal_question_wakes"); // the planner decides its questions anew, with the note of the goal session
+            t.Remove("goal_questions_left");
+        }
+
         LiftReviewLimit(t);
         // the human has seen all the session reported until now: a report written while the task waited for the
         // human would otherwise count as new and send the task back to the human at once
@@ -209,6 +218,7 @@ public partial class Dispatcher
         var retryKey = $"retry:{Head(Iso(), 16)}";
         if (prev == "in_review" && SState(Cur(t, "worker")) == "working" && ReviewFree(t, locks))
         {
+            PassNote(t, stop);
             // the worker session did not stop and already runs the review: nothing to wake it with
             locks.Add(id);
             Touch(t, "worker");
@@ -221,6 +231,7 @@ public partial class Dispatcher
         if (prev == "in_review" && Cur(t, "worker") is not null)
         {
             // one review at a time: the task queues for the review again, and the same worker session is woken
+            PassNote(t, stop);
             SetState(t, "ready", Lang.L("повтор: ревью той же сессией", "retry: review by the same session"));
             Emit(t, "retry", Lang.L($"{id}: повтор — снова в очереди на ревью", $"{id}: retry — back in the review queue"), key: retryKey);
             return;
@@ -228,14 +239,16 @@ public partial class Dispatcher
 
         if (prev is ("planning" or "new" or null) && RetryWaitsForDeps(t, Lang.L("повтор", "retry")))
         {
+            PassNote(t, stop);
             return; // too early to wake the planner: it would say again that it waits for that task
         }
 
         var why = Lang.L($"повтор после «{reason}»", $"retry after \"{reason}\"");
         if (JsonRead.AsString(t["kind"]) == "goal")
         {
-            // a goal: the rounds ran out — as many again; the session stopped — the same session, else the round result again
-            if (JsonRead.Truthy(t["goal_round"]) && Count(t, "goal_round") >= Goals.Rounds(t, Cfg))
+            // a goal: the rounds ran out — as many again (a person gives them, not the retry of the queue); the session
+            // stopped — the same session, else the round result again
+            if (stop is null && JsonRead.Truthy(t["goal_round"]) && Count(t, "goal_round") >= Goals.Rounds(t, Cfg))
             {
                 t["goal_extra_rounds"] = Count(t, "goal_extra_rounds") + Goals.Rounds([], Cfg);
             }
@@ -272,6 +285,7 @@ public partial class Dispatcher
 
         // the session cannot come back: a new one. Without a PR the task starts over; with a PR and a plan that is
         // approved or not needed a new worker goes on in the same branch; otherwise the plan waits for its approval
+        PassNote(t, stop);
         t["retry_pending"] = true;
         var self = JsonRead.AsString(t["route"]) == "self";
         // the plan of the PR is older than the design: a new designer goes on in the branch, or a new planner after it
@@ -298,9 +312,20 @@ public partial class Dispatcher
         Emit(t, "retry", Lang.L($"{id}: повтор поставлен в очередь", $"{id}: retry queued"), key: retryKey);
     }
 
-    // the stage the task was in before it went to the human (the last move to needs_human)
+    // The note of the goal session for a task whose session is not resumed by the retry itself: an amendment, as the goal
+    // session gives them with aiflow amend. It reaches whichever session works next.
+    private void PassNote(JsonObject t, JsonObject? stop)
+    {
+        if (JsonRead.AsString(stop?["note"]) is { Length: > 0 } note)
+        {
+            PostAmendment(t, AddAmendment(t, note, "cli", author: $"goal {JsonRead.Str(t["goal"])}"));
+        }
+    }
+
+    // the stage the task was in before it went to the human (the last move to needs_human; a permission given while the
+    // task waits is an entry without a move)
     private static string? StageBeforeHuman(JsonObject t) =>
-        (t["history"] as JsonArray ?? []).OfType<JsonObject>().LastOrDefault(h => JsonRead.AsString(h["to"]) == "needs_human") is { } h
+        (t["history"] as JsonArray ?? []).OfType<JsonObject>().LastOrDefault(IsStop) is { } h
             ? JsonRead.AsString(h["from"])
             : null;
 

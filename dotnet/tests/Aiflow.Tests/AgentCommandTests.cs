@@ -24,6 +24,38 @@ public sealed class AgentCommandTests : CliCase
     }
 
     [Fact]
+    public void GoalSessionReportsItsDecisionsAboutStoppedTasks()
+    {
+        Add("g", new JsonObject { ["kind"] = "goal", ["state"] = "goal_waiting" });
+        File.WriteAllText(Path.Combine(Tmp, "decisions.json"), """[{"task": "a", "action": "retry", "note": "use SQLite"}]""");
+        Assert.Equal(0, Resolve("g").Code);
+        var rep = (JsonObject)AiflowJson.Read(Path.Combine(Store.Runs, "g", "report.json"))!;
+        Assert.Equal("resolve", JsonRead.Str(rep["status"]));
+        Assert.Equal("a", Assert.Single(GoalActions.Parse(JsonRead.Str(rep["details"]))).Task);
+    }
+
+    [Fact]
+    public void WrongDecisionsAreRefusedBeforeTheReportIsWritten()
+    {
+        Add("g", new JsonObject { ["kind"] = "goal", ["state"] = "goal_waiting" });
+        Add("a");
+        File.WriteAllText(Path.Combine(Tmp, "decisions.json"), """[{"task": "a", "action": "merge"}]""");
+        var (code, _, stderr) = Resolve("g");
+        Assert.NotEqual(0, code);
+        Assert.Contains("retry, allow_paths, leave", stderr);
+
+        // only the session of a goal decides
+        File.WriteAllText(Path.Combine(Tmp, "decisions.json"), """[{"task": "a", "action": "retry"}]""");
+        Assert.NotEqual(0, Resolve("a").Code);
+        Assert.NotEqual(0, Resolve("g", "worker").Code);
+        Assert.False(File.Exists(Path.Combine(Store.Runs, "g", "report.json")));
+        Assert.False(File.Exists(Path.Combine(Store.Runs, "a", "report.json")));
+    }
+
+    private (int Code, string Out, string Err) Resolve(string id, string role = "planner") =>
+        Run("report", id, "--role", role, "--status", "resolve", "--summary", "решено", "--details-file", "decisions.json");
+
+    [Fact]
     public void ReportWakesTheService()
     {
         Add("a");

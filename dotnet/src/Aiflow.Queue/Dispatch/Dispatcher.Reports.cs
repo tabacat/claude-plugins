@@ -326,7 +326,20 @@ public partial class Dispatcher
             }
         }
 
-        var what = todo.Length > 0 ? Lang.L($" Что сделать: {todo}", $" What to do: {todo}") : string.Empty;
+        if (!TakeStop(t, HumanCodes.Codes.ContainsKey(action) ? action : "other", text))
+        {
+            CallHuman(t);
+        }
+    }
+
+    // tells the user what happened with the task and what to do; note: the words of the goal session about it
+    private void CallHuman(JsonObject t, string note = "")
+    {
+        var id = JsonRead.Str(t["id"]);
+        var text = JsonRead.Str(t["human_reason"]);
+        var todo = JsonRead.AsString(t["human_action"]) ?? string.Empty;
+        var what = (note.Length > 0 ? Lang.L($" Сессия цели: {HumanCodes.ShortReason(note)}.", $" The goal session: {HumanCodes.ShortReason(note)}.") : string.Empty)
+            + (todo.Length > 0 ? Lang.L($" Что сделать: {todo}", $" What to do: {todo}") : string.Empty);
         Emit(t, "needs_human", Lang.L($"{id}: нужен человек — {text}.{what}", $"{id}: needs you — {text}.{what}"),
             key: $"human:{Head(Iso(), 16)}:{Head(text, 40)}");
     }

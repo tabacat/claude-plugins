@@ -70,11 +70,11 @@ public static class AiflowArgs
         r.Add("id", "task id");
         r.Add("--role", "the role of the reporting session", required: true, choices: ["planner", "designer", "worker"]);
         r.Add("--status", "the state to report", required: true,
-            choices: ["plan_ready", "delegate", "self_execute", "started", "answered", "session", "design", "designed", "round", "ready_for_review", "done", "approved", "limit_reached", "error", "blocked"]);
+            choices: ["plan_ready", "delegate", "self_execute", "started", "answered", "session", "design", "designed", "round", "resolve", "ready_for_review", "done", "approved", "limit_reached", "error", "blocked"]);
         r.Add("--pr", "pull request number", type: ArgType.Int);
         r.Add("--complexity", "implementation estimate (planner): trivial only with delegate", choices: ["trivial", "simple", "complex"]);
         r.Add("--summary", "one or two lines for the user");
-        r.Add("--details-file", "a file with the details (Markdown)");
+        r.Add("--details-file", "a file with the details (Markdown; with --status resolve a JSON list of decisions about stopped tasks)");
         r.Add("--model", "the model of the interactive session (with --status session), if the user named it");
         r.Add("--effort", "the effort of the interactive session (with --status session)");
         r.Add("--context", "the context window of the interactive session, for example 200k or 1M (with --status session)");

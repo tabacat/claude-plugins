@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Aiflow.Core;
+using Aiflow.Tools;
 using P = Aiflow.Queue.Prompts.Prompts;
 
 namespace Aiflow.Queue.Dispatch;
@@ -424,6 +425,13 @@ public partial class Dispatcher
             }
 
             return false;
+        }
+
+        if (LooksAfter(GoalOf(t)))
+        {
+            // the plan asks for a protected path: the worker starts with it and does not stop at the file later
+            NotePathAsk(t, e is null ? null : Transcripts.LastWords(SessionUuid(e), 2000));
+            GrantAsked(t);
         }
 
         try

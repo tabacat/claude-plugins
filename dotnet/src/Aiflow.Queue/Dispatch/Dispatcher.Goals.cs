@@ -15,12 +15,29 @@ public partial class Dispatcher
         return [.. Tasks.Where(c => JsonRead.AsString(c["goal"]) == id && (roundNo is null || Count(c, "goal_round") == roundNo))];
     }
 
-    /// <summary>The report of the goal session: a round is queued, the goal is reached, or a human is needed.</summary>
+    /// <summary>
+    /// The report of the goal session: a round is queued, stopped tasks are decided, the goal is reached, or a human is
+    /// needed.
+    /// </summary>
     public void GoalReport(JsonObject t, JsonObject rep)
     {
         var id = JsonRead.Str(t["id"]);
         var status = JsonRead.AsString(rep["status"]);
         var notes = (JsonRead.AsString(JsonRead.Or(rep["details"], null)) ?? string.Empty).Trim();
+        t.Remove("goal_retries"); // the session works: its stops start over
+        if (status == "resolve")
+        {
+            // the details are the decisions, not the notes. After a finished round a task that goes on opens the same
+            // round again; otherwise the session still owes the next round or the end of the goal
+            if (Resolve(t, notes) && JsonRead.AsString(t["state"]) == "goal_working")
+            {
+                SetState(t, "goal_waiting", Lang.L($"круг {Count(t, "goal_round")} продолжается: остановленные задачи пошли дальше",
+                    $"round {Count(t, "goal_round")} goes on: stopped tasks were sent on"));
+            }
+
+            return;
+        }
+
         if (notes.Length > 0)
         {
             var folder = Path.Combine(Store.Runs, id);
@@ -77,9 +94,15 @@ public partial class Dispatcher
     /// <summary>The goal session decides a round: its report is awaited; stopped or silent — as the planner.</summary>
     public void AdvGoalWorking(JsonObject t)
     {
+        var reminded = Count(JsonRead.Or(t["nudged"], null) as JsonObject, "planner");
         if (NewReport(t, "planner") is { } rep)
         {
             GoalReport(t, rep);
+            if (reminded > 0 && JsonRead.AsString(rep["status"]) == "resolve" && JsonRead.AsString(t["state"]) == "goal_working")
+            {
+                SetDefaultObject(t, "nudged")["planner"] = reminded; // nothing went on: the round is still owed, and it was reminded
+            }
+
             return;
         }
 
@@ -110,8 +133,8 @@ public partial class Dispatcher
     }
 
     /// <summary>
-    /// A round of the goal's tasks runs. When all of them are finished (or wait for a human), the goal session is woken
-    /// with the result of the round.
+    /// A round of the goal's tasks runs. When all of them are finished (or stopped), the goal session is woken with the
+    /// result of the round. A stop that it must decide wakes it earlier, while the other tasks run.
     /// </summary>
     public void AdvGoalWaiting(JsonObject t)
     {
@@ -121,25 +144,37 @@ public partial class Dispatcher
             return;
         }
 
-        if (Cur(t, "planner") is { } asking && QuestionOf(asking) is not null)
+        var e = Cur(t, "planner");
+        if (e is not null && QuestionOf(e) is not null)
         {
-            Blocked(t, "planner", asking); // woken with an amendment, it asked: the queue answers
+            Blocked(t, "planner", e); // woken with an amendment, it asked: the queue answers
+            return;
+        }
+
+        // the session still works (an amendment of the user, the stops): what is next waits for the end of its turn
+        if (SState(e) == "working" || Fresh(e) || !DropUndecided(t))
+        {
             return;
         }
 
         var n = Count(t, "goal_round");
         var children = GoalChildren(t, n);
-        if (children.Any(c => JsonRead.AsString(c["state"]) is var s && !TaskStates.Terminal.Contains(s ?? string.Empty) && s != "needs_human"))
+        var runs = children.Any(KeepsRound);
+        var last = n >= Goals.Rounds(t, Cfg);
+        var stops = StopsForGoal(t);
+
+        // after the last round there is no round prompt: the stops are decided before "the rounds ran out"
+        if (stops.Count > 0 && (runs || last) && TellStops(t, stops, finished: !runs))
         {
             return;
         }
 
-        if (SState(Cur(t, "planner")) == "working")
+        if (runs)
         {
-            return; // the session still works (an amendment of the user): the round result waits for the end of its turn
+            return;
         }
 
-        if (n >= Goals.Rounds(t, Cfg))
+        if (last)
         {
             var more = Goals.Rounds([], Cfg);
             ToHuman(t, Lang.L($"цель прошла все {n} кругов и не отчиталась о результате. «Повторить» даст ещё {more}",
@@ -149,8 +184,12 @@ public partial class Dispatcher
 
         t.Remove("nudged");
         t.Remove("auto_resumed");
-        if (Wake(t, "planner", P.GoalRoundPrompt(Store, t, Cfg, children), why: "goal_round"))
+        List<JsonObject> rows = [.. children, .. stops.Except(children)]; // a stop can be of an earlier round
+        var waits = rows.Select(c => (Id: JsonRead.Str(c["id"]), For: WaitsForStopped(c))).Where(x => x.For is not null)
+            .ToDictionary(x => x.Id, x => x.For!);
+        if (Wake(t, "planner", P.GoalRoundPrompt(Store, t, Cfg, rows, waits), why: "goal_round"))
         {
+            Told(t, stops);
             SetState(t, "goal_working", Lang.L($"круг {n} закончен", $"round {n} finished"));
             t["state_at"] = Iso();
         }

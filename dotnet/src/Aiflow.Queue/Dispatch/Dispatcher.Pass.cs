@@ -219,6 +219,11 @@ public partial class Dispatcher
     protected internal virtual void Advance(JsonObject t)
     {
         var st = JsonRead.AsString(t["state"]) ?? "new";
+        if (st == "needs_human")
+        {
+            WatchStop(t);
+        }
+
         if (JsonRead.Truthy(t["retry_requested"]) && st == "needs_human"
             && !(JsonRead.Truthy(t["pr"]) && JsonRead.AsString(Gh.Seen(PrNumber(t))?["state"]) == "MERGED")) // the stage finishes a merged one
         {
