@@ -455,40 +455,7 @@ public static partial class TaskControl
     public static List<string> AllowPaths(Store store, string tid, IEnumerable<string> paths, Action<JsonObject> queueOrApply,
         TimeProvider? clock = null)
     {
-        var clean = new List<string>();
-        foreach (var raw in paths)
-        {
-            var g = raw.Trim().Trim('`', '\'', '"').Replace('\\', '/');
-            while (g.StartsWith("./", StringComparison.Ordinal))
-            {
-                g = g[2..];
-            }
-
-            if (g.Length == 0)
-            {
-                continue;
-            }
-
-            if (g.Length > 200 || g.StartsWith('/') || DriveRegex().IsMatch(g) || g.Split('/').Contains(".."))
-            {
-                throw new AiflowError(L($"некорректный путь: {raw} (нужен glob относительно корня репозитория)",
-                    $"bad path: {raw} (a glob relative to the repository root is needed)"));
-            }
-
-            if (g is "**" or "*" or "**/*")
-            {
-                throw new AiflowError(L("разрешать все пути разом нельзя — укажите конкретную папку или файлы",
-                    "all paths at once cannot be allowed: give a folder or files"));
-            }
-
-            clean.Add(g);
-        }
-
-        if (clean.Count is 0 or > 20)
-        {
-            throw new AiflowError(L("укажите от 1 до 20 путей", "give 1 to 20 paths"));
-        }
-
+        var clean = ProtectedPaths.CleanPaths(paths);
         var t = store.Task(tid) ?? throw new AiflowError(L($"нет задачи {tid}", $"no task {tid}"));
         if (TaskStates.Terminal.Contains(JsonRead.Str(t["state"])))
         {
@@ -666,9 +633,6 @@ public static partial class TaskControl
         [.. (JsonRead.Or(t["allowed_protected_paths"], null) as JsonArray ?? []).Select(JsonRead.Str)];
 
     private static JsonArray Strings(IEnumerable<string> items) => new([.. items.Select(x => (JsonNode)x)]);
-
-    [GeneratedRegex("^[A-Za-z]:", RegexOptions.CultureInvariant)]
-    private static partial Regex DriveRegex();
 
     [GeneratedRegex("[<>:\"/\\\\|?*\\x00-\\x1f]", RegexOptions.CultureInvariant)]
     private static partial Regex BadNameRegex();

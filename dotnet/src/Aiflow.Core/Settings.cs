@@ -88,6 +88,9 @@ public static class Settings
           "worktree_setup": [],
           "after_merge": [],
           "labels": {"approved": "plan-approved", "needs_human": "needs-human", "retry": "retry"},
+          "goal_keep_paths": [
+            ".aiflow/**", ".claude/**", ".opencode/**", "**/*.env*", "**/payments/**", "infra/**"
+          ],
           "protected_paths": [
             ".github/**", ".claude/**", ".opencode/**", ".aiflow/**",
             "design/**", "components/ui/**",

@@ -159,7 +159,13 @@ aiflow plans, implements, reviews and merges them, and **approves their plans it
 (`goal_auto_approve`): a plan with open questions goes back to its planner to decide them. When the
 round is finished, the goal session checks the base branch against the criteria and queues the next
 round, until it reports the goal as reached (a notification with the final report) or needs you. At
-most `goal_max_rounds` (10) rounds; Retry gives more. Details: section 12a of
+most `goal_max_rounds` (10) rounds; Retry gives more.
+
+While you are away, aiflow also gets the goal over obstacles: it queues a task that repairs a red base
+branch without asking, allows the goal's tasks the protected paths they ask for, retries a crashed
+session itself and lets the goal session decide about any other stopped task. A task gets at most two
+such retries, then it waits for you. Some paths only you allow (`goal_keep_paths`: secrets, agent
+settings, payments, infrastructure). Details: section 12a of
 [the workflow](../../docs/aiflow-workflow.md).
 
 ### Interactive sessions
@@ -762,6 +768,8 @@ reason, the usual way goes on. `aiflow resume --red` stops the loop.
 
 `base_fix: auto`: aiflow does not ask and queues the fix task itself after the rerun. If you cancel
 that task while the branch is still red, the two buttons and the two commands are there as well.
+While a goal is at work, `ask` works the same way: nobody is there to answer. After three fix tasks
+without a green build aiflow asks you again.
 
 Next to the queue the panel shows what is going on. While the rerun is running: “Review and merge
 wait: rerunning the master build”, the failed test (“failed test CycleTests.Two_concurrent_…

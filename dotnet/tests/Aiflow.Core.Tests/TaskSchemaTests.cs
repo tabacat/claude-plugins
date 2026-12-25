@@ -16,7 +16,7 @@ public sealed class TaskSchemaTests
         "designer_model", "designer_effort", "designer_context", "worker_model", "worker_effort", "worker_context",
         "allowed_protected_paths", "created_at", "split_of",
         "split_into", "goal", "goal_round", "goal_max_rounds", "goal_extra_rounds", "goal_log", "goal_question_wakes",
-        "goal_questions_left",
+        "goal_questions_left", "goal_allowed_paths", "goal_base_fixes", "goal_retries", "goal_stop", "goal_refused",
         "state", "state_at", "history", "stations", "pr", "complexity", "plan_approved", "route", "route_note",
         "self_executed", "direct", "brief", "base_fix", "answer",
         "sessions", "launching", "usage", "waits", "setup", "files_dropped", "after_merge",

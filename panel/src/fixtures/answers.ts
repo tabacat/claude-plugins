@@ -8877,6 +8877,23 @@ export const projectConfig = {
    "intro": "Шаблоны glob от корня репозитория.",
    "fields": [
     {
+     "label": "Только человек, и в режиме цели",
+     "hint": "Задаче цели aiflow сам разрешает защищённый путь, который ей нужен: ночью спросить некого. Эти пути он не разрешает никогда. «**» — не разрешать ничего.",
+     "kind": "list",
+     "project_only": false,
+     "controls": [
+      {
+       "key": "goal_keep_paths",
+       "kind": "list",
+       "mono": true,
+       "width": 640,
+       "placeholder": "например: src/Server/Auth/**",
+       "max": 1000,
+       "empty": "Задаче цели aiflow разрешит любой путь."
+      }
+     ]
+    },
+    {
      "label": "Защищённые пути",
      "hint": "PR, который меняет эти пути, aiflow не мержит сам — он ждёт человека. «**/auth/**» здесь нет намеренно: он задевает и экран входа во фронтенде; серверную аутентификацию защищайте путём проекта.",
      "kind": "list",
@@ -9577,6 +9594,26 @@ export const projectConfig = {
    "key": "answered_ttl_hours",
    "value": 24,
    "default": 24,
+   "is_set": false
+  },
+  {
+   "key": "goal_keep_paths",
+   "value": [
+    ".aiflow/**",
+    ".claude/**",
+    ".opencode/**",
+    "**/*.env*",
+    "**/payments/**",
+    "infra/**"
+   ],
+   "default": [
+    ".aiflow/**",
+    ".claude/**",
+    ".opencode/**",
+    "**/*.env*",
+    "**/payments/**",
+    "infra/**"
+   ],
    "is_set": false
   },
   {
@@ -10986,6 +11023,23 @@ export const projectConfigTools = {
    "intro": "Шаблоны glob от корня репозитория.",
    "fields": [
     {
+     "label": "Только человек, и в режиме цели",
+     "hint": "Задаче цели aiflow сам разрешает защищённый путь, который ей нужен: ночью спросить некого. Эти пути он не разрешает никогда. «**» — не разрешать ничего.",
+     "kind": "list",
+     "project_only": false,
+     "controls": [
+      {
+       "key": "goal_keep_paths",
+       "kind": "list",
+       "mono": true,
+       "width": 640,
+       "placeholder": "например: src/Server/Auth/**",
+       "max": 1000,
+       "empty": "Задаче цели aiflow разрешит любой путь."
+      }
+     ]
+    },
+    {
      "label": "Защищённые пути",
      "hint": "PR, который меняет эти пути, aiflow не мержит сам — он ждёт человека. «**/auth/**» здесь нет намеренно: он задевает и экран входа во фронтенде; серверную аутентификацию защищайте путём проекта.",
      "kind": "list",
@@ -11686,6 +11740,26 @@ export const projectConfigTools = {
    "key": "answered_ttl_hours",
    "value": 24,
    "default": 24,
+   "is_set": false
+  },
+  {
+   "key": "goal_keep_paths",
+   "value": [
+    ".aiflow/**",
+    ".claude/**",
+    ".opencode/**",
+    "**/*.env*",
+    "**/payments/**",
+    "infra/**"
+   ],
+   "default": [
+    ".aiflow/**",
+    ".claude/**",
+    ".opencode/**",
+    "**/*.env*",
+    "**/payments/**",
+    "infra/**"
+   ],
    "is_set": false
   },
   {
@@ -12959,6 +13033,23 @@ export const defaultConfig = {
    "intro": "Шаблоны glob от корня репозитория.",
    "fields": [
     {
+     "label": "Только человек, и в режиме цели",
+     "hint": "Задаче цели aiflow сам разрешает защищённый путь, который ей нужен: ночью спросить некого. Эти пути он не разрешает никогда. «**» — не разрешать ничего.",
+     "kind": "list",
+     "project_only": false,
+     "controls": [
+      {
+       "key": "goal_keep_paths",
+       "kind": "list",
+       "mono": true,
+       "width": 640,
+       "placeholder": "например: src/Server/Auth/**",
+       "max": 1000,
+       "empty": "Задаче цели aiflow разрешит любой путь."
+      }
+     ]
+    },
+    {
      "label": "Защищённые пути",
      "hint": "PR, который меняет эти пути, aiflow не мержит сам — он ждёт человека. «**/auth/**» здесь нет намеренно: он задевает и экран входа во фронтенде; серверную аутентификацию защищайте путём проекта.",
      "kind": "list",
@@ -13574,6 +13665,26 @@ export const defaultConfig = {
    "key": "answered_ttl_hours",
    "value": 24,
    "default": 24,
+   "is_set": false
+  },
+  {
+   "key": "goal_keep_paths",
+   "value": [
+    ".aiflow/**",
+    ".claude/**",
+    ".opencode/**",
+    "**/*.env*",
+    "**/payments/**",
+    "infra/**"
+   ],
+   "default": [
+    ".aiflow/**",
+    ".claude/**",
+    ".opencode/**",
+    "**/*.env*",
+    "**/payments/**",
+    "infra/**"
+   ],
    "is_set": false
   },
   {

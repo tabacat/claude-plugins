@@ -13,8 +13,8 @@ internal static class ProtectedPathsStep
     public static IReadOnlyList<string> Violations(RoundState state)
     {
         var protectedPaths = RoundValues.StringList(state.Setup.Config["protected_paths"]);
-        var allowed = RoundValues.StringList(JsonRead.Or(state.Setup.Task?["allowed_protected_paths"], null));
-        return [.. state.Changes.Files.Where(f => Globs.PathMatches(f, protectedPaths) && !Globs.PathMatches(f, allowed))];
+        return [.. state.Changes.Files.Where(f => Globs.PathMatches(f, protectedPaths)
+            && !ProtectedPaths.Allows(state.Setup.Task, state.Setup.Config, f))];
     }
 
     public static void Publish(RoundState state, IReadOnlyList<string> violations)
