@@ -5,11 +5,11 @@
   import Dot from "./Dot.svelte";
   import { tabDot, tabInfo, tabName } from "./info.ts";
 
-  /** One button for each console in the collapsed right column. */
+  /** One button for each console of the collapsed "Tabs". */
   const consoles = getConsoles(getPanel());
 </script>
 
-{#each consoles.tabs as tab (tab.key)}
+{#each consoles.inside as tab (tab.key)}
   {const info = $derived(tabInfo(tab))}
   {const name = $derived(tabName(tab))}
   <button type="button" onclick={() => consoles.show(tab)} aria-label={T(`Консоль ${name}`, `Console ${name}`)} title="{name} — {info.word}">

@@ -76,7 +76,7 @@ export class Chat {
   readonly #task: string | null;
   #at = new Map<string, number>();
   #seq = 0;
-  #shown = false;
+  #live = false;
   /** Grows with each connection: the history that an older one asked for is of no use. */
   #run = 0;
   /** Grows with each `bind` to a session: the earlier one that an older binding asked for is of no use. */
@@ -162,20 +162,20 @@ export class Chat {
   }
 
   /**
-   * Only the chat on screen keeps a stream: over HTTP/1.1 a browser has six connections for one address, and the streams of
-   * hidden chats would take them from all other requests of the panel.
+   * Only a live chat keeps a stream: over HTTP/1.1 a browser has six connections for one address, and the streams of all chats
+   * would take them from the other requests of the panel. The list of the tabs chooses the live ones among those on screen.
    */
-  setShown(on: boolean): void {
-    if (this.#shown === on) return;
-    this.#shown = on;
+  setLive(on: boolean): void {
+    if (this.#live === on) return;
+    this.#live = on;
     if (untrack(() => this.phase) !== "ready") return;
     if (on) this.#follow();
     else this.#cut();
   }
 
-  /** A hidden chat takes what it has missed: the service sends it first, then the status, and the stream closes. */
+  /** Another chat takes what it has missed: the service sends it first, then the status, and the stream closes. */
   peek(): void {
-    if (!this.#shown && this.phase === "ready" && !this.#stream) this.#follow();
+    if (!this.#live && this.phase === "ready" && !this.#stream) this.#follow();
   }
 
   /** The chat has one connection: the next one or the end cuts it. */
@@ -208,7 +208,7 @@ export class Chat {
     this.#apply(history.events ?? []);
     if (history.status) this.status = history.status;
     this.phase = "ready";
-    if (this.#shown) this.#follow();
+    if (this.#live) this.#follow();
     if (!this.earlier.length) void this.showEarlier();
   }
 
@@ -237,11 +237,11 @@ export class Chat {
         if (!value) return;
         if (name === "event") return this.#apply([value as SessionEvent]);
         this.status = value as SessionStatus;
-        if (!this.#shown) this.#cut();
+        if (!this.#live) this.#cut();
       },
       failed: () => {
         this.#cut();
-        if (this.#shown) this.#later(STREAM_RETRY_MS); // a hidden chat asks again with the next state
+        if (this.#live) this.#later(STREAM_RETRY_MS); // another chat asks again with the next state
       },
     });
   }

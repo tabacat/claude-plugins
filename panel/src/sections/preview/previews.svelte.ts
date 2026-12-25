@@ -63,13 +63,13 @@ export class Previews {
   #channel: Channel | null = null;
   #known = false;
 
-  /** The task whose tab is on screen. */
+  /** The task whose tab is the active one: of several on screen the preview follows this one. */
   readonly #tab = $derived.by((): Tab | null => {
     const { active } = this.#consoles;
     return active?.task ? active : null;
   });
   readonly shown = $derived.by((): Choice | null => {
-    if (!this.#tab || this.panel.ui.consoleWide) return null;
+    if (!this.#tab || this.panel.ui.expanded) return null;
     const choice = this.#choiceOf(this.#tab.project, this.#tab.task!);
     return choice?.open ? choice : null;
   });
@@ -171,12 +171,14 @@ export class Previews {
     if (!tab.task || this.panel.server) return;
     const open = this.#choiceOf(tab.project, tab.task)?.open;
     const offers = (tab.item?.role ?? tab.role) === "designer" && open === undefined && !this.#out.has(keyOf(tab.project, tab.task)) && this.#runs(tab.project, tab.task);
-    if (open && this.#current.has(keyOf(tab.project, tab.task))) this.panel.ui.consoleWide = false; // with the process that it had
+    if (open && this.#current.has(keyOf(tab.project, tab.task))) this.panel.ui.expanded = null; // with the process that it had
     else if (open || offers) this.#open(tab.project, tab.task, {});
   }
 
-  /** Opens the preview, or tells its own window to show this. */
+  /** Opens the preview, or tells its own window to show this. The tab of the task can be one of several on screen: it becomes the active one. */
   async show(project: string, task: string, place: Place = {}): Promise<void> {
+    const tab = this.#consoles.tabs.find((one) => one.project === project && one.task === task);
+    if (tab) this.#consoles.activate(tab);
     if (await this.#showOut(project, task, place)) return;
     this.#open(project, task, place);
     const { ui } = this.panel;
@@ -186,7 +188,7 @@ export class Previews {
   #open(project: string, task: string, { name, path }: Place): void {
     const chosen = name ?? this.#choiceOf(project, task)?.name;
     const process = pick(this.view.processesOf(project, task), chosen);
-    this.panel.ui.consoleWide = false;
+    this.panel.ui.expanded = null;
     if (process) this.#current.set(keyOf(project, task), process.name);
     else this.#current.delete(keyOf(project, task));
     // A chosen process that is gone gives its place also in the saved choice: else the next load would look for it.

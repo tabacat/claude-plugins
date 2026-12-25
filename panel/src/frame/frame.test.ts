@@ -169,7 +169,7 @@ describe("the panels", () => {
     const before = saved();
     const { ui } = await open();
     const board = document.querySelector<HTMLElement>(".centre")!;
-    ui.consoleWide = true;
+    ui.expanded = "tabs";
     await tick();
     expect([board.hidden, shown()]).toEqual([true, ["projects", "steps", "tabs"]]);
     expect(saved()).toBe(before);
@@ -182,10 +182,10 @@ describe("the panels", () => {
   test("a tab of the header brings the board back from under the tabs", async () => {
     const { ui } = await open();
     ui.showPanel("tabs");
-    ui.consoleWide = true;
+    ui.expanded = "tabs";
     await tick();
     await fireEvent.click(sections().getByRole("tab", { name: "Events" }));
-    expect(ui.consoleWide).toBe(false);
+    expect(ui.expanded).toBeNull();
     expect(document.querySelector<HTMLElement>(".centre")!.hidden).toBe(false);
   });
 
@@ -240,7 +240,9 @@ describe("the drawer", () => {
 
   test("Escape in a console belongs to the session", async () => {
     resize(1200);
-    const { ui } = await open();
+    localStorage.setItem("aiflow.consoles", JSON.stringify({ tabs: [{ project: "shop-api", task: "csv-export", sid: "s1", kind: "chat" }], mode: "tabs" }));
+    const { ui } = await open({ "GET /api/terminals": () => ({ terminals: [] }), "GET /api/session/*": () => json({ error: "unknown session" }, 404) });
+    await vi.advanceTimersByTimeAsync(500); // other windows have half a second to answer
     ui.showPanel("tabs");
     await tick();
     await fireEvent.keyDown(document.querySelector("[data-console]")!, { key: "Escape" });

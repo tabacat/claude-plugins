@@ -2,6 +2,8 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/sve
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { chatFixture } from "../../fixtures/index.ts";
+import { bodyId } from "../../kit/Dock.svelte";
+import { HEAD } from "../../kit/dock.ts";
 import { toasts } from "../../kit/toast.svelte.ts";
 import { setLang } from "../../lib/lang.svelte.ts";
 import Frame from "../../frame/Frame.svelte";
@@ -22,6 +24,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe("the console on the page", () => {
@@ -112,6 +115,174 @@ describe("the console on the page", () => {
     await fireEvent.contextMenu(tabs()[0]!);
     expect(screen.getByRole("menuitem", { name: "Close other tabs" }).hasAttribute("disabled")).toBe(true);
     expect(screen.getByRole("menuitem", { name: "Unpin" })).toBeTruthy();
+  });
+
+  describe("sessions with places of their own", () => {
+    const [CART, CSV, DARK] = ["cache-cart-totals", "csv-export", "dark-mode"] as const;
+    const idOf = (task: string) => `console:t|shop-api|${task}`;
+    const bodyOf = (task: string) => document.getElementById(bodyId(idOf(task)))!;
+    const inStrip = (task: string) => tabs().find((tab) => tab.dataset.key!.endsWith(task))!;
+    /** The title in the dock, not in the strip. */
+    const titleOf = (task: string) => document.querySelector<HTMLElement>(`[data-dock-panel="${idOf(task)}"]`);
+    const items = () => screen.getAllByRole("menuitem").map((item) => item.textContent!.trim());
+    const onScreen = () => [CART, CSV, DARK].filter((task) => !bodyOf(task).hidden);
+    const dock = async (task: string, where = "Dock at the bottom") => {
+      await fireEvent.contextMenu(inStrip(task));
+      await menuItem(where);
+      await settle(20);
+    };
+    /** Terminals that left the document for a moment have lost their picture. */
+    function watch(): () => boolean {
+      const changes = new MutationObserver(() => undefined);
+      changes.observe(document.body, { childList: true, subtree: true });
+      return () => changes.takeRecords().flatMap(({ removedNodes }) => [...removedNodes]).some((node) => terminals.some((term) => node.contains(term.host)));
+    }
+
+    test("a session goes out by the menu and back; its title closes it, and its terminal never leaves the page", async () => {
+      await open();
+      const left = watch();
+      await dock(CSV);
+      expect(names()).toEqual([CART, DARK]);
+      expect(titleOf(CSV)!.textContent).toContain(CSV);
+      expect(document.activeElement).toBe(titleOf(CSV));
+      expect(onScreen()).toEqual([CART, CSV]);
+      expect(within(bodyOf(CSV)).getByRole("button", { name: "Interrupt" })).toBeTruthy(); // its own header
+      expect(document.querySelector("[data-dock-panel=tabs]")!.textContent).toContain("2");
+
+      await fireEvent.contextMenu(titleOf(CSV)!);
+      expect(items().slice(0, 2)).toEqual(["Pin", "Back into “Tabs”"]);
+      expect(items()).not.toContain("Close other tabs");
+      await menuItem("Back into “Tabs”");
+      await settle(20);
+      expect(titleOf(CSV)).toBeNull();
+      expect(names()).toEqual([CART, DARK, CSV]);
+      expect(inStrip(CSV).getAttribute("aria-selected")).toBe("true");
+      await fireEvent.contextMenu(inStrip(CSV));
+      expect(items().slice(0, 2)).toEqual(["Close other tabs", "Pin"]);
+      await fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      expect(left()).toBe(false);
+
+      await dock(DARK);
+      await fireEvent.click(screen.getByRole("button", { name: `Close console ${DARK}` }));
+      await settle();
+      expect([titleOf(DARK), service.closed]).toEqual([null, [`t-${DARK}`]]);
+    });
+
+    test("two terminals on screen take the sizes of their places, and both take input", async () => {
+      await open();
+      await dock(CSV);
+      Object.assign(page, { cols: 77, rows: 20 });
+      await dock(DARK); // one more comes, and the places of the others change
+      const cols = (task: string) => terminals.find((term) => bodyOf(task).contains(term.host))!;
+      expect([CART, CSV, DARK].map((task) => cols(task).cols)).toEqual([77, 77, 77]);
+      for (const task of [CSV, DARK]) cols(task).type(`to ${task}`);
+      expect(service.connections.openSockets.flatMap(({ sent }) => sent).filter((text) => String(text).startsWith("to "))).toEqual([`to ${CSV}`, `to ${DARK}`]);
+    });
+
+    test("with all of them outside the tabs say so", async () => {
+      await open();
+      for (const task of [CART, CSV, DARK]) await dock(task);
+      expect(onScreen()).toEqual([CART, CSV, DARK]);
+      expect(screen.queryByRole("tablist", { name: "Consoles" })).toBeNull();
+      expect(screen.getByText("All open sessions are in their own panels")).toBeTruthy();
+      await fireEvent.contextMenu(titleOf(CSV)!);
+      await menuItem("Default layout");
+      await settle(20);
+      expect(names()).toEqual([CART, CSV, DARK]);
+      expect(onScreen()).toEqual([CSV]);
+    });
+
+    test("they come back to their places after a load of the page, with a name before the service has answered", async () => {
+      await open();
+      await dock(CSV);
+      cleanup();
+      const { terminals: before } = service;
+      service = new Service();
+      service.terminals = before;
+      render(Frame, { panel: service.panel });
+      await tick();
+      expect(titleOf(CSV)!.textContent).toBe(CSV);
+      expect(bodyOf(CSV).textContent).toBe("connecting…");
+      expect(bodyOf(CSV).querySelector("[data-console]")).toBeNull();
+      await settle(500);
+      expect(names()).toEqual([CART, DARK]);
+      expect(onScreen()).toEqual([CART, CSV]);
+      expect(terminals.some((term) => !term.disposed && bodyOf(CSV).contains(term.host))).toBe(true);
+    });
+
+    test("under 1440 px all are in one column, and nothing leaves the page on the way there and back", async () => {
+      await open();
+      await dock(CSV);
+      const left = watch();
+      const width = async (value: number) => {
+        vi.stubGlobal("innerWidth", value);
+        window.dispatchEvent(new Event("resize"));
+        await settle(20);
+      };
+      await width(1200);
+      service.panel.ui.showPanel("tabs"); // the drawer
+      await settle();
+      expect(names()).toEqual([CART, CSV, DARK]);
+      await fireEvent.contextMenu(inStrip(CSV));
+      expect(items()).toEqual(["Close other tabs", "Pin"]);
+      await fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      await width(1920);
+      expect([names(), titleOf(CSV) !== null]).toEqual([[CART, DARK], true]);
+      expect(left()).toBe(false);
+    });
+
+    test("the tab of a finished task closes by itself: its open menu goes, the other places stay", async () => {
+      await open();
+      await dock(CSV);
+      await dock(DARK);
+      const { ui } = service.panel;
+      service.action = ({ action }) => (action === "get_machine_settings" ? { console_close_finished: true } : {});
+      await service.tick();
+      await fireEvent.contextMenu(titleOf(DARK)!);
+      expect(screen.getByRole("menu")).toBeTruthy();
+      service.task(DARK).state = "merged";
+      for (const item of service.items(DARK)) item.state = "ended";
+      await service.tick();
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(ui.places).toEqual([idOf(CSV)]);
+      expect(onScreenOf([CART, CSV])).toEqual([CART, CSV]);
+    });
+    const onScreenOf = (tasks: string[]) => tasks.filter((task) => !bodyOf(task).hidden);
+
+    test("the button of its header puts it over the board and back", async () => {
+      await open();
+      await dock(CSV);
+      const board = document.querySelector<HTMLElement>(".centre")!;
+      const { layout } = service.panel.ui;
+      await fireEvent.click(within(bodyOf(CSV)).getByRole("button", { name: "Expand the console over the board" }));
+      expect([board.hidden, onScreen()]).toEqual([true, [CART, CSV]]);
+      await fireEvent.contextMenu(titleOf(CSV)!);
+      expect(items()).toEqual(["Pin"]);
+      await fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      await fireEvent.click(within(bodyOf(CSV)).getByRole("button", { name: "Bring the board back" }));
+      expect([board.hidden, service.panel.ui.layout]).toEqual([false, layout]);
+    });
+
+    test("tabs change their order by a drag in the strip", async () => {
+      vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1920);
+      vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(900);
+      vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(40);
+      HTMLElement.prototype.setPointerCapture = () => undefined;
+      await open();
+      const left = watch();
+      const first = inStrip(CART);
+      vi.spyOn(first, "getBoundingClientRect").mockReturnValue({ left: 1400, width: 100 } as DOMRect);
+      document.elementsFromPoint = () => [first];
+      const over = { clientX: 1410, clientY: HEAD + 10, buttons: 1 };
+      const dragged = inStrip(DARK);
+      await fireEvent.pointerDown(dragged, { button: 0, clientX: 1700, clientY: HEAD + 10, buttons: 1 });
+      await fireEvent.pointerMove(dragged, over);
+      await fireEvent.pointerUp(dragged, over);
+      await settle(20);
+      expect(names()).toEqual([DARK, CART, CSV]);
+      expect(tabs()[0]).toBe(dragged);
+      expect(left()).toBe(false);
+    });
   });
 
   test("the sessions of a task: a choice opens one, Escape goes back to the button", async () => {
@@ -221,7 +392,7 @@ describe("the chat", () => {
     service = new Service();
     service.histories.s1 = record;
     chat = new Chat(service.panel, "shop-api", "search-suggest");
-    chat.setShown(true);
+    chat.setLive(true);
     chat.bind("s1");
     render(ChatView, { chat, role: "worker" });
     await settle();

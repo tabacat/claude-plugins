@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/sve
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import Frame from "../../frame/Frame.svelte";
+import { bodyId, titleId } from "../../kit/Dock.svelte";
 import { setLang } from "../../lib/lang.svelte.ts";
 import type { PanelOptions } from "../../lib/panel.svelte.ts";
 import type { ServeProcess } from "../../lib/types.ts";
@@ -85,6 +86,7 @@ const frames = () => [...document.querySelectorAll("iframe")];
 const shownFrame = () => frames().find((frame) => !frame.hidden)?.getAttribute("src") ?? null;
 const asked = () => service.actions.filter((body) => body.action === "serve_ready").length;
 const board = () => document.querySelector<HTMLElement>(".board")!;
+const bodyOf = (task: string) => document.getElementById(bodyId(`console:t|${SHOP}|${task}`))!;
 
 describe("the address", () => {
   test("only the origin of the process is shown, and always on localhost", () => {
@@ -446,7 +448,7 @@ describe("the place on the page", () => {
     await goTo(WORKER);
     await goTo(DESIGNER);
     expect(pane()).not.toBeNull();
-    await fireEvent.click(within(document.getElementById("console-body")!.parentElement!).getByTitle("Show the task on the board"));
+    await fireEvent.click(within(bodyOf(DESIGNER)).getByTitle("Show the task on the board"));
     await settle(20);
     expect(pane()).toBeNull();
     expect(service.panel.ui.tab).toBe("tasks");
@@ -457,10 +459,10 @@ describe("the place on the page", () => {
     await press("Preview");
     await press("Expand the console over the board");
     expect(pane()).toBeNull();
-    expect(service.panel.ui.consoleWide).toBe(true);
+    expect(service.panel.ui.expanded).toBe("tabs");
     await press("Preview");
     expect(pane()).not.toBeNull();
-    expect(service.panel.ui.consoleWide).toBe(false);
+    expect(service.panel.ui.expanded).toBeNull();
   });
 
   test("while the user drags the border the frame does not take the pointer", async () => {
@@ -478,6 +480,65 @@ describe("the place on the page", () => {
     expect(service.panel.ui.widths).toEqual({ preview: 520 });
     await press("Collapse the preview");
     expect(service.panel.ui.columnKind).toBe("con");
+  });
+});
+
+describe("several chats on screen", () => {
+  const LINK = "http://127.0.0.1:3000/cart?a=1";
+  /** `placed` has a place of its own at the bottom, the others are in the tabs. */
+  async function openPlaced(placed: string, active: string): Promise<void> {
+    localStorage.setItem("aiflow.dock",JSON.stringify({ v: 1, layout: { kind: "split", dir: "column", items: [
+      { kind: "split", dir: "row", items: [{ kind: "stack", panels: ["projects"], active: "projects" }, { kind: "centre" }, { kind: "stack", panels: ["steps", "tabs"], active: "tabs" }] },
+      { kind: "stack", panels: [`console:t|${SHOP}|${placed}`], active: `console:t|${SHOP}|${placed}` },
+    ] } }));
+    service = make(); // it reads the layout
+    service.histories[`c-${WORKER}-work`] = history([event({ kind: "text", id: "t", text: `See [the cart](${LINK}).` })]);
+    await open(undefined, active);
+  }
+  /** Of a session with a place of its own. */
+  const pressTitle = async (task: string) => {
+    await fireEvent.click(document.getElementById(titleId(`console:t|${SHOP}|${task}`))!, { detail: 1 });
+    await settle(20);
+  };
+  const previewOf = (task: string) => within(bodyOf(task)).getByRole("button", { name: "Preview" });
+
+  test("it follows the title that the user pressed, not a click in a body", async () => {
+    await openPlaced(PLAIN, WORKER);
+    await press("Preview");
+    expect(shownFrame()).toBe("http://localhost:3000/");
+    const frame = frames()[0];
+    await fireEvent.pointerDown(bodyOf(PLAIN));
+    await fireEvent.click(bodyOf(PLAIN).querySelector("textarea")!);
+    await settle(20);
+    expect(shownFrame()).toBe("http://localhost:3000/");
+    await pressTitle(PLAIN);
+    expect(pane()).toBeNull();
+    expect(bodyOf(WORKER).hidden).toBe(false); // both stay on screen
+    await goTo(WORKER);
+    expect(frames()).toEqual([frame]);
+    expect(shownFrame()).toBe("http://localhost:3000/");
+  });
+
+  test("a link in the other chat opens the preview of its own task", async () => {
+    await openPlaced(WORKER, PLAIN);
+    await pressTitle(WORKER);
+    await goTo(PLAIN);
+    await fireEvent.click(screen.getByRole("link", { name: "the cart" }));
+    await settle(20);
+    expect(shownFrame()).toBe("http://localhost:3000/cart?a=1");
+    await goTo(PLAIN);
+    expect(pane()).toBeNull();
+  });
+
+  test("the button of the other chat opens its own preview, and only that button is pressed", async () => {
+    await openPlaced(WORKER, DESIGNER);
+    expect([previewOf(WORKER), previewOf(DESIGNER)].map((button) => button.getAttribute("aria-pressed"))).toEqual(["false", "false"]);
+    await fireEvent.click(previewOf(WORKER));
+    await settle(20);
+    expect(shownFrame()).toBe("http://localhost:3000/");
+    expect([previewOf(WORKER), previewOf(DESIGNER)].map((button) => button.getAttribute("aria-pressed"))).toEqual(["true", "false"]);
+    await pressTitle(WORKER); // it was active already
+    expect(shownFrame()).toBe("http://localhost:3000/");
   });
 });
 
