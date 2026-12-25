@@ -30,6 +30,7 @@ function Start-MenuLook {
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -42,6 +43,13 @@ namespace Aiflow
         [StructLayout(LayoutKind.Sequential)]
         struct NativePoint { public int X; public int Y; }
 
+        [StructLayout(LayoutKind.Sequential)]
+        struct NativeRect { public int Left; public int Top; public int Right; public int Bottom; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct IconId { public int Size; public IntPtr Window; public int Id; public Guid Item; }
+
+        [DllImport("shell32.dll")] static extern int Shell_NotifyIconGetRect(ref IconId icon, out NativeRect place);
         [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);
         [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
         [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(NativePoint point, int flags);
@@ -94,6 +102,19 @@ namespace Aiflow
             }
             catch (DllNotFoundException) { }
             return 1f;
+        }
+
+        // where the icon is on the screen; empty: Windows does not say. The window and the number of the icon are
+        // private fields of NotifyIcon
+        public static Rectangle IconBox(NotifyIcon icon)
+        {
+            const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+            IconId id = new IconId();
+            id.Size = Marshal.SizeOf(typeof(IconId));
+            id.Window = ((NativeWindow)typeof(NotifyIcon).GetField("window", Hidden).GetValue(icon)).Handle;
+            id.Id = Convert.ToInt32(typeof(NotifyIcon).GetField("id", Hidden).GetValue(icon));
+            NativeRect r;
+            return Shell_NotifyIconGetRect(ref id, out r) == 0 ? Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom) : Rectangle.Empty;
         }
 
         // the menu with its items, at each opening: the theme and the monitor can be other ones
@@ -240,18 +261,18 @@ function Get-Lang {
 $script:lang = Get-Lang
 function T([string]$ru, [string]$en) { if ($script:lang -eq 'ru') { return $ru } return $en }
 
-# a request never hangs: the script would keep the icon mutex of a service that is gone
-function Read-Web([string]$Uri, [string]$Token) {
-  $req = [System.Net.HttpWebRequest]::Create($Uri)
-  $req.Timeout = 3000
-  $req.ReadWriteTimeout = 3000
-  $req.Proxy = $null
-  if ($Token) { $req.Headers.Add('X-Aiflow-Token', $Token) }
-  $res = $req.GetResponse()
-  try {
-    $reader = New-Object System.IO.StreamReader($res.GetResponseStream(), [System.Text.Encoding]::UTF8)
-    return $reader.ReadToEnd()
-  } finally { $res.Close() }
+# the task of a request in the background: the answer can take seconds, and this thread also opens the menu
+function Start-Web([string]$Uri, [string]$Token) {
+  if (-not $script:web) {
+    Add-Type -AssemblyName System.Net.Http
+    $handler = New-Object System.Net.Http.HttpClientHandler
+    $handler.UseProxy = $false
+    $script:web = New-Object System.Net.Http.HttpClient $handler
+    $script:web.Timeout = [TimeSpan]::FromSeconds(15)
+  }
+  [void]$script:web.DefaultRequestHeaders.Remove('X-Aiflow-Token')
+  if ($Token) { $script:web.DefaultRequestHeaders.Add('X-Aiflow-Token', $Token) }
+  return $script:web.GetStringAsync($Uri)
 }
 
 # the service moves the panel to a new port without a restart and writes it into service.json: follow it
@@ -262,12 +283,20 @@ function Sync-Url {
   } catch { }
 }
 
+# never waits: a call starts the request, a later one returns its answer. $null: no answer yet, or a failed request
 function Get-Tray {
+  if ($script:request) {
+    if (-not $script:request.IsCompleted) { return $null }
+    $done = $script:request
+    $script:request = $null
+    try { return ($done.Result | ConvertFrom-Json) } catch { return $null }
+  }
   Sync-Url
   try {
     $token = (Get-Content -Raw -Encoding UTF8 (Join-Path $HomeDir 'panel.token')).Trim()
-    return ((Read-Web "$Url/api/tray" $token) | ConvertFrom-Json)
-  } catch { return $null }
+    $script:request = Start-Web "$Url/api/tray" $token
+  } catch { }
+  return $null
 }
 
 function Show-Warning([string]$text) { $script:ni.ShowBalloonTip(5000, 'aiflow', $text, [System.Windows.Forms.ToolTipIcon]::Warning) }
@@ -352,6 +381,7 @@ function Add-Address([string]$text, [string]$address) {
   $item.add_Click({ Open-Address $this.Tag })
 }
 
+# from the last answer of the panel (Update-Tray): the menu opens without a request
 function Build-Menu {
   $menu = $script:menu
   $menu.Items.Clear()
@@ -359,7 +389,7 @@ function Build-Menu {
   $open = $menu.Items.Add((T 'Открыть панель' 'Open panel'))
   $open.Font = New-Object System.Drawing.Font($open.Font, [System.Drawing.FontStyle]::Bold)
   $open.add_Click({ Open-Panel })
-  $state = Get-Tray
+  $state = $script:state
   if ($state -and $state.waiting -and @($state.waiting).Count) {
     Add-Section (T 'Ждут вас' 'Waiting for you')
     foreach ($w in @($state.waiting)) {
@@ -378,6 +408,53 @@ function Build-Menu {
   }
 }
 
+# what the menu must not cover: the icon under the cursor; without its place, a box of about its size around the cursor
+function Get-IconBox {
+  $cursor = [System.Windows.Forms.Control]::MousePosition
+  if ($script:look) {
+    try {
+      $icon = [Aiflow.MenuLook]::IconBox($script:ni)
+      if ($icon.Contains($cursor)) { return $icon }
+    } catch { }
+  }
+  $half = [System.Windows.Forms.SystemInformation]::SmallIconSize.Height
+  return New-Object System.Drawing.Rectangle ($cursor.X - $half), ($cursor.Y - $half), (2 * $half), (2 * $half)
+}
+
+# above the icon; no room there (a taskbar at the top): below it; no room at all: beside it
+function Get-MenuPlace([System.Drawing.Rectangle]$icon, [System.Drawing.Size]$size, [System.Drawing.Rectangle]$area) {
+  $gap = 4
+  $x = $icon.X + [int](($icon.Width - $size.Width) / 2)
+  $y = [Math]::Min($icon.Top, $area.Bottom) - $gap - $size.Height
+  if ($y -lt $area.Top) {
+    $y = [Math]::Max($icon.Bottom, $area.Top) + $gap
+    if ($y + $size.Height -gt $area.Bottom) {
+      $y = [Math]::Max($area.Top, $area.Bottom - $size.Height)
+      $x = $icon.Left - $gap - $size.Width
+      if ($x -lt $area.Left) { $x = $icon.Right + $gap }
+    }
+  }
+  $x = [Math]::Max($area.Left, [Math]::Min($x, $area.Right - $size.Width))
+  return New-Object System.Drawing.Point $x, $y
+}
+
+function Open-Menu {
+  Build-Menu
+  $size = $script:menu.GetPreferredSize([System.Drawing.Size]::Empty)
+  $script:menu.Size = $size # still the one of the menu before: the place would be corrected for it
+  $icon = Get-IconBox
+  $script:menu.Show((Get-MenuPlace $icon $size ([System.Windows.Forms.Screen]::FromRectangle($icon).WorkingArea)))
+}
+
+# the menu that the icon opens. NotifyIcon puts its menu at the cursor and corrects any other place, so it gets an
+# empty one that never shows and opens the real one; before that NotifyIcon takes the foreground, and a click
+# elsewhere closes the menu
+function New-MenuOpener {
+  $opener = New-Object System.Windows.Forms.ContextMenuStrip
+  $opener.add_Opening({ $_.Cancel = $true; Open-Menu })
+  return , $opener
+}
+
 $script:count = -1
 function Update-Tray {
   $ended = $script:down -and $script:down.HasExited # before the look at the service: `down` ends after it
@@ -389,7 +466,9 @@ function Update-Tray {
   }
   if ($script:down) { return } # the service is stopping: do not wait for its answer
   $state = Get-Tray
+  if ($script:request) { $script:timer.Interval = 250 } else { $script:timer.Interval = 5000 } # soon again for the answer
   if (-not $state) { return }
+  $script:state = $state
   $script:lang = Get-Lang
   $n = @($state.waiting).Count
   if ($n -ne $script:count) {
@@ -408,9 +487,8 @@ $script:ni = New-Object System.Windows.Forms.NotifyIcon
 $script:ni.Icon = New-AiflowIcon 0
 $script:ni.Text = 'aiflow'
 $script:menu = New-Object System.Windows.Forms.ContextMenuStrip
-$script:menu.add_Opening({ Build-Menu })
-[void]$script:menu.Items.Add((T 'Открыть панель' 'Open panel'))
-$script:ni.ContextMenuStrip = $script:menu
+Build-Menu # the first build is the slowest one: not at the first click
+$script:ni.ContextMenuStrip = New-MenuOpener
 $script:ni.add_MouseClick({ if ($_.Button -eq [System.Windows.Forms.MouseButtons]::Left) { Open-Panel } })
 $script:ni.Visible = $true
 $script:timer = New-Object System.Windows.Forms.Timer
