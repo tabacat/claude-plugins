@@ -3,7 +3,7 @@ import { Acp, type AcpDialect } from "./acp";
 import { antigravity } from "./acp-antigravity";
 import { cursor } from "./acp-cursor";
 import { qwen } from "./acp-qwen";
-import { type Adapter, type Ask, type Rewound, type Server, type Sink, type Source, Withdrawn } from "./adapter";
+import { type Adapter, type Ask, type Rewound, type Server, type Sink, type Source, type UsageLimit, Withdrawn } from "./adapter";
 import { Channel, ChannelProtocol, type Command, type Reply, channelPath } from "./channel";
 import { Claude, claudeServer } from "./claude";
 import { Codex } from "./codex";
@@ -129,10 +129,27 @@ interface Queued extends Message {
 export const CorrectionNote =
   "[aiflow] This message replaces the user's previous message, whose answer they stopped. Follow this version instead of that one.";
 
-/** The text of a message as the agent gets it. The note goes last: a slash command must stay at the start. */
-function forAgent({ text, note, edits }: Message): string {
-  const words = edits && !edits.ref ? CorrectionNote : note;
-  return words ? `${text}\n\n${words}` : text;
+/** What the agent gets with a message whose first attempt ended at the usage limit after a part of the work. */
+export const LimitNote = "[aiflow] the usage limit was reset, continue from where you stopped, do not repeat what is done";
+
+/** The words of a usage limit in an error, for a CLI that does not name the cause; the same as `Comments.LimitRegex` of aiflow. */
+const LimitWords =
+  /(usage|rate)[ -]?limit|limit (reached|exceeded)|out of (usage|credits)|hit your (\w+ )?limit|resets? (at|in) |too many requests|(error|status|http)\W{0,3}429\b/i;
+
+/** The words for the agent only that go with a message. */
+const noteOf = ({ note, edits }: Message) => (edits && !edits.ref ? CorrectionNote : note);
+
+/**
+ * The messages as the one text that the agent gets. A note goes after its message, because a slash command must stay at
+ * the start; the same note of several messages goes once, after the last of them.
+ */
+function forAgent(messages: Message[]): string {
+  return messages
+    .flatMap((m, i) => {
+      const note = noteOf(m);
+      return note && !messages.slice(i + 1).some((later) => noteOf(later) === note) ? [m.text, note] : [m.text];
+    })
+    .join("\n\n");
 }
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -287,6 +304,20 @@ export class Holder implements Sink {
   private asWritten = false;
   /** `edit` of the record: the stopped turn that the user can change. */
   private edit: EditRef | null = null;
+  /** The messages that the agent got in this turn. */
+  private given: Message[] = [];
+  /** The messages that the adapter keeps for a later turn, with the text it got. */
+  private handed: { text: string; messages: Message[] }[] = [];
+  /** The agent wrote something or used a tool in this turn. */
+  private worked = false;
+  /** The record has `limit_wait`: the end of a turn clears it. */
+  private limited = false;
+  /** The usage limit has ended this holder: the messages of its last turn go back to the record. */
+  private held = false;
+  /** The launch is a reviewer's: its owner repeats a failed turn. */
+  private fixed = false;
+  /** The process of the agent has ended. */
+  private serverGone = false;
   /** The tools of the turn that run now. */
   private readonly tools = new Set<string>();
   /** The adapter has `compact` and this version of the agent has not refused it as unknown. */
@@ -323,6 +354,7 @@ export class Holder implements Sink {
     }
     this.launch = launch;
     this.edit = record.edit ?? null;
+    this.fixed = record.launch_fixed === true;
     let pending: PendingMessage[];
     try {
       const session = await this.openSession(launch, record);
@@ -363,6 +395,7 @@ export class Holder implements Sink {
         return;
       }
       pending = pendingOf(opened);
+      this.limited = Boolean(opened.limit_wait);
       this.channel = new Channel(this.deps.channelPath(this.store.sid), this.token, (c) => this.command(c));
       await this.channel.listen();
       void server.exited.then(({ code, tail }) => this.serverExited(code, tail));
@@ -568,7 +601,7 @@ export class Holder implements Sink {
       return;
     }
     const text = messages.map((m) => m.text).join("\n\n");
-    const full = messages.map(forAgent).join("\n\n");
+    const full = forAgent(messages);
     const source = messages[0].source;
     const ids = messages.flatMap((m) => m.pendingId ?? []);
     if (this.pendingAsk) {
@@ -589,6 +622,9 @@ export class Holder implements Sink {
       // into the running turn, or queued by the adapter: then it is logged when the agent takes it (`delivered`)
       if ((await adapter.send(full, busy, source)) === "sent") {
         this.said(text, source, ids);
+        this.gave(messages);
+      } else {
+        this.handed.push({ text: full, messages });
       }
       return;
     }
@@ -598,6 +634,7 @@ export class Holder implements Sink {
       this.sources.add(m.source); // the log names only the first one
     }
     this.said(text, source, ids);
+    this.gave(messages);
     try {
       if ((await adapter.send(full, busy, source)) === "queued") {
         process.stderr.write("the adapter queued a message to an idle session\n");
@@ -614,6 +651,28 @@ export class Holder implements Sink {
   private said(text: string, source: Source, ids: string[] = []): void {
     this.sources.add(source);
     this.write({ kind: "user", text, source, ...(ids.length ? { messages: ids } : {}) });
+  }
+
+  /** The agent has these messages in the running turn. */
+  private gave(messages: Message[]): void {
+    if (this.held) {
+      this.queue.push(...this.again(messages)); // the turn ended at the limit while they were on their way
+    } else {
+      this.given.push(...messages);
+    }
+  }
+
+  /**
+   * The user's messages of a turn that ended at the usage limit, to be sent once more. One that changed an earlier message
+   * is a plain one now: the conversation has it in the place of that message already. The queue resumes its session itself.
+   */
+  private again(messages: Message[]): Queued[] {
+    return messages
+      .filter((m) => m.source === "panel")
+      .map(({ text, source, note }) => {
+        const words = this.worked ? LimitNote : note;
+        return { id: randomBytes(8).toString("hex"), text, source, ...(words ? { note: words } : {}) };
+      });
   }
 
   private enqueue(messages: Message[]): void {
@@ -671,8 +730,12 @@ export class Holder implements Sink {
   private async release(batch: Queued[]): Promise<boolean> {
     for (const message of batch) {
       try {
-        if ((await this.need().send(forAgent(message), this.inTurn, message.source)) === "sent") {
+        const text = forAgent([message]);
+        if ((await this.need().send(text, this.inTurn, message.source)) === "sent") {
           this.said(message.text, message.source);
+          this.gave([message]);
+        } else {
+          this.handed.push({ text, messages: [message] });
         }
       } catch (e) {
         process.stderr.write(`${notSent(e)}\n`);
@@ -783,17 +846,19 @@ export class Holder implements Sink {
   // --- Sink: what the adapter reports ---
 
   turnStarted(): void {
-    if (!this.inTurn) {
+    if (!this.inTurn && !this.held) {
       this.disarmIdle();
       this.beginTurn();
     }
   }
 
-  turnEnded(reason: "stop" | "interrupted" | "error", error?: string, at?: number): void {
+  turnEnded(reason: "stop" | "interrupted" | "error", error?: string, at?: number, limit?: UsageLimit | null): void {
     if (this.compaction || !this.inTurn || (at !== undefined && at < this.turnStartedAt)) {
       return;
     }
     const why = this.interrupting && reason !== "error" ? "interrupted" : reason;
+    const words = error ?? "";
+    const atLimit = why === "error" && !this.interrupting && !this.ending && !this.fixed && (limit === undefined ? LimitWords.test(words) : limit !== null);
     this.inTurn = false;
     this.interrupting = false;
     if (this.pendingAsk) {
@@ -801,6 +866,16 @@ export class Holder implements Sink {
       this.pendingAsk = null;
     }
     this.write({ kind: "turn_end", reason: why, ...(error ? { error } : {}) });
+    if (atLimit) {
+      this.hold(words || "the usage limit is reached", limit?.resets_at);
+      return;
+    }
+    if (this.limited && !this.ending) {
+      this.limited = false;
+      void this.save((r) => {
+        r.limit_wait = null;
+      });
+    }
     if (why === "stop" && !this.ending && this.overThreshold()) {
       this.compacted = this.compact(this.lastContext);
       return;
@@ -831,6 +906,37 @@ export class Holder implements Sink {
     }
   }
 
+  /**
+   * The turn ended at the usage limit: its messages go back to the record with `limit_wait`, and the holder ends. The
+   * service sends them after the reset.
+   */
+  private hold(error: string, resetsAt?: number): void {
+    this.held = true;
+    this.agreed = true; // a message that comes now would be cut off
+    const later = this.handed.flatMap(({ messages }) => messages.map((m) => ({ ...m, id: randomBytes(8).toString("hex") })));
+    const waits = this.queue.filter((m) => !this.given.includes(m));
+    for (const { pendingId } of [...this.given, ...later]) {
+      if (pendingId) {
+        this.accepted.add(pendingId); // it goes back under a new id: the log has the line of this one
+      }
+    }
+    this.queue = [...this.again(this.given), ...later, ...waits];
+    void this.save((r) => {
+      if (r.status === Stopped) {
+        return;
+      }
+      r.limit_wait = {
+        at: new Date().toISOString(),
+        text: error,
+        ...(resetsAt ? { resets_at: resetsAt } : {}),
+        tries: Math.max(1, r.limit_wait?.tries ?? 0),
+      };
+      setPending(r, this.waiting(r));
+      r.queued = this.queue.map(kept);
+    });
+    void this.end("the usage limit is reached", this.serverGone, error);
+  }
+
   /** The turn as one that the user can change, when it has a message of theirs. */
   private editable(): EditRef | null {
     if (!this.sources.has("panel")) {
@@ -842,6 +948,12 @@ export class Holder implements Sink {
   }
 
   part(event: Event): void {
+    if (this.held && event.kind === "system" && event.code === "message_not_delivered") {
+      return; // the record keeps it
+    }
+    if (event.kind === "text" || event.kind === "tool" || event.kind === "plan") {
+      this.worked = true;
+    }
     if (this.write(event) && event.kind === "usage") {
       this.lastContext = event.context;
       // a turn can take hours: its reader does not wait for the end to see what fills the context
@@ -912,9 +1024,16 @@ export class Holder implements Sink {
   }
 
   delivered(text: string, source: Source): void {
+    if (this.held) {
+      return;
+    }
     if (!this.inTurn) {
       this.disarmIdle();
       this.beginTurn();
+    }
+    const at = this.handed.findIndex((h) => h.text === text);
+    if (at >= 0) {
+      this.gave(this.handed.splice(at, 1)[0].messages);
     }
     this.said(text, source);
   }
@@ -1008,6 +1127,8 @@ export class Holder implements Sink {
     this.sources.clear();
     this.asWritten = false;
     this.edit = null;
+    this.given = [];
+    this.worked = false;
     this.inTurn = true;
     this.turnStartedAt = Date.now();
     this.interrupting = false;
@@ -1099,6 +1220,7 @@ export class Holder implements Sink {
       return;
     }
     this.closing = true;
+    this.serverGone = true;
     if (this.compaction) {
       const text = `Не удалось сжать контекст: ${exitText(this.launch, code, tail, "the compaction")}`;
       this.write({ kind: "system", code: "compact_failed", text });
@@ -1171,7 +1293,7 @@ export class Holder implements Sink {
   /**
    * Ends the holder: the record keeps the session (status idle with its thread_id, or the failed/stopped status
    * that it has) and the messages that the agent has not accepted, so the next turn starts a new holder on the same
-   * session. With `error` the session is failed.
+   * session. With `error` the session is failed. A `serverGone` process is not killed.
    */
   async end(why: string, serverGone = false, error?: string): Promise<void> {
     if (this.ending) {
@@ -1179,7 +1301,6 @@ export class Holder implements Sink {
     }
     this.ending = true;
     this.disarmIdle();
-    const left = this.queue.map(kept);
     if (this.compaction) {
       this.compaction = null; // no turn runs, so there is no turn to end
       this.inTurn = false;
@@ -1201,7 +1322,9 @@ export class Holder implements Sink {
       r.ended_at = new Date().toISOString();
       const messages = this.waiting(r);
       if (r.status !== Stopped) {
-        messages.push(...left);
+        const own = this.queue.map(kept);
+        // the ones of the turn that ended at the limit are older than those that came during the start
+        messages.splice(this.held ? 0 : messages.length, 0, ...own);
       }
       r.queued = [];
       setPending(r, messages); // the next holder of the session sends them

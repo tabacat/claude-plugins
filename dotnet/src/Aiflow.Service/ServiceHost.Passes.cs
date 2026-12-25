@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Aiflow.Core;
+using Aiflow.Service.Sessions;
 
 namespace Aiflow.Service;
 
@@ -180,6 +181,15 @@ public sealed partial class ServiceHost
         {
             // the limits never stop the passes; the type only, a text may carry a request
             LogLine($"лимиты: {e.GetType().Name}");
+        }
+
+        try
+        {
+            WaitingMessages.Send(Seams.Hosted, Seams.Clock.GetUtcNow(), LogLine);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            LogLine($"сообщения после лимита: {e.Message}");
         }
 
         var roots = Client.Projects();

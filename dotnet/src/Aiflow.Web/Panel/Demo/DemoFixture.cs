@@ -1955,9 +1955,24 @@ public static class DemoFixture
             ["cache"] = Cache(20_000 + (k * 1_000), 900_000 + (k * 40_000), 60_000),
             ["cache_claude"] = Cache(15_000 + (k * 800), 700_000 + (k * 30_000), 45_000),
             ["cache_reviewer"] = Cache(5_000 + (k * 200), 200_000 + (k * 10_000), 15_000),
-            ["lines"] = new JsonObject { ["added"] = Part(300 + (k * 60)), ["deleted"] = Part(80 + (k * 15)), ["prs"] = finished },
+            ["lines"] = DemoLines(Part(300 + (k * 60)), Part(80 + (k * 15)), finished),
         };
     }
+
+    // half of the added lines is code, a quarter tests, a tenth docs, the rest lock files and the like
+    private static JsonObject DemoLines(int added, int deleted, int prs) => new()
+    {
+        ["added"] = added,
+        ["deleted"] = deleted,
+        ["prs"] = prs,
+        ["kinds"] = new JsonObject
+        {
+            [LineKinds.Code] = added / 2,
+            [LineKinds.Tests] = added / 4,
+            [LineKinds.Docs] = added / 10,
+            [LineKinds.Other] = added - (added / 2) - (added / 4) - (added / 10),
+        },
+    };
 
     private const string DemoSmallModel = "claude-sonnet-5-5";
 

@@ -549,6 +549,14 @@ public sealed class ReportChecksTests : ProjectCase
 
     private JsonObject? Lines(string tid) => Task(tid)["pr_lines"] as JsonObject;
 
+    // without the split by kind: it is there only for a recent merge
+    private JsonObject Totals(string tid)
+    {
+        var lines = (JsonObject)Lines(tid)!.DeepClone();
+        lines.Remove("kinds");
+        return lines;
+    }
+
     private static JsonObject Counted(int n) => new()
     {
         ["pr"] = n,
@@ -573,8 +581,131 @@ public sealed class ReportChecksTests : ProjectCase
             ["additions"] = 12,
             ["deletions"] = 3,
             ["merged_at"] = "2026-12-11T10:00:00Z",
-        }, Lines("a")));
+        }, Totals("a")));
         Assert.Empty(Gh.Batches); // the numbers come from the usual pass, without a backfill
+    }
+
+    private long? AddedOf(string tid, string kind) => JsonRead.Int(((Lines(tid)?["kinds"] as JsonObject)?[kind] as JsonObject)?["added"]);
+
+    [Fact]
+    public void MergeRecordsTheLinesByKindAndALaterPassKeepsThem()
+    {
+        Implementing();
+        var pr = Gh.Prs[7];
+        (pr["additions"], pr["deletions"], pr["mergedAt"]) = (12, 3, Ago(1));
+        pr["state"] = "MERGED";
+        Gh.Lines[7] = [new("src/a.cs", 5, 3), new("tests/a.cs", 4, 0)];
+        Report("a", "worker", "done");
+        Tick();
+        Assert.Equal("merged", State("a"));
+        Tick();
+        Assert.Equal((5, 4, 0, 3), (AddedOf("a", "code"), AddedOf("a", "tests"), AddedOf("a", "docs"), AddedOf("a", "other")));
+        Assert.Equal([7], Gh.LinesAsked);
+    }
+
+    // a task merged before the split was recorded
+    private void MergedLongAgo(string tid, int n, double minutes)
+    {
+        FinishedWithPr(tid, n);
+        Patch(tid, new JsonObject
+        {
+            ["pr_lines"] = new JsonObject { ["pr"] = n, ["additions"] = 30, ["deletions"] = 8, ["merged_at"] = Ago(minutes) },
+        });
+    }
+
+    [Fact]
+    public void TheSplitIsBackfilledForTheDaysOfTheStatisticsTenPrsAPass()
+    {
+        for (var i = 0; i < 12; i++)
+        {
+            MergedLongAgo($"t{i}", 100 + i, 60 + i);
+        }
+
+        MergedLongAgo("ancient", 200, 91 * 24 * 60);
+        Tick();
+        Assert.Equal(Enumerable.Range(100, 10), Gh.LinesAsked); // the last merged first
+        Tick();
+        Tick();
+        Assert.Equal(Enumerable.Range(100, 12), Gh.LinesAsked);
+        Assert.Equal(30, AddedOf("t11", "other"));
+        Assert.Empty(Gh.Batches); // the totals are known
+    }
+
+    [Fact]
+    public void APrThatGitHubDoesNotKnowIsAskedForItsFilesOnce()
+    {
+        MergedLongAgo("gone", 31, 60);
+        Gh.Prs.Remove(31);
+        Tick();
+        Tick();
+        Assert.Equal([31], Gh.LinesAsked);
+        Assert.Null(AddedOf("gone", "code"));
+        Assert.Equal(30, JsonRead.Int(Lines("gone")!["additions"]));
+    }
+
+    [Fact]
+    public void WithoutAnAnswerForTheFilesThePassAsksNoMoreAndThePrWaitsAnHour()
+    {
+        MergedLongAgo("a", 31, 60);
+        MergedLongAgo("b", 32, 70);
+        Gh.LinesDown = true;
+        Tick();
+        Assert.Equal([31], Gh.LinesAsked);
+        Gh.LinesDown = false;
+        Tick();
+        Assert.Equal([31, 32], Gh.LinesAsked);
+        var lines = (JsonObject)Lines("a")!.DeepClone();
+        lines["kinds_at"] = Ago(61);
+        Patch("a", new JsonObject { ["pr_lines"] = lines });
+        Tick();
+        Assert.Equal([31, 32, 31], Gh.LinesAsked);
+        Assert.False(Lines("a")!.ContainsKey("kinds_at"));
+    }
+
+    private string Body(int n) => JsonRead.Str(Gh.Prs[n]["body"]);
+
+    [Fact]
+    public void AnAcceptedReportPutsTheLinesOnTopOfThePrAndALaterOneUpdatesThem()
+    {
+        Implementing();
+        Gh.Lines[7] = [new("src/a.cs", 5, 3), new("docs/a.md", 2, 0)];
+        (Gh.Prs[7]["additions"], Gh.Prs[7]["deletions"]) = (7, 3);
+        Report("a", "worker", "ready_for_review", 7);
+        Tick();
+        Assert.Equal("<!-- aiflow:lines -->\n**Lines added:** 5 code · 0 tests · 2 docs (3 removed)\n<!-- /aiflow:lines -->\n\n" + FakeGh.Plan, Body(7));
+
+        Gh.Lines[7] = [new("src/a.cs", 9, 3)];
+        (Gh.Prs[7]["additions"], Gh.Prs[7]["body"]) = (9, "## What was done\nmore"); // the agent replaced the description
+        NewDispatcher().VerifyPr(Task("a"), "worker", new JsonObject { ["pr"] = 7, ["status"] = "ready_for_review" }, plan: false);
+        Assert.StartsWith("<!-- aiflow:lines -->\n**Lines added:** 9 code", Body(7), StringComparison.Ordinal);
+        Assert.EndsWith("-->\n\n## What was done\nmore", Body(7), StringComparison.Ordinal);
+
+        NewDispatcher().VerifyPr(Task("a"), "worker", new JsonObject { ["pr"] = 7, ["status"] = "ready_for_review" }, plan: false);
+        Assert.Equal(2, Gh.BodyEdits); // nothing changed: no edit
+    }
+
+    [Fact]
+    public void APlanHasNoLines()
+    {
+        Start();
+        Gh.AddPr(7, "a");
+        Report("a", "planner", "plan_ready", 7);
+        Tick();
+        Assert.Equal("plan_review", State("a"));
+        Assert.Equal(FakeGh.Plan, Body(7));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AFailureToWriteTheLinesDoesNotStopTheReport(bool files)
+    {
+        Implementing();
+        (Gh.LinesDown, Gh.BodyEditFails) = (files, !files);
+        Report("a", "worker", "ready_for_review", 7);
+        Tick();
+        Assert.Contains(State("a"), new[] { "ready", "in_review" });
+        Assert.Equal(FakeGh.Plan, Body(7));
     }
 
     [Fact]
@@ -585,7 +716,7 @@ public sealed class ReportChecksTests : ProjectCase
         Tick();
         foreach (var (tid, n) in new[] { ("old", 21), ("later", 22) })
         {
-            Assert.True(JsonNode.DeepEquals(Counted(n), Lines(tid)), tid);
+            Assert.True(JsonNode.DeepEquals(Counted(n), Totals(tid)), tid);
         }
 
         Tick();

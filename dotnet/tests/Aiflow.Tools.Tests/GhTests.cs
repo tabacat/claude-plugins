@@ -241,6 +241,42 @@ public sealed class GhTests
     }
 
     [Fact]
+    public void TheLinesOfAPrAreReadByFile()
+    {
+        var answer = (Code: 0, Out: "{\"path\":\"a b.cs\",\"added\":3,\"deleted\":1}\n{\"path\":\"logo.png\",\"added\":0,\"deleted\":0}\n", Err: string.Empty);
+        var runner = new RecordingRunner(call => call.Cmd[1] == "repo"
+            ? RecordingRunner.Result(call, stdout: "acme/webshop")
+            : new ProcessResult(call.Cmd, answer.Code, answer.Out, answer.Err));
+        var gh = new GH(".", "gh", runner, _ => { });
+        Assert.Equal([new FileLines("a b.cs", 3, 1), new FileLines("logo.png", 0, 0)], gh.PrLines(5)!.Files);
+        Assert.Equal("repos/acme/webshop/pulls/5/files?per_page=100", runner.Args[^1][1]);
+
+        answer = (1, string.Empty, "gh: Not Found (HTTP 404)");
+        Assert.False(gh.PrLines(5)!.Found);
+        answer = (1, string.Empty, "gh: Bad credentials (HTTP 401)");
+        Assert.Null(gh.PrLines(5));
+    }
+
+    [Fact]
+    public void TheDescriptionOfAPrGoesThroughAFileThatIsRemoved()
+    {
+        string? file = null, text = null;
+        var code = 0;
+        var gh = new GH(".", "gh", new RecordingRunner(call =>
+        {
+            file = call.Cmd[^1];
+            text = File.ReadAllText(file);
+            Assert.Equal(["gh", "pr", "edit", "5", "--body-file"], call.Cmd.Take(5));
+            return RecordingRunner.Result(call, code);
+        }), _ => { });
+        gh.SetPrBody(5, "line 1\nline 2");
+        Assert.Equal("line 1\nline 2", text);
+        Assert.False(File.Exists(file));
+        code = 1;
+        Assert.Throws<AiflowError>(() => gh.SetPrBody(5, "x"));
+    }
+
+    [Fact]
     public void PrFromGraphqlFlattensTheChecks()
     {
         var node = AiflowJson.Parse("""

@@ -81,6 +81,19 @@ export function kept({ id, text, source, note, edits }: PendingMessage): Pending
   return { id, text, source, ...(note ? { note } : {}), ...(edits ? { edits } : {}) };
 }
 
+/** The usage limit stopped the last turn: the service sends the messages of `pending` after the reset. */
+export interface LimitWait {
+  at: string;
+  /** The words of the error; absent while the service makes another attempt. */
+  text?: string;
+  /** When the limit is reset, in Unix seconds, if the CLI told it. */
+  resets_at?: number;
+  /** The attempts in a row that ended at the limit. */
+  tries: number;
+  /** Due at once: the session has another model now. */
+  now?: boolean;
+}
+
 /** The session record `<home>/sessions/hosted/<sid>.json`; only the fields that the holder reads or writes. */
 export interface SessionRecord {
   sid: string;
@@ -95,6 +108,10 @@ export interface SessionRecord {
   pending?: PendingMessage[] | null;
   /** The messages that wait in the holder until the agent can take them, in order; the user can take them back. */
   queued?: PendingMessage[] | null;
+  /** The usage limit is reached; a turn that ends without that error clears it. */
+  limit_wait?: LimitWait | null;
+  /** The launch does not change with the settings (a reviewer): its owner repeats a failed turn itself. */
+  launch_fixed?: boolean;
   /** The stopped turn that the user can change; the start of any turn clears it. */
   edit?: EditRef | null;
   /** The first message of a record of an older aiflow. */

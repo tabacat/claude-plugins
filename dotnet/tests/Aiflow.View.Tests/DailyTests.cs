@@ -138,6 +138,9 @@ public sealed class DailyTests : ViewCase
     public void LinesByTheDayOfTheMerge()
     {
         Lines("a", 7, "merged", 7, 10, 4, 1);
+        var split = Store.Tasks().Single(t => JsonRead.Str(t["id"]) == "a")["pr_lines"]!.DeepClone();  // the others have no split: only the totals
+        split["kinds"] = J("""{"code": {"added": 6, "deleted": 4}, "tests": {"added": 3, "deleted": 0}, "docs": {"added": 0, "deleted": 0}, "other": {"added": 1, "deleted": 0}}""");
+        Patch("a", new JsonObject { ["pr_lines"] = split });
         Lines("b", 8, "merged", 8, 5, 1, 1);
         Lines("c", 9, "merged", 3, 100, 100, 1);  // another PR: not counted
         Add("d", J("""{"pr": 10, "state": "done"}"""));
@@ -145,8 +148,8 @@ public sealed class DailyTests : ViewCase
         Lines("e", 11, "merged", 11, 7, 7, 40);  // out of the period
         Lines("q", 12, "merged", 12, 9, 9, 1, "ask");  // a question whose PR is merged: its lines count
         var d = Daily.Build(Store, 7, null, Clock);
-        Assert.Equal("""{"added":24,"deleted":14,"prs":3}""", Compact(Row(d, 1)["lines"]));
-        Assert.Equal("""{"added":0,"deleted":0,"prs":0}""", Compact(Row(d, 0)["lines"]));
+        Assert.Equal("""{"added":24,"deleted":14,"prs":3,"kinds":{"code":6,"tests":3,"docs":0,"other":1}}""", Compact(Row(d, 1)["lines"]));
+        Assert.Equal("""{"added":0,"deleted":0,"prs":0,"kinds":{"code":0,"tests":0,"docs":0,"other":0}}""", Compact(Row(d, 0)["lines"]));
         Assert.Equal(3, ((JsonArray)d["rows"]!).Sum(r => N(r!["lines"]!["prs"])));
     }
 

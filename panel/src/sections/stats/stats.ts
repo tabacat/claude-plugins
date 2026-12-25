@@ -33,10 +33,14 @@ export interface DailyRow {
   cache?: InputTokens;
   cache_claude?: InputTokens;
   cache_reviewer?: InputTokens;
-  lines?: { added: number; deleted: number; prs: number };
+  /** `kinds`: the added lines by the kind of the file; a PR without the split is only in the totals. */
+  lines?: { added: number; deleted: number; prs: number; kinds?: Partial<Record<LineKind, number>> };
 }
 
-export const total = (values: ByRole | undefined): number => Object.values(values ?? {}).reduce((all, value) => all + finite(value), 0);
+export const LINE_KINDS = ["code", "tests", "docs", "other"] as const;
+export type LineKind = (typeof LINE_KINDS)[number];
+
+export const total = (values: Partial<Record<string, number>> | undefined): number => Object.values(values ?? {}).reduce<number>((all, value) => all + finite(value), 0);
 const over = (rows: DailyRow[], value: (row: DailyRow) => number | undefined): number => rows.reduce((all, row) => all + finite(value(row)), 0);
 
 /** The tokens of a day with the cache reads. */
@@ -55,6 +59,8 @@ export interface Totals {
   added: number;
   deleted: number;
   prs: number;
+  /** The added lines by kind. */
+  kinds: Record<LineKind, number>;
   cache: string;
   cacheClaude: string;
   cacheReviewer: string;
@@ -77,6 +83,7 @@ export function totals(rows: DailyRow[]): Totals {
     added: over(rows, (row) => row.lines?.added),
     deleted: over(rows, (row) => row.lines?.deleted),
     prs: over(rows, (row) => row.lines?.prs),
+    kinds: Object.fromEntries(LINE_KINDS.map((kind) => [kind, over(rows, (row) => row.lines?.kinds?.[kind])])) as Record<LineKind, number>,
     cache: hit("cache"),
     cacheClaude: hit("cache_claude"),
     cacheReviewer: hit("cache_reviewer"),

@@ -76,6 +76,127 @@ public sealed class HolderStartTests : IDisposable
         Assert.Equal(all, _agent.Killed.Select(p => (int)p).Order());
     }
 
+    private const string LimitError = "You've hit your usage limit";
+
+    // the holder of a closed session has ended at the usage limit, with a message of the user that it gave back
+    private string AtLimit(double minutesAgo = 1, int tries = 1, Action<JsonObject>? change = null)
+    {
+        var sid = Closed();
+        HostedSessions.Update(sid, r =>
+        {
+            r["status"] = HostedSessions.Failed;
+            r["error"] = LimitError;
+            r["limit_wait"] = new JsonObject { ["at"] = Time.Iso(DateTimeOffset.UtcNow.AddMinutes(-minutesAgo)), ["text"] = LimitError, ["tries"] = tries };
+            HolderStart.SetPending(r, [new PendingMessage("m1", "one", "panel", "continue")]);
+            change?.Invoke(r);
+        });
+        _agent.Opening = true; // a started holder leaves the record as the claim made it
+        return sid;
+    }
+
+    [Fact]
+    public void A_message_before_the_reset_of_the_limit_joins_the_waiting_one_and_starts_nothing()
+    {
+        var sid = AtLimit();
+
+        Assert.Equal((sid, string.Empty), _cli.Send(sid, "two", "panel"));
+
+        Assert.Empty(_agent.Turns);
+        Assert.Equal([("one", "panel"), ("two", "panel")], Pending(sid));
+        Assert.Equal((HostedSessions.Failed, LimitError), (JsonRead.AsString(Record(sid)["status"]), JsonRead.AsString(Record(sid)["error"])));
+
+        // the user can take it back
+        var id = HolderStart.Pending(Record(sid))[1].Id;
+        Assert.Equal("two", _cli.Unsend(sid, id).Text);
+        Assert.Equal([("one", "panel")], Pending(sid));
+    }
+
+    [Fact]
+    public void After_a_turn_of_the_queue_the_next_message_of_the_user_waits_too()
+    {
+        var sid = AtLimit(change: r => HolderStart.SetPending(r, []));
+        _cli.Send(sid, "two", "panel");
+        Assert.Empty(_agent.Turns);
+        Assert.Equal([("two", "panel")], Pending(sid));
+    }
+
+    [Theory]
+    [InlineData("continue")]
+    [InlineData("queue")]
+    [InlineData("late")]
+    public void A_continue_the_queue_and_a_message_after_the_reset_take_the_waiting_messages_along(string by)
+    {
+        var sid = AtLimit(by == "late" ? 40 : 1);
+
+        var result = by switch
+        {
+            "continue" => _cli.Continue(sid),
+            "queue" => _cli.Resume(sid, "go on", new LaunchSpec()),
+            _ => _cli.Send(sid, "two", "panel"),
+        };
+
+        Assert.Equal((sid, string.Empty), result);
+        Assert.Equal(by switch { "continue" => "one", "queue" => "one\n\ngo on", _ => "one\n\ntwo" }, JsonRead.AsString(Assert.Single(_agent.Turns)["prompt"]));
+        // the attempt counts; without its result the next one is due after the usual pause
+        var record = Record(sid);
+        Assert.Equal(2, JsonRead.Int(record["limit_wait"]!["tries"]));
+        Assert.False(HolderStart.AtLimit(record));
+        Assert.InRange(HolderStart.SendAt(record)!.Value - DateTimeOffset.UtcNow, TimeSpan.FromMinutes(31), TimeSpan.FromMinutes(33));
+        Assert.Equal("continue", HolderStart.Pending(record)[0].Note);
+    }
+
+    [Fact]
+    public void Another_model_makes_the_waiting_messages_due_at_once()
+    {
+        var sid = AtLimit(tries: HolderStart.LimitTries);
+
+        Assert.True(_cli.Model(sid, "opencode/other", string.Empty, "why").Ok);
+
+        Assert.Empty(_agent.Turns);
+        Assert.True(HolderStart.SendAt(Record(sid)) <= DateTimeOffset.UtcNow);
+        Assert.False(HolderStart.GaveUp(Record(sid)));
+        _cli.Continue(sid);
+        var turn = Assert.Single(_agent.Turns);
+        Assert.Equal(("one", "opencode/other"), (JsonRead.AsString(turn["prompt"]), JsonRead.AsString(turn["launch"]!["model"])));
+        Assert.Equal(1, JsonRead.Int(Record(sid)["limit_wait"]!["tries"]));
+    }
+
+    [Fact]
+    public void A_stop_ends_the_wait_and_the_next_message_starts_a_holder()
+    {
+        var sid = AtLimit();
+
+        Assert.True(_cli.Stop(sid));
+
+        Assert.Empty(Pending(sid));
+        Assert.Null(Record(sid)["limit_wait"]);
+        _cli.Send(sid, "two", "panel");
+        Assert.Equal("two", JsonRead.AsString(Assert.Single(_agent.Turns)["prompt"]));
+    }
+
+    [Fact]
+    public void The_time_of_sending_is_the_told_reset_then_the_one_in_the_words_then_the_usual_pause()
+    {
+        DateTimeOffset? At(string text, long? reset = null) => HolderStart.SendAt(new JsonObject
+        {
+            ["root"] = _root,
+            ["limit_wait"] = new JsonObject { ["at"] = "2026-03-01T10:00:00Z", ["text"] = text, ["resets_at"] = reset, ["tries"] = 1 },
+        });
+        var said = new DateTimeOffset(2026, 3, 1, 10, 0, 0, TimeSpan.Zero);
+        const string words = "limit reached, resets 1:50pm (UTC)";
+
+        Assert.Equal(said.AddHours(5).AddMinutes(2), At(words, said.AddHours(5).ToUnixTimeSeconds()));
+        Assert.Equal(said.AddMinutes(232), At(words));
+        Assert.Equal(said.AddMinutes(232), At(words, said.AddHours(-1).ToUnixTimeSeconds())); // an old reset is not this one
+        Assert.Equal(said.AddMinutes(232), At(words, long.MaxValue));
+        Assert.Equal(said.AddMinutes(32), At(LimitError));
+
+        Directory.CreateDirectory(Path.Combine(_root, ".aiflow"));
+        File.WriteAllText(Path.Combine(_root, ".aiflow", "config.json"), """{ "rate_limit_pause_minutes": 90 }""");
+        Assert.Equal(said.AddMinutes(92), At(LimitError));
+        Assert.Null(HolderStart.SendAt([]));
+    }
+
     [Fact]
     public void Messages_during_a_start_join_it_and_start_no_second_holder()
     {

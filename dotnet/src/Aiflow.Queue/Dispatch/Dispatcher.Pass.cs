@@ -47,6 +47,7 @@ public partial class Dispatcher
             .Select(t => (int)(JsonRead.Int(t["pr"]) ?? 0)));
         RecordPrStates(tasks);
         BackfillLines(tasks);
+        BackfillKinds(tasks);
         ProcessCommands(byId);
         CheckPauseTimer();
         ResumeAfterLimit(tasks);

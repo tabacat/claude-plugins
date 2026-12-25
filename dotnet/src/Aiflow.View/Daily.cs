@@ -142,6 +142,10 @@ public static class Daily
                 merged.Added += added;
                 merged.Deleted += deleted;
                 merged.Prs++;
+                foreach (var part in LineKinds.All)  // a PR without the split counts only in the totals
+                {
+                    merged.AddedKinds[part] += IsInt(((pl["kinds"] as JsonObject)?[part] as JsonObject)?["added"]) ?? 0;
+                }
             }
 
             foreach (var (role, list) in JsonRead.Or(t["sessions"], null) as JsonObject ?? [])
@@ -259,6 +263,9 @@ public static class Daily
 
         public long Prs { get; set; }
 
+        /// <summary>The added lines by <see cref="LineKinds"/>.</summary>
+        public Dictionary<string, long> AddedKinds { get; } = LineKinds.All.ToDictionary(k => k, _ => 0L);
+
         public JsonObject ToJson()
         {
             var cost = new JsonObject();
@@ -307,7 +314,13 @@ public static class Daily
                 };
             }
 
-            row["lines"] = new JsonObject { ["added"] = Added, ["deleted"] = Deleted, ["prs"] = Prs };
+            var kinds = new JsonObject();
+            foreach (var kind in LineKinds.All)
+            {
+                kinds[kind] = AddedKinds[kind];
+            }
+
+            row["lines"] = new JsonObject { ["added"] = Added, ["deleted"] = Deleted, ["prs"] = Prs, ["kinds"] = kinds };
             return row;
         }
     }

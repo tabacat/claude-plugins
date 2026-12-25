@@ -118,6 +118,22 @@
     queued: [{ id: "m1", text: "And check the empty query" }, { id: "m2", text: "Then write what has changed in the docs, the page about the search needs it" }],
   }),
 }} />
+<Story name="Messages held back by the usage limit" args={{
+  history: after([{ kind: "turn_end", reason: "error", error: "You've hit your session limit" }], {
+    status: "failed", limit: { at: new Date(Date.now() + 2 * 36e5).toISOString() },
+    queued: [{ id: "m1", text: "And check the empty query" }, { id: "m2", text: "Then write what has changed in the docs" }],
+  }),
+}} />
+<Story name="Message held back by the limit of a week, narrow" args={{
+  width: 340, history: after([{ kind: "turn_end", reason: "error", error: "You've hit your weekly limit" }], {
+    status: "failed", limit: { at: new Date(Date.now() + 3 * 864e5).toISOString() }, queued: [{ id: "m1", text: "And check the empty query" }],
+  }),
+}} />
+<Story name="Usage limit still in force" args={{
+  history: after([{ kind: "turn_end", reason: "error", error: "You've hit your session limit" }], {
+    status: "failed", limit: { at: null }, queued: [{ id: "m1", text: "And check the empty query" }],
+  }),
+}} />
 <Story name="Agent starts" args={{
   history: after([], {
     status: "running", turn_at: new Date(Date.now() - 4_000).toISOString(),

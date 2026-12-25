@@ -34,6 +34,12 @@ public interface IGh : IPlanGh
     /// <summary>The files a PR changes; null: unknown.</summary>
     HashSet<string>? PrFiles(int number);
 
+    /// <summary>The changed lines of a PR by file; null: gh did not answer.</summary>
+    PrFileLines? PrLines(int number);
+
+    /// <summary>Replaces the description of a PR; throws <see cref="AiflowError"/> when gh fails.</summary>
+    void SetPrBody(int number, string body);
+
     /// <summary>Creates (or updates) a queue label.</summary>
     ProcessResult CreateLabel(string name);
 
@@ -68,6 +74,9 @@ public interface IGh : IPlanGh
     /// <summary>The excerpt of the log of the failed jobs, without time stamps.</summary>
     string FailedLog(long runId, int budget = 3000);
 }
+
+/// <summary>The changed lines of a PR by file, at most the 3000 files that GitHub lists; not <paramref name="Found"/>: there is no such PR.</summary>
+public sealed record PrFileLines(bool Found, IReadOnlyList<FileLines> Files);
 
 /// <summary>The <c>gh</c> program in the project folder.</summary>
 public sealed partial class GH : IGh
@@ -253,6 +262,56 @@ public sealed partial class GH : IGh
         }
 
         return [.. TextTools.SplitLines(p.Stdout).Select(x => x.Trim()).Where(x => x.Length > 0)];
+    }
+
+    public PrFileLines? PrLines(int number)
+    {
+        _slug ??= RepoSlug();
+        var p = Call(["api", $"repos/{_slug}/pulls/{number.ToString(CultureInfo.InvariantCulture)}/files?per_page=100", "--paginate",
+            "--jq", ".[] | {path: .filename, added: .additions, deleted: .deletions}"], timeout: 120);
+        if (p.ExitCode != 0)
+        {
+            return p.Stderr.Contains("HTTP 404", StringComparison.Ordinal) ? new PrFileLines(false, []) : null;
+        }
+
+        var files = new List<FileLines>();
+        foreach (var line in TextTools.SplitLines(p.Stdout).Where(x => x.Trim().Length > 0))
+        {
+            if (!AiflowJson.TryParse(line, out var parsed) || parsed is not JsonObject f || JsonRead.AsString(f["path"]) is not { } path)
+            {
+                return null;
+            }
+
+            files.Add(new FileLines(path, JsonRead.Int(f["added"]) ?? 0, JsonRead.Int(f["deleted"]) ?? 0));
+        }
+
+        return new PrFileLines(true, files);
+    }
+
+    public void SetPrBody(int number, string body)
+    {
+        // through a file: a description can be longer than a command line may be
+        var file = Path.GetTempFileName();
+        ProcessResult p;
+        try
+        {
+            File.WriteAllText(file, body);
+            p = Call(["pr", "edit", number.ToString(CultureInfo.InvariantCulture), "--body-file", file]);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new AiflowError(e.Message);
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+
+        Forget(number);
+        if (p.ExitCode != 0)
+        {
+            throw new AiflowError($"gh pr edit {number}: " + CommandText.Head(CommandText.Or(p.Stderr, p.Stdout).Trim(), 300));
+        }
     }
 
     public ProcessResult CreateLabel(string name)
