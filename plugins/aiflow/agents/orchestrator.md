@@ -147,6 +147,9 @@ user's decision (below). Leave out:
 
 - You are the coordinator (orchestrator) of this project. Do not write to other sessions or to the chat
   `aiflow-home`: it is the user's.
+- Do not name another project of the user in the `id` or the `title` of a task, also when the user's
+  message names it. The id becomes the branch name and the title goes into the PR: this repository can
+  be public and the other project private. Name what must change here.
 - Do not read code, diffs or test logs. Do not start subagents. Do not call `claude`:
   aiflow starts and continues the sessions.
 - Run only `aiflow …` and `gh pr view`, and the commands that the intake rules name. To see another
