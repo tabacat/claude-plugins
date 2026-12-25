@@ -1,13 +1,14 @@
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { collapse, stackOf } from "../../kit/dock.ts";
+import { collapse, move, stackOf } from "../../kit/dock.ts";
 import { toasts } from "../../kit/toast.svelte.ts";
 import { json } from "../../fixtures/index.ts";
 import { setLang } from "../../lib/lang.svelte.ts";
+import type { SessionPanelId } from "../../lib/ui.svelte.ts";
 import { getConsoles, type Consoles } from "./consoles.svelte.ts";
 import { openCoordinator, openedSession, openProjectChat, openSession } from "./index.ts";
 import type { Tab } from "./tab.svelte.ts";
-import { history, resetPage, Service, settle, terminal } from "./testing/service.ts";
+import { event, history, resetPage, Service, settle, terminal } from "./testing/service.ts";
 import { page, terminals } from "./testing/xterm.ts";
 
 vi.mock("./terminal/xterm.ts", () => import("./testing/xterm.ts"));
@@ -232,19 +233,166 @@ describe("the list of tabs", () => {
     await start();
     await open("cache-cart-totals");
     const { ui } = service.panel;
-    ui.consoleWide = true;
+    ui.expanded = "tabs";
     await tick();
     expect(saved()).toEqual({
       tabs: [{ project: "shop-api", task: "cache-cart-totals", sid: "c-cache-cart-totals-work", terminal: "t-cache-cart-totals", kind: "attach", role: null, live: true, pinned: false, unfinished: false }], // until the next state
       active: "t|shop-api|cache-cart-totals", wide: true, mode: "tabs",
     });
-    ui.consoleWide = false;
+    ui.expanded = null;
     ui.showPanel("steps");
     await tick();
     expect(saved()).toMatchObject({ active: null, wide: false, mode: "steps" });
     ui.showPanel("tabs");
     await tick();
     expect(saved()).toMatchObject({ active: "t|shop-api|cache-cart-totals", mode: "tabs" });
+  });
+});
+
+/** Docks the sessions of these tasks, each in a place of its own at the bottom. */
+function place(...tasks: string[]): void {
+  const { ui } = service.panel;
+  for (const task of tasks) ui.layout = move(ui.layout, [consoles.panelId(tabOf(task))], { to: "edge", side: "bottom" });
+}
+const inside = () => consoles.inside.map((tab) => tab.task ?? tab.project);
+
+describe("sessions with places of their own", () => {
+  const [CART, CSV, DARK] = ["cache-cart-totals", "csv-export", "dark-mode"] as const;
+  beforeEach(async () => {
+    openTerminals();
+    await start();
+    for (const task of [CART, CSV, DARK]) await open(task);
+  });
+
+  test("one that leaves the tabs gives the top to its neighbour, and both stay on screen; back in, it is on top again", async () => {
+    const { ui } = service.panel;
+    place(DARK);
+    await tick();
+    expect([inside(), consoles.top?.task, consoles.active?.task]).toEqual([[CART, CSV], CSV, DARK]);
+    expect([CART, CSV, DARK].map((task) => consoles.isShown(tabOf(task)))).toEqual([false, true, true]);
+    ui.freePlaces([consoles.panelId(tabOf(DARK))]);
+    consoles.putInside([consoles.panelId(tabOf(DARK))], consoles.panelId(tabOf(CSV)));
+    await tick();
+    expect([keys(), consoles.top?.task]).toEqual([[CART, DARK, CSV], DARK]);
+    expect(saved()).toMatchObject({ active: `t|shop-api|${DARK}`, mode: "tabs" });
+  });
+
+  test("a drop into the strip leaves the pinned ones first", () => {
+    const id = (task: string) => consoles.panelId(tabOf(task));
+    consoles.togglePin(tabOf(CART));
+    consoles.putInside([id(DARK)], id(CART));
+    expect(keys()).toEqual([CART, DARK, CSV]);
+    consoles.putInside([id(CART)]);
+    expect(keys()).toEqual([CART, DARK, CSV]);
+    consoles.togglePin(tabOf(CSV));
+    consoles.putInside([id(CSV)], id(CART));
+    expect(keys()).toEqual([CSV, CART, DARK]);
+  });
+
+  test("the active one is the last that the user picked, and after its end the one on top of the tabs, or another one on screen", async () => {
+    const { ui } = service.panel;
+    place(CSV, DARK);
+    consoles.select(tabOf(DARK));
+    expect(consoles.active?.task).toBe(DARK);
+    await consoles.close(tabOf(DARK));
+    expect(consoles.active?.task).toBe(CART);
+    expect(ui.places).toEqual([consoles.panelId(tabOf(CSV))]);
+    ui.showPanel("steps"); // over the tabs
+    expect(consoles.active?.task).toBe(CSV);
+    await open(DARK);
+    expect([inside(), consoles.active?.task]).toEqual([[CART, DARK], DARK]);
+  });
+
+  test("“Close other tabs” leaves them open", async () => {
+    place(DARK);
+    consoles.closeOthers(tabOf(CART));
+    await settle();
+    expect(keys()).toEqual([CART, DARK]);
+  });
+
+  test("opening one shows it where it stands, also from a collapsed stack that another one covers", async () => {
+    const { ui } = service.panel;
+    const [csv, dark] = [CSV, DARK].map((task) => consoles.panelId(tabOf(task))) as [SessionPanelId, SessionPanelId];
+    place(CSV);
+    ui.layout = collapse(move(ui.layout, [dark], { to: "stack", panel: csv }), csv);
+    ui.showPanel("steps");
+    openSession(service.panel, "shop-api", CSV);
+    await settle();
+    expect(stackOf(ui.layout, csv)).toMatchObject({ panels: [csv, dark], active: csv });
+    expect([ui.isCollapsed(csv), consoles.isShown(tabOf(CSV)), consoles.active?.task]).toEqual([false, true, CSV]);
+    expect(ui.console).toBe(false); // the steps stay
+    expect(service.actions).toHaveLength(3); // it was open already
+  });
+
+  test("it takes the place of the board and comes back to its own; the storage has only the expanded tabs", async () => {
+    const { ui } = service.panel;
+    place(DARK);
+    const { layout } = ui;
+    consoles.toggleWide(tabOf(DARK));
+    await tick();
+    expect([ui.expanded, consoles.isShown(tabOf(CSV))]).toEqual([consoles.panelId(tabOf(DARK)), true]);
+    expect(saved().wide).toBe(false);
+    consoles.toggleWide(tabOf(DARK));
+    expect([ui.expanded, ui.layout]).toEqual([null, layout]);
+    consoles.toggleWide(tabOf(CSV));
+    await tick();
+    expect([ui.expanded, saved().wide]).toEqual(["tabs", true]);
+  });
+
+  test("the button of the shared coordinator is pressed while its chat is anywhere on screen", async () => {
+    const { ui } = service.panel;
+    openCoordinator(service.panel);
+    await settle();
+    ui.layout = move(ui.layout, [consoles.panelId(consoles.get("h")!)], { to: "edge", side: "bottom" });
+    consoles.show(tabOf(CART));
+    await tick();
+    expect([consoles.active?.task, ui.coordinator]).toEqual([CART, true]);
+    ui.layout = ui.defaultLayout;
+    ui.showPanel("tabs");
+    await tick();
+    expect([inside(), consoles.top?.task, ui.coordinator]).toEqual([[CART, CSV, DARK, "~home"], CART, false]);
+  });
+
+  test("a window under 1440 px has them all in the tabs, and the places are back with the width", async () => {
+    const width = async (value: number) => {
+      vi.stubGlobal("innerWidth", value);
+      window.dispatchEvent(new Event("resize"));
+      await settle();
+    };
+    place(CSV, DARK);
+    consoles.select(tabOf(DARK));
+    await width(1439);
+    expect([inside(), consoles.top?.task]).toEqual([[CART, CSV, DARK], DARK]);
+    consoles.show(tabOf(CSV));
+    expect([consoles.top?.task, consoles.active?.task, consoles.isShown(tabOf(DARK))]).toEqual([CSV, CSV, false]);
+    await width(1440);
+    expect([inside(), consoles.top?.task, consoles.active?.task]).toEqual([[CART], CART, CSV]);
+  });
+
+  test("one that goes into a window leaves its place", async () => {
+    place(DARK);
+    vi.spyOn(window, "open").mockReturnValue({} as Window);
+    consoles.tearOff(tabOf(DARK), 700, 500);
+    expect([keys(), service.panel.ui.places]).toEqual([[CART, CSV], []]);
+  });
+
+  test("after a load the places wait for the tabs, then the ones without a tab go", async () => {
+    place(CSV, DARK);
+    await tick();
+    stop!();
+    const before = service.terminals!;
+    service = new Service();
+    const { ui } = service.panel;
+    expect(ui.places).toHaveLength(2);
+    service.terminals = before.filter((one) => one.id !== `t-${DARK}`);
+    localStorage.setItem("aiflow.consoles", JSON.stringify({ ...saved(), tabs: saved().tabs.filter((tab: { task: string }) => tab.task !== DARK) }));
+    await service.panel.store.load();
+    consoles = getConsoles(service.panel);
+    stop = consoles.start();
+    expect(ui.places).toHaveLength(2);
+    await settle(500);
+    expect([ui.places, inside()]).toEqual([[consoles.panelId(tabOf(CSV))], [CART]]);
+    expect(consoles.isShown(tabOf(CSV))).toBe(true);
   });
 });
 
@@ -260,7 +408,7 @@ describe("after a reload", () => {
     expect(keys()).toEqual(["csv-export", "cache-cart-totals", "dark-mode"]); // the last one was opened elsewhere
     expect(consoles.active?.task).toBe("cache-cart-totals");
     expect(service.connections.openSockets).toHaveLength(3);
-    expect([ui.console, ui.consoleWide, ui.drawer]).toEqual([true, true, false]);
+    expect([ui.console, ui.expanded, ui.drawer]).toEqual([true, "tabs", false]);
     expect(ui.layout).toBe(layout);
     expect(service.actions).toEqual([]);
   });
@@ -458,7 +606,32 @@ describe("a tab follows its task", () => {
 describe("chats", () => {
   const chatTab = { sid: "opencode-5e1a2b3c", terminal: null, kind: "chat", role: "worker", live: false };
 
-  test("one stream at most: the chat on screen has it", async () => {
+  test("three streams at most: the chats on screen that the user picked last have them, the others get what is new with each state", async () => {
+    const TASKS = ["cache-cart-totals", "search-suggest", "csv-export", "dark-mode"];
+    for (const task of TASKS) service.histories[task] = history([]);
+    save(TASKS.map((task) => savedTab(task, { ...chatTab, sid: task })));
+    await start();
+    const open = () => service.connections.openStreams.map((stream) => stream.path.split("/")[3]).sort();
+    place(...TASKS);
+    for (const task of TASKS) consoles.select(tabOf(task));
+    await settle();
+    expect(TASKS.every((task) => consoles.isShown(tabOf(task)))).toBe(true);
+    expect(open()).toEqual(["csv-export", "dark-mode", "search-suggest"]);
+    consoles.select(tabOf("cache-cart-totals"));
+    await settle();
+    expect(open()).toEqual(["cache-cart-totals", "csv-export", "dark-mode"]);
+    await service.tick();
+    const asked = service.connections.openStreams.find((stream) => stream.path.includes("search-suggest"))!;
+    asked.event("event", event({ kind: "text", text: "late" }));
+    asked.event("session", { status: "idle" });
+    expect(tabOf("search-suggest").chat!.events).toHaveLength(1);
+    expect(open()).toEqual(["cache-cart-totals", "csv-export", "dark-mode"]);
+    service.panel.ui.layout = collapse(service.panel.ui.layout, consoles.panelId(tabOf("csv-export"))); // nobody sees it
+    await settle();
+    expect(open()).toEqual(["cache-cart-totals", "dark-mode", "search-suggest"]);
+  });
+
+  test("in the tabs only the chat on top has a stream", async () => {
     service.histories["opencode-5e1a2b3c"] = history([]);
     service.histories.s2 = history([]);
     save([savedTab("search-suggest", chatTab), savedTab("csv-export", { ...chatTab, sid: "s2" })], { active: "t|shop-api|search-suggest" });

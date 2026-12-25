@@ -2,10 +2,13 @@
   import { onMount } from "svelte";
   import { fakePanel, fixture } from "../../../fixtures/index.ts";
   import { StoryService, terminal, terminalId } from "../../../fixtures/service.ts";
+  import { bodyId, titleId } from "../../../kit/Dock.svelte";
   import { setPanel } from "../../../lib/panel.svelte.ts";
   import type { ConsoleKind } from "../../../lib/types.ts";
-  import ConsoleBody from "../ConsoleBody.svelte";
+  import ConsoleEmpty from "../ConsoleEmpty.svelte";
+  import ConsolePanel from "../ConsolePanel.svelte";
   import ConsoleRail from "../ConsoleRail.svelte";
+  import { getConsoles } from "../consoles.svelte.ts";
   import ConsoleTabs from "../ConsoleTabs.svelte";
   import ConsoleWindow from "../ConsoleWindow.svelte";
   import ConsoleWindows from "../ConsoleWindows.svelte";
@@ -51,6 +54,7 @@
     return panel;
   }
   const panel = setPanel(make());
+  const consoles = getConsoles(panel);
   onMount(() => void panel.store.load());
 </script>
 
@@ -60,11 +64,19 @@
 {:else if rail}
   <div class="rail"><ConsoleRail /></div>
 {:else}
-  <div class="column" style:width="{width}px"><div class="top"><ConsoleTabs /></div><ConsoleBody /></div>
+  <div class="column" style:width="{width}px">
+    {#if consoles.top}<div class="top"><ConsoleTabs /></div>{:else}<ConsoleEmpty />{/if}
+    {#each consoles.tabs.toSorted((a, b) => a.number - b.number) as tab (tab.key)}
+      {const id = $derived(consoles.panelId(tab))}
+      <div class="session" id={bodyId(id)} role="tabpanel" aria-labelledby={titleId(id)} hidden={!consoles.isShown(tab)}><ConsolePanel {tab} shown={consoles.isShown(tab)} /></div>
+    {/each}
+  </div>
 {/if}
 
 <style>
   .column { position: relative; display: flex; flex-direction: column; height: 620px; max-width: 100%; overflow: hidden; background: var(--bg); box-shadow: 0 0 0 1px var(--line); }
   .top { padding-top: 6px; background: var(--tabs-bg); border-bottom: 1px solid var(--rule); }
+  .session { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .session[hidden] { display: none; }
   .rail { width: 40px; display: flex; flex-direction: column; align-items: center; gap: 8px; background: var(--surface); }
 </style>

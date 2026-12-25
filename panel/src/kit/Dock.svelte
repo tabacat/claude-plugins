@@ -20,14 +20,29 @@
     mark?: Snippet<[string]>;
     /** After the title, in a quiet colour. */
     note?: string | undefined;
-    /** The title has a button that closes the panel, with this name. */
-    close?: { label: string; run: () => void };
+    /** The title has a button that closes the panel, with this name. `title`: what it does, for the pointer. */
+    close?: { label: string; title?: string; run: () => void };
     /** What the menu of the title has before the moves. */
     items?: MenuItem[];
     /** While the layout has no place for this panel, it lies in the body of this one, under its bar. */
     within?: string;
     /** Of the panels that lie in this one: which is on screen, and the height of the bar that has their titles. */
     inner?: { top: string | undefined; bar: number };
+  }
+
+  /** The body and the title of a panel in the page: an id has no spaces. A bar with the titles of inner panels gives them these ids too. */
+  export const bodyId = (id: string): string => `dock-${encodeURIComponent(id)}`;
+  export const titleId = (id: string): string => `dock-title-${encodeURIComponent(id)}`;
+
+  /** The wheel scrolls a row of titles sideways. */
+  export function scrollSideways(node: HTMLElement): () => void {
+    const onwheel = (event: WheelEvent) => {
+      if (!event.deltaY || event.deltaX || node.scrollWidth <= node.clientWidth) return;
+      node.scrollLeft += event.deltaY;
+      event.preventDefault();
+    };
+    node.addEventListener("wheel", onwheel, { passive: false });
+    return () => node.removeEventListener("wheel", onwheel);
   }
 </script>
 
@@ -64,8 +79,10 @@
     busy?: boolean;
     /** Panels came into the bar of the panel that they belong to, before this one of it or last. */
     onhome?: (ids: string[], before: string | undefined) => void;
+    /** The user pressed the title of this panel, which is on top now. */
+    onselect?: (id: string) => void;
   }
-  let { layout = $bindable(), panels, centre, initial, expanded, side = $bindable(), over = false, open = false, onclose, busy = $bindable(false), onhome }: Props = $props();
+  let { layout = $bindable(), panels, centre, initial, expanded, side = $bindable(), over = false, open = false, onclose, busy = $bindable(false), onhome, onselect }: Props = $props();
 
   let place = $state<HTMLElement>();
   let width = $state(0);
@@ -97,8 +114,6 @@
   const drawerCss = (size: number | undefined, top = 0): string => `inset:${top}px 0 0 auto;width:${size === undefined ? "100vw" : `min(${size}px, 100vw)`}`;
   const bodyCss = ({ stack, box, drawer }: Shown, bar: number): string =>
     (drawer ? drawerCss(stack.size, HEAD + bar) : css({ ...box, y: box.y + HEAD + bar, h: Math.max(0, box.h - HEAD - bar) }));
-  /** The name of a panel in the ids of the page: these have no spaces. */
-  const domId = encodeURIComponent;
   const inside = ({ x, y, w, h }: Box, at: { x: number; y: number }): boolean => at.x >= x && at.x < x + w && at.y >= y && at.y < y + h;
 
   const focusTitle = (id: string): void => [...(place?.querySelectorAll<HTMLElement>("[data-dock-panel], [data-dock-inner]") ?? [])]
@@ -111,8 +126,15 @@
   function choose({ expanded }: Shown, id: string, event: MouseEvent): void {
     if (side?.panels.includes(id)) side = { ...side, active: id };
     else if (!expanded) layout = show(layout, id);
+    onselect?.(id);
     if (event.detail) panels[id]!.focus?.(); // 0: a key
   }
+
+  // A panel that comes on top has its title in view. Nothing else moves what the user has scrolled.
+  const tops = $derived(stacks.map(({ stack }) => [stack.active, ...stack.panels].join(" ")).join("\n"));
+  $effect(() => {
+    if (tops) for (const on of place?.querySelectorAll(".titles > .on[role=tab]") ?? []) on.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  });
 
   // Moving. The guides stand over the place under the pointer and at the edges of the whole dock; the coloured area is where the panel will be.
   const SIDES: Side[] = ["left", "right", "top", "bottom"];
@@ -229,7 +251,7 @@
     target = targetAt(event, point, pressed.panels);
   }
   function drop(): void {
-    if (moved && target) {
+    if (moved && target && !moved.panels.some(isGone)) {
       layout = after(moved.panels, target);
       if (target.to === "home") onhome?.(moved.panels, target.before);
     }
@@ -298,6 +320,13 @@
   let menu = $state.raw<{ id: string; x: number; y: number; moves: boolean } | null>(null);
   /** The layout that the item under the pointer gives. */
   let pointed = $state.raw<DockNode | null>(null);
+  // A panel can go away under the hand of the user: its drag or its menu ends without a change.
+  const isGone = (id: string): boolean => !(id in panels);
+  $effect.pre(() => {
+    void panels;
+    if (pressed?.panels.some(isGone)) stop();
+    if (menu && isGone(menu.id)) menu = null;
+  });
   type Move = Exclude<MenuItem, string> & { next: DockNode };
   function openMenu(event: MouseEvent & { currentTarget: HTMLElement }, { expanded }: Shown, id: string): void {
     const moves = !fixed && !expanded;
@@ -336,7 +365,8 @@
         to(T(`Под панелью «${title}»`, `Below “${title}”`), { to: "beside", panel: other, side: "bottom" }),
       ]),
       "separator",
-      item(T("Раскладка по умолчанию", "Default layout"), show(initial, home ?? id)),
+      // Back among others in its home: it stays on screen.
+      item(T("Раскладка по умолчанию", "Default layout"), show(initial, home ?? id), () => onselect?.(id)),
     ];
   }
   function closeMenu(back: boolean): void {
@@ -351,13 +381,13 @@
 {#snippet title(at: Shown, id: string)}
   {const { title, count, waiting, mark, note, close } = $derived(panels[id]!)}
   {const on = $derived(at.stack.active === id && !at.stack.collapsed)}
-  <button type="button" role="tab" id="dock-title-{domId(id)}" data-dock-panel={id} class={["title", { on, moved: moved?.panels.includes(id) }]} aria-selected={on} aria-controls="dock-{domId(id)}"
+  <button type="button" role="tab" id={titleId(id)} data-dock-panel={id} class={["title", { on, moved: moved?.panels.includes(id) }]} aria-selected={on} aria-controls={bodyId(id)}
     tabindex={at.stack.active === id ? 0 : -1} onclick={(event) => choose(at, id, event)} oncontextmenu={(event) => openMenu(event, at, id)} onpointerdown={(event) => press(event, at, [id])}
     title={fixed || at.expanded ? undefined : T("Потяните, чтобы переместить панель; правая кнопка — меню", "Drag to move the panel; right-click for the menu")}>
     {@render mark?.(id)}<span class="name">{title}{#if note && !at.strip}{" "}<span class="note">{note}</span>{/if}</span>{#if count}<span class="number">{count}</span>{/if}<Count value={waiting ?? 0} title={T(`Ждут вас: ${waiting}`, `Waiting for you: ${waiting}`)} />
   </button>
   {#if close && !at.strip}
-    <button type="button" class={["cross", { on }]} aria-label={close.label} title={close.label} onclick={close.run} onpointerdown={(event) => event.stopPropagation()}><Icon name="close" size={12} /></button>
+    <button type="button" class={["cross", { on }]} aria-label={close.label} title={close.title ?? close.label} onclick={close.run} onpointerdown={(event) => event.stopPropagation()}><Icon name="close" size={12} /></button>
   {/if}
 {/snippet}
 
@@ -374,7 +404,7 @@
             title={T("Развернуть панель", "Expand the panel")}><Icon name={first ? "to-rail" : "from-rail"} /></button>
         {/if}
         <div class="titles" role="tablist" tabindex="-1" aria-label={T("Панели", "Panels")} aria-orientation={strip ? "vertical" : "horizontal"}
-          onkeydown={(event) => moveChoice(event, "[role=tab]")}>
+          onkeydown={(event) => moveChoice(event, "[role=tab]")} {@attach scrollSideways}>
           {#each stack.panels as id (id)}{@render title(at, id)}{/each}
         </div>
         {#if strip}
@@ -394,7 +424,7 @@
   {/each}
 
   {#each bodies as { id, panel, at, bar, shown } (id)}
-    <div class={["body", { drawer: at?.drawer }]} id="dock-{domId(id)}" role="tabpanel" aria-labelledby="dock-title-{domId(id)}" hidden={!shown} data-drawer={at?.drawer || undefined}
+    <div class={["body", { drawer: at?.drawer }]} id={bodyId(id)} role="tabpanel" aria-labelledby={titleId(id)} hidden={!shown} data-drawer={at?.drawer || undefined}
       style={at && shown ? bodyCss(at, bar) : undefined}>{@render panel.body(id)}</div>
   {/each}
 
@@ -412,11 +442,11 @@
     {#each guides as guide (`${JSON.stringify(guide.target)}`)}
       <div class={["guide", guide.side, { on: JSON.stringify(guide.target) === JSON.stringify(target) }]} style="left:{guide.x - GUIDE / 2}px;top:{guide.y - GUIDE / 2}px"><i></i></div>
     {/each}
-    <div class="ghost" style="left:{moved.x + 14}px;top:{moved.y + 14}px">{moved.panels.map((id) => panels[id]!.title).join(" + ")}</div>
+    <div class="ghost" style="left:{moved.x + 14}px;top:{moved.y + 14}px">{moved.panels.map((id) => panels[id]?.title).join(" + ")}</div>
   {/if}
 </div>
 
-{#if menu}
+{#if menu && panels[menu.id]}
   {#key menu}<ContextMenu label={panels[menu.id]!.title} x={menu.x} y={menu.y} onclose={closeMenu} items={menuItems(menu.id, menu.moves)}
     onpoint={(item) => (pointed = item && item !== "separator" && "next" in item ? (item as Move).next : null)} />{/key}
 {/if}
@@ -435,9 +465,10 @@
   .stack.drawer { box-shadow: var(--sh-dialog); }
 
   .head { display: flex; align-items: stretch; height: 36px; background: var(--tabs-bg); box-shadow: inset 0 -1px 0 var(--rule); cursor: grab; touch-action: none; user-select: none; }
-  .titles { display: flex; min-width: 0; outline: none; }
+  /* Titles get narrower first; then the row scrolls with the wheel. The padding shows the close button after the title too. */
+  .titles { display: flex; min-width: 0; outline: none; overflow: auto hidden; scrollbar-width: none; scroll-padding-right: 24px; }
   button { font: inherit; line-height: 1; border: 0; background: transparent; color: var(--ink-2); }
-  .title { position: relative; display: flex; align-items: center; gap: 7px; min-width: 0; padding: 0 14px; font-size: 13px; font-weight: 500; cursor: grab; touch-action: none; }
+  .title { position: relative; display: flex; align-items: center; gap: 7px; min-width: 72px; padding: 0 14px; font-size: 13px; font-weight: 500; cursor: grab; touch-action: none; }
   .fixed .head, .expanded .head { cursor: default; }
   .fixed .title, .expanded .title { cursor: pointer; }
   .title:hover { color: var(--ink); background: var(--ghost-hover); }
@@ -459,8 +490,8 @@
 
   .strip .head { flex-direction: column; align-items: center; height: 100%; gap: 6px; overflow: hidden; box-shadow: none; background: var(--surface); }
   .strip .toggle { margin: 4px 0 0; }
-  .strip .titles { flex: none; flex-direction: column; gap: 4px; min-height: 0; }
-  .strip .title { flex-direction: column; width: 32px; padding: 10px 0; border-radius: 6px; }
+  .strip .titles { flex: none; flex-direction: column; gap: 4px; min-height: 0; overflow: visible; }
+  .strip .title { flex-direction: column; width: 32px; min-width: 0; padding: 10px 0; border-radius: 6px; }
   .strip .name { writing-mode: vertical-rl; transform: rotate(180deg); }
 
   .divider { z-index: 3; touch-action: none; user-select: none; }

@@ -10,11 +10,13 @@
     items: MenuItem[];
     label: string;
     onclose: (back: boolean) => void;
-    /** The item under the pointer or with the focus of the keyboard; null when there is none any more. */
+    /** The item under the pointer or the one that the keys have reached; null when there is none any more. */
     onpoint?: ((item: MenuItem | null) => void) | undefined;
   }
   let { items, label, onclose, onpoint }: Props = $props();
   let list: HTMLElement;
+  /** The pointer has moved over the list. A menu that opens under a pointer at rest is not pointed at. */
+  let moved = false;
 
   const enabled = () => [...list.querySelectorAll<HTMLButtonElement>("[role=menuitem]:not(:disabled)")];
 
@@ -38,6 +40,8 @@
     if (to === undefined) return;
     event.preventDefault();
     buttons[to]!.focus();
+    // Not with every focus: the first item has it as soon as the menu opens, also by the mouse.
+    onpoint?.(items.filter((item) => item !== "separator" && !item.disabled)[to]!);
   }
 </script>
 
@@ -47,9 +51,7 @@
       <div class="separator" role="separator"></div>
     {:else}
       <button type="button" role="menuitem" class={["item", item.danger && "danger"]} disabled={item.disabled} title={item.title}
-        onpointerenter={() => onpoint?.(item)} onpointerleave={() => onpoint?.(null)} onblur={() => onpoint?.(null)}
-        onfocus={({ currentTarget }) => { if (currentTarget.matches(":focus-visible")) onpoint?.(item); }}
-        onclick={() => { const { run } = item; onclose(true); run(); }}>
+        onpointermove={() => { moved = true; onpoint?.(item); }} onpointerenter={() => { if (moved) onpoint?.(item); }} onpointerleave={() => onpoint?.(null)} onblur={() => onpoint?.(null)}        onclick={() => { const { run } = item; onclose(true); run(); }}>
         <span>{item.label}</span>{#if item.meta}<span class="meta">{item.meta}</span>{/if}
       </button>
     {/if}

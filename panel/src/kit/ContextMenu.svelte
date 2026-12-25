@@ -42,7 +42,8 @@
   }
 </script>
 
-<svelte:window onpointerdowncapture={outside} onresize={() => onclose(false)} onscrollcapture={outside} onblur={() => onclose(false)} />
+<!-- The wheel, not `scroll`: a feed that goes on by itself scrolls too, and must not take the menu away. Every other way to scroll starts with a press. -->
+<svelte:window onpointerdowncapture={outside} onresize={() => onclose(false)} onwheelcapture={outside} onblur={() => onclose(false)} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="place" bind:this={place} style:left="{at.left}px" style:top="{at.top}px" onkeydown={keydown}>

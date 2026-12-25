@@ -75,6 +75,9 @@ const PANEL_HEIGHT = 300;
 export const stackOf = (node: DockNode, panel: string): Stack | undefined =>
   node.kind === "stack" ? (node.panels.includes(panel) ? node : undefined) : node.kind === "split" ? node.items.map((item) => stackOf(item, panel)).find(Boolean) : undefined;
 
+/** All panels that have a place. */
+export const panelsOf = (node: DockNode): string[] => (node.kind === "stack" ? node.panels : node.kind === "split" ? node.items.flatMap(panelsOf) : []);
+
 const hasCentre = (node: DockNode): boolean => node.kind === "centre" || (node.kind === "split" && node.items.some(hasCentre));
 const isCollapsed = (node: DockNode): boolean => (node.kind === "stack" ? !!node.collapsed : node.kind === "split" && node.items.every(isCollapsed));
 const directionOf = (side: Side): Direction => (side === "left" || side === "right" ? "row" : "column");
@@ -174,11 +177,14 @@ export const resetSize = (root: DockNode, { path, index }: Divider): DockNode =>
   changeSplit(root, path, (split) => ({ ...split, items: split.items.map((item, at) => (at === index || at === index + 1 ? resized(item, undefined) : item)) }));
 
 /**
- * The layout from a saved value, for the panels that the page has: `sides` gives them and the edge where one that is missing goes. An unknown or a
- * repeated panel is dropped. Null: the value is broken.
+ * The layout from a saved value, for the panels that the page has: `sides` gives them and the edge where one that is missing goes. `mayStand`: a
+ * panel that stands only where the value has it. An unknown or a repeated panel is dropped. Null: the value is broken.
  */
-export function readLayout(value: unknown, sides: Record<string, Side>): DockNode | null {
+export function readLayout(value: unknown, sides: Record<string, Side>, mayStand: (panel: string) => boolean = () => false): DockNode | null {
   const missing = new Set(Object.keys(sides));
+  const others = new Set<string>();
+  const takes = (panel: unknown): panel is string =>
+    typeof panel === "string" && (missing.delete(panel) || (!(panel in sides) && !others.has(panel) && mayStand(panel) && !!others.add(panel)));
   let centres = 0;
   const size = (saved: unknown) => (typeof saved === "number" && Number.isFinite(saved) && saved > 0 ? { size: saved } : {});
   const read = (saved: unknown): DockNode => {
@@ -189,8 +195,8 @@ export function readLayout(value: unknown, sides: Record<string, Side>): DockNod
     }
     if (node.kind === "split" && (node.dir === "row" || node.dir === "column") && Array.isArray(node.items)) return { kind: "split", dir: node.dir, items: node.items.map(read), ...size(node.size) };
     if (node.kind !== "stack" || !Array.isArray(node.panels)) throw new TypeError("not a layout");
-    const panels = node.panels.filter((panel) => missing.delete(panel));
-    return { kind: "stack", panels, active: panels.includes(node.active) ? (node.active as string) : panels[0], ...(node.collapsed === true && { collapsed: true }), ...size(node.size) };
+    const panels = node.panels.filter(takes);
+    return { kind: "stack", panels, active: panels.includes(node.active as string) ? (node.active as string) : panels[0]!, ...(node.collapsed === true && { collapsed: true }), ...size(node.size) };
   };
   let tree: DockNode;
   try {
