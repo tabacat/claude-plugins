@@ -353,7 +353,7 @@ describe("the component", () => {
         setup: (node) => {
           for (const button of node.querySelectorAll<HTMLElement>("button")) {
             button.addEventListener("pointerdown", (event) => dock.component.grab(event, button.dataset.dockInner!));
-            button.addEventListener("contextmenu", (event) => dock.component.openInnerMenu(event as MouseEvent & { currentTarget: HTMLElement }, button.dataset.dockInner!));
+            button.addEventListener("contextmenu", (event) => dock.component.openInnerMenu(event as unknown as MouseEvent & { currentTarget: HTMLElement },button.dataset.dockInner!));
           }
         },
       }));
