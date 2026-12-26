@@ -201,6 +201,58 @@ describe("questions", () => {
     expect(chat.pending).toBeNull();
   });
 
+  test("a question that goes without an answer leaves what was typed to the message field", async () => {
+    const closed = {
+      "the session was stopped": () => open()[0]!.event("session", { status: "stopped" }),
+      "a message of the queue withdrew it": () => open()[0]!.event("event", event({ kind: "answer", ask_id: "q1", reply: "cancel" })),
+    };
+    for (const close of Object.values(closed)) {
+      chat.stop();
+      chat = new Chat(service.panel, "shop-api", "search-suggest");
+      const q = ask();
+      await start([q], { status: "waiting" });
+      chat.text = "one more thing";
+      chat.writeOwn(q, "mine");
+      expect(chat.unsent).toBe(true);
+      close();
+      expect(chat.text).toBe("one more thing\nmine");
+      expect(toasts.text).toContain("your text is in the message field");
+      open()[0]!.event("session", { status: "idle" });
+      expect(chat.text).toBe("one more thing\nmine"); // once
+    }
+  });
+
+  test("the answers to several parts go to the field with their questions", async () => {
+    const q = ask({ questions: parts });
+    await start([q], { status: "waiting" });
+    chat.writeOwn(q, "by price");
+    chat.move(q, 1);
+    chat.pick(q, "X", true);
+    open()[0]!.event("session", { status: "stopped" });
+    expect(chat.text).toBe("Sort?: by price\nShow?: X");
+  });
+
+  test("an answer that the service refused because the question is gone is not lost", async () => {
+    const q = ask();
+    await start([q], { status: "waiting" });
+    chat.writeOwn(q, "mine");
+    service.action = () => { open()[0]!.event("session", { status: "stopped" }); return json({ error: "the session waits for no answer" }, 409); };
+    await chat.answer(q);
+    expect(chat.text).toBe("mine");
+  });
+
+  test("a sent answer does not come back into the field", async () => {
+    const q = ask();
+    await start([q], { status: "waiting" });
+    chat.writeOwn(q, "mine");
+    await chat.answer(q);
+    open()[0]!.event("session", { status: "running" }); // the state can come before the answer
+    expect(chat.isDropped(q, undefined)).toBe(false);
+    open()[0]!.event("event", event({ kind: "answer", ask_id: "q1", reply: [], text: "mine" }));
+    open()[0]!.event("session", { status: "idle" });
+    expect([chat.text, chat.unsent]).toEqual(["", false]);
+  });
+
   test("each part has its own answer; a log without the answers one by one does not say which is whose", () => {
     const given = (more: Partial<AnswerEvent>): AnswerEvent => ({ kind: "answer", ask_id: "q1", ...more });
     const q = ask({ questions: parts });

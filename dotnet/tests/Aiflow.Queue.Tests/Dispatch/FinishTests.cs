@@ -209,4 +209,24 @@ public sealed class FinishTests : ProjectCase
         Assert.Equal("stopped", JsonRead.Str(Claude.Sessions[FakeClaude.Sid(7)]!["state"]));
         Assert.Empty(Claude.Removed);
     }
+
+    [Theory]
+    [InlineData(false, "blocked")]
+    [InlineData(true, "stopped")] // nobody watches the tasks of a goal
+    public void AQuestionInTheChatOfAFinishedTaskWaitsForTheUser(bool inGoal, string expected)
+    {
+        Merged();
+        if (inGoal)
+        {
+            Patch("a", new JsonObject { ["goal"] = "g" });
+        }
+
+        var session = Claude.Sessions[FakeClaude.Sid(7)]!;
+        session["state"] = "blocked";
+        session["question"] = "Синий или зелёный?";
+        session["waitingFor"] = "Синий или зелёный?";
+        Tick();
+        Tick();
+        Assert.Equal(expected, JsonRead.Str(Claude.Sessions[FakeClaude.Sid(7)]!["state"]));
+    }
 }

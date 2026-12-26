@@ -5,6 +5,7 @@ import { toasts } from "../../kit/toast.svelte.ts";
 import { json } from "../../fixtures/index.ts";
 import { setLang } from "../../lib/lang.svelte.ts";
 import type { SessionPanelId } from "../../lib/ui.svelte.ts";
+import type { AskEvent } from "./chat/types.ts";
 import { getConsoles, type Consoles } from "./consoles.svelte.ts";
 import { openCoordinator, openedSession, openProjectChat, openSession } from "./index.ts";
 import type { Tab } from "./tab.svelte.ts";
@@ -785,6 +786,17 @@ describe("a finished task", () => {
     save([chat()]);
     await start();
     tabOf(TASK).chat!.text = "one more thing";
+    finish();
+    await service.tick();
+    expect(keys()).toEqual([TASK]);
+  });
+
+  test("a tab with an answer that was not sent stays", async () => {
+    const ask = event({ kind: "ask", id: "q1", ask_kind: "question", text: "Which?", options: ["A", "B"] });
+    service.histories[sid] = history([ask], { status: "waiting" });
+    save([chat()]);
+    await start();
+    tabOf(TASK).chat!.writeOwn(ask as typeof ask & AskEvent, "mine");
     finish();
     await service.tick();
     expect(keys()).toEqual([TASK]);
