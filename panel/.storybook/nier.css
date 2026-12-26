@@ -186,10 +186,9 @@
 /* Every corner is square, and so is every dot: the mark of the game's menus. */
 [data-theme="nier"] :is(*, *::before, *::after) { border-radius: 0 !important; }
 
-/* The thin grid of the screen, over everything and out of the way of the pointer. */
-[data-theme="nier"] body::after {
-  content: ""; position: fixed; inset: 0; z-index: 1000; pointer-events: none;
-  background:
+/* The thin grid, only on the bare background of the centre: the side panels, the cards and the windows cover it. */
+:root[data-theme="nier"] .dock {
+  background-image:
     repeating-linear-gradient(0deg, rgba(63, 59, 50, .045) 0 1px, transparent 1px 4px),
     repeating-linear-gradient(90deg, rgba(63, 59, 50, .045) 0 1px, transparent 1px 4px);
 }
