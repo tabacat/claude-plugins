@@ -22,13 +22,14 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const open = () => service.connections.openStreams;
+/** The subscriptions of the page to new events. */
+const open = () => service.connections.live.openChats;
+const histories = () => service.calls.filter(({ route }) => route.endsWith("/history")).length;
 const texts = () => chat.events.map((one) => ("text" in one ? one.text : one.kind));
 const text = (value: string, id?: string, seq?: number) => event({ kind: "text", text: value, ...(id && { id }), ...(seq && { seq }) });
 
 async function start(events: SessionEvent[] = [], status = {}) {
   service.histories.s1 = history(events, status);
-  chat.setLive(true);
   chat.bind("s1");
   await settle();
 }
@@ -36,38 +37,38 @@ async function start(events: SessionEvent[] = [], status = {}) {
 describe("events", () => {
   test("new ones come after the history, a later one with the same id takes the place of the earlier", async () => {
     await start([text("one", "a"), text("two", "b")]);
-    expect(open()[0]!.path).toContain("/api/session/s1/events?after=2&token=token");
-    open()[0]!.event("event", text("one, longer", "a"));
-    open()[0]!.event("event", text("three", "c"));
+    expect(open()).toMatchObject([{ sid: "s1", after: 2 }]);
+    open()[0]!.events(text("one, longer", "a"));
+    open()[0]!.events(text("three", "c"));
     expect(texts()).toEqual(["one, longer", "two", "three"]);
     expect(feedRows(chat.events).map((row) => row.key)).toEqual(["hitext:a", "itext:a", "itext:b", "itext:c"]);
   });
 
-  test("after a lost connection the history comes again without doubles", async () => {
+  test("after a lost connection it goes on from the last event, without the history and without doubles", async () => {
     await start([text("one")]);
     const second = text("two");
-    open()[0]!.event("event", second);
-    service.histories.s1 = history([text("one", undefined, 1), second, text("three", undefined, 3)]);
-    open()[0]!.fail();
+    open()[0]!.events(second);
+    const asked = histories();
+    service.connections.live.drop();
     expect(open()).toHaveLength(0);
-    await settle(2000);
+    await settle(1000);
+    expect(open()).toMatchObject([{ sid: "s1", after: 2 }]);
+    open()[0]!.events(second, text("three"));
     expect(texts()).toEqual(["one", "two", "three"]);
-    expect(open()[0]!.path).toContain("after=3");
-    open()[0]!.event("event", second);
-    expect(texts()).toEqual(["one", "two", "three"]);
+    expect(histories()).toBe(asked);
   });
 });
 
-describe("the stream", () => {
-  test("only the chat on screen has one; it goes on where it stopped", async () => {
+describe("the subscription", () => {
+  test("a chat has one until it stops, and a new one when it comes back", async () => {
     await start([text("one")]);
     expect(open()).toHaveLength(1);
-    chat.setLive(false);
-    expect(open()).toHaveLength(0);
-    chat.setLive(true);
-    expect(open()).toHaveLength(1);
-    expect(open()[0]!.path).toContain("after=1");
     chat.stop();
+    expect(open()).toHaveLength(0);
+    chat.bind("s1");
+    await settle();
+    expect(open()).toMatchObject([{ sid: "s1", after: 1 }]);
+    chat.bind("s2");
     expect(open()).toHaveLength(0);
   });
 
@@ -85,25 +86,14 @@ describe("the stream", () => {
     expect(chat.events).toEqual([]);
   });
 
-  test("a hidden chat takes what it has missed and the status, then the stream closes", async () => {
-    await start([text("one")], { status: "running" });
-    chat.setLive(false);
-    chat.peek();
-    chat.peek();
-    expect(open()).toHaveLength(1);
-    open()[0]!.event("event", text("two"));
-    open()[0]!.event("session", { status: "waiting" });
-    expect(texts()).toEqual(["one", "two"]);
-    expect(chat.status?.status).toBe("waiting");
+  test("a session that the service does not know any more is gone", async () => {
+    await start([text("one")]);
+    open()[0]!.gone();
+    expect(chat.phase).toBe("gone");
     expect(open()).toHaveLength(0);
-    chat.peek();
-    open()[0]!.fail();
-    await settle(10_000);
-    expect(open()).toHaveLength(0); // the next state asks again
   });
 
   test("a session without a record is gone; other failures try again, an old token does not", async () => {
-    chat.setLive(true);
     chat.bind("s1");
     await settle();
     expect(chat.phase).toBe("gone");
@@ -119,19 +109,19 @@ describe("the stream", () => {
     service.histories.s3 = json({}, 403);
     chat.bind("s3");
     await settle();
-    const asked = service.calls.length;
+    const asked = histories();
     await settle(10_000);
     expect(chat.phase).toBe("error");
-    expect(service.calls).toHaveLength(asked);
-    expect(vi.getTimerCount()).toBe(0);
+    expect(histories()).toBe(asked);
   });
 
   test("a stopped chat has no attempt waiting", async () => {
-    await start();
-    open()[0]!.fail();
+    service.histories.s1 = json({ error: "broken" }, 500);
+    chat.bind("s1");
+    await settle();
     chat.stop();
     await settle(10_000);
-    expect(service.connections.streams.length).toBe(1);
+    expect(histories()).toBe(1);
   });
 });
 
@@ -197,14 +187,14 @@ describe("questions", () => {
 
   test("an answered question waits no more", async () => {
     await start([ask()], { status: "waiting" });
-    open()[0]!.event("event", event({ kind: "answer", ask_id: "q1", reply: ["A"] }));
+    open()[0]!.events(event({ kind: "answer", ask_id: "q1", reply: ["A"] }));
     expect(chat.pending).toBeNull();
   });
 
   test("a question that goes without an answer leaves what was typed to the message field", async () => {
     const closed = {
-      "the session was stopped": () => open()[0]!.event("session", { status: "stopped" }),
-      "a message of the queue withdrew it": () => open()[0]!.event("event", event({ kind: "answer", ask_id: "q1", reply: "cancel" })),
+      "the session was stopped": () => open()[0]!.session({ status: "stopped" }),
+      "a message of the queue withdrew it": () => open()[0]!.events(event({ kind: "answer", ask_id: "q1", reply: "cancel" })),
     };
     for (const close of Object.values(closed)) {
       chat.stop();
@@ -217,7 +207,7 @@ describe("questions", () => {
       close();
       expect(chat.text).toBe("one more thing\nmine");
       expect(toasts.text).toContain("your text is in the message field");
-      open()[0]!.event("session", { status: "idle" });
+      open()[0]!.session({ status: "idle" });
       expect(chat.text).toBe("one more thing\nmine"); // once
     }
   });
@@ -228,7 +218,7 @@ describe("questions", () => {
     chat.writeOwn(q, "by price");
     chat.move(q, 1);
     chat.pick(q, "X", true);
-    open()[0]!.event("session", { status: "stopped" });
+    open()[0]!.session({ status: "stopped" });
     expect(chat.text).toBe("Sort?: by price\nShow?: X");
   });
 
@@ -236,7 +226,7 @@ describe("questions", () => {
     const q = ask();
     await start([q], { status: "waiting" });
     chat.writeOwn(q, "mine");
-    service.action = () => { open()[0]!.event("session", { status: "stopped" }); return json({ error: "the session waits for no answer" }, 409); };
+    service.action = () => { open()[0]!.session({ status: "stopped" }); return json({ error: "the session waits for no answer" }, 409); };
     await chat.answer(q);
     expect(chat.text).toBe("mine");
   });
@@ -246,10 +236,10 @@ describe("questions", () => {
     await start([q], { status: "waiting" });
     chat.writeOwn(q, "mine");
     await chat.answer(q);
-    open()[0]!.event("session", { status: "running" }); // the state can come before the answer
+    open()[0]!.session({ status: "running" }); // the state can come before the answer
     expect(chat.isDropped(q, undefined)).toBe(false);
-    open()[0]!.event("event", event({ kind: "answer", ask_id: "q1", reply: [], text: "mine" }));
-    open()[0]!.event("session", { status: "idle" });
+    open()[0]!.events(event({ kind: "answer", ask_id: "q1", reply: [], text: "mine" }));
+    open()[0]!.session({ status: "idle" });
     expect([chat.text, chat.unsent]).toEqual(["", false]);
   });
 
@@ -350,7 +340,7 @@ describe("what the user sends", () => {
     await start([], { status: "running" });
     expect(chat.running).toBe(true);
     await chat.interrupt();
-    open()[0]!.event("session", { status: "stopped" });
+    open()[0]!.session({ status: "stopped" });
     expect(chat.ended).toBe(true);
     await chat.resume();
     expect(service.actions.map(({ action, value }) => [action, value])).toEqual([["session_interrupt", { sid: "s1" }], ["session_continue", { sid: "s1" }]]);
@@ -386,13 +376,13 @@ describe("what the user sends", () => {
       await start(said(), { edit });
       chat.startEdit();
       write("look there");
-      open()[0]!.event("event", event({ kind: "system", text: "the holder ends" }));
-      open()[0]!.event("session", { status: "running", edit: null });
+      open()[0]!.events(event({ kind: "system", text: "the holder ends" }));
+      open()[0]!.session({ status: "running", edit: null });
       expect(chat.editing?.text).toBe("look there");
-      open()[0]!.event("event", { ...event({ kind: "turn_start" }), turn: 2 });
+      open()[0]!.events({ ...event({ kind: "turn_start" }), turn: 2 });
       expect(chat.editing).toBeNull();
 
-      open()[0]!.event("session", { status: "idle", edit: { turn: 1, rewind: false } });
+      open()[0]!.session({ status: "idle", edit: { turn: 1, rewind: false } });
       chat.startEdit();
       expect(chat.editing).not.toBeNull();
       chat.bind("s2");

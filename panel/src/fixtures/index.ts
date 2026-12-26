@@ -1,5 +1,5 @@
 // Example data and a panel without a backend, for stories and tests.
-import type { Channel, Connection, Connections, Socket } from "../lib/connections.ts";
+import type { Channel, Connections, Socket } from "../lib/connections.ts";
 import { lang } from "../lib/lang.svelte.ts";
 import { Panel, type PanelOptions } from "../lib/panel.svelte.ts";
 import type { Mode, PanelState, ProjectNode } from "../lib/types.ts";
@@ -7,6 +7,7 @@ import type { History } from "../sections/console/chat/types.ts";
 import * as answers from "./answers.ts";
 import board from "./board.ts";
 import chat from "./chat.ts";
+import { FakeConnections, FakeLive } from "./connections.ts";
 import consoleState from "./console.ts";
 import goal from "./goal.ts";
 import goaldeciding from "./goaldeciding.ts";
@@ -64,7 +65,7 @@ export type Routes = Record<string, (request: { url: string; body: unknown }) =>
 
 export const json = (data: unknown, status = 200): Response => new Response(JSON.stringify(data), { status });
 
-/** `fetch` that answers from `routes` ("GET /api/state", or "GET /api/session/*" for all paths below), with 404 for the rest. /api/wait stays silent by default. */
+/** `fetch` that answers from `routes` ("GET /api/state", or "GET /api/session/*" for all paths below), with 404 for the rest. */
 export function fakeTransport(routes: Routes): typeof fetch {
   return async (input, init) => {
     const url = String(input);
@@ -74,8 +75,6 @@ export function fakeTransport(routes: Routes): typeof fetch {
       const answer = await reply({ url, body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined });
       return answer instanceof Response ? answer : json(answer);
     }
-    if (route === "GET /api/wait")
-      return new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(new DOMException("stopped", "AbortError")), { once: true }));
     return json({ error: `no route ${route}` }, 404);
   };
 }
@@ -94,13 +93,15 @@ export function fakeActions(handlers: Record<string, (request: Record<string, un
 
 /** Connections where nothing ever comes: a story or a test gives its own for those that it needs. */
 const silent: Connections = {
-  stream: (): Connection => ({ close: () => undefined }),
   socket: (): Socket => ({ send: () => undefined, close: () => undefined }),
   channel: (): Channel => ({ post: () => undefined, close: () => undefined }),
 };
 
-export function fakePanel(routes: Routes, { connections, ...options }: Partial<PanelOptions> = {}): Panel {
-  return new Panel({
-    mode: "local", token: "token", reload: () => undefined, transport: fakeTransport(routes), connections: { ...silent, ...connections }, ...options,
-  });
+/** The socket of the page (`/api/live`) is always a fake one, over `GET /api/state` of the transport of this panel. */
+export function fakePanel(routes: Routes, { connections, transport = fakeTransport(routes), ...options }: Partial<PanelOptions> = {}): Panel {
+  const given = { ...silent, ...connections };
+  const live = connections instanceof FakeConnections ? connections.live : new FakeLive();
+  live.transport = transport;
+  const socket: Connections["socket"] = (path, listener) => (path.startsWith("/api/live?") ? live.socket(path, listener) : given.socket(path, listener));
+  return new Panel({ mode: "local", token: "token", reload: () => undefined, transport, connections: { ...given, socket }, ...options });
 }

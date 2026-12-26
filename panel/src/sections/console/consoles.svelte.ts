@@ -1,6 +1,5 @@
 // The open consoles of one panel. They run while the panel "Tabs" is hidden, and the board opens them from outside: so they live
 // here and not in a component. `ConsoleWindows` starts and stops them.
-import { untrack } from "svelte";
 import { toast, toastError } from "../../kit/toast.svelte.ts";
 import { isSilent } from "../../lib/api.ts";
 import { T } from "../../lib/lang.svelte.ts";
@@ -20,9 +19,6 @@ import { movedOut, Windows, type Message } from "./windows.ts";
 
 const KEY = "aiflow.consoles";
 const TRUST_MS = 2000;
-/** So many chats on screen keep a stream: over HTTP/1.1 a browser has six connections for one address, and the panel needs the others. */
-const LIVE_CHATS = 3;
-
 type OpenAction = "open_session" | "open_reviewer" | "open_orchestrator";
 
 interface SavedTab {
@@ -69,8 +65,6 @@ export class Consoles implements TabOwner {
   readonly window: DetachedWindow | null;
   /** The key of the tab that the user has opened or picked last; null when it is closed. */
   #last = $state<string | null>(null);
-  /** The keys of the ones before it too, the last one first. */
-  #recent = $state.raw<string[]>([]);
   /** The last tab on top of "Tabs": the panel comes back to it. */
   #top = $state<string | null>(null);
   #restored = $state(false);
@@ -104,12 +98,6 @@ export class Consoles implements TabOwner {
     return this.top && this.isShown(this.top) ? this.top : (this.tabs.find(this.isShown) ?? null);
   });
 
-  /** The chats that keep a stream. */
-  readonly #live = $derived.by((): Tab[] => {
-    const age = ({ key }: Tab) => (this.active?.key === key ? -1 : this.#recent.includes(key) ? this.#recent.indexOf(key) : this.#recent.length);
-    return this.tabs.filter((tab) => tab.kind === "chat" && this.isShown(tab) && (this.window || !this.panel.ui.isCollapsed(this.hostOf(tab))))
-      .toSorted((a, b) => age(a) - age(b)).slice(0, LIVE_CHATS);
-  });
   readonly #shownScreens = $derived(this.tabs.filter((tab) => tab.hasScreen && this.isShown(tab)).map(({ number }) => number).join());
 
   constructor(panel: Panel) {
@@ -174,15 +162,6 @@ export class Consoles implements TabOwner {
   #effects(): void {
     const { ui } = this.panel;
     $effect(() => {
-      const live = new Set(this.#live.map(({ chat }) => chat));
-      const rest = this.tabs.map(({ chat }) => chat).filter((chat) => !live.has(chat));
-      // First the ones that end: there are never more than the limit.
-      untrack(() => {
-        for (const chat of rest) chat?.setLive(false);
-        for (const chat of live) chat?.setLive(true);
-      });
-    });
-    $effect(() => {
       for (const tab of this.tabs) tab.screen?.setInput(tab.state === "running" && tab.conn === "open");
     });
     $effect(() => {
@@ -240,7 +219,6 @@ export class Consoles implements TabOwner {
   /** The rest of the page follows this tab from now on. Without a place of its own it comes on top of "Tabs". */
   activate(tab: Tab): void {
     this.#last = tab.key;
-    this.#recent = [tab.key, ...this.#recent.filter((key) => key !== tab.key)];
     if (this.#placeOf(tab) === "tabs") this.#top = tab.key;
   }
 
@@ -273,7 +251,6 @@ export class Consoles implements TabOwner {
     const { inside } = this;
     const next = this.top === tab ? inside.filter((other) => other !== tab)[Math.max(0, inside.indexOf(tab) - 1)] : undefined;
     this.#setTabs(this.tabs.filter((other) => other !== tab));
-    this.#recent = this.#recent.filter((key) => key !== tab.key);
     if (this.#last === tab.key) this.#last = null;
     if (next && this.panel.ui.docked) this.#top = next.key;
     else if (next) this.activate(next);
@@ -580,7 +557,6 @@ export class Consoles implements TabOwner {
       else if (tab.state !== "none") void this.#follow(tab);
       else if (tab.taskData?.session?.id) void this.open("open_session", tab.project, tab.task, null, true);
     }
-    for (const tab of this.tabs) if (tab.kind === "chat") tab.chat?.peek();
     void this.#closeFinished();
   }
 

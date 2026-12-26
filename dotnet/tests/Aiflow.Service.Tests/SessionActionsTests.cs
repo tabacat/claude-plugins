@@ -829,4 +829,34 @@ public sealed class SessionActionsTests : PanelCase
         Assert.Null(feed.Events("opencode-ffffffff", 0));
         Assert.Null(feed.Events("../x", 0));
     }
+
+    [Fact]
+    public void The_tail_gives_each_line_once_as_it_is_written()
+    {
+        Session(HostedSessions.Running);
+        var log = HostedSessions.EventLog(Sid);
+        static string Line(long seq) => AiflowJson.Line(Row(seq, "text", $"x{seq}", "слова")) + "\n";
+        File.WriteAllText(log, Line(1) + Line(2));
+        var tail = new SessionFeed().Tail(Sid, 1)!;
+        long[] Next() => [.. tail.Next().Select(e => JsonRead.Int(e["seq"]) ?? 0)];
+
+        Assert.Equal([2L], Next());
+        Assert.Empty(Next());
+
+        // only what was added is read: the start of the log is not JSON any more
+        var bytes = File.ReadAllBytes(log);
+        Array.Fill(bytes, (byte)'#', 0, bytes.Length - 1);
+        File.WriteAllBytes(log, bytes);
+        File.AppendAllText(log, Line(3) + Line(4)[..^12]);
+        Assert.Equal([3L], Next()); // the last line is half written
+        File.AppendAllText(log, Line(4)[^12..]);
+        Assert.Equal([4L], Next());
+
+        // a shorter log is read from its start, without the events that were given
+        File.WriteAllText(log, Line(4) + Line(5));
+        Assert.Equal([5L], Next());
+
+        Assert.Null(new SessionFeed().Tail("opencode-ffffffff", 0));
+        Assert.Null(new SessionFeed().Tail("../x", 0));
+    }
 }

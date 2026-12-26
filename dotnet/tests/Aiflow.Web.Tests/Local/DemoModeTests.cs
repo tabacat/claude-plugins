@@ -341,7 +341,6 @@ public sealed class DemoModeTests() : LocalCase("ru")
         var daily = (await host.GetAsync("/api/daily")).Json;
         var version = (await host.GetAsync("/api/version")).Json;
         var tray = (await host.GetAsync("/api/tray")).Json;
-        var wait = (await host.GetAsync("/api/wait")).Json;
         var terminals = await host.SendAsync(HttpMethod.Get, "/api/terminals", null);
         var foreign = await host.GetAsync("/api/state", host: "example.com");
 
@@ -356,7 +355,6 @@ public sealed class DemoModeTests() : LocalCase("ru")
         Assert.True(harness.GetProperty("installed").GetBoolean());
         Assert.True(harness.GetProperty("plugin").GetBoolean());
         Assert.NotEqual(0, tray.GetProperty("waiting").GetArrayLength());
-        Assert.Equal(DemoFixture.Gen, wait.GetProperty("gen").GetInt32());
         Assert.Equal(0, terminals.Json.GetProperty("terminals").GetArrayLength());
         Assert.Equal(HttpStatusCode.Forbidden, foreign.Status);
     }
@@ -542,18 +540,56 @@ public sealed class DemoModeTests() : LocalCase("ru")
         chosen = (await host.SendAsync(HttpMethod.Get, $"/api/session/{DemoFixture.ChatSid}/history", null)).Json.GetProperty("status");
         Assert.Equal("openai/gpt-5", chosen.GetProperty("model").GetString());
 
-        // the stream sends the events after ?after= and then the status
-        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        using var client = new HttpClient { BaseAddress = host.Address };
-        using var stream = new StreamReader(await client.GetStreamAsync(
-            $"/api/session/{DemoFixture.ChatSid}/events?after={events.Count - 2}&token={LocalHost.Token}", cancel.Token));
-        var lines = new List<string>();
-        while (await stream.ReadLineAsync(cancel.Token) is { } line && line != "event: session")
-        {
-            lines.Add(line);
-        }
+        // the socket of the page sends the events after the ones it has, then the status
+        await using var page = await host.LiveAsync();
+        await page.SendAsync($$"""{"type":"chat","sub":1,"sid":"{{DemoFixture.ChatSid}}","after":{{events.Count - 2}}}""");
+        var added = await page.NextAsync("events");
+        Assert.Equal([events.Count - 1, events.Count], added["events"]!.AsArray().Select(e => (int)e!["seq"]!));
+        Assert.Equal("openai/gpt-5", (string?)(await page.NextAsync("session"))["status"]!["model"]);
+    }
 
-        Assert.Equal([$"id: {events.Count - 1}", $"id: {events.Count}"], lines.Where(l => l.StartsWith("id: ", StringComparison.Ordinal)));
+    [Theory]
+    [InlineData("board")]
+    [InlineData("empty")]
+    public async Task The_socket_of_the_page_gives_the_board_of_the_scenario_of_the_browser(string scenario)
+    {
+        await using var host = await DemoHost.StartAsync("goal");
+        await using var page = await host.LiveAsync(scenario);
+
+        await page.SendAsync("""{"type":"state","visible":true}""");
+        var state = (await page.NextAsync("state"))["state"]!;
+
+        var route = (await host.GetAsync("/api/state", cookie: scenario)).Json.GetProperty("projects");
+        Assert.Equal(route.EnumerateArray().Select(p => p.GetProperty("key").GetString()), state["projects"]!.AsArray().Select(p => (string?)p!["key"]));
+    }
+
+    [Fact]
+    public async Task While_the_demo_loads_the_socket_is_open_and_has_no_board()
+    {
+        await using var host = await DemoHost.StartAsync("loading");
+        await using var page = await host.LiveAsync();
+
+        await page.SendAsync("""{"type":"state","visible":true}""");
+        var message = page.NextAsync();
+
+        Assert.NotSame(message, await Task.WhenAny(message, Task.Delay(500)));
+        await page.DisposeAsync();
+        await Assert.ThrowsAnyAsync<Exception>(() => message);
+    }
+
+    [Fact]
+    public async Task Offline_the_socket_does_not_open_and_offlinestale_breaks_after_the_first_board()
+    {
+        await using var host = await DemoHost.StartAsync("offline");
+        await Assert.ThrowsAsync<WebSocketException>(() => host.LiveAsync());
+
+        await using var page = await host.LiveAsync(DemoFixture.OfflineStale);
+        await page.SendAsync("""{"type":"state","visible":true}""");
+        await page.NextAsync("state");
+        await page.SendAsync("""{"type":"refresh","id":1}""");
+
+        await Assert.ThrowsAsync<WebSocketException>(() => page.NextAsync("refreshed"));
+        await Assert.ThrowsAsync<WebSocketException>(() => host.LiveAsync(DemoFixture.OfflineStale));
     }
 
     [Fact]
@@ -677,6 +713,10 @@ public sealed class DemoModeTests() : LocalCase("ru")
 
         public Task<Reply> GetAsync(string path, string? cookie = null, string? host = null, CancellationToken ct = default) =>
             SendAsync(HttpMethod.Get, path, null, token: null, cookie: cookie, host: host, ct: ct);
+
+        /// <summary>The socket of the page, in the scenario <paramref name="cookie"/> of the browser.</summary>
+        public Task<LiveClient> LiveAsync(string? cookie = null) =>
+            LiveClient.ConnectAsync(Address.ToString(), cookie is null ? null : $"{DemoPanel.Cookie}={cookie}");
 
         /// <summary>Opens the terminal socket as the panel does (token in the query, own origin) and reads the first frames.</summary>
         public async Task<List<(WebSocketMessageType Type, string Text)>> ReadSocketAsync(string terminal, int frames)

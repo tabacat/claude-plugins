@@ -37,7 +37,6 @@
   const chat = make();
   onMount(() => {
     chat.readOnly = readOnly;
-    chat.setLive(true);
     chat.bind(session ? SID : null);
     prepare?.(chat);
     return () => chat.stop();

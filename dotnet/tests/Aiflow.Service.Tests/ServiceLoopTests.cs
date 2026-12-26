@@ -431,13 +431,14 @@ public sealed class ServicePanelTests : ServiceCase
         client.DefaultRequestHeaders.Add(LocalAuth.TokenHeader, "tok");
         var key = PanelLinks.ProjectKey(Root);
         var errorFile = Path.Combine(Store.Runs, ServiceHost.TickError);
-        var gen0 = Gen(await client.GetStringAsync("/api/wait"));
+        var changes = app.Services.GetRequiredService<ChangeFeed>(); // what the open pages of the panel follow
+        var gen0 = changes.Current;
 
         host.Round(Time.Iso());
 
         var monitor = (JsonObject)AiflowJson.Read(Path.Combine(Store.Runs, "monitor.lock"))!;
         Assert.Equal(Environment.ProcessId, JsonRead.Int(monitor["pid"]));
-        Assert.True(Gen(await client.GetStringAsync($"/api/wait?gen={gen0}")) > gen0);
+        Assert.True(changes.Current > gen0);
         Assert.Contains(key, await client.GetStringAsync("/api/state"), StringComparison.Ordinal);
 
         Clock.Now += TimeSpan.FromSeconds(46);
@@ -534,8 +535,6 @@ public sealed class ServicePanelTests : ServiceCase
 
         public void Close(TimeSpan wait) => Closed.Add(wait);
     }
-
-    private static int Gen(string json) => (int)JsonNode.Parse(json)!["gen"]!;
 
     [Fact]
     public void Panel_port_zero_is_off()

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -28,41 +27,11 @@ public sealed class FakeSink(string token) : IEventSink
         Hook?.Invoke(source, body, query);
 }
 
-/// <summary>The routes of the panel of the service: <c>/api/wait</c> and <c>/api/notify</c>.</summary>
+/// <summary>The panel of the service: its queue changes and <c>/api/notify</c>.</summary>
 [Collection(LocalCollection.Name)]
 public sealed class LocalServiceTests() : LocalCase("en")
 {
     private const string NotifyToken = "notify-test-token";
-
-    [Fact]
-    public async Task Wait_without_a_generation_answers_at_once()
-    {
-        var feed = new ChangeFeed();
-        feed.Changed();
-        await using var host = await Start(feed, new FakeSink(NotifyToken));
-
-        var watch = Stopwatch.StartNew();
-        var reply = await host.GetAsync("/api/wait");
-
-        Assert.Equal(HttpStatusCode.OK, reply.Status);
-        Assert.Equal(1, reply.Json.GetProperty("gen").GetInt32());
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5));
-    }
-
-    [Fact]
-    public async Task Wait_with_the_current_generation_returns_the_next_one_after_a_change()
-    {
-        var feed = new ChangeFeed();
-        await using var host = await Start(feed, new FakeSink(NotifyToken));
-
-        var pending = host.GetAsync("/api/wait?gen=0");
-        await Task.Delay(200);
-        Assert.False(pending.IsCompleted);
-        feed.Changed();
-        var reply = await pending.WaitAsync(TimeSpan.FromSeconds(10));
-
-        Assert.Equal(1, reply.Json.GetProperty("gen").GetInt32());
-    }
 
     [Fact]
     public async Task Change_feed_wait_returns_after_the_timeout_with_the_same_generation()

@@ -52,6 +52,8 @@ public sealed partial class PanelSignInTests() : LocalCase("en")
     {
         public IReadOnlyList<JsonObject>? Events(string sid, long after) => sid == "s1" ? [] : null;
 
+        public ISessionTail? Tail(string sid, long after) => null;
+
         public JsonObject? Status(string sid) => sid == "s1" ? new JsonObject { ["status"] = "waiting" } : null;
     }
 
@@ -297,7 +299,7 @@ public sealed partial class PanelSignInTests() : LocalCase("en")
     // these ask for the token of the page itself, the cookie is not enough
     private static readonly HashSet<string> TokenRoutes = new(StringComparer.Ordinal)
     {
-        "/api/terminals", "/api/terminal/{id}/ws", "/api/session/{sid}/history", "/api/session/{sid}/events", "/api/script_log",
+        "/api/terminals", "/api/terminal/{id}/ws", "/api/live", "/api/session/{sid}/history", "/api/script_log",
     };
 
     [Fact]
@@ -338,7 +340,7 @@ public sealed partial class PanelSignInTests() : LocalCase("en")
                 Assert.False(browser.Status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden, route);
             }
 
-            if (route != "/api/terminal/{id}/ws") // it takes the token in its address only
+            if (route is not ("/api/terminal/{id}/ws" or "/api/live")) // they take the token in their address only
             {
                 var page = await host.GetAsync(path);
                 Assert.False(page.Status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden, route);
@@ -374,22 +376,21 @@ public sealed partial class PanelSignInTests() : LocalCase("en")
     }
 
     [Fact]
-    public async Task The_token_in_the_address_counts_only_for_the_session_stream_and_the_terminal_socket()
+    public async Task The_token_in_the_address_counts_only_for_the_sockets()
     {
         await using var host = await StartAsync();
 
-        using (var stream = await host.Client.GetAsync($"/api/session/s1/events?token={Token}", HttpCompletionOption.ResponseHeadersRead))
+        await using (await LiveClient.ConnectAsync(host.Addresses[0]))
         {
-            Assert.Equal(HttpStatusCode.OK, stream.StatusCode);
         }
 
-        foreach (var path in new[] { "/api/state", "/api/session/s1/history", "/api/terminals", "/api/wait", "/app-data" })
+        foreach (var path in new[] { "/api/state", "/api/session/s1/history", "/api/terminals", "/app-data" })
         {
             Assert.Equal((path, HttpStatusCode.Forbidden), (path, (await host.BrowseAsync($"{path}?token={Token}")).Status));
         }
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await host.BrowseAsync($"/?token={Token}")).Status);
-        Assert.Equal(HttpStatusCode.Forbidden, (await host.BrowseAsync("/api/session/s1/events?token=wrong")).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.BrowseAsync("/api/live?token=wrong")).Status);
     }
 
     [Fact]

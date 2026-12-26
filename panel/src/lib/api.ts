@@ -1,7 +1,7 @@
 // Requests to the backend. The transport is `fetch`, or a fake one in stories and tests.
 import { T } from "./lang.svelte.ts";
 import { toast, toastError } from "../kit/toast.svelte.ts";
-import type { ActionRequest, ActionResult, AnyActionRequest, Command, ErrorBody, Mode, PanelState, SessionRequest, WaitAnswer } from "./types.ts";
+import type { ActionRequest, ActionResult, AnyActionRequest, Command, ErrorBody, Mode, PanelState, SessionRequest } from "./types.ts";
 
 const COMMAND_POLL_MS = 2000;
 const STATE_LIMIT_MS = 60_000;
@@ -87,13 +87,6 @@ export class Api {
   /** The time limit: the store waits for this answer before it asks again, so a request that hangs must end. */
   readonly state = async (): Promise<PanelState> =>
     (await this.request<PanelState>("GET", "/api/state", undefined, AbortSignal.timeout(STATE_LIMIT_MS))).data;
-
-  /** Answers when the queue has changed since `gen`. Its failures say nothing to the user: the poll of the state does. */
-  async wait(gen: number | null, signal: AbortSignal): Promise<number> {
-    const answer = await this.#options.transport(gen === null ? "/api/wait" : `/api/wait?gen=${gen}`, { cache: "no-store", signal });
-    if (!answer.ok) throw new ApiError(answer.statusText, answer.status);
-    return ((await answer.json()) as WaitAnswer).gen;
-  }
 
   /**
    * An action. The server only queues it for the project's node (202): the result then is the result of the command.

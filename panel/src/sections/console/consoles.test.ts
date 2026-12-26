@@ -605,52 +605,25 @@ describe("a tab follows its task", () => {
 });
 
 describe("chats", () => {
+  const open = () => service.connections.live.openChats.map(({ sid }) => sid);
   const chatTab = { sid: "opencode-5e1a2b3c", terminal: null, kind: "chat", role: "worker", live: false };
 
-  test("three streams at most: the chats on screen that the user picked last have them, the others get what is new with each state", async () => {
+  test("every open chat gets its events at once, on screen or not, until its tab closes", async () => {
     const TASKS = ["cache-cart-totals", "search-suggest", "csv-export", "dark-mode"];
     for (const task of TASKS) service.histories[task] = history([]);
-    save(TASKS.map((task) => savedTab(task, { ...chatTab, sid: task })));
+    save(TASKS.map((task) => savedTab(task, { ...chatTab, sid: task })), { active: "t|shop-api|csv-export" });
     await start();
-    const open = () => service.connections.openStreams.map((stream) => stream.path.split("/")[3]).sort();
-    place(...TASKS);
-    for (const task of TASKS) consoles.select(tabOf(task));
-    await settle();
-    expect(TASKS.every((task) => consoles.isShown(tabOf(task)))).toBe(true);
-    expect(open()).toEqual(["csv-export", "dark-mode", "search-suggest"]);
-    consoles.select(tabOf("cache-cart-totals"));
-    await settle();
-    expect(open()).toEqual(["cache-cart-totals", "csv-export", "dark-mode"]);
-    await service.tick();
-    const asked = service.connections.openStreams.find((stream) => stream.path.includes("search-suggest"))!;
-    asked.event("event", event({ kind: "text", text: "late" }));
-    asked.event("session", { status: "idle" });
+    expect(open().sort()).toEqual(TASKS.toSorted());
+    expect(consoles.isShown(tabOf("search-suggest"))).toBe(false);
+    service.connections.live.openChats.find(({ sid }) => sid === "search-suggest")!.events(event({ kind: "text", text: "late" }));
     expect(tabOf("search-suggest").chat!.events).toHaveLength(1);
-    expect(open()).toEqual(["cache-cart-totals", "csv-export", "dark-mode"]);
-    service.panel.ui.layout = collapse(service.panel.ui.layout, consoles.panelId(tabOf("csv-export"))); // nobody sees it
-    await settle();
-    expect(open()).toEqual(["cache-cart-totals", "dark-mode", "search-suggest"]);
-  });
-
-  test("in the tabs only the chat on top has a stream", async () => {
-    service.histories["opencode-5e1a2b3c"] = history([]);
-    service.histories.s2 = history([]);
-    save([savedTab("search-suggest", chatTab), savedTab("csv-export", { ...chatTab, sid: "s2" })], { active: "t|shop-api|search-suggest" });
-    await start();
-    const open = () => service.connections.openStreams.map((stream) => stream.path.split("/")[3]);
-    expect(open()).toEqual(["opencode-5e1a2b3c"]);
-    consoles.show(tabOf("csv-export"));
-    await settle();
-    expect(open()).toEqual(["s2"]);
     service.panel.ui.showPanel("steps");
     await settle();
+    expect(open()).toHaveLength(4);
+    expect(service.connections.live.openSockets).toHaveLength(1);
+    for (const task of TASKS) await consoles.close(tabOf(task));
     expect(open()).toEqual([]);
-    consoles.show(tabOf("search-suggest"));
-    await settle();
-    await consoles.close(tabOf("search-suggest"));
-    await consoles.close(tabOf("csv-export"));
-    expect(open()).toEqual([]);
-    expect(service.closed).toEqual([]); // the session goes on
+    expect(service.closed).toEqual([]); // the sessions go on
   });
 
   test("a session with a chat opens as a chat", async () => {
@@ -660,7 +633,7 @@ describe("chats", () => {
     openSession(service.panel, "shop-api", "search-suggest");
     await settle();
     expect(tabOf("search-suggest")).toMatchObject({ kind: "chat", state: "chat", terminal: null });
-    expect(service.connections.openStreams).toHaveLength(1);
+    expect(open()).toHaveLength(1);
     expect(service.connections.sockets).toHaveLength(0);
   });
 
@@ -678,7 +651,7 @@ describe("chats", () => {
     expect(consoles.tabs).toHaveLength(1);
     expect(tabOf("search-suggest")).toMatchObject({ kind: "chat", state: "chat", sid: "claude-2", role: "worker" });
     expect(chat).toMatchObject({ sid: "claude-2", text: "look" });
-    expect(service.connections.openStreams.map((stream) => stream.path.split("/")[3])).toEqual(["claude-2"]);
+    expect(open()).toEqual(["claude-2"]);
 
     stop!();
     await start();
@@ -918,10 +891,11 @@ test("after the end nothing is open and no timer waits", async () => {
   await settle();
   stop!();
   stop = undefined;
+  service.panel.live!.stop(); // the store has it, not the consoles
   toasts.hide();
   await settle(20); // a focus waits for the next frame
   expect(service.connections.openSockets).toHaveLength(0);
-  expect(service.connections.openStreams).toHaveLength(0);
+  expect(service.connections.live.openChats).toHaveLength(0);
   expect(service.connections.channels).toBe(0);
   expect(vi.getTimerCount()).toBe(0);
 });
