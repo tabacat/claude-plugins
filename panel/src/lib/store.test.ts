@@ -25,17 +25,39 @@ const start = (panel: Panel) => {
   return vi.advanceTimersByTimeAsync(0);
 };
 
-test("an answer that comes after the answer to a newer request is dropped", async () => {
+test("the calls during a request share one more request, and end with its answer", async () => {
   const answers: ((state: PanelState) => void)[] = [];
   const { store } = fakePanel({ "GET /api/state": () => new Promise<PanelState>((resolve) => answers.push(resolve)) });
-  void store.load();
-  void store.load();
+  const ended: string[] = [];
+  const load = (name: string) => void store.load().then(() => ended.push(name));
+  load("first");
+  load("second");
+  load("third");
   await vi.advanceTimersByTimeAsync(0);
-  answers[1]!(state("new"));
-  await vi.advanceTimersByTimeAsync(0);
+  expect(answers).toHaveLength(1);
+
   answers[0]!(state("old"));
   await vi.advanceTimersByTimeAsync(0);
+  expect(ended).toEqual(["first"]); // the answer in flight can be older than the change of the later calls
+  expect(answers).toHaveLength(2);
+
+  answers[1]!(state("new"));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(ended).toEqual(["first", "second", "third"]);
+  expect(answers).toHaveLength(2);
   expect(store.state?.version).toBe("new");
+});
+
+test("a failed request blocks neither the one that waits nor a later one", async () => {
+  let asked = 0;
+  const { store } = fakePanel({ "GET /api/state": () => {
+    if (++asked === 1) throw new TypeError("network");
+    return state(String(asked));
+  } });
+  await Promise.all([store.load(), store.load()]);
+  expect(store.state?.version).toBe("2");
+  await store.load();
+  expect(store.state?.version).toBe("3");
 });
 
 test("without a connection the last data stays, and the next answer ends the trouble", async () => {

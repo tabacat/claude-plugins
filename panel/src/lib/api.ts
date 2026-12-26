@@ -4,6 +4,7 @@ import { toast, toastError } from "../kit/toast.svelte.ts";
 import type { ActionRequest, ActionResult, AnyActionRequest, Command, ErrorBody, Mode, PanelState, SessionRequest, WaitAnswer } from "./types.ts";
 
 const COMMAND_POLL_MS = 2000;
+const STATE_LIMIT_MS = 60_000;
 
 export class ApiError extends Error {
   /** 0: the panel itself gave up, there is no answer. */
@@ -83,7 +84,9 @@ export class Api {
     this.#options.transport(path, { ...this.#init(method, body), ...(leaving ? { keepalive: true } : {}) }).catch(() => undefined);
   }
 
-  readonly state = (): Promise<PanelState> => this.get<PanelState>("/api/state");
+  /** The time limit: the store waits for this answer before it asks again, so a request that hangs must end. */
+  readonly state = async (): Promise<PanelState> =>
+    (await this.request<PanelState>("GET", "/api/state", undefined, AbortSignal.timeout(STATE_LIMIT_MS))).data;
 
   /** Answers when the queue has changed since `gen`. Its failures say nothing to the user: the poll of the state does. */
   async wait(gen: number | null, signal: AbortSignal): Promise<number> {
