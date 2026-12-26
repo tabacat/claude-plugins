@@ -37,6 +37,8 @@ app.setPath("userData", join(home, "desktop"));
 app.setAppUserModelId("aiflow.desktop");
 // Chromium gives one address six HTTP/1.1 connections for all windows together: a long request must not hold up the others
 app.commandLine.appendSwitch("ignore-connections-limit", "127.0.0.1,localhost");
+// the windows of a check lie under those of the user: they must draw at full speed there too
+if (args.background) app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
 
 /** aiflow.exe: the one that started the shell, else `..\aiflow.exe` next to the shell folder. */
 function aiflowExe(given: string | undefined): string | undefined {
@@ -139,7 +141,7 @@ function lang(): string {
 }
 
 function openExternal(url: string): void {
-  if (outside(url) === "browser") void shell.openExternal(url);
+  if (!args.background && outside(url) === "browser") void shell.openExternal(url);
 }
 
 function stopRetry(): void {
@@ -270,6 +272,8 @@ function panelWindowOptions(): Electron.BrowserWindowConstructorOptions {
     title: "aiflow",
     backgroundColor: t.bg,
     icon: join(__dirname, "..", "assets", "icon.ico"),
+    // transparent and not hidden: the page of a hidden window stops drawing, and a check would see another panel
+    ...(args.background ? { show: false, opacity: 0, focusable: false, skipTaskbar: true } : {}),
     titleBarStyle: "hidden",
     titleBarOverlay: { color: t.color, symbolColor: t.symbolColor, height: OVERLAY_HEIGHT },
     webPreferences: {
@@ -281,6 +285,12 @@ function panelWindowOptions(): Electron.BrowserWindowConstructorOptions {
       additionalArguments: [`--aiflow-desktop-version=${app.getVersion()}`],
     },
   };
+}
+
+/** `--background`: the window works, but the user does not see it and does not click on it. */
+function showInBackground(w: BrowserWindow): void {
+  w.setIgnoreMouseEvents(true);
+  w.showInactive();
 }
 
 /**
@@ -322,6 +332,7 @@ function guardContents(contents: Electron.WebContents): void {
 function guardChildWindow(w: BrowserWindow, reloads: boolean): void {
   const contents = w.webContents;
   guardContents(contents);
+  if (args.background) showInBackground(w);
   contents.on("before-input-event", (event, input) => {
     if (input.type !== "keyDown") return;
     const key = input.key.toLowerCase();
@@ -356,6 +367,10 @@ function createWindow(url: string | undefined): BrowserWindow {
   }
 
   w.once("ready-to-show", () => {
+    if (args.background) {
+      showInBackground(w);
+      return;
+    }
     if (place.maximized) w.maximize();
     w.show();
   });
@@ -451,6 +466,10 @@ function reopen(given: string | undefined): void {
   } else {
     // the panel may be of a service that is gone (aiflow down): ask again; the same address is not reloaded
     userStart();
+  }
+  if (args.background) {
+    showInBackground(win);
+    return;
   }
   if (win.isMinimized()) win.restore();
   win.show();
