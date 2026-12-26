@@ -2,7 +2,8 @@
   import { typedBlocks, visibleBlocks, type Range } from "./typed.ts";
 
   /**
-   * A text as the user has typed it, with its quotes and code marked. Without `hidden` it is a sent message: every character shows.
+   * A text as the user has typed it, with its quotes and code marked. Without `hidden` it is a sent message: every character
+   * shows, only the `>` of a quote gives way to its bar.
    * Field.svelte lays it under the text that is being typed and gives the bold texts whose asterisks the field leaves out: they are left out here
    * too. Then bold words are marked, and a bar stands in the place of the `>`. That must not move a letter: there is no other font, weight or
    * padding inside of a line.
@@ -21,7 +22,9 @@
 <style>
   div { --bar: var(--md-line, var(--line-strong)); white-space: pre-wrap; overflow-wrap: anywhere; }
   div.code, .quote:not(.typing) { margin: 0 -6px; padding: 0 6px; }
-  .quote:not(.typing) { box-shadow: inset 3px 0 0 var(--bar); }
+  .quote:not(.typing) { padding-left: 10px; box-shadow: inset 3px 0 0 var(--bar); }
+  /* The bar says it already. The ">" has no width, but it is still in a copied text. */
+  .quote:not(.typing) .mark:not(.bold) { font-size: 0; }
   div.code { background: var(--md-fill, var(--surface-2)); border-radius: 6px; }
   span.code { background: var(--md-fill, var(--surface-2)); border-radius: 3px; box-shadow: 0 0 0 1px var(--md-fill, var(--surface-2)); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 

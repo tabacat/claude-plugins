@@ -9,6 +9,8 @@
   const FULL = "Добавь в отчёт колонку с датой оплаты и отсортируй по ней, новые сверху.";
   const LONG = Array.from({ length: 14 }, (_, i) => `${i + 1}. Проверь строку отчёта номер ${i + 1}`).join("\n");
 
+  const QUOTE = `> Колонка с датой оплаты добавлена, отчёт отсортирован по ней: новые строки стоят сверху, строки без даты — в конце.\n> Проверил на \`report.csv\`.\n\nСтроки без даты убери совсем.`;
+
   const { Story } = defineMeta({ title: "Console/Edit a message", component: OwnMessage, parameters: { layout: "fullscreen" }, args: { text: TEXT } });
 </script>
 
@@ -25,6 +27,7 @@
   <div class="column"><OwnMessage {...args} />{#if after}{@render stopped()}{/if}</div>
 {/snippet}
 
+<Story name="With a quote" args={{ text: QUOTE }}>{#snippet template(args)}{@render stage(args as Args, false)}{/snippet}</Story>
 <Story name="Answer stopped" args={{ edit: "rewind" }}>{#snippet template(args)}{@render stage(args as Args)}{/snippet}</Story>
 <Story name="Editing" args={{ edit: "rewind", draft: FULL }}>{#snippet template(args)}{@render stage(args as Args)}{/snippet}</Story>
 <Story name="Editing, the agent remembers" args={{ edit: "correction", draft: FULL }}>{#snippet template(args)}{@render stage(args as Args)}{/snippet}</Story>
