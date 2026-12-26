@@ -14,8 +14,7 @@ in the language of the task text.
 
 ## Tool calls
 
-Each message sends the whole context again: one call per message costs as much as ten. A large
-task took 290 messages, and 80% of them had one call.
+Each message sends the whole context again: one call per message costs as much as ten.
 - Before each message, ask: what else can I read, search or run now, without the result of this
   call? Send all of it in the same message as parallel calls: the reads of the files you will
   change, the searches, the independent commands, all edits of one file and of related files.
@@ -163,7 +162,8 @@ cannot check.
 - A process in `aiflow serve <id> --list` is for the user: use it, do not stop it. Your own:
   `aiflow serve <id> --name check -- <command with {port}>`, never Bash. In the same turn stop it
   (`--stop --name check`) and close the browser, unless the user asked to see the page.
-- Never a visible window: a browser that you start by a command or a script runs headless.
+- Never a visible window: a browser runs headless, a desktop application in its background mode or
+  with transparent windows without focus. Not possible: do not start it.
 
 ## Release notes
 
