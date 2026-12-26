@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -162,24 +163,49 @@ public static partial class HostedSessions
         }
     }
 
-    /// <summary>Every record.</summary>
+    // the parsed records of each folder by full path, with the write time and the length that the file had before the
+    // read. A pass builds a new map and publishes it whole, so a map that another thread reads never changes
+    private static readonly ConcurrentDictionary<string, IReadOnlyDictionary<string, Parsed>> Cache = new(StringComparer.Ordinal);
+
+    private sealed record Parsed(DateTime Written, long Length, JsonObject Record);
+
+    /// <summary>
+    /// Every record. A file is parsed again only when its write time or length changed: a record is written whole (a
+    /// temporary file, then a rename), so both come from the listing of the folder. The objects are shared between the
+    /// calls and the threads: a caller reads them and must not change them (<see cref="Update"/> reads its own copy).
+    /// </summary>
     public static List<JsonObject> All(string? home = null)
     {
-        var dir = Dir(home);
-        if (!Directory.Exists(dir))
+        var dir = Path.GetFullPath(Dir(home));
+        var folder = new DirectoryInfo(dir);
+        if (!folder.Exists)
         {
+            Cache.TryRemove(dir, out _);
             return [];
         }
 
+        var known = Cache.GetValueOrDefault(dir);
+        var next = new Dictionary<string, Parsed>(StringComparer.Ordinal);
         var list = new List<JsonObject>();
-        foreach (var path in Directory.EnumerateFiles(dir, "*.json"))
+        foreach (var file in folder.EnumerateFiles("*.json"))
         {
-            if (Read(Path.GetFileNameWithoutExtension(path), home) is { } record)
+            // the time and the length from before the read: a write after them changes the key of the next pass
+            var (path, written, length) = (file.FullName, file.LastWriteTimeUtc, file.Length);
+            if (known?.GetValueOrDefault(path) is not { } parsed || parsed.Written != written || parsed.Length != length)
             {
-                list.Add(record);
+                if (Read(Path.GetFileNameWithoutExtension(file.Name), home) is not { } record)
+                {
+                    continue;
+                }
+
+                parsed = new Parsed(written, length, record);
             }
+
+            next[path] = parsed;
+            list.Add(parsed.Record);
         }
 
+        Cache[dir] = next;
         return list;
     }
 

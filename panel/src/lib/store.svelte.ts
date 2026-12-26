@@ -31,8 +31,9 @@ export class Store {
   readonly #api: Api;
   readonly #mode: Mode;
   readonly #listeners = new Set<(now: PanelState, before: PanelState | null) => void>();
-  #asked = 0;
-  #answered = 0;
+  /** The request in flight, and the one that follows it. */
+  #running: Promise<void> | null = null;
+  #next: Promise<void> | null = null;
   #lastTry = 0;
 
   constructor(api: Api, mode: Mode) {
@@ -46,19 +47,31 @@ export class Store {
     return () => this.#listeners.delete(listener);
   }
 
-  readonly load = async (): Promise<void> => {
-    // Requests overlap (the poll, /api/wait, focus, actions): an answer older than one that already came is dropped.
-    const n = ++this.#asked;
-    const late = () => {
-      if (n < this.#answered) return true;
-      this.#answered = n;
-      return false;
-    };
+  /**
+   * Gets a snapshot that was asked for after this call. At most one request is in flight: a browser has few connections
+   * for one address, and a chat that opens needs one. The calls during a request share the one that follows it.
+   */
+  readonly load = (): Promise<void> => {
+    if (this.#next) return this.#next;
+    if (!this.#running) return this.#run();
+    return (this.#next = this.#running.then(() => {
+      this.#next = null;
+      return this.#run();
+    }));
+  };
+
+  #run(): Promise<void> {
+    const request = this.#ask().finally(() => { this.#running = null; });
+    this.#running = request;
+    return request;
+  }
+
+  /** One request. It does not reject: a failure goes to `trouble`. */
+  async #ask(): Promise<void> {
     this.#lastTry = Date.now();
     this.#plan();
     try {
       const now = await this.#api.state();
-      if (late()) return;
       const before = this.state;
       if (now.lang && toLang(now.lang) !== lang()) {
         setLang(toLang(now.lang)); // changed here, in another window or by a command
@@ -69,10 +82,10 @@ export class Store {
       this.state = now;
       for (const listener of this.#listeners) listener(now, before);
     } catch (error) {
-      if (isSilent(error) || late()) return;
+      if (isSilent(error)) return;
       this.trouble = { message: error instanceof ApiError ? error.message : null };
     }
-  };
+  }
 
   readonly #plan = (): void => {
     this.nextAt = this.#lastTry + (document.hidden ? HIDDEN_POLL_MS : POLL_MS);

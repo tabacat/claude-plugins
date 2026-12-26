@@ -254,6 +254,52 @@ public sealed class HostedSessionsTests : IDisposable
         Assert.Empty(_codex.Cli.Sessions());
     }
 
+    private static JsonObject Record(string sid, string name) => new() { ["sid"] = sid, ["name"] = name };
+
+    private static IEnumerable<string> Names(string? home = null) =>
+        HostedSessions.All(home).Select(r => JsonRead.Str(r["name"])).Order(StringComparer.Ordinal);
+
+    [Fact]
+    public void All_sees_a_changed_a_new_and_a_removed_record_and_keeps_the_unchanged_one()
+    {
+        HostedSessions.Write(Record("codex-00000001", "one"));
+        HostedSessions.Write(Record("codex-00000002", "two"));
+        var before = HostedSessions.All().ToDictionary(r => JsonRead.Str(r["name"]));
+
+        HostedSessions.Write(Record("codex-00000002", "two, changed"));
+        HostedSessions.Write(Record("codex-00000003", "three"));
+        Assert.Equal(["one", "three", "two, changed"], Names());
+        Assert.Same(before["one"], HostedSessions.All().Single(r => JsonRead.Str(r["name"]) == "one")); // not parsed again
+
+        HostedSessions.Remove("codex-00000001");
+        Assert.Equal(["three", "two, changed"], Names());
+    }
+
+    [Fact]
+    public void All_keeps_the_homes_apart()
+    {
+        var other = Path.Combine(_env.Dir, "other-home");
+        HostedSessions.Write(Record("codex-00000001", "here"));
+        HostedSessions.Write(Record("codex-00000001", "there"), other);
+
+        Assert.Equal(["here"], Names());
+        Assert.Equal(["there"], Names(other));
+        Assert.Equal(["here"], Names());
+    }
+
+    [Fact]
+    public void All_leaves_out_a_broken_record_until_it_is_repaired()
+    {
+        HostedSessions.Write(Record("codex-00000001", "one"));
+        Assert.Equal(["one"], Names());
+
+        File.WriteAllText(HostedSessions.RecordPath("codex-00000001"), "{\"sid\": ");
+        Assert.Empty(Names());
+
+        HostedSessions.Write(Record("codex-00000001", "repaired"));
+        Assert.Equal(["repaired"], Names());
+    }
+
     [Fact]
     public void Without_codex_the_launch_fails_with_a_message()
     {
