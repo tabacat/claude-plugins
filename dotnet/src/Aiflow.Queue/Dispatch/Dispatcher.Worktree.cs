@@ -75,9 +75,26 @@ public partial class Dispatcher
     }
 
     /// <summary>
+    /// A removed worktree of a finished task is there again (a message in its chat restores it): the mark of the removal
+    /// goes, so that it is removed once more, <c>worktree_keep_hours</c> after now. Returns whether the task changed.
+    /// </summary>
+    internal bool WorktreeReturned(JsonObject t)
+    {
+        var dropped = JsonRead.AsString(t["worktree_dropped"]);
+        if (dropped is null or "kept" || !Directory.Exists(WorktreeOf(JsonRead.Str(t["id"]))))
+        {
+            return false;
+        }
+
+        t.Remove("worktree_dropped");
+        t["worktree_back"] = Iso();
+        return true;
+    }
+
+    /// <summary>
     /// Removes the worktree of a finished task (<c>.claude/worktrees/&lt;id&gt;</c>) <c>worktree_keep_hours</c> after
-    /// its end, when no session of the task works and no review runs; by a background process, one worktree at a time
-    /// in the project. The branch stays, uncommitted work goes to <c>git stash</c>. Returns whether the task changed.
+    /// its end or its return (<see cref="WorktreeReturned"/>), when no session of the task works and no review runs; by
+    /// a background process, one worktree at a time in the project. The branch stays, uncommitted work goes to <c>git stash</c>. Returns whether the task changed.
     /// </summary>
     internal bool DropWorktree(JsonObject t)
     {
@@ -92,6 +109,7 @@ public partial class Dispatcher
                 if (status == "done")
                 {
                     t.Remove("worktree_drop");
+                    t.Remove("worktree_back");
                     t["worktree_dropped"] = Iso();
                     Store.Log(id, new JsonObject { ["worktree_dropped"] = res.DeepClone() });
                     Dropping = false; // the next worktree can start in this pass
@@ -117,12 +135,14 @@ public partial class Dispatcher
         if (!Directory.Exists(wt))
         {
             t.Remove("worktree_drop");
+            t.Remove("worktree_back");
             t["worktree_dropped"] = Iso(); // no worktree (the task ran without one, or it was removed by hand)
             return true;
         }
 
         var hours = Cfg.TryGetPropertyValue("worktree_keep_hours", out var h) ? h is null ? 1.0 : JsonRead.Float(h) ?? 1.0 : 1.0;
-        if (hours < 0 || Dropping || AgeMinutes(t["state_at"]) < hours * 60)
+        if (hours < 0 || Dropping || AgeMinutes(t["state_at"]) < hours * 60
+            || (t["worktree_back"] is { } back && AgeMinutes(back) < hours * 60))
         {
             return false;
         }

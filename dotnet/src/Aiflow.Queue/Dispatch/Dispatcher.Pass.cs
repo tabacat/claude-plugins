@@ -107,6 +107,11 @@ public partial class Dispatcher
 
         CheckServes(t); // before the worktree is removed: the server holds its files
         var terminal = TaskStates.Terminal.Contains(JsonRead.AsString(t["state"]) ?? string.Empty);
+        if (terminal && WorktreeReturned(t))
+        {
+            Store.SaveTask(t);
+        }
+
         if (terminal && !JsonRead.Truthy(t["worktree_dropped"]) && PendingReopen(t) is null) // a new report reopens the task: keep its worktree
         {
             try

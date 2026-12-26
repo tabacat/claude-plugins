@@ -477,6 +477,11 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
 
         if (current is not null)
         {
+            if (RestoreFolder(current) is { } folderError)
+            {
+                return (null, folderError);
+            }
+
             try
             {
                 Prepare(current);
@@ -796,6 +801,60 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
 
         CopyIgnored(path);
         return (path, null);
+    }
+
+    /// <summary>
+    /// The folder of the session of <paramref name="record"/> is there, or is made again; the error when it cannot be.
+    /// The queue removes the working copy of a finished task, and a process cannot start in a missing folder (Windows
+    /// then names the program, not the folder). A working copy of a task comes back on its branch, else as
+    /// <see cref="EnsureWorktree"/> makes it. No other folder is replaced: the agent would edit the main checkout, and
+    /// a conversation is found by its folder. Runs git: call it outside the record lock.
+    /// </summary>
+    protected string? RestoreFolder(JsonObject record)
+    {
+        var cwd = JsonRead.Str(record["cwd"]);
+        if (cwd.Length == 0 || Directory.Exists(cwd))
+        {
+            return null;
+        }
+
+        var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(cwd));
+        var worktrees = Path.GetFullPath(Path.Combine(Root, ".claude", "worktrees"));
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (!string.Equals(Path.GetDirectoryName(path), worktrees, comparison))
+        {
+            return Lang.L($"нет папки сессии: {cwd}", $"the folder of the session is missing: {cwd}");
+        }
+
+        var id = Path.GetFileName(path);
+        var branch = "ai/" + id;
+        if (Git(30, "rev-parse", "--verify", "--quiet", BranchName.FullRef(branch)) is null)
+        {
+            // a folder removed by hand stays registered, and git refuses to add it again
+            _ = Git(30, "worktree", "remove", "--force", path);
+            if (Git(120, "worktree", "add", path, branch) is null && Directory.Exists(path))
+            {
+                CopyIgnored(path);
+                Seams.Log($"worktree {path}: restored on {branch}");
+                return null;
+            }
+        }
+
+        try
+        {
+            var (made, error) = EnsureWorktree(id);
+            if (made is null)
+            {
+                return error;
+            }
+        }
+        catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception or RunTimeoutException)
+        {
+            return Lang.L("не удалось создать рабочую копию: ", "could not create the worktree: ") + e.Message;
+        }
+
+        Seams.Log($"worktree {path}: restored");
+        return null;
     }
 
     // the base branch of origin, fetched now: the branch of the main checkout can be far behind it. Without a network the

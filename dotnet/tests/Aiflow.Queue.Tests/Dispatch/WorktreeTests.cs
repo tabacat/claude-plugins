@@ -154,6 +154,38 @@ public sealed class WorktreeDropTests : ProjectCase
     }
 
     [Fact]
+    public void RestoredWorktreeIsKeptForThePauseAgainAndThenRemoved()
+    {
+        var wt = Finished(state: "cancelled", minutesAgo: 500, more: new JsonObject { ["cleaned"] = true });
+        Directory.Delete(wt);
+        Tick();
+        Assert.True(Task("a").ContainsKey("worktree_dropped"));
+
+        Directory.CreateDirectory(wt); // a message in the chat of the task brought it back
+        Tick();
+        Assert.False(Task("a").ContainsKey("worktree_dropped"));
+        Assert.Empty(Drops); // the end of the task is long ago, the return is not
+
+        Patch("a", new JsonObject { ["worktree_back"] = Ago(61) });
+        Tick();
+        Assert.Equal([("a", wt)], Drops);
+        WriteResult("a", new JsonObject { ["status"] = "done", ["at"] = Time.Iso() });
+        Directory.Delete(wt);
+        Tick();
+        Assert.True(Task("a").ContainsKey("worktree_dropped"));
+        Assert.False(Task("a").ContainsKey("worktree_back"));
+    }
+
+    [Fact]
+    public void KeptWorktreeStaysKept()
+    {
+        Finished(more: new JsonObject { ["worktree_dropped"] = "kept" });
+        Tick();
+        Assert.Equal("kept", JsonRead.Str(Task("a")["worktree_dropped"]));
+        Assert.Empty(Drops);
+    }
+
+    [Fact]
     public void CancelledAndDoneTasksAndOldCleanedOnesAreIncluded()
     {
         // a cancelled task is marked cleaned at once, and its worktree stayed for ever

@@ -345,6 +345,84 @@ public sealed class HolderStartTests : IDisposable
         Assert.Empty(Pending(sid));
     }
 
+    // a closed session in a working copy of the task "t1" that was removed since; git answers from `failing`
+    private (string Sid, string Folder, List<string> Git, HolderCli Cli) Removed(params string[] failing)
+    {
+        var folder = Path.Combine(_root, ".claude", "worktrees", "t1");
+        var sid = Closed();
+        HostedSessions.Update(sid, r => r["cwd"] = folder);
+        var git = new List<string>();
+        var seams = _agent.Seams with
+        {
+            Run = (argv, _, _, _) =>
+            {
+                var command = string.Join(' ', argv.Skip(3));
+                git.Add(command);
+                var failed = failing.Any(f => command.StartsWith(f, StringComparison.Ordinal));
+                if (!failed && command.StartsWith("worktree add", StringComparison.Ordinal))
+                {
+                    Directory.CreateDirectory(folder);
+                }
+
+                return new ProcessResult([.. argv], failed ? 1 : 0, string.Empty, failed ? "fatal: no luck" : string.Empty);
+            },
+        };
+        return (sid, folder, git, new OpencodeCli(_root, seams));
+    }
+
+    [Fact]
+    public void A_message_restores_the_removed_working_copy_on_the_branch_of_the_task()
+    {
+        var (sid, folder, git, cli) = Removed();
+
+        Assert.Equal((sid, string.Empty), cli.Send(sid, "more", "panel"));
+
+        Assert.Contains($"worktree add {folder} ai/t1", git);
+        Assert.Equal(folder, JsonRead.AsString(Assert.Single(_agent.Turns)["launch"]!["cwd"]));
+    }
+
+    [Theory]
+    [InlineData("rev-parse --verify --quiet refs/heads/")] // the task has no branch
+    [InlineData("worktree add {0} ai/t1")] // it is checked out elsewhere
+    public void A_working_copy_without_its_branch_is_made_as_for_a_new_task(string failing)
+    {
+        var folder = Path.Combine(_root, ".claude", "worktrees", "t1");
+        var (sid, _, git, cli) = Removed(string.Format(CultureInfo.InvariantCulture, failing, folder));
+
+        Assert.Equal((sid, string.Empty), cli.Continue(sid));
+
+        Assert.Contains(git, c => c.StartsWith($"worktree add --detach {folder}", StringComparison.Ordinal));
+        Assert.Equal(folder, JsonRead.AsString(Assert.Single(_agent.Turns)["launch"]!["cwd"]));
+    }
+
+    [Fact]
+    public void A_working_copy_that_git_cannot_make_is_told_and_nothing_starts()
+    {
+        var (sid, _, _, cli) = Removed("worktree add");
+
+        var (none, error) = cli.Send(sid, "more", "panel");
+
+        Assert.Null(none);
+        Assert.Contains("fatal: no luck", error, StringComparison.Ordinal);
+        Assert.Empty(_agent.Turns);
+        Assert.Empty(Pending(sid));
+    }
+
+    [Fact]
+    public void Another_missing_folder_is_named_and_not_replaced()
+    {
+        var (sid, _, git, cli) = Removed();
+        var folder = Path.Combine(_env.Dir, "gone");
+        HostedSessions.Update(sid, r => r["cwd"] = folder);
+
+        var (none, error) = cli.Send(sid, "more", "panel");
+
+        Assert.Null(none);
+        Assert.Contains(folder, error, StringComparison.Ordinal);
+        Assert.Empty(git);
+        Assert.Empty(_agent.Turns);
+    }
+
     [Fact]
     public void The_channel_is_called_without_the_lock_of_the_record()
     {
@@ -483,6 +561,22 @@ public sealed class HolderStartTests : IDisposable
         });
         Assert.Equal(Environment.ProcessId, pid);
         Assert.Equal(HostedSessions.Idle, JsonRead.AsString(final!["status"]));
+    }
+
+    [Fact]
+    public void A_turn_of_agent_host_does_not_start_without_its_folder()
+    {
+        var spawned = 0;
+        var cli = new TurnCli(_root, _ => spawned++);
+        var sid = cli.Launch(new LaunchSpec { Name = "x", Prompt = "go" }).Sid!;
+        var folder = Path.Combine(_env.Dir, "gone");
+        HostedSessions.Update(sid, r => r["cwd"] = folder);
+
+        var (none, error) = cli.Resume(sid, "more", new LaunchSpec());
+
+        Assert.Null(none);
+        Assert.Contains(folder, error, StringComparison.Ordinal);
+        Assert.Equal(1, spawned);
     }
 
     // a CLI whose turns run in agent-host; Preparing runs in a turn before its change of the record

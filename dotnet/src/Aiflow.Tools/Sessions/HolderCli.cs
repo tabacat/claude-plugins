@@ -727,6 +727,11 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
             return (null, turnError);
         }
 
+        if (RestoreFolder(current) is { } folderError)
+        {
+            return (null, folderError);
+        }
+
         var (exe, holderError) = Seams.Holder is { } holder ? holder(Home) : HolderInstall.Ensure(Home);
         if (exe is null)
         {
