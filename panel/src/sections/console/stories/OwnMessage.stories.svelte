@@ -28,7 +28,7 @@
 {/snippet}
 
 <Story name="With a quote" args={{ text: QUOTE }}>{#snippet template(args)}{@render stage(args as Args, false)}{/snippet}</Story>
-<Story name="Answer stopped"args={{ edit: "rewind" }}>{#snippet template(args)}{@render stage(args as Args)}{/snippet}</Story>
+<Story name="Answer stopped" args={{ edit: "rewind" }}>{#snippet template(args)}{@render stage(args as Args)}{/snippet}</Story>
 <Story name="Editing" args={{ edit: "rewind", draft: FULL }}>{#snippet template(args)}{@render stage(args as Args)}{/snippet}</Story>
 <Story name="Editing, the agent remembers" args={{ edit: "correction", draft: FULL }}>{#snippet template(args)}{@render stage(args as Args)}{/snippet}</Story>
 <Story name="Editing a long text" args={{ edit: "rewind", draft: LONG }}>{#snippet template(args)}{@render stage(args as Args)}{/snippet}</Story>
