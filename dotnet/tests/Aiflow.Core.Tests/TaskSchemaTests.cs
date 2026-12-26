@@ -31,6 +31,7 @@ public sealed class TaskSchemaTests
         "human_reason", "human_action", "human_watch", "retry_requested", "retry_pending", "retry_note", "path_request",
         "path_asked", "paths_to_tell",
         "notified", "batch_announced", "cleaned", "worktree_drop", "worktree_dropped",
+        "worktree_back",
     ];
 
     [Fact]

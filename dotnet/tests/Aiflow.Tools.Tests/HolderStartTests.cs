@@ -392,6 +392,9 @@ public sealed class HolderStartTests : IDisposable
         Assert.Equal((sid, string.Empty), cli.Continue(sid));
 
         Assert.Contains(git, c => c.StartsWith($"worktree add --detach {folder}", StringComparison.Ordinal));
+        // the stale registration of a folder removed by hand goes first, with or without the branch
+        Assert.InRange(git.IndexOf($"worktree remove --force {folder}"), 0,
+            git.FindIndex(c => c.StartsWith("worktree add", StringComparison.Ordinal)) - 1);
         Assert.Equal(folder, JsonRead.AsString(Assert.Single(_agent.Turns)["launch"]!["cwd"]));
     }
 

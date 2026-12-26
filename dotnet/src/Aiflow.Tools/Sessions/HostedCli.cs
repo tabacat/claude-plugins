@@ -828,10 +828,10 @@ public abstract class HostedCli(string root, HostedSeams? seams = null) : IAgent
 
         var id = Path.GetFileName(path);
         var branch = "ai/" + id;
+        // a folder removed by hand stays registered, and git refuses to add it again
+        _ = Git(30, "worktree", "remove", "--force", path);
         if (Git(30, "rev-parse", "--verify", "--quiet", BranchName.FullRef(branch)) is null)
         {
-            // a folder removed by hand stays registered, and git refuses to add it again
-            _ = Git(30, "worktree", "remove", "--force", path);
             if (Git(120, "worktree", "add", path, branch) is null && Directory.Exists(path))
             {
                 CopyIgnored(path);
