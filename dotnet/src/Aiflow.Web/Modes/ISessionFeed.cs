@@ -14,6 +14,19 @@ public interface ISessionFeed
     /// </summary>
     IReadOnlyList<JsonObject>? Events(string sid, long after);
 
+    /// <summary>
+    /// The new events of <paramref name="sid"/> step by step, from the one after <paramref name="after"/>; null: there is
+    /// no such session.
+    /// </summary>
+    ISessionTail? Tail(string sid, long after);
+
     /// <summary>The record of <paramref name="sid"/> as the panel shows it (status, waiting_for, ...); null: no such session.</summary>
     JsonObject? Status(string sid);
+}
+
+/// <summary>A place in the events of one session. Not for several threads at once.</summary>
+public interface ISessionTail
+{
+    /// <summary>The events that came since the last call, in order; empty: nothing new.</summary>
+    IReadOnlyList<JsonObject> Next();
 }

@@ -21,11 +21,8 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
     /// <summary>The cookie with the scenario of this browser.</summary>
     public const string Cookie = "aiflow_demo";
 
-    /// <summary>How long <c>/api/state</c> of the scenario <c>loading</c> holds the request at most.</summary>
+    /// <summary>How long the scenario <c>loading</c> holds the state at most.</summary>
     public static readonly TimeSpan LoadingHold = TimeSpan.FromMinutes(10);
-
-    /// <summary>How long <c>/api/wait</c> holds the request: the long poll of the page, nothing ever changes.</summary>
-    public static readonly TimeSpan WaitHold = LocalAuth.WaitTimeout;
 
     /// <summary>
     /// The folder whose <c>probe_project</c> answers "exists, no git repository" (the add-project dialog of the mockup
@@ -46,7 +43,7 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
     // the model and the effort chosen for it, kept in the same way; null: nothing was chosen
     private volatile DemoFixture.ChatChoice? chatModel;
 
-    // the /api/state requests of the scenario offlinestale since it was chosen
+    // the states asked for in the scenario offlinestale since it was chosen
     private int staleCalls;
 
     /// <summary>The scenario of the command: the one of a browser without the cookie.</summary>
@@ -100,6 +97,12 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
 
         var current = ScenarioOf(context);
         var console = current == DemoFixture.ConsoleName;
+        if (get && path == "/api/live")
+        {
+            await LiveAsync(context, current, tokenOk);
+            return true;
+        }
+
         if (console && get && path.StartsWith(TerminalPrefix, StringComparison.Ordinal) && path.EndsWith("/ws", StringComparison.Ordinal))
         {
             await SocketAsync(context, Uri.UnescapeDataString(path[TerminalPrefix.Length..^"/ws".Length]), tokenOk);
@@ -109,7 +112,7 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
         var token = tokenOk(request.Headers[LocalAuth.TokenHeader].ToString());
         if (console && get && path.StartsWith(SessionPrefix, StringComparison.Ordinal))
         {
-            await SessionAsync(context, path[SessionPrefix.Length..], token || tokenOk(request.Query["token"].LastOrDefault() ?? string.Empty));
+            await SessionAsync(context, path[SessionPrefix.Length..], token);
             return true;
         }
 
@@ -124,7 +127,6 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
                 request.Query["project"].LastOrDefault() ?? string.Empty, time.GetUtcNow())),
             ("GET", "/api/version") => Json(DemoFixture.Version()),
             ("GET", "/api/tray") => Json(DemoFixture.Tray(current, time.GetUtcNow())),
-            ("GET", "/api/wait") => await WaitAsync(context),
             ("GET", "/api/terminals") => token ? Json(new JsonObject { ["terminals"] = console ? Terminals() : new JsonArray() }) : Forbidden(),
             ("GET", "/api/script_log") => token ? Json(DemoFixture.ScriptLog()) : Forbidden(),
             ("POST", "/api/panel-log") => token ? Results.StatusCode(StatusCodes.Status204NoContent) : Forbidden(),  // fake events never reach the real log
@@ -332,59 +334,74 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
         }
     }
 
-    // the routes of the session in the holder (SessionRoutes): the history of the fixture session, and its event stream:
-    // every event after ?after=, the status, then nothing new, kept open with comments as the service does
-    private async Task SessionAsync(HttpContext context, string rest, bool token)
+    // the history of the session in the holder (SessionRoutes)
+    private Task SessionAsync(HttpContext context, string rest, bool token)
     {
-        var ct = context.RequestAborted;
+        var sessions = new DemoSessions(this, time.GetUtcNow());
         var parts = rest.Split('/');
         var sid = Uri.UnescapeDataString(parts[0]);
-        IResult? error = !token ? Forbidden()
-            : parts.Length != 2 || sid is not (DemoFixture.ChatSid or DemoFixture.ReviewerChatSid) || parts[1] is not ("history" or "events")
-                ? Json(new JsonObject { ["error"] = Lang.L("нет такой сессии", "no such session") }, StatusCodes.Status404NotFound)
-                : null;
         context.Response.Headers.CacheControl = "no-store";
-        if (error is not null)
+        var result = !token ? Forbidden()
+            : parts is not [_, "history"] || sessions.Events(sid, 0) is not { } events
+                ? Json(new JsonObject { ["error"] = Lang.L("нет такой сессии", "no such session") }, StatusCodes.Status404NotFound)
+                : Json(new JsonObject { ["sid"] = sid, ["status"] = sessions.Status(sid), ["events"] = new JsonArray([.. events]) });
+        return result.ExecuteAsync(context);
+    }
+
+    // the socket of the page (LiveRoutes) over the fixture; offline: the connection breaks before the handshake ends
+    private async Task LiveAsync(HttpContext context, string current, Func<string, bool> tokenOk)
+    {
+        if (current == DemoFixture.Offline || (current == DemoFixture.OfflineStale && Volatile.Read(ref staleCalls) > 0))
         {
-            await error.ExecuteAsync(context);
+            context.Abort();
             return;
         }
 
-        var now = time.GetUtcNow();
-        var reviewer = sid == DemoFixture.ReviewerChatSid;
-        var events = reviewer ? DemoFixture.ReviewerChatEvents(now) : DemoFixture.ChatEvents(now);
-        var status = reviewer ? DemoFixture.ReviewerChatStatus(now) : DemoFixture.ChatStatus(now, Interlocked.Read(ref chatWindow), chatModel);
-        if (parts[1] == "history")
+        var sessions = current == DemoFixture.ConsoleName ? new DemoSessions(this, time.GetUtcNow()) : null;
+        var states = new StateFeed(async ct => await StateAsync(context, current, ct) ?? throw new IOException("offline"), new ChangeFeed());
+        var result = await LiveRoutes.ServeAsync(context, tokenOk, states, sessions);
+        if (!context.RequestAborted.IsCancellationRequested && !context.Response.HasStarted)
         {
-            await Json(new JsonObject { ["sid"] = sid, ["status"] = status, ["events"] = events }).ExecuteAsync(context);
-            return;
+            await result.ExecuteAsync(context);
+        }
+    }
+
+    /// <summary>
+    /// The sessions of the console scenario: no event ever comes, the status changes with what the user chooses.
+    /// <paramref name="now"/>: the moment that the times of the fixture are counted from.
+    /// </summary>
+    private sealed class DemoSessions(DemoPanel panel, DateTimeOffset now) : ISessionFeed
+    {
+        public IReadOnlyList<JsonObject>? Events(string sid, long after)
+        {
+            var events = sid switch
+            {
+                DemoFixture.ChatSid => DemoFixture.ChatEvents(now),
+                DemoFixture.ReviewerChatSid => DemoFixture.ReviewerChatEvents(now),
+                _ => null,
+            };
+            return events?.OfType<JsonObject>().Where(e => (JsonRead.Int(e["seq"]) ?? 0) > after).Select(e => e.DeepClone().AsObject()).ToList();
         }
 
-        var after = long.TryParse(context.Request.Query["after"].LastOrDefault(), out var a) ? a : 0;
-        var response = context.Response;
-        response.Headers.ContentType = "text/event-stream";
-        response.Headers.CacheControl = "no-cache";
-        try
-        {
-            var text = new StringBuilder();
-            foreach (var e in events.OfType<JsonObject>().Where(e => (JsonRead.Int(e["seq"]) ?? 0) > after))
-            {
-                text.Append($"id: {JsonRead.Int(e["seq"])}\nevent: event\ndata: {e.ToJsonString()}\n\n");
-            }
+        public ISessionTail? Tail(string sid, long after) => Events(sid, after) is { } events ? new Once(events) : null;
 
-            text.Append($"event: session\ndata: {status.ToJsonString()}\n\n");
-            await response.WriteAsync(text.ToString(), Encoding.UTF8, ct);
-            await response.Body.FlushAsync(ct);
-            while (!ct.IsCancellationRequested)
-            {
-                await Task.Delay(TimeSpan.FromSeconds(15), time, ct);
-                await response.WriteAsync(": keep-alive\n\n", Encoding.UTF8, ct);
-                await response.Body.FlushAsync(ct);
-            }
-        }
-        catch (OperationCanceledException)
+        public JsonObject? Status(string sid) => sid switch
         {
-            // the page went away
+            DemoFixture.ChatSid => DemoFixture.ChatStatus(now, Interlocked.Read(ref panel.chatWindow), panel.chatModel),
+            DemoFixture.ReviewerChatSid => DemoFixture.ReviewerChatStatus(now),
+            _ => null,
+        };
+
+        private sealed class Once(IReadOnlyList<JsonObject> events) : ISessionTail
+        {
+            private IReadOnlyList<JsonObject> _left = events;
+
+            public IReadOnlyList<JsonObject> Next()
+            {
+                var next = _left;
+                _left = [];
+                return next;
+            }
         }
     }
 
@@ -418,49 +435,40 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
         ["warnings"] = new JsonArray(),
     });
 
-    // loading: the page shows the placeholder "Loading projects…" while the request hangs; offline: the connection breaks (a network error, not
-    // an HTTP status, so the page says the service does not answer)
-    private async Task<IResult> StateAsync(HttpContext context, string current)
+    // loading: the page shows the placeholder "Loading projects…" while the state does not come; offline: the connection
+    // breaks (a network error, not an HTTP status, so the page says the service does not answer) and there is no state
+    private async Task<JsonObject?> StateAsync(HttpContext context, string current, CancellationToken ct)
     {
         if (current == DemoFixture.Loading)
         {
-            try
-            {
-                await Task.Delay(LoadingHold, time, context.RequestAborted);
-            }
-            catch (OperationCanceledException)
-            {
-                return Results.Empty;
-            }
-
-            return Json(new JsonObject { ["error"] = "loading" }, StatusCodes.Status503ServiceUnavailable);
+            await Task.Delay(LoadingHold, time, ct);
+            throw new TimeoutException("loading");
         }
 
         // offlinestale: the first answer is the board, then the connection breaks (the counter restarts with the scenario)
         if (current == DemoFixture.Offline || (current == DemoFixture.OfflineStale && Interlocked.Increment(ref staleCalls) > 1))
         {
             context.Abort();
-            return Results.Empty;
+            return null;
         }
 
-        return Json(DemoFixture.State(current, time.GetUtcNow(), Groups()));
+        return DemoFixture.State(current, time.GetUtcNow(), Groups());
     }
 
-    private async Task<IResult> WaitAsync(HttpContext context)
+    private async Task<IResult> StateAsync(HttpContext context, string current)
     {
-        if (context.Request.Query.ContainsKey("gen"))
+        try
         {
-            try
-            {
-                await Task.Delay(WaitHold, time, context.RequestAborted);
-            }
-            catch (OperationCanceledException)
-            {
-                return Results.Empty;
-            }
+            return await StateAsync(context, current, context.RequestAborted) is { } state ? Json(state) : Results.Empty;
         }
-
-        return Json(new JsonObject { ["gen"] = DemoFixture.Gen });
+        catch (OperationCanceledException)
+        {
+            return Results.Empty;
+        }
+        catch (TimeoutException e)
+        {
+            return Json(new JsonObject { ["error"] = e.Message }, StatusCodes.Status503ServiceUnavailable);
+        }
     }
 
     private static IResult Forbidden() => Json(new JsonObject { ["error"] = "forbidden" }, StatusCodes.Status403Forbidden);

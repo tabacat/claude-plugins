@@ -1,8 +1,8 @@
 namespace Aiflow.Server.Modes;
 
 /// <summary>
-/// A counter of queue changes for the long poll <c>/api/wait</c>. The service moves it after a pass with events, so the
-/// panel does not lag behind a desktop notification by its own poll interval.
+/// A counter of queue changes for <see cref="StateFeed"/>. The service moves it after a pass with events, so the panel
+/// does not lag behind a desktop notification by the interval of the state builds.
 /// </summary>
 public sealed class ChangeFeed
 {
