@@ -93,7 +93,7 @@ public partial class Dispatcher
 
     /// <summary>
     /// Removes the worktree of a finished task (<c>.claude/worktrees/&lt;id&gt;</c>) <c>worktree_keep_hours</c> after
-    /// its end or its return (<see cref="WorktreeReturned"/>), when no session of the task works and no review runs; by
+    /// its end or its return (<see cref="WorktreeReturned"/>), when no session of the task works or waits for the user's answer and no review runs; by
     /// a background process, one worktree at a time in the project. The branch stays, uncommitted work goes to <c>git stash</c>. Returns whether the task changed.
     /// </summary>
     internal bool DropWorktree(JsonObject t)
@@ -164,6 +164,11 @@ public partial class Dispatcher
         if (holders.Any(s => JsonRead.AsString(s["state"]) == "working"))
         {
             return false; // another session works in the worktree: wait for it
+        }
+
+        if (holders.Any(s => AsksUser(t, s)))
+        {
+            return false; // the stop would take the question away while the user answers it
         }
 
         if (ReviewRunning(t) || ProcessInfo.OwnerAlive(t["auto_review"]) != 0)

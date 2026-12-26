@@ -12,10 +12,10 @@ import { getPreviews } from "../../preview/index.ts";
 import { openLink } from "../links.ts";
 import { readUrl } from "../read-url.ts";
 import { HOME } from "../session.ts";
-import { answerValue, emptyDraft, pick, questionsOf, stepOf, writeOwn, type Draft } from "./answers.ts";
+import { answerValue, draftText, emptyDraft, isWithdrawn, pick, questionsOf, stepOf, writeOwn, type Draft } from "./answers.ts";
 import { contextInfo } from "./context.ts";
 import { editText, eventKey, pendingAsk, type EarlierSession } from "./feed.ts";
-import type { AskEvent, History, QueuedMessage, SessionEvent, SessionStatus } from "./types.ts";
+import type { AnswerEvent, AskEvent, History, QueuedMessage, SessionEvent, SessionStatus } from "./types.ts";
 
 const HISTORY_RETRY_MS = 3000;
 const STREAM_RETRY_MS = 2000;
@@ -116,6 +116,16 @@ export class Chat {
     return !this.readOnly && !!this.status && (this.phase === "ready" || this.phase === "error");
   }
 
+  /** What the user has written or picked here and not sent. */
+  get unsent(): boolean {
+    return !!this.text.trim() || this.files.length > 0 || this.#asks.some((ask) => !!draftText(ask, this.draftOf(ask)));
+  }
+
+  /** The questions with a draft. */
+  get #asks(): AskEvent[] {
+    return this.events.filter((event): event is SessionEvent & AskEvent => event.kind === "ask" && !!this.#drafts[event.id!]);
+  }
+
   /** The stopped turn whose message the user can change now. */
   get editable(): SessionStatus["edit"] {
     return this.ownsModel && !this.atWork ? this.status!.edit : null;
@@ -134,7 +144,8 @@ export class Chat {
       if (!sid || (this.#task !== null && !keep)) {
         this.text = "";
         this.files = [];
-      }
+      } else for (const ask of this.#asks) this.#toField(ask); // the question stays in the old session
+      this.#drafts = {};
       this.sending = false;
       this.unsending = null;
       this.editing = null;
@@ -147,7 +158,6 @@ export class Chat {
     Object.assign(this, { sid, events: [], status: null, contextOpen: false, wantedWindow: null, phase: sid ? "loading" : "none" });
     this.#at.clear();
     this.#seq = 0;
-    this.#drafts = {};
     this.open.clear();
     this.whole.clear();
     this.contextGroups.clear();
@@ -208,6 +218,7 @@ export class Chat {
     this.#apply(history.events ?? []);
     if (history.status) this.status = history.status;
     this.phase = "ready";
+    this.#keepDrafts();
     if (this.#live) this.#follow();
     if (!this.earlier.length) void this.showEarlier();
   }
@@ -235,8 +246,12 @@ export class Chat {
       event: (name, data) => {
         const value = parseJson(data);
         if (!value) return;
-        if (name === "event") return this.#apply([value as SessionEvent]);
+        if (name === "event") {
+          this.#apply([value as SessionEvent]);
+          return this.#keepDrafts();
+        }
         this.status = value as SessionStatus;
+        this.#keepDrafts();
         if (!this.#live) this.#cut();
       },
       failed: () => {
@@ -261,6 +276,35 @@ export class Chat {
       else next[at] = event;
     }
     if (changed) this.events = next;
+  }
+
+  /** The question got no answer and takes none any more. While its answer can still be on the way it is not. */
+  isDropped(ask: AskEvent, answer: AnswerEvent | undefined): boolean {
+    if (answer) return isWithdrawn(ask, answer);
+    const status = this.status?.status;
+    if (!status || this.pending?.id === ask.id) return false;
+    if (status !== "running" && status !== "waiting") return true;
+    const at = this.events.findIndex((event) => event.kind === "ask" && event.id === ask.id);
+    return this.events.slice(at + 1).some((event) => event.kind === "turn_start");
+  }
+
+  /** The answer that the user was putting together for a question that is gone moves into the message field. */
+  #keepDrafts(): void {
+    if (this.sending) return; // the answer itself can be on its way
+    let moved = false;
+    for (const ask of this.#asks) {
+      const answer = this.events.findLast((event): event is SessionEvent & AnswerEvent => event.kind === "answer" && event.ask_id === ask.id);
+      if (this.isDropped(ask, answer)) moved = this.#toField(ask) || moved;
+      else if (!answer) continue;
+      delete this.#drafts[ask.id];
+    }
+    if (moved) toast(T("Вопрос закрыт без ответа: ваш текст — в поле сообщения", "The question was closed without an answer: your text is in the message field"));
+  }
+
+  #toField(ask: AskEvent): boolean {
+    const words = draftText(ask, this.draftOf(ask));
+    if (words) this.text = this.text.trim() ? `${this.text}\n${words}` : words;
+    return !!words;
   }
 
   // ---------- what the user does ----------
@@ -486,7 +530,10 @@ export class Chat {
     const { sid } = this;
     this.sending = true;
     const done = await this.#post(request, failure);
-    if (this.sid === sid) this.sending = false;
+    if (this.sid === sid) {
+      this.sending = false;
+      this.#keepDrafts();
+    }
     return !!done;
   }
 

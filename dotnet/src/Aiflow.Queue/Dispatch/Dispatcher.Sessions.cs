@@ -643,8 +643,16 @@ public partial class Dispatcher
     }
 
     /// <summary>
+    /// The session has an open question or a permission request in its chat, and the user can answer it. Nobody watches
+    /// the tasks of a goal: their questions wait for no one.
+    /// </summary>
+    private static bool AsksUser(JsonObject t, JsonObject? session) =>
+        JsonRead.AsString(session?["state"]) == "blocked" && JsonRead.Truthy(session?["waitingFor"]) && !InGoal(t);
+
+    /// <summary>
     /// Close the wait of sessions whose question no longer waits for anyone (the plan is approved, the task is
-    /// finished). The conversation stays.
+    /// finished). The conversation stays. Without <paramref name="roles"/> the task is finished: people go on talking in
+    /// its sessions, so one that asks the user something in its chat keeps its question.
     /// </summary>
     public void Settle(JsonObject t, params string[] roles)
     {
@@ -652,6 +660,11 @@ public partial class Dispatcher
         {
             foreach (var e in (JsonRead.Or((t["sessions"] as JsonObject)?[role], null) as JsonArray ?? []).OfType<JsonObject>())
             {
+                if (roles.Length == 0 && AsksUser(t, Sess(e)))
+                {
+                    continue;
+                }
+
                 if (SState(e) == "blocked" && Clis.Of(JsonRead.Str(e["id"])).Stop(JsonRead.Str(e["id"])))
                 {
                     if (Sessions.TryGetValue(JsonRead.Str(e["id"]), out var s))

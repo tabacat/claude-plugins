@@ -12,6 +12,7 @@
   const questions = $derived(questionsOf(ask));
   const answers = $derived(answer && answersByQuestion(ask, answer));
   const waits = $derived(!past && !answer && chat.pending?.id === ask.id);
+  const dropped = $derived(past && !answer ? true : chat.isDropped(ask, answer));
   const draft = $derived(chat.draftOf(ask));
   const step = $derived(stepOf(ask, draft));
   const question = $derived(questions[step]!);
@@ -40,10 +41,11 @@
     {#each questions as one, i (i)}
       <div class="part">
         <div class="question">{one.text || one.header}</div>
-        {#if answers}{@render given(answers[i])}{/if}
+        {#if answers && !dropped}{@render given(answers[i])}{/if}
       </div>
     {/each}
-    {#if answer && !answers}{@render given(answerText(answer))}{/if}
+    {#if dropped}<div class="answer">{T("Осталось без ответа", "Not answered")}</div>
+    {:else if answer && !answers}{@render given(answerText(answer))}{/if}
   {:else}
     {#if questions.length > 1}
       <div class="step">{T(`${step + 1} из ${questions.length}`, `${step + 1} of ${questions.length}`)}{question.header ? ` · ${question.header}` : ""}</div>

@@ -847,7 +847,7 @@ branch in your main checkout is moved forward at the same moment (fast-forward o
 out, has no uncommitted changes and no commits of its own; otherwise your folder stays as it is and the
 log says why. With its
 build output and `node_modules` a copy takes gigabytes. An hour after a task ends (merged, done or
-cancelled), when none of its sessions is working and no review is running, aiflow removes the copy in
+cancelled), when none of its sessions is working or waits for your answer and no review is running, aiflow removes the copy in
 a background process, one at a time per project. The `ai/<id>` branch stays. Uncommitted work (and new
 files, except ignored ones) goes to `git stash` with the message "aiflow: <id>: uncommitted changes
 from the worktree before it was removed". If the stash cannot

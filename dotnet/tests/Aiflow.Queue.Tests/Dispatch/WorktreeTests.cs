@@ -250,6 +250,30 @@ public sealed class WorktreeDropTests : ProjectCase
     }
 
     [Fact]
+    public void AnOpenQuestionHoldsTheWorktreeUntilTheAnswer()
+    {
+        var sid = FakeClaude.Sid(7);
+        Finished(more: new JsonObject { ["sessions"] = Sessions("planner", sid) });
+        Claude.Sessions[sid] = new JsonObject
+        {
+            ["id"] = sid,
+            ["state"] = "blocked",
+            ["waitingFor"] = "Синий или зелёный?",
+            ["pid"] = 101,
+            ["cwd"] = Project.Root,
+        };
+        Tick();
+        Assert.Empty(Claude.Stopped);
+        Assert.Empty(Drops);
+        Claude.Sessions[sid]["state"] = "done";
+        Claude.Sessions[sid].Remove("waitingFor");
+        Tick();
+        Tick();
+        Assert.Equal([sid], Claude.Stopped);
+        Assert.Single(Drops);
+    }
+
+    [Fact]
     public void WorkingForkInTheWorktreeHoldsIt()
     {
         var wt = Finished();

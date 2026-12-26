@@ -284,6 +284,7 @@ public sealed class CodexSessionTests : ProjectCase
         Assert.NotNull(HostedSessions.Read(sid!));
 
         Patch("a", new JsonObject { ["state_at"] = Ago(15 * 24 * 60) });
+        HostedSessions.Update(sid!, r => r["ended_at"] = Ago(15 * 24 * 60));
         Tick();
 
         Assert.Null(HostedSessions.Read(sid!));
