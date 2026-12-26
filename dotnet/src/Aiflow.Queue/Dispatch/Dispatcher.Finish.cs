@@ -9,7 +9,8 @@ public partial class Dispatcher
     /// <summary>
     /// The usage of the last review round, the amendments that came too late, and the sessions. The sessions of a
     /// finished task are not removed at once: they hold the course of the work and its result (of a task without a PR,
-    /// only there), people read them and go on talking in them: they are kept for <c>session_keep_days</c> (0: always).
+    /// only there), people read them and go on talking in them: they are kept for <c>session_keep_days</c> (0: always)
+    /// after the end of the task and of the last talk in them.
     /// </summary>
     public void AdvMerged(JsonObject t)
     {
@@ -33,14 +34,24 @@ public partial class Dispatcher
         }
         else if (days > 0 && AgeMinutes(t["state_at"]) > days * 24 * 60)
         {
-            foreach (var sid in mine)
+            var old = mine.Where(sid => !InTalk(t, Sessions[sid], days)).ToList();
+            foreach (var sid in old)
             {
                 Clis.Of(sid).Rm(sid);
             }
 
-            t["cleaned"] = true;
+            if (old.Count == mine.Count)
+            {
+                t["cleaned"] = true;
+            }
         }
     }
+
+    // The user still talks in the session of a finished task: it asks them something, works on their answer, or did so
+    // less than `days` ago. Without the last two the next pass would remove the session with the reply to that answer.
+    private bool InTalk(JsonObject t, JsonObject session, double days) =>
+        AsksUser(t, session) || JsonRead.AsString(session["state"]) == "working"
+        || (JsonRead.Truthy(session["updatedAt"]) && AgeMinutes(session["updatedAt"]) < days * 24 * 60);
 
     /// <summary>A task without a PR; its result is in the event, in report.json and in its session.</summary>
     public void AdvDone(JsonObject t)

@@ -55,6 +55,18 @@ export function answerValue(ask: AskEvent, draft: Draft): { ask_id: string; repl
   return { ask_id: ask.id, reply: picked(0), ...(text ? { text } : {}) };
 }
 
+/** What the user has put together, in words: a question that is gone leaves it to the message field. A permission leaves nothing. */
+export function draftText(ask: AskEvent, draft: Draft): string {
+  if (ask.ask_kind === "permission") return "";
+  const questions = questionsOf(ask);
+  const given = questions.map((question, i) => ({ question, words: ownText(draft, i) || (draft.picked[i] ?? []).join(", ") })).filter(({ words }) => words);
+  return given.map(({ question, words }) => (questions.length > 1 ? `${question.text || question.header}: ${words}` : words)).join("\n");
+}
+
+/** The question was closed without the user: a message of the queue, a stopped turn or an error did it. */
+export const isWithdrawn = (ask: AskEvent, { reply, text }: AnswerEvent): boolean =>
+  reply === "cancel" && !text && !questionsOf(ask).some((question) => question.options?.includes("cancel"));
+
 /** The answer in words. */
 export function answerText({ reply, text }: AnswerEvent): string {
   const words = (Array.isArray(reply) ? reply : [reply]).filter((one): one is string => !!one && one !== "custom")

@@ -529,6 +529,13 @@ describe("the chat", () => {
     expect(screen.getAllByText(/^Answer: /).map((one) => one.textContent)).toEqual(["Answer: По алфавиту", "Answer: Товары, Бренды"]);
   });
 
+  test("a question that was closed without an answer says so", async () => {
+    const asked = (id: string) => event({ kind: "ask", id, ask_kind: "question", text: `${id}?`, options: ["A", "B"] });
+    await open(history([asked("q1"), event({ kind: "answer", ask_id: "q1", reply: "cancel" }), asked("q2")], { status: "stopped" }));
+    expect(screen.getAllByText("Not answered")).toHaveLength(2);
+    expect(screen.queryByText(/^Answer: /)).toBeNull();
+  });
+
   test("each answer stands under its own question; an older log has one line with all the answers under the questions", async () => {
     const part = (text: string) => ({ key: text, text, options: ["A", "B"], multiple: false, custom: true });
     const asked = (id: string, first: string, second: string) =>

@@ -54,12 +54,14 @@ public sealed class FinishTests : ProjectCase
         Tick();
         var sid = Sid("a", "planner");
         Report("a", "planner", "done", summary: "обзор готов");
+        Claude.FinishTurn(sid);
         Tick();
         Tick();
         Assert.Equal("done", State("a"));
         Assert.Empty(Claude.Removed);
         Assert.Equal("обзор готов", JsonRead.Str(Row()["answer"]));
         Patch("a", new JsonObject { ["state_at"] = Ago(15 * Day) });
+        Claude.FinishTurn(sid, minutesAgo: 15 * Day);
         Tick();
         Assert.Equal([sid], Claude.Removed);
         Assert.True(JsonRead.Truthy(Task("a")["cleaned"]));
@@ -208,5 +210,53 @@ public sealed class FinishTests : ProjectCase
         Tick();
         Assert.Equal("stopped", JsonRead.Str(Claude.Sessions[FakeClaude.Sid(7)]!["state"]));
         Assert.Empty(Claude.Removed);
+    }
+
+    [Theory]
+    [InlineData(false, "blocked")]
+    [InlineData(true, "stopped")] // nobody watches the tasks of a goal
+    public void AQuestionInTheChatOfAFinishedTaskWaitsForTheUser(bool inGoal, string expected)
+    {
+        Merged();
+        if (inGoal)
+        {
+            Patch("a", new JsonObject { ["goal"] = "g" });
+        }
+
+        var session = Claude.Sessions[FakeClaude.Sid(7)]!;
+        session["state"] = "blocked";
+        session["question"] = "Синий или зелёный?";
+        session["waitingFor"] = "Синий или зелёный?";
+        Tick();
+        Tick();
+        Assert.Equal(expected, JsonRead.Str(Claude.Sessions[FakeClaude.Sid(7)]!["state"]));
+    }
+
+    [Fact]
+    public void ASessionWithAnOpenQuestionOutlivesTheKeepDaysAndSoDoesTheReply()
+    {
+        Merged();
+        Patch("a", new JsonObject { ["state_at"] = Ago(15 * Day) });
+        var session = Claude.Sessions[FakeClaude.Sid(7)]!;
+        session["state"] = "blocked";
+        session["waitingFor"] = "Синий или зелёный?";
+        session["updatedAt"] = Ago(15 * Day);
+        Tick();
+        Assert.Equal([WorkerSid("a")], Claude.Removed); // only the one that asks nothing
+        Assert.False(JsonRead.Truthy(Task("a")["cleaned"]));
+        Claude.Sessions.Remove(WorkerSid("a")); // the fake keeps a removed session in its list
+
+        session["state"] = "working"; // the user has answered
+        session.Remove("waitingFor");
+        Tick();
+        session["state"] = "done";
+        session["updatedAt"] = Ago(1);
+        Tick();
+        Assert.Equal([WorkerSid("a")], Claude.Removed); // the reply can be read
+
+        session["updatedAt"] = Ago(15 * Day);
+        Tick();
+        Assert.Equal([WorkerSid("a"), FakeClaude.Sid(7)], Claude.Removed);
+        Assert.True(JsonRead.Truthy(Task("a")["cleaned"]));
     }
 }

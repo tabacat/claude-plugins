@@ -586,7 +586,7 @@ export class Consoles implements TabOwner {
 
   /**
    * With the option on, the tab of a task goes when the task is finished and its session neither works nor waits for the user. A tab that
-   * was opened for a task already finished stays, and so does a pinned one and one with an unsent message.
+   * was opened for a task already finished stays, and so does a pinned one and one with an unsent message or answer.
    */
   async #closeFinished(): Promise<void> {
     if (this.window || this.panel.server || this.#asksOption) return; // the server does not have the settings of a computer
@@ -603,8 +603,7 @@ export class Consoles implements TabOwner {
       const { console_close_finished: on } = await this.panel.api.action<{ console_close_finished?: boolean }>({ action: "get_machine_settings" });
       for (const tab of finished) {
         tab.unfinished = false;
-        const unsent = !!tab.chat && (!!tab.chat.text.trim() || tab.chat.files.length > 0);
-        if (on && !tab.closed && !tab.pinned && !unsent) void this.close(tab, "task finished");
+        if (on && !tab.closed && !tab.pinned && !tab.chat?.unsent) void this.close(tab, "task finished");
       }
     } catch {
       // the next state asks again
