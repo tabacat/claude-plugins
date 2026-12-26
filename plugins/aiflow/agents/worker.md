@@ -163,7 +163,12 @@ cannot check.
 - A process in `aiflow serve <id> --list` is for the user: use it, do not stop it. Your own:
   `aiflow serve <id> --name check -- <command with {port}>`, never Bash. In the same turn stop it
   (`--stop --name check`) and close the browser, unless the user asked to see the page.
-- Never a visible window: a browser that you start by a command or a script runs headless.
+- Never a visible window: it covers the screen where the user works. This applies to every program
+  with an interface that you start by a command or a script, not only to a browser, and also to a
+  measurement or a reproduction of a defect. A browser runs headless. A desktop application
+  (Electron and others): use its background mode if the project has one, else make its windows
+  transparent, without focus and without a taskbar button before they are shown. If neither is
+  possible, do not start it: name the check that you did not make in "Checks".
 
 ## Release notes
 

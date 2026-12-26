@@ -188,7 +188,8 @@ not only an interactive one.
 In an ordinary task the planner and the worker start Storybook, a dev server or a browser only to check a change of
 the look, and stop it in the same turn. The browser of a session has no window: aiflow starts every session with
 `PLAYWRIGHT_MCP_HEADLESS=true` for the Playwright MCP server. Codex gives its MCP servers only the variables that its
-own config names: add `env = { PLAYWRIGHT_MCP_HEADLESS = "true" }` to the server there.
+own config names: add `env = { PLAYWRIGHT_MCP_HEADLESS = "true" }` to the server there. A desktop application that a
+session starts for a check does not show its windows either.
 
 On the local panel the page of such a process opens next to the chat of the task: the «Preview» button in the
 header of the console tab puts it in the place of the board, and a link in the chat to the address of a running

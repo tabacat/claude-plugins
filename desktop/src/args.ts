@@ -3,6 +3,7 @@
 // and an item of the jump list (./jumplist) with --home and one of
 //   --project=<key>   the coordinator chat of the project
 //   --add-project     the "Add project" window
+// A check of the shell by a script adds --background: its windows are invisible and do not take the focus.
 // A second instance gets the same flags through `second-instance`. Chromium may add its own switches to the command
 // line, so each flag is searched by its name, never by its position.
 
@@ -16,6 +17,8 @@ export interface ShellArgs {
   /** The key of the project whose coordinator chat to open. */
   project?: string;
   addProject: boolean;
+  /** The windows work but are invisible: a check does not cover the screen of the user. */
+  background: boolean;
 }
 
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
@@ -56,6 +59,7 @@ export function parseArgs(argv: readonly string[]): ShellArgs {
     home: flag(argv, "home"),
     project: isProjectKey(project) ? project : undefined,
     addProject: argv.includes("--add-project"),
+    background: argv.includes("--background"),
   };
 }
 

@@ -16,8 +16,13 @@ test("reads the flags wherever they are on the command line", () => {
     home: "C:\\Users\\u\\.aiflow",
     project: undefined,
     addProject: false,
+    background: false,
   });
   assert.equal(panelLink(args), undefined);
+});
+
+test("--background is found among the switches of Chromium", () => {
+  assert.equal(parseArgs(["electron.exe", "--inspect=0", "C:\\desktop", "--home=C:\\h", "--background"]).background, true);
 });
 
 test("an item of the jump list is found among the switches of Chromium", () => {
