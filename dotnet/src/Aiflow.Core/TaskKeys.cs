@@ -379,6 +379,9 @@ public static class TaskKeys
     /// <summary>The worktree of the finished task is gone: when that became known.</summary>
     public const string WorktreeDropped = "worktree_dropped";
 
+    /// <summary>A removed worktree of the finished task is there again: since when, for its next removal.</summary>
+    public const string WorktreeBack = "worktree_back";
+
     /// <summary>Every key, in the order of the description.</summary>
     public static readonly IReadOnlyList<string> All =
     [
@@ -399,6 +402,7 @@ public static class TaskKeys
         HumanReason, HumanAction, HumanWatch, RetryRequested, RetryPending, RetryNote, PathRequest, PathAsked,
         PathsToTell,
         Notified, BatchAnnounced, Cleaned, WorktreeDrop, WorktreeDropped,
+        WorktreeBack,
     ];
 
     /// <summary>The keys of a history entry: a transition; the first entry is the creation.</summary>
