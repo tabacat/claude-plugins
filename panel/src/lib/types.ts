@@ -1,4 +1,4 @@
-// What the backend answers: /api/state, /api/wait, actions and commands. The answers of a route that only one section
+// What the backend answers: /api/state, /api/live, actions and commands. The answers of a route that only one section
 // reads are in that section. `npm run check` compares these types with the captured answers in src/fixtures.
 
 export type Mode = "local" | "server";
@@ -374,9 +374,38 @@ export interface Stats {
   cycles: unknown[];
 }
 
-/** GET /api/wait: answers when the queue has changed. */
-export interface WaitAnswer {
-  gen: number;
+/** What the service sends in the WebSocket of the page, GET /api/live. `sub`: the number that the page gave to a chat. */
+export type LiveMessage =
+  | { type: "state"; rev: number; state: PanelState }
+  | StatePatch
+  /** The answer to `refresh`, after the state that it asked for. */
+  | { type: "refreshed"; id: number }
+  | { type: "error"; message: string }
+  | { type: "events"; sub: number; events: unknown[] }
+  | { type: "session"; sub: number; status: unknown }
+  | { type: "gone"; sub: number };
+
+/** What has changed between two rows with the same name. */
+export interface RowPatch {
+  set?: Record<string, unknown>;
+  unset?: string[];
+}
+
+export interface ProjectPatch extends RowPatch {
+  key: string;
+  /** The new and the changed ones, each whole. */
+  tasks?: Task[];
+  /** The ids of all tasks, only when the list or its order has changed. */
+  order?: string[];
+}
+
+/** Turns the state of the revision `from` into that of `rev`. `order`: the keys of all projects, as in a project. */
+export interface StatePatch extends RowPatch {
+  type: "patch";
+  from: number;
+  rev: number;
+  projects: ProjectPatch[];
+  order?: string[];
 }
 
 /** POST /api/action. `project` is the key of the project; `value` depends on the action. */

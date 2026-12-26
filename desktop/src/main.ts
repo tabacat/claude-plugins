@@ -35,6 +35,8 @@ const home = resolve(args.home || process.env.AIFLOW_HOME || defaultHome);
 // the window bounds and the cache stay in the aiflow home, never in the browser profile of the user
 app.setPath("userData", join(home, "desktop"));
 app.setAppUserModelId("aiflow.desktop");
+// Chromium gives one address six HTTP/1.1 connections for all windows together: a long request must not hold up the others
+app.commandLine.appendSwitch("ignore-connections-limit", "127.0.0.1,localhost");
 // the windows of a check lie under those of the user: they must draw at full speed there too
 if (args.background) app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
 

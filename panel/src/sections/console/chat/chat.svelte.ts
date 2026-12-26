@@ -1,12 +1,10 @@
-// The chat of a session that the service holds: the history, then the stream of new events, and what the user sends.
-import { untrack } from "svelte";
+// The chat of a session that the service holds: the history, then each new event, and what the user sends.
 import { SvelteSet } from "svelte/reactivity";
 import { toast, toastError } from "../../../kit/toast.svelte.ts";
 import { ApiError, isSilent } from "../../../lib/api.ts";
 import type { Connection } from "../../../lib/connections.ts";
 import { T } from "../../../lib/lang.svelte.ts";
 import type { Panel } from "../../../lib/panel.svelte.ts";
-import { parseJson } from "../../../lib/storage.ts";
 import type { ActionResult, SessionFile, SessionModels, SessionRequest, SessionTools } from "../../../lib/types.ts";
 import { getPreviews } from "../../preview/index.ts";
 import { openLink } from "../links.ts";
@@ -18,7 +16,6 @@ import { editText, eventKey, pendingAsk, type EarlierSession } from "./feed.ts";
 import type { AnswerEvent, AskEvent, History, QueuedMessage, SessionEvent, SessionStatus } from "./types.ts";
 
 const HISTORY_RETRY_MS = 3000;
-const STREAM_RETRY_MS = 2000;
 
 /** The base64 of a file, without the head of the data URL. */
 const readFile = async (file: File): Promise<SessionFile> => ({ name: file.name, data: (await readUrl(file)).replace(/^data:[^,]*,/, "") });
@@ -76,12 +73,12 @@ export class Chat {
   readonly #task: string | null;
   #at = new Map<string, number>();
   #seq = 0;
-  #live = false;
   /** Grows with each connection: the history that an older one asked for is of no use. */
   #run = 0;
   /** Grows with each `bind` to a session: the earlier one that an older binding asked for is of no use. */
   #bound = 0;
-  #stream: Connection | null = null;
+  /** The new events: they come also while the chat is not on screen. */
+  #news: Connection | null = null;
   #retry: ReturnType<typeof setTimeout> | undefined;
   /** Grows with each question for the lists of models: only the last one is of the picked CLI. */
   #asked = 0;
@@ -171,28 +168,11 @@ export class Chat {
     this.phase = "stopped";
   }
 
-  /**
-   * Only a live chat keeps a stream: over HTTP/1.1 a browser has six connections for one address, and the streams of all chats
-   * would take them from the other requests of the panel. The list of the tabs chooses the live ones among those on screen.
-   */
-  setLive(on: boolean): void {
-    if (this.#live === on) return;
-    this.#live = on;
-    if (untrack(() => this.phase) !== "ready") return;
-    if (on) this.#follow();
-    else this.#cut();
-  }
-
-  /** Another chat takes what it has missed: the service sends it first, then the status, and the stream closes. */
-  peek(): void {
-    if (!this.#live && this.phase === "ready" && !this.#stream) this.#follow();
-  }
-
   /** The chat has one connection: the next one or the end cuts it. */
   #cut(): void {
     this.#run++;
-    this.#stream?.close();
-    this.#stream = null;
+    this.#news?.close();
+    this.#news = null;
     clearTimeout(this.#retry);
     this.#retry = undefined;
   }
@@ -219,7 +199,7 @@ export class Chat {
     if (history.status) this.status = history.status;
     this.phase = "ready";
     this.#keepDrafts();
-    if (this.#live) this.#follow();
+    this.#follow();
     if (!this.earlier.length) void this.showEarlier();
   }
 
@@ -240,25 +220,20 @@ export class Chat {
   }
 
   #follow(): void {
-    this.#cut();
-    const path = `/api/session/${encodeURIComponent(this.sid!)}/events?after=${this.#seq}&token=${encodeURIComponent(this.#panel.token)}`;
-    this.#stream = this.#panel.connections.stream(path, ["event", "session"], {
-      event: (name, data) => {
-        const value = parseJson(data);
-        if (!value) return;
-        if (name === "event") {
-          this.#apply([value as SessionEvent]);
-          return this.#keepDrafts();
-        }
-        this.status = value as SessionStatus;
+    this.#news = this.#panel.live?.chat(this.sid!, () => this.#seq, {
+      events: (events) => {
+        this.#apply(events as SessionEvent[]);
         this.#keepDrafts();
-        if (!this.#live) this.#cut();
       },
-      failed: () => {
+      session: (status) => {
+        this.status = status as SessionStatus;
+        this.#keepDrafts();
+      },
+      gone: () => {
         this.#cut();
-        if (this.#live) this.#later(STREAM_RETRY_MS); // another chat asks again with the next state
+        this.phase = "gone";
       },
-    });
+    }) ?? null;
   }
 
   /** An event that was here already comes again after a new connection. */

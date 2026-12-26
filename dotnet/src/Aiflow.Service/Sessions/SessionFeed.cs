@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json.Nodes;
 using Aiflow.Core;
 using Aiflow.Server.Modes;
@@ -7,21 +8,24 @@ namespace Aiflow.Service.Sessions;
 
 /// <summary>
 /// The events of the sessions in a holder from their event logs in <c>&lt;home&gt;/sessions/hosted/</c>. The history
-/// keeps the last line of each part id (a later line replaces an earlier one); the tail after a <c>seq</c> gives every
-/// line, so a page replaces a part by its id as the holder writes it again.
+/// keeps the last line of each part id (a later line replaces an earlier one); the events after a <c>seq</c> and the tail
+/// give every line, so a page replaces a part by its id as the holder writes it again.
 /// </summary>
 public sealed class SessionFeed(string? home = null) : ISessionFeed
 {
     public IReadOnlyList<JsonObject>? Events(string sid, long after)
     {
-        if (HostedSessions.ToolOf(sid) is null || HostedSessions.Read(sid, home) is not { } record || !HolderEvents.IsFormat(record))
+        if (!HasEvents(sid))
         {
             return null;
         }
 
-        var events = Read(sid).Where(e => (JsonRead.Int(e["seq"]) ?? 0) > after);
-        return after == 0 ? HolderEvents.Latest(events) : events.ToList();
+        var events = new LogTail(HostedSessions.EventLog(sid, home), after).Next();
+        return after == 0 ? HolderEvents.Latest(events) : events;
     }
+
+    public ISessionTail? Tail(string sid, long after) =>
+        HasEvents(sid) ? new LogTail(HostedSessions.EventLog(sid, home), after) : null;
 
     public JsonObject? Status(string sid)
     {
@@ -59,22 +63,60 @@ public sealed class SessionFeed(string? home = null) : ISessionFeed
         return status;
     }
 
-    private IEnumerable<JsonObject> Read(string sid)
-    {
-        var path = HostedSessions.EventLog(sid, home);
-        string[] lines;
-        try
-        {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using var reader = new StreamReader(stream);
-            lines = reader.ReadToEnd().Split('\n');
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            return [];
-        }
+    private bool HasEvents(string sid) =>
+        HostedSessions.ToolOf(sid) is not null && HostedSessions.Read(sid, home) is { } record && HolderEvents.IsFormat(record);
 
-        // the last piece has no newline yet: the holder is still writing it
-        return lines[..^1].Select(l => HostedSessions.Parse(l.TrimEnd('\r'))).OfType<JsonObject>().ToList();
+    /// <summary>
+    /// The event log from a position on: a step without new lines reads nothing, a step with some reads only them. The
+    /// log only grows; a shorter one is another log and is read from its start, where <c>seq</c> tells what is new.
+    /// </summary>
+    private sealed class LogTail(string path, long after) : ISessionTail
+    {
+        // in bytes, always right after a newline
+        private long _position;
+        private long _after = after;
+
+        public IReadOnlyList<JsonObject> Next()
+        {
+            byte[] added;
+            try
+            {
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                // the length of the open file: a directory listing can lag behind the holder that writes it
+                var length = stream.Length;
+                if (length < _position)
+                {
+                    _position = 0;
+                }
+
+                if (length == _position)
+                {
+                    return [];
+                }
+
+                stream.Position = _position;
+                added = new byte[length - _position];
+                added = added[..stream.ReadAtLeast(added, added.Length, throwOnEndOfStream: false)];
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return [];
+            }
+
+            // the last piece has no newline yet: the holder is still writing it
+            var end = added.AsSpan().LastIndexOf((byte)'\n') + 1;
+            _position += end;
+            var events = new List<JsonObject>();
+            foreach (var line in Encoding.UTF8.GetString(added, 0, end).Split('\n'))
+            {
+                if (HostedSessions.Parse(line.TrimEnd('\r').TrimStart('\uFEFF')) is { } e && (JsonRead.Int(e["seq"]) ?? 0) > _after)
+                {
+                    events.Add(e);
+                }
+            }
+
+            _after = events.Aggregate(_after, (last, e) => Math.Max(last, JsonRead.Int(e["seq"]) ?? 0));
+            return events;
+        }
     }
 }

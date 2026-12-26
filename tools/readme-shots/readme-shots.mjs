@@ -107,8 +107,27 @@ const deep = v => typeof v === 'string' ? tr(v) : Array.isArray(v) ? v.map(deep)
   ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x)])) : v;
 
 const terminalLeft = new Set();
+/**
+ * The socket of the page brings the board and the news of the chats: each message goes through the map. What comes for
+ * the chat of the session `held` stays away.
+ */
+async function live(page, held) {
+  await page.routeWebSocket(/\/api\/live\?/, ws => {
+    const server = ws.connectToServer(), subs = new Set();
+    server.onMessage(m => {
+      const message = JSON.parse(m);
+      if (!subs.has(message.sub)) ws.send(JSON.stringify(deep(message)));
+    });
+    ws.onMessage(m => {
+      const { type, sub, sid } = JSON.parse(m);
+      if (type === 'chat' && sid === held) subs.add(sub);
+      server.send(m);
+    });
+  });
+}
+
 async function english(page) {
-  // not the long-poll /api/wait
+  await live(page);
   // the terminal of the console is a WebSocket: its frames go through the same map
   await page.routeWebSocket(/\/(ws|term)/, ws => {
     const server = ws.connectToServer();
@@ -120,8 +139,7 @@ async function english(page) {
     });
     ws.onMessage(m => server.send(m));
   });
-  // not the event stream of a chat either: it never ends, so route.fetch() would not return
-  await page.route(u => /\/api\/(?!wait)/.test(u.pathname) && !u.pathname.endsWith('/events'), async route => {
+  await page.route(u => u.pathname.startsWith('/api/'), async route => {
     const r = await route.fetch();
     if (!(r.headers()['content-type'] || '').includes('json')) return route.fulfill({ response: r });
     await route.fulfill({ response: r, json: deep(await r.json()) });
@@ -151,7 +169,7 @@ async function openChat(page) {
 
 // The demo session waits for the answer to its question. The chat shots show another moment of it: the user has stopped
 // the answer to a second message (so it can be edited) and writes the next one.
-const SESSION = '/api/session/opencode-5e1a2b3c';
+const SESSION = 'opencode-5e1a2b3c';
 function stoppedTurn({ status, events, ...rest }) {
   const last = events.at(-1);
   let seq = last.seq;
@@ -171,12 +189,11 @@ function stoppedTurn({ status, events, ...rest }) {
 }
 
 async function patchChat(page) {
-  await page.route(u => u.pathname === SESSION + '/history', async route => {
+  await page.route(u => u.pathname === `/api/session/${SESSION}/history`, async route => {
     const r = await route.fetch();
     await route.fulfill({ response: r, json: stoppedTurn(deep(await r.json())) });
   });
-  // never answered: the stream would bring the original status and question back
-  await page.route(u => u.pathname === SESSION + '/events', () => {});
+  await live(page, SESSION); // it would bring the original status back
 }
 
 async function typeMessage(page) {

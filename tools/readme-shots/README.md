@@ -16,8 +16,7 @@ session idle, and a second turn that the user has stopped, so that its message h
 node tools/readme-shots/readme-shots.mjs [--panel http://127.0.0.1:8766] [--only panel,chat] [--out <dir>]
 ```
 
-The demo has Russian task titles and questions, so every JSON answer and the terminal stream pass through a
-Russian → English map in the script (`page.route`, `routeWebSocket`). The event stream of a chat
-(`/api/session/<sid>/events`) does not pass through it: its text is English only because the demo runs with
-`AIFLOW_LANG=en`. The run fails when Cyrillic text is left in the page or in the terminal, so a new demo string that
-comes in a JSON answer or in the terminal needs a map entry.
+The demo has Russian task titles and questions, so every JSON answer, each message of the page's
+WebSocket (`/api/live`: the board and the chats) and the terminal stream pass through a Russian → English map in the
+script (`page.route`, `routeWebSocket`). The run fails when Cyrillic text is left in the page or in the terminal, so a new demo string that
+comes in a JSON answer, in a message or in the terminal needs a map entry.

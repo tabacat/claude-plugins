@@ -9,8 +9,8 @@ line per event in `<sid>.jsonl`. The record names the format as `format: "aiflow
 Rules for a reader:
 
 - `seq` rises through the whole file, also across restarts of the holder. A reader that follows the log asks for the
-  lines after the last `seq` it has (`GET /api/session/<sid>/events?after=<seq>`, `aiflow session-events <sid>
-  --follow`).
+  lines after the last `seq` it has (`{"type": "chat", "sub": 1, "sid": "<sid>", "after": <seq>}` in the WebSocket
+  `GET /api/live` of the panel, `aiflow session-events <sid> --follow`).
 - A line with an `id` replaces an earlier line with the same `id`: a text that grows, a tool that ends. The history
   (`GET /api/session/<sid>/history`) keeps the last line of each id.
 - The tokens of a turn are the sum of its `usage` lines (the last line of each id); a turn counts after its `turn_end`.

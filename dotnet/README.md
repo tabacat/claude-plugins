@@ -145,8 +145,9 @@ only read the request and call it).
   block, `external_directory` permission and the mark "changed after the plan" (against `folder_times` recorded at the
   planner launch). `/api/state` has `projects[].folders` with `status`, `files`, `files_capped`, `modified`; the remote
   snapshot drops their paths.
-  `GET /api/wait?gen=N` answers `{"gen": M}` after a change of the panel state or after 25 s (at once when `gen` is
-  not an integer). The service panel (`AuthMode.Local(token, port)`, `service: true` in `/api/state`) also has
+  `GET /api/live?token=` is the one WebSocket of the page (`LiveRoutes`): the state of `/api/state`, first whole and then
+  only what changed, and the new events of each open chat. The state is built once for all pages, on a change of the
+  queue, when a page asks and every 5 s. The service panel (`AuthMode.Local(token, port)`, `service: true` in `/api/state`) also has
   `POST /api/notify` (and its `OPTIONS` preflight, CORS `*`): the notify token in `X-Aiflow-Token` or `?token=`
   (else `403`), one event or a list, the query fields added to each; the panel token is not accepted there. The
   one-project panel of `aiflow ui` passes `service: false`: no `/api/notify`. The service runs the panel in its own

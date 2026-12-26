@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { FakeConnections } from "../fixtures/connections.ts";
 import { fakePanel, fixture, json } from "../fixtures/index.ts";
 import { toasts } from "../kit/toast.svelte.ts";
 import type { Panel } from "./panel.svelte.ts";
 import { lang, setLang } from "./lang.svelte.ts";
 import type { PanelState } from "./types.ts";
 
+// The store of the server, which polls; what both modes do. The socket of the local panel is in live.test.ts.
 let stop: () => void = () => undefined;
 let hidden = false;
 
@@ -20,6 +22,7 @@ afterEach(() => {
 });
 
 const state = (version: string): PanelState => ({ ...fixture("noprojects"), version });
+const server = { mode: "server" } as const;
 const start = (panel: Panel) => {
   stop = panel.start();
   return vi.advanceTimersByTimeAsync(0);
@@ -27,7 +30,7 @@ const start = (panel: Panel) => {
 
 test("the calls during a request share one more request, and end with its answer", async () => {
   const answers: ((state: PanelState) => void)[] = [];
-  const { store } = fakePanel({ "GET /api/state": () => new Promise<PanelState>((resolve) => answers.push(resolve)) });
+  const { store } = fakePanel({ "GET /api/state": () => new Promise<PanelState>((resolve) => answers.push(resolve)) }, server);
   const ended: string[] = [];
   const load = (name: string) => void store.load().then(() => ended.push(name));
   load("first");
@@ -53,7 +56,7 @@ test("a failed request blocks neither the one that waits nor a later one", async
   const { store } = fakePanel({ "GET /api/state": () => {
     if (++asked === 1) throw new TypeError("network");
     return state(String(asked));
-  } });
+  } }, server);
   await Promise.all([store.load(), store.load()]);
   expect(store.state?.version).toBe("2");
   await store.load();
@@ -62,7 +65,7 @@ test("a failed request blocks neither the one that waits nor a later one", async
 
 test("without a connection the last data stays, and the next answer ends the trouble", async () => {
   let reply: () => object = () => state("1");
-  const panel = fakePanel({ "GET /api/state": () => reply() });
+  const panel = fakePanel({ "GET /api/state": () => reply() }, server);
   await start(panel);
   const { dataAt } = panel.store;
   reply = () => { throw new TypeError("network"); };
@@ -94,25 +97,6 @@ test("it asks every 5 s, every 15 s in the background, and at once when the page
   expect(ask).toHaveBeenCalledTimes(6);
 });
 
-test("a change that /api/wait reports is loaded at once; after a failure the count starts again", async () => {
-  const ask = vi.fn(() => state("1"));
-  const waits: { url: string; answer: (reply: object) => void }[] = [];
-  await start(fakePanel({ "GET /api/state": ask, "GET /api/wait": ({ url }) => new Promise<object>((answer) => waits.push({ url, answer })) }));
-  const answer = async (reply: object) => {
-    waits.at(-1)!.answer(reply);
-    await vi.advanceTimersByTimeAsync(0);
-  };
-  await answer({ gen: 4 });
-  expect(waits.at(-1)!.url).toBe("/api/wait?gen=4");
-  expect(ask).toHaveBeenCalledTimes(1);
-  await answer({ gen: 5 });
-  expect(ask).toHaveBeenCalledTimes(2);
-  await answer(json({}, 503));
-  expect(waits).toHaveLength(3);
-  await vi.advanceTimersByTimeAsync(5000);
-  expect(waits.at(-1)!.url).toBe("/api/wait");
-});
-
 test("the merge of the last live task is announced once: the board becomes empty", async () => {
   const now = fixture("board");
   const project = now.projects.find(({ tasks }) => tasks?.length)!;
@@ -129,10 +113,12 @@ test("the merge of the last live task is announced once: the board becomes empty
   expect(toasts.text).toBe("");
 });
 
-test("the server has no /api/wait", async () => {
-  const wait = vi.fn(() => ({ gen: 1 }));
-  await start(fakePanel({ "GET /api/state": () => state("1"), "GET /api/wait": wait }, { mode: "server" }));
-  expect(wait).not.toHaveBeenCalled();
+test("the server has no socket", async () => {
+  const connections = new FakeConnections();
+  const panel = fakePanel({ "GET /api/state": () => state("1") }, { mode: "server", connections });
+  await start(panel);
+  expect(panel.live).toBeNull();
+  expect([connections.live.sockets, connections.sockets]).toEqual([[], []]);
 });
 
 test("while the sessions of a project are loading, it asks again in a second", async () => {
@@ -142,7 +128,7 @@ test("while the sessions of a project are loading, it asks again in a second", a
     now.projects[0]!.sessions_loading = loading;
     return now;
   });
-  await start(fakePanel({ "GET /api/state": ask }));
+  await start(fakePanel({ "GET /api/state": ask }, server));
   loading = false;
   await vi.advanceTimersByTimeAsync(1000);
   expect(ask).toHaveBeenCalledTimes(2);
@@ -155,14 +141,4 @@ test("the language of the state becomes the language of the page", async () => {
   expect(lang()).toBe("ru");
   expect(document.documentElement.lang).toBe("ru");
   expect(localStorage.getItem("aiflow.lang")).toBe("ru");
-});
-
-test("a stale token reloads the page once, then asks the user to open it again", async () => {
-  sessionStorage.clear();
-  const reload = vi.fn();
-  const panel = fakePanel({ "GET /api/state": () => json({}, 403) }, { reload });
-  await panel.store.load();
-  await panel.store.load();
-  expect(reload).toHaveBeenCalledOnce();
-  expect(panel.store.trouble).toBeNull();
 });

@@ -39,7 +39,6 @@ export class Service {
     this.calls.push({ route, body: typeof init?.body === "string" ? JSON.parse(init.body) : {}, keepalive: !!init?.keepalive });
     const { body } = this.calls.at(-1)!;
     if (route === "GET /api/state") return json(structuredClone(this.state));
-    if (route === "GET /api/wait") return new Promise(() => undefined);
     if (route === "GET /api/terminals") {
       if (!this.terminals) throw new TypeError("no connection");
       return json({ terminals: this.terminals });

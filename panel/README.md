@@ -41,7 +41,7 @@ except the avatars of GitHub (images only).
 | --- | --- |
 | `src/styles`, `src/fonts` | colour, shadow and font tokens, reset, fonts. The only global styles |
 | `src/kit` | components without any knowledge of aiflow |
-| `src/lib` | language, API client, store, actions, notification links, UI state, formats, the bridge of the desktop app |
+| `src/lib` | language, API client, the socket to the local service, store, actions, notification links, UI state, formats, the bridge of the desktop app |
 | `src/frame` | the page: header, the dock with the panels around the page of the tab, drawer, banner, first load, no projects |
 | `src/sections/<name>` | the content; one entry point `index.ts` for each section |
 | `src/fixtures` | captured states and answers, and a panel without a backend, for stories and tests |
@@ -100,8 +100,9 @@ Good to know:
 - `openedSession(panel, project, task)` is reactive: the `key` of the session that the tab of the task shows, or "".
 - `ui.console` is read-only: the tabs are on top of their stack, also while this is collapsed or the drawer is closed. `ui.expanded` is the panel, `tabs`
   or a session with a place of its own, that stands in the centre in place of the board; it is not a part of the layout.
-- At most three chats on screen have an event stream, the last ones that the user picked: a browser has six connections for one address. The others take what is
-  new with each state.
+- Local mode: the page has one WebSocket to the service, `panel.live` (`src/lib/live.ts`). It brings the state, first whole and then as patches, and the
+  new events of every open chat, on screen or not. Do not add a request that stays open: a browser has six connections for one address, and the
+  chats and the actions need them. On the server `panel.live` is null, and the store polls `/api/state`.
 - `ui.preview` is true while the preview of a task stands in the place of the board. `ui.beside` says whether steps and tabs stand on the page and not in the
   drawer: from 1440 px, and next to the preview from 861 px. Use it, not a media query. The list of projects goes below 1200 px while the preview is open.
 - The preview never opens without the user: a press on the button, the chat of the designer, a link in the chat. Its frames stay loaded while the
@@ -111,8 +112,9 @@ Good to know:
   scrolling parent cuts it. Do not place one with `position: absolute`.
 - `Escape` closes the drawer, but not inside `data-console`: there it is a key of the session. Menus and windows of the kit keep their
   own `Escape`.
-- Event streams, sockets and the channel between windows go through `panel.connections`, not through `EventSource` and `WebSocket` directly. In a
-  test or a story `FakeConnections` from `src/fixtures/connections.ts` takes their place.
+- Sockets and the channel between windows go through `panel.connections`, not through `WebSocket` directly. In a test or a story `FakeConnections` from
+  `src/fixtures/connections.ts` takes their place. `fakePanel` always answers the socket of the page itself (`FakeLive`), from the `GET /api/state` of the
+  story or the test; `connections.live.openChats` sends events to a chat.
 - xterm.js is a chunk of its own and loads with the first terminal. A page that stays open over an update of the app does not find that
   chunk any more: the console then says so and offers to reload the page.
 - The build puts the licences of the fonts, xterm.js and Svelte into `dist/licenses` (`scripts/licenses.ts`). A new package or font in the

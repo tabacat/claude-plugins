@@ -1,10 +1,10 @@
-using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Aiflow.Core;
+using Aiflow.Server.Api;
 using Aiflow.Server.Auth;
 using Aiflow.Server.Panel;
 using Aiflow.Server.Panel.Demo;
@@ -16,7 +16,7 @@ namespace Aiflow.Server.Modes;
 /// The local panel of the service: Kestrel listens on <c>127.0.0.1</c> only, every request must name <c>127.0.0.1</c> or
 /// <c>localhost</c> as its host, and every POST and DELETE carries the panel token in <c>X-Aiflow-Token</c>. The page and every read route need the sign-in cookie (<see cref="PanelSignIn"/>) or
 /// that header; a route is closed unless <see cref="IsPublic"/> names it. No antiforgery, database or node protocol. The
-/// terminals of the panel (<see cref="TerminalRoutes"/>) are only here.
+/// terminals of the panel (<see cref="TerminalRoutes"/>) and the WebSocket of the page (<see cref="LiveRoutes"/>) are only here.
 /// <paramref name="service"/>: the panel of the service. Only it has <c>POST /api/notify</c> (with CORS and the notify
 /// token instead of the panel token) and answers <c>service: true</c> in <c>/api/state</c>.
 /// <paramref name="demo"/>: the demo panel of <c>aiflow ui --demo</c> (<see cref="DemoPanel"/>): behind the Host and token
@@ -29,9 +29,6 @@ public sealed class LocalAuth(string token, int port, bool service = true, DemoP
 
     /// <summary>The path of the external events.</summary>
     public const string NotifyPath = "/api/notify";
-
-    /// <summary>How long <c>/api/wait</c> waits for a change.</summary>
-    public static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(25);
 
     private readonly byte[] _token = Encoding.UTF8.GetBytes(token);
 
@@ -80,15 +77,16 @@ public sealed class LocalAuth(string token, int port, bool service = true, DemoP
             || (parts is ["", var icon] && icon.StartsWith("icon-", StringComparison.Ordinal) && icon.EndsWith(".png", StringComparison.Ordinal));
     }
 
-    // the two addresses that a browser opens without headers: the WebSocket of a terminal and the events of a session
+    // the two addresses that a browser opens without headers: the WebSocket of a terminal and that of the page
     private static bool TokenInAddress(string path) =>
-        path.Split('/') is ["", "api", "terminal", { Length: > 0 }, "ws"] or ["", "api", "session", { Length: > 0 }, "events"];
+        path.Split('/') is ["", "api", "terminal", { Length: > 0 }, "ws"] or ["", "api", "live"];
 
     public override void AddServices(WebApplicationBuilder builder)
     {
         builder.WebHost.ConfigureKestrel(o => o.Listen(IPAddress.Loopback, port));
         builder.Services.AddSingleton(PanelAssets.Load(Lang.Current));
         builder.Services.TryAddSingleton<ChangeFeed>();
+        builder.Services.TryAddSingleton(s => new StateFeed(ct => RemoteEndpoints.StateAsync(s, ct), s.GetRequiredService<ChangeFeed>()));
         if (demo is not null)
         {
             // the shared routes bind an action target; the demo middleware answers before them
@@ -117,8 +115,8 @@ public sealed class LocalAuth(string token, int port, bool service = true, DemoP
             return;
         }
 
-        // /api/notify checks its own token (the notify token): a tool's webhook does not know the panel token. The
-        // WebSocket of a terminal checks its token in the address: a browser sets no headers on a WebSocket
+        // /api/notify checks its own token (the notify token): a tool's webhook does not know the panel token. A
+        // WebSocket checks its token in the address: a browser sets no headers on a WebSocket
         var method = context.Request.Method;
         if (!notify && (HttpMethods.IsPost(method) || HttpMethods.IsDelete(method))
             && !TokenOk(context.Request.Headers[TokenHeader].ToString()))
@@ -147,7 +145,6 @@ public sealed class LocalAuth(string token, int port, bool service = true, DemoP
 
     public override void MapRoutes(WebApplication app, RouteGroupBuilder api)
     {
-        api.MapGet("/wait", WaitAsync);
         if (service)
         {
             api.MapMethods("/notify", [HttpMethods.Options], () => Results.StatusCode(StatusCodes.Status204NoContent));
@@ -157,6 +154,7 @@ public sealed class LocalAuth(string token, int port, bool service = true, DemoP
         LocalRoutes.Map(app, api, TokenOk);
         TerminalRoutes.Map(api, TokenOk);
         SessionRoutes.Map(api, TokenOk);
+        LiveRoutes.Map(api, TokenOk);
         PanelLogRoutes.Map(api);
         api.Map("/{**path}", () => Results.Json(new { error = "not found" }, statusCode: StatusCodes.Status404NotFound));
         app.MapLocalPanel(token, _signIn);
@@ -177,18 +175,6 @@ public sealed class LocalAuth(string token, int port, bool service = true, DemoP
         {
             return (default, Results.Json(new { error = e.Message }, statusCode: StatusCodes.Status400BadRequest));
         }
-    }
-
-    // /api/wait?gen=N: the answer comes as soon as the queue changed, or after 25 s; without a number at once
-    private static async Task<IResult> WaitAsync(HttpContext context, ChangeFeed feed)
-    {
-        var given = context.Request.Query["gen"].LastOrDefault();
-        if (!int.TryParse(given, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var gen))
-        {
-            return Results.Json(new { gen = feed.Current });
-        }
-
-        return Results.Json(new { gen = await feed.WaitAsync(gen, WaitTimeout, context.RequestAborted) });
     }
 
     // POST /api/notify: an external event becomes an amendment of a task. The token is notify.token, in the header or ?token=

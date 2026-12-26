@@ -133,10 +133,10 @@ export class StoryChats {
     const event = { v: 1, seq: (last?.seq ?? 0) + 1, at: new Date().toISOString(), turn: last?.turn ?? 1, ...body } as SessionEvent;
     history.events.push(event);
     if (status) history.status = { ...history.status, status, waiting_for: null, edit };
-    for (const stream of this.#connections.openStreams) {
-      if (!stream.path.includes(`/${encodeURIComponent(sid)}/`)) continue;
-      stream.event("event", event);
-      stream.event("session", history.status);
+    for (const chat of this.#connections.live.openChats) {
+      if (chat.sid !== sid) continue;
+      chat.events(event);
+      chat.session(history.status);
     }
     return { ok: true };
   }

@@ -24,13 +24,10 @@ public static class DemoFixture
     public const string Offline = "offline";
 
     /// <summary>
-    /// The scenario whose first <c>/api/state</c> answers the board and every later one breaks the connection: the page
+    /// The scenario whose first state is the board and every later one breaks the connection: the page
     /// shows the banner over the last data.
     /// </summary>
     public const string OfflineStale = "offlinestale";
-
-    /// <summary>The change number of <c>/api/wait</c>: the demo never changes.</summary>
-    public const int Gen = 1;
 
     private const string GoalId = "funnel-dashboard";
 

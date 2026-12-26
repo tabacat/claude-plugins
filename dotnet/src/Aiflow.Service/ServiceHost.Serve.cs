@@ -145,7 +145,7 @@ public sealed partial class ServiceHost
     /// <summary>
     /// The session meter of the service: the numbers stored in <c>aiflow.db</c> go into its cache, and the panel state
     /// reads only the cache; stale sessions are computed by the background warmer, which stores them and wakes
-    /// <c>/api/wait</c>. Without the store the warmer still computes, only nothing survives a restart.
+    /// the pages. Without the store the warmer still computes, only nothing survives a restart.
     /// </summary>
     private (SessionStore? Store, MeterWarmer Warmer) StartMeter(string home)
     {

@@ -7,6 +7,7 @@ import { Api } from "./api.ts";
 import { browserConnections, type Connections } from "./connections.ts";
 import type { DesktopBridge } from "./desktop.ts";
 import { T } from "./lang.svelte.ts";
+import { Live } from "./live.ts";
 import { Store } from "./store.svelte.ts";
 import { lastMerged } from "./tasks.ts";
 import type { Mode, PanelState } from "./types.ts";
@@ -21,7 +22,7 @@ export interface PanelOptions {
   preview?: string | null;
   desktop?: DesktopBridge | undefined;
   transport?: typeof fetch;
-  /** Event streams, sockets and channels: what is not given is the browser's own. */
+  /** Sockets and channels: what is not given is the browser's own. */
   connections?: Partial<Connections>;
   hash?: string;
   reload?: () => void;
@@ -36,6 +37,8 @@ export class Panel {
   readonly desktop: DesktopBridge | undefined;
   readonly api: Api;
   readonly connections: Connections;
+  /** The socket to the service; the server has none. */
+  readonly live: Live | null;
   readonly store: Store;
   readonly actions: Actions;
   readonly ui: Ui;
@@ -52,7 +55,8 @@ export class Panel {
     this.reload = reload;
     this.api = new Api({ mode, token, transport, onSignedOut: reload, onStaleToken: () => this.#staleToken() });
     this.connections = { ...browserConnections, ...connections };
-    this.store = new Store(this.api, mode);
+    this.live = mode === "local" ? new Live(this.connections, token, this.api) : null;
+    this.store = new Store(this.api, this.live);
     this.actions = new Actions(this.api, this.store);
     this.ui = new Ui(mode, hash);
   }

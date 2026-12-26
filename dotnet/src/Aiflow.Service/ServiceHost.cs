@@ -50,7 +50,7 @@ public sealed partial class ServiceHost : IEventSink
 
     public ServiceState State { get; }
 
-    /// <summary>The queue changes that <c>/api/wait</c> of the panel waits for.</summary>
+    /// <summary>The queue changes: each starts a new state for the open pages of the panel.</summary>
     public ChangeFeed Feed { get; } = new();
 
     /// <summary>The wake of the loop: a pass now (set by the panel and by events).</summary>

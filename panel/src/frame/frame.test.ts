@@ -116,6 +116,8 @@ describe("states without a board", () => {
     await vi.advanceTimersByTimeAsync(5000);
     const alert = screen.getByRole("alert").textContent;
     expect(alert).toContain("Below is the data as of");
+    expect(screen.getByText("next try in 1 s.")).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(3000); // the third try in a row has failed
     expect(screen.getByText("next try in 5 s.")).toBeTruthy();
     await vi.advanceTimersByTimeAsync(2000);
     expect(screen.getByText("next try in 3 s.")).toBeTruthy();

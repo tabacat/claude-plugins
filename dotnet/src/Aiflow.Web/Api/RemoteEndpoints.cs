@@ -30,12 +30,18 @@ public static class RemoteEndpoints
         return api;
     }
 
-    /// <summary>The top of the state from the mode, the projects of every source in registration order.</summary>
-    private static async Task<IResult> GetStateAsync(
-        HttpContext context, AuthMode mode, IEnumerable<IProjectSource> sources, TimeProvider time, CancellationToken ct)
+    private static async Task<IResult> GetStateAsync(HttpContext context, CancellationToken ct) =>
+        Results.Json(await StateAsync(context.RequestServices, ct));
+
+    /// <summary>
+    /// The state of the panel for <c>GET /api/state</c> and <see cref="StateFeed"/>: the top from the mode, the projects of
+    /// every source in registration order.
+    /// </summary>
+    public static async Task<JsonObject> StateAsync(IServiceProvider services, CancellationToken ct)
     {
+        var mode = services.GetRequiredService<AuthMode>();
         var projects = new JsonArray();
-        foreach (var source in sources)
+        foreach (var source in services.GetServices<IProjectSource>())
         {
             foreach (var project in await source.ProjectsAsync(ct))
             {
@@ -46,18 +52,18 @@ public static class RemoteEndpoints
         var state = new JsonObject
         {
             ["version"] = mode.StateVersion,
-            ["lang"] = mode.StateLang(context.RequestServices),
+            ["lang"] = mode.StateLang(services),
             ["service"] = mode.StateService,
-            ["now"] = mode.StateNow(time.GetUtcNow()),
+            ["now"] = mode.StateNow(services.GetRequiredService<TimeProvider>().GetUtcNow()),
         };
         if (mode.StateHasNode)
         {
-            state["node"] = NodeInfo(context.RequestServices.GetService<IPanelNode>());
+            state["node"] = NodeInfo(services.GetService<IPanelNode>());
         }
 
         if (mode.StateHasLimits)
         {
-            state["limits"] = LimitsInfo(context.RequestServices.GetService<IPanelLimits>());
+            state["limits"] = LimitsInfo(services.GetService<IPanelLimits>());
         }
 
         if (mode.StateHasGroups)
@@ -67,7 +73,7 @@ public static class RemoteEndpoints
         }
 
         state["projects"] = projects;
-        return Results.Json(state);
+        return state;
     }
 
     /// <summary>The <c>limits</c> of the service state: null without <see cref="IPanelLimits"/> or when it fails.</summary>

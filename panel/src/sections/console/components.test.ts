@@ -392,14 +392,13 @@ describe("the chat", () => {
     service = new Service();
     service.histories.s1 = record;
     chat = new Chat(service.panel, "shop-api", "search-suggest");
-    chat.setLive(true);
     chat.bind("s1");
     render(ChatView, { chat, role: "worker" });
     await settle();
   }
   afterEach(() => chat.stop());
   const come = async (one: ReturnType<typeof event>) => {
-    service.connections.openStreams[0]!.event("event", one);
+    service.connections.live.openChats[0]!.events(one);
     await tick();
   };
 
@@ -607,10 +606,10 @@ describe("the chat", () => {
     test("the button is there only while the turn is the last one", async () => {
       await open(history(stopped(), { status: "running" }));
       expect(button()).toBeNull();
-      service.connections.openStreams[0]!.event("session", { status: "idle", edit: { turn: 1, rewind: true } });
+      service.connections.live.openChats[0]!.session({ status: "idle", edit: { turn: 1, rewind: true } });
       await tick();
       expect(button()).not.toBeNull();
-      service.connections.openStreams[0]!.event("session", { status: "running", edit: null });
+      service.connections.live.openChats[0]!.session({ status: "running", edit: null });
       await tick();
       expect(button()).toBeNull();
     });
@@ -918,9 +917,7 @@ describe("the chat", () => {
     expect(above("look at the tests")).toBeTruthy();
     expect(above("the plan is approved")).toBeTruthy();
     expect(feed.queryByRole("button", { name: "Take back" })).toBeNull();
-    const stream = service.connections.openStreams[0]!;
-    stream.event("event", event({ kind: "turn_start" }));
-    stream.event("event", event({ kind: "user", text: "look at the tests", source: "panel", messages: ["p1"] }));
+    service.connections.live.openChats[0]!.events(event({ kind: "turn_start" }), event({ kind: "user", text: "look at the tests", source: "panel", messages: ["p1"] }));
     await tick();
     expect(above("look at the tests")).toBeTruthy();
     expect(feed.getByText("the plan is approved")).toBeTruthy();
