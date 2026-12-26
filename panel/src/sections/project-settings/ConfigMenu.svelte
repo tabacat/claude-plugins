@@ -12,7 +12,7 @@
   }
   interface Props {
     items: MenuItem[];
-    /** The section on the screen. */
+    /** The section that the reader is at. */
     current: string | undefined;
     /** The group of it that the reader is at. */
     spot: string | undefined;
@@ -21,9 +21,9 @@
   let { items, current, spot, onpick }: Props = $props();
   let nav: HTMLElement;
 
-  // In a low window the menu scrolls too: the marked group stays on the screen.
+  // In a low window the menu scrolls too: the marked group, or a section without groups, stays on the screen.
   $effect(() => {
-    const marked = spot && nav.querySelector('[aria-current="location"]');
+    const marked = current && nav.querySelector(spot ? '[aria-current="location"]' : '[aria-current="true"]');
     if (!marked) return;
     const [place, frame] = [marked.getBoundingClientRect(), nav.getBoundingClientRect()];
     if (place.top < frame.top) nav.scrollTop -= frame.top - place.top;

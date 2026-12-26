@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
+  import { prefersReducedMotion } from "svelte/motion";
   import Button from "../../kit/Button.svelte";
   import Dialog from "../../kit/Dialog.svelte";
   import Icon from "../../kit/Icon.svelte";
@@ -25,22 +26,20 @@
     if (language) void untrack(config.load);
   });
 
-  let chosen = $state("");
   let query = $state("");
   let asking = $state<"close" | "save" | null>(null);
   let search: HTMLInputElement;
   let body: HTMLElement;
 
   const sections = $derived(config.answer?.sections ?? []);
-  const section = $derived(sections.find(({ id }) => id === chosen)?.id ?? sections[0]?.id);
   const words = $derived(query.trim());
   // The role of an option is only in the title of its group.
   const matches = (field: ConfigField, { groups }: ConfigSection) =>
     [field.label, groups?.find(({ id }) => id === field.group)?.title, field.hint, ...keysOf(field)].join("\n").toLowerCase().includes(words.toLowerCase());
   const shown = $derived(words
     ? sections.map((part) => ({ ...part, fields: part.fields.filter((field) => matches(field, part)) })).filter(({ fields }) => fields.length)
-    : sections.filter(({ id }) => id === section));
-  const count = $derived((words ? shown : sections).flatMap(({ fields }) => fields.flatMap(keysOf)).length);
+    : sections);
+  const count = $derived(shown.flatMap(({ fields }) => fields.flatMap(keysOf)).length);
   const changed = $derived(config.changed.length);
 
   const title = $derived.by(() => {
@@ -69,24 +68,24 @@
   })));
 
   const spot = new Spot();
-  const groups = $derived(menu.find(({ id }) => id === section)?.groups ?? []);
-  const at = $derived((groups.find(({ id }) => id === spot.group) ?? groups[0])?.id);
+  const section = $derived(menu.find(({ id }) => id === spot.place.section) ?? menu[0]);
+  const group = $derived(section?.groups?.find(({ id }) => id === spot.place.group) ?? section?.groups?.[0]);
+
+  const scrollTo = (target: Element | null | undefined, block: ScrollLogicalPosition) =>
+    target?.scrollIntoView({ block, behavior: prefersReducedMotion.current ? "auto" : "smooth" });
 
   async function show(id: string, group?: string): Promise<void> {
-    // A group of the section on the screen is scrolled to from where the reader is.
-    const away = !group || words !== "" || id !== section;
-    spot.pick(group);
-    chosen = id;
+    spot.pick(id, group);
     query = "";
-    if (away) body.scrollTop = 0;
-    if (!group) return;
-    await tick();
-    places[group]?.reveal();
+    await tick(); // a search hides the other sections
+    if (group) places[group]?.reveal();
+    else scrollTo(document.getElementById(`config-${id}`), "start");
   }
 
   function searched(): void {
     body.scrollTop = 0;
-    spot.pick();
+    spot.release();
+    spot.place = {};
   }
 
   async function clearSearch(): Promise<void> {
@@ -97,9 +96,11 @@
 
   async function save(): Promise<void> {
     await config.save();
-    const refused = Object.keys(config.refusals);
-    const place = refused.map((key) => sections.find(({ fields }) => fields.some((field) => keysOf(field).includes(key)))).find(Boolean);
-    if (place && !words) chosen = place.id;
+    if (!Object.keys(config.refusals).length) return;
+    await tick();
+    // The first refused option can be far from where the reader is.
+    spot.release();
+    scrollTo(body?.querySelector('[role="group"] > [role="alert"]')?.parentElement, "nearest");
   }
 
   const close = () => (changed ? (asking = "close") : onclose());
@@ -126,11 +127,11 @@
       </div>
     {/if}
     <div class="main">
-      <ConfigMenu items={menu} current={words ? undefined : section} spot={at} onpick={show} />
+      <ConfigMenu items={menu} current={words ? undefined : section?.id} spot={group?.id} onpick={show} />
       <div class="body" bind:this={body} {@attach spot.watch}>
         {#each shown as { id, title, intro, fields, groups } (id)}
           {const loose = $derived(fields.filter((field) => !groups?.some((group) => group.id === field.group)))}
-          <section aria-labelledby="config-{id}">
+          <section aria-labelledby="config-{id}" data-section={id}>
             <h3 id="config-{id}">{title}</h3>
             {#if intro}<p class="intro">{intro}</p>{/if}
             {#each groups ?? [] as group (group.id)}
@@ -203,7 +204,7 @@
   .main { flex: 1; min-height: 0; display: flex; }
   .body { flex: 1; min-width: 0; overflow-y: auto; overscroll-behavior: contain; background: var(--surface-2); padding: 20px 24px 28px; }
   section { margin-bottom: 20px; }
-  h3 { margin: 0 0 4px; font-size: 16px; font-weight: 700; line-height: 1.35; }
+  h3 { margin: 0 0 4px; font-size: 16px; font-weight: 700; line-height: 1.35; scroll-margin-top: 20px; }
   .intro { margin: 0 0 12px; font-size: 13px; color: var(--muted); max-width: 720px; }
   .card { background: var(--surface); border-radius: 12px; padding: 4px 20px; }
   .nothing { background: var(--surface); border-radius: 12px; padding: 32px 24px; text-align: center; }

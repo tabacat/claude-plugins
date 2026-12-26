@@ -112,9 +112,12 @@ describe("what is sent", () => {
     await open({ set_project_config: () => json({ error: "one option is wrong", fields: { concurrency: "a whole number" } }, 400) });
     await type(field("Tasks at once"), "");
     await section("Models");
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function () { scrolled.push(this); };
     await save();
     expect(saved()).toEqual([{ set: { concurrency: "" }, reset: [] }]);
     expect(status()).toBe("One option is wrong");
+    expect(scrolled).toEqual([row("Tasks at once")]);
     expect(within(row("Tasks at once")).getByRole("alert").textContent).toBe("a whole number");
     await type(field("Tasks at once"), "3");
     expect(within(row("Tasks at once")).queryByRole("alert")).toBeNull();
@@ -284,28 +287,31 @@ describe("the groups of a section", () => {
     expect(lights.map(({ cancelled }) => cancelled)).toEqual([true, false]);
   });
 
-  test("the menu marks the group that the reader is at, and a picked one until the reader scrolls", async () => {
+  test("the menu marks the section and the group that the reader is at, and a picked one until the reader scrolls", async () => {
     await open({ get_project_config: grouped });
-    const marked = () => within(menu()).getAllByRole("button").filter((one) => one.getAttribute("aria-current") === "location").map((one) => one.textContent!.trim().split(/\s/)[0]);
-    expect(marked()).toEqual([]);
-    await section("Models");
-    expect(marked()).toEqual(["Workers"]);
-    // A window of 400 px over 1000 px of options: the second group begins at 700 and never reaches the top.
+    const marked = () => within(menu()).getAllByRole("button").filter((one) => one.getAttribute("aria-current") !== "false").map((one) => one.textContent!.trim().split(/\s/)[0]);
+    expect(marked()).toEqual(["General"]);
+    // A window of 400 px over 1500 px of options: the last group begins at 1200 and never reaches the top.
     const body = document.querySelector<HTMLElement>(".body")!;
-    Object.defineProperties(body, { scrollHeight: { value: 1000 }, clientHeight: { value: 400 } });
-    for (const [group, top] of [["worker", 60], ["reviewer", 700]] as const)
-      body.querySelector(`[data-group=${group}]`)!.getBoundingClientRect = () => ({ top: top - body.scrollTop }) as DOMRect;
+    Object.defineProperties(body, { scrollHeight: { value: 1500 }, clientHeight: { value: 400 } });
+    for (const [place, top] of [["section=gen", 20], ["section=models", 500], ["group=worker", 540], ["group=reviewer", 1200]] as const)
+      body.querySelector(`[data-${place}]`)!.getBoundingClientRect = () => ({ top: top - body.scrollTop }) as DOMRect;
     const scroll = async (top: number) => { body.scrollTop = top; await fireEvent.scroll(body); await settle(); };
-    await scroll(200);
-    expect(marked()).toEqual(["Workers"]);
-    await scroll(600);
-    expect(marked()).toEqual(["Reviews"]);
+    await scroll(300);
+    expect(marked()).toEqual(["General"]);
+    await scroll(480); // the title of the section, above its first group
+    expect(marked()).toEqual(["Models", "Workers"]);
+    await scroll(1100);
+    expect(marked()).toEqual(["Models", "Reviews"]);
+    await section("General");
+    await scroll(700); // the smooth scroll on its way
+    expect(marked()).toEqual(["General"]);
     await pick("Workers");
-    await scroll(550); // the smooth scroll on its way
-    expect(marked()).toEqual(["Workers"]);
+    await scroll(1050);
+    expect(marked()).toEqual(["Models", "Workers"]);
     await fireEvent.wheel(body);
-    await scroll(590);
-    expect(marked()).toEqual(["Reviews"]);
+    await scroll(1090);
+    expect(marked()).toEqual(["Models", "Reviews"]);
     await type(screen.getByRole("searchbox"), "tasks at");
     expect(marked()).toEqual([]);
   });
@@ -316,9 +322,20 @@ describe("the groups of a section", () => {
     expect(screen.getAllByRole("group").map((one) => one.getAttribute("aria-label"))).toEqual(["Reviewer"]);
   });
 
-  test("a press from another section opens the section of the group", async () => {
+  test("all sections are in one scroll, and a press on a section scrolls to its title", async () => {
     await open({ get_project_config: grouped });
-    expect(screen.queryByRole("group", { name: "Worker" })).toBeNull();
+    const targets: Element[] = [];
+    Element.prototype.scrollIntoView = function () { targets.push(this); };
+    const all = () => screen.getAllByRole("heading", { level: 3 }).map((one) => one.textContent);
+    expect(all()).toEqual(["General", "Models"]);
+    await section("Models");
+    expect(all()).toEqual(["General", "Models"]);
+    expect(row("Base branch")).toBeTruthy();
+    expect(targets).toEqual([screen.getByRole("heading", { level: 3, name: "Models" })]);
+  });
+
+  test("a press from another section marks the section of the group", async () => {
+    await open({ get_project_config: grouped });
     await pick("Reviews");
     expect(item("Models").getAttribute("aria-current")).toBe("true");
     expect(document.activeElement!.textContent).toBe("Reviews");
@@ -431,11 +448,9 @@ describe("the window", () => {
 
   test("every option of the service has its row", async () => {
     await open({ get_project_config: () => answer("projectConfig") });
-    const { sections } = answer("projectConfig");
-    for (const { title, fields } of sections) {
-      await section(title);
-      // Two groups can have options with the same name.
-      for (const { label } of fields) expect(screen.getAllByRole("group", { name: label })).toHaveLength(fields.filter((one) => one.label === label).length);
-    }
+    // Two groups can have options with the same name.
+    const labels = answer("projectConfig").sections.flatMap(({ fields }) => fields.map(({ label }) => label));
+    const rows = [...document.querySelectorAll(".body .field")].map((one) => one.getAttribute("aria-label"));
+    expect(rows.sort()).toEqual(labels.sort());
   });
 });
