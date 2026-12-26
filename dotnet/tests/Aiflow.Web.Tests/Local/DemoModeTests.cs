@@ -339,11 +339,14 @@ public sealed class DemoModeTests() : LocalCase("ru")
 
         var settings = (await host.GetAsync("/api/settings?project=shop-api")).Json;
         var daily = (await host.GetAsync("/api/daily")).Json;
-        var version = (await host.GetAsync("/api/version")).Json;
+        var version = (await host.SendAsync(HttpMethod.Get, "/api/version", null)).Json;
+        // how a page that was open over a restarted demo learns of its old token
+        var stale = await host.GetAsync("/api/version");
         var tray = (await host.GetAsync("/api/tray")).Json;
         var terminals = await host.SendAsync(HttpMethod.Get, "/api/terminals", null);
         var foreign = await host.GetAsync("/api/state", host: "example.com");
 
+        Assert.Equal(HttpStatusCode.Forbidden, stale.Status);
         Assert.NotEqual(0, settings.GetProperty("models").GetArrayLength());
         Assert.Equal(30, daily.GetProperty("rows").GetArrayLength());
         Assert.Contains(daily.GetProperty("projects").EnumerateArray(),

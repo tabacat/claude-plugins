@@ -125,7 +125,7 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
                 request.Query["project"].LastOrDefault() ?? string.Empty, time.GetUtcNow())),
             ("GET", "/api/usage") => Json(DemoFixture.Usage(current, request.Query["period"].LastOrDefault() ?? string.Empty,
                 request.Query["project"].LastOrDefault() ?? string.Empty, time.GetUtcNow())),
-            ("GET", "/api/version") => Json(DemoFixture.Version()),
+            ("GET", "/api/version") => token ? Json(DemoFixture.Version()) : Forbidden(),
             ("GET", "/api/tray") => Json(DemoFixture.Tray(current, time.GetUtcNow())),
             ("GET", "/api/terminals") => token ? Json(new JsonObject { ["terminals"] = console ? Terminals() : new JsonArray() }) : Forbidden(),
             ("GET", "/api/script_log") => token ? Json(DemoFixture.ScriptLog()) : Forbidden(),
