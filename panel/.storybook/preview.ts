@@ -1,5 +1,6 @@
 import type { Preview } from "@storybook/svelte-vite";
 import "../src/styles/index.css";
+import "./nier.css";
 import Stage from "./Stage.svelte";
 
 const toolbar = <I extends string>(title: string, icon: I, items: { value: string; title: string }[]) => ({
@@ -11,6 +12,7 @@ const preview: Preview = {
     theme: toolbar("Theme", "mirror", [
       { value: "light", title: "Light" },
       { value: "dark", title: "Dark" },
+      { value: "nier", title: "NieR (trial)" },
     ]),
     lang: toolbar("Language", "globe", [
       { value: "ru", title: "Русский" },

@@ -1,0 +1,234 @@
+/* A trial theme in the style of the menus of NieR: Automata. Only Storybook has it: the page of the app does not load this file.
+   The first block gives every colour token of tokens.css a value; the rest changes shapes that have no token. */
+:root[data-theme="nier"] {
+  color-scheme: light;
+  --bg: #C9C4AC;
+  --surface: #DAD4BB;
+  --surface-2: #CDC7AE;
+  --tabs-bg: #C4BEA5;
+  --ink: #3F3B32;
+  --ink-2: #403C32;
+  --muted: #4B473D;
+  --faint: #4D493F;
+  --line: #C3BDA4;
+  --line-strong: #8B8570;
+  --rule: #A9A38B;
+  --track: #9C967F;
+  --step: #C0BAA1;
+  --focus-bg: #CFC9B0;
+  --stack-1: #ADA78F;
+  --stack-2: #BAB49B;
+  --btn-hover: #5A5548;
+  --ctl-hover: #6E6959;
+  --run: #3F3B32;
+  --on-run: #EAE5D0;
+  --pulse: #3F3B32;
+  --wait-fill: #E3C98D;
+  --wait-ring: #8F5F14;
+  --wait-text: #55350A;
+  --wait-soft: #DFD0A4;
+  --fail-fill: #E2B5A2;
+  --fail-ring: #A33D25;
+  --fail-text: #6F2212;
+  --fail-soft: #DFC5B0;
+  --fail-line: #B8705A;
+  --ok-fill: #C5CBA0;
+  --ok-text: #34471F;
+  --goal-fill: #CDBFC4;
+  --goal-text: #523A58;
+  --serve-fill: #BCC8C4;
+  --hold-a: #CDC7AE;
+  --hold-b: #BDB79E;
+  --blocked-bg: #D6CDB6;
+  --goal: #7D6283;
+  --goal-strong: #523A58;
+  --on-goal: #EAE5D0;
+  --goal-soft: #D5C9C0;
+  --goal-wrap: #D8CFBD;
+  --goal-line: #A48FA6;
+  --goal-border: #B5A4B0;
+  --goal-ink: #3E2A44;
+  --goal-open: #D0C3BD;
+  --soft-hover: #C6C0A7;
+  --soft-line: #8B8570;
+  --ahead: #4D493F;
+  --live-bg: #C6CCC0;
+  --live-line: #8FA09F;
+  --w-run: #2B4F5A;
+  --w-wait: #66400E;
+  --w-fail: #822A18;
+  --w-idle: #4B473D;
+  --w-merged: #543C5A;
+  --w-done: #384C22;
+  --count-bg: #822A18;
+  --count-ink: #EAE5D0;
+  --hook-ok: #41591F;
+  --hook-fail: #8A2E1B;
+  --hook-run: #2F5360;
+  --hook-wait: #704A0C;
+  --hook-on: #EAE5D0;
+  --ghost-hover: rgba(63, 59, 50, .12);
+  --ci-queue: #A88B50;
+  --ci-bar-queue: #A88B50;
+  --ci-cancel: #77715F;
+  --menu-focus: #C0BAA1;
+  --lim-ok: #3D6673;
+  --lim-pace: #8F5F14;
+  --lim-out: #A33D25;
+  --lim-track: #BDB79E;
+  --lim-good: #384C22;
+  --link: #2B4F5A;
+  --u-proj: #CFC9B0;
+  --pr-open: #445B2A;
+  --on-pr: #EAE5D0;
+  --pr-draft: #BAB49B;
+  --pr-draft-ink: #3F3B32;
+  --pr-merged: #543C5A;
+  --pr-closed: #822A18;
+  --merged-fill: #543C5A;
+  --scrim: rgba(63, 59, 50, .55);
+  --tip-bg: #3F3B32;
+  --tip-ink: #EAE5D0;
+  --toast-bg: #3F3B32;
+  --toast-err: #6F2212;
+  --toast-link: #E5C98B;
+  --on-toast: #EAE5D0;
+  --toast-hover: rgba(234, 229, 208, .14);
+  --st-ok: #384C22;
+  --st-warn: #66400E;
+  --st-off: #77715F;
+  --st-badge: #C0BAA1;
+  --tl-ok-bg: #CDD1AC;
+  --tl-warn-bg: #DFD0A4;
+  --tl-err-bg: #DFC5B0;
+  --tl-note-bg: #DCD2AE;
+  --ctx-msg: #3D6673;
+  --ctx-mcp: #A9502D;
+  --ctx-tools: #4C7558;
+  --ctx-prompt: #8F6A14;
+  --ctx-other: #77715F;
+  --seg-on-ink: #3F3B32;
+  --row-soft: #D3CDB4;
+  --row-hover: #C6C0A7;
+  --role-planner: #3D6673;
+  --role-designer: #7D5583;
+  --role-worker: #A9502D;
+  --role-reviewer: #4C7558;
+  --role-coordinator: #8F6A14;
+  --model-1: #3D6673;
+  --model-2: #A9502D;
+  --model-3: #4C7558;
+  --model-4: #8F6A14;
+  --model-5: #9A4F68;
+  --model-6: #42571F;
+  --model-rest: #77715F;
+  --stat-good: #384C22;
+  --stage-design: #7D5583;
+  --stage-plan: #5D5478;
+  --stage-human: #8F6A14;
+  --stage-work: #3D6673;
+  --stage-ready: #857F6A;
+  --stage-review: #3F3B32;
+  --grp-bg: #D1CBB2;
+  /* Hard shadows and thin frames: no blur anywhere */
+  --sh-pop: 5px 5px 0 rgba(63, 59, 50, .28), 0 0 0 1px #6E6959;
+  --sh-ci: var(--sh-pop);
+  --sh-menu: 4px 4px 0 rgba(63, 59, 50, .28), 0 0 0 1px #6E6959;
+  --sh-dialog: 8px 8px 0 rgba(63, 59, 50, .35), 0 0 0 1px #3F3B32;
+  --sh-toast: 4px 4px 0 rgba(63, 59, 50, .28);
+  --sh-head: none;
+  --sh-tip: 2px 2px 0 rgba(63, 59, 50, .25);
+  --sh-knob: none;
+  --ring: 0 0 0 2px #DAD4BB, 0 0 0 4px #3F3B32;
+  --ring-item: inset 0 0 0 2px #3F3B32;
+  --ring-field: 0 0 0 2px rgba(63, 59, 50, .35);
+  --focus: var(--ring);
+  scrollbar-color: #8B8570 transparent;
+}
+
+/* What the pointer is on, and the title of a window: the same tokens on the dark side of the palette, so the parts inside follow by themselves. */
+[data-theme="nier"] :is(.row, .group):has(> .pick):hover,
+[data-theme="nier"] .menu .item:is(:hover, :focus-visible):not(:disabled),
+[data-theme="nier"] .option.active,
+[data-theme="nier"] .dialog > .head {
+  --surface: #3F3B32;
+  --surface-2: #56513F;
+  --step: #56513F;
+  --grp-bg: #3F3B32;
+  --menu-focus: #3F3B32;
+  --row-hover: #3F3B32;
+  --ink: #EAE5D0;
+  --ink-2: #DAD4BB;
+  --muted: #C9C4AC;
+  --faint: #BDB79E;
+  --ahead: #BDB79E;
+  --line: #56513F;
+  --track: #8B8570;
+  --run: #EAE5D0;
+  --on-run: #3F3B32;
+  --w-run: #A9CBD2;
+  --w-wait: #EBC47D;
+  --w-fail: #F2AD9B;
+  --w-idle: #C9C4AC;
+  --w-merged: #D6BEDA;
+  --w-done: #BDD097;
+  --goal-text: #D6BEDA;
+  --link: #A9CBD2;
+  --hook-ok: #A9BF80;
+  --hook-fail: #E88F79;
+  --hook-run: #A9CBD2;
+  --hook-wait: #EBC47D;
+  --hook-on: #3F3B32;
+  background: #3F3B32;
+  color: #EAE5D0;
+}
+
+/* Every corner is square, and so is every dot: the mark of the game's menus. */
+[data-theme="nier"] :is(*, *::before, *::after) { border-radius: 0 !important; }
+
+/* The thin grid of the screen, over everything and out of the way of the pointer. */
+[data-theme="nier"] body::after {
+  content: ""; position: fixed; inset: 0; z-index: 1000; pointer-events: none;
+  background:
+    repeating-linear-gradient(0deg, rgba(63, 59, 50, .045) 0 1px, transparent 1px 4px),
+    repeating-linear-gradient(90deg, rgba(63, 59, 50, .045) 0 1px, transparent 1px 4px);
+}
+[data-theme="nier"] body { letter-spacing: .02em; }
+[data-theme="nier"] :is(button, input, select, textarea) { letter-spacing: inherit; }
+[data-theme="nier"] .xterm { letter-spacing: 0; }
+
+/* Header: a wide title with a hard shadow, tabs as plates with a square mark, a ruler under it all. */
+[data-theme="nier"] header:has(> .in) { border-bottom-color: var(--ink); }
+[data-theme="nier"] header:has(> .in)::after {
+  content: ""; position: absolute; inset: auto 0 -6px; height: 5px; pointer-events: none;
+  background: repeating-linear-gradient(90deg, var(--line-strong) 0 1px, transparent 1px 12px);
+}
+[data-theme="nier"] header:has(> .in) h1 { font-weight: 500; letter-spacing: .16em; text-transform: uppercase; text-shadow: 3px 3px 0 rgba(63, 59, 50, .2); }
+[data-theme="nier"] header:has(> .in) .tabs button { background-color: var(--step); }
+[data-theme="nier"] header:has(> .in) .tabs button::before { content: ""; width: 9px; height: 9px; background: currentColor; }
+[data-theme="nier"] header:has(> .in) .tabs button[aria-selected="true"] { background-color: var(--ink); box-shadow: 3px 3px 0 rgba(63, 59, 50, .25); }
+
+/* Plates that fill with ink from the left under the pointer. */
+[data-theme="nier"] :is(.btn:is(.secondary, .danger, .ghost), header:has(> .in) .tabs button:not([aria-selected="true"])) {
+  background-image: linear-gradient(#3F3B32, #3F3B32); background-repeat: no-repeat; background-size: 0 100%;
+}
+[data-theme="nier"] .btn:is(.secondary, .danger) { background-color: var(--step); border-color: transparent; }
+[data-theme="nier"] :is(.btn:is(.secondary, .danger, .ghost):hover:not(:disabled), header:has(> .in) .tabs button:not([aria-selected="true"]):hover) {
+  background-size: 100% 100%; color: #EAE5D0;
+}
+[data-theme="nier"] .btn.primary:hover:not(:disabled) { box-shadow: 3px 3px 0 rgba(63, 59, 50, .3); }
+
+/* The selected row: a bar at its left edge. The row under the pointer is dark (above). */
+[data-theme="nier"] :is(.row, .group).selected:has(> .pick) { box-shadow: inset 4px 0 0 #3F3B32; }
+
+/* A window: a dark title over the whole width. The margins undo the padding of the window. */
+[data-theme="nier"] .dialog > .head { margin: -22px -24px 0; padding: 10px 14px 10px 24px; align-items: center; }
+[data-theme="nier"] .form .dialog > .head { margin: -20px -22px 0; padding-left: 22px; }
+[data-theme="nier"] .tall .dialog > .head { margin: 0; }
+[data-theme="nier"] .dialog > .head h2 { font-weight: 500; letter-spacing: .06em; }
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-theme="nier"] :is(.btn, header:has(> .in) .tabs button) { transition: background-size .16s ease-out, color .16s ease-out; }
+  [data-theme="nier"] :is(.dialog, .popup, .menu, .pop) { animation: nier-open .16s ease-out; }
+}
+@keyframes nier-open { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
