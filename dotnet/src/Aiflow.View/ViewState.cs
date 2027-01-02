@@ -286,7 +286,8 @@ public static partial class ViewState
         var review = Obj(reviews(id)) ?? [];
         var pr = t["pr"];
         var unplanned = Amendments.Unplanned(t);
-        var reworking = st == "plan_review" && JsonRead.AsString(cur["role"]) == "planner" && curState == "working" && unplanned.Count == 0;
+        var reworking = st == "plan_review" && JsonRead.AsString(cur["role"]) == "planner" && curState == "working"
+            && unplanned.Count == 0 && !IsFinishingPlanTurn(t, cur, sessions);
         // read report.json only when it matters: a blocked session of an open task
         var reported = curState == "blocked" && !terminal && Reported(store, t, cur);
         var needs = Needs(t, st, cur, unplanned, reworking, clock, reported);
@@ -412,6 +413,14 @@ public static partial class ViewState
 
         return [];
     }
+
+    // the planner just reported plan_ready and is still finishing that same turn (not revising, no newer turn started)
+    private static bool IsFinishingPlanTurn(JsonObject t, JsonObject cur, JsonObject? sessions) =>
+        !JsonRead.Truthy(t[TaskKeys.Revising])
+        && JsonRead.AsString(cur["id"]) is { } curId
+        && Time.ParseIso(Text(t["plan_at"])) is { } planAt
+        && Time.ParseIso(Text(Obj(sessions?[curId])?["turnAt"])) is { } turnAt
+        && turnAt <= planAt;
 
     // {text, at} of the error that stopped the current session: the session map has one only while the record is failed. A
     // stop at the usage limit has its own text

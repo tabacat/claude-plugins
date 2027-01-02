@@ -145,6 +145,7 @@ public sealed partial class ServiceHost
             File.Delete(Path.Combine(store.Runs, TickError));
             if (events.Count > 0 || localOnly)
             {
+                Sessions.Invalidate(k);
                 Feed.Changed(); // the panel updates at once, not at the end of the round
             }
 
