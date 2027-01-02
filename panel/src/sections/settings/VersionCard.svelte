@@ -49,8 +49,7 @@
         `Updated to ${outcome.version}. The plugins of the tools are updated separately — in the “Tools” section.`) + (outcome.output && "\n" + outcome.output);
     if (outcome) {
       const at = clock(release.checkedAt);
-      return T(`Проверено в ${at}. Задачи в работе не прервутся: служба дождётся конца хода сессий.`,
-        `Checked at ${at}. Running tasks are not interrupted: the service waits for the sessions' turns to end.`);
+      return T(`Проверено в ${at}`, `Checked at ${at}`);
     }
     return !server && info && !info.can_update && info.reason ? T("Проверка обновления недоступна: ", "Update check unavailable: ") + info.reason : "";
   });
@@ -89,9 +88,8 @@
   <div class="channel">
     <span class="label">{T("Канал обновлений", "Update channel")}</span>
     <OptionCards label={T("Канал обновлений", "Update channel")} row value={channel} disabled={!settings.values} onchange={setChannel} options={[
-      { value: "stable", label: "Stable", text: T("Проверенные выпуски. Рекомендуется для работы.", "Tested releases. Recommended for work.") },
-      { value: "prerelease", label: "Latest", text: T("Каждый выпуск сразу, включая предварительные. Новое раньше, но бывают ошибки.",
-        "Every release at once, pre-releases included. Newer sooner, but bugs happen.") },
+      { value: "stable", label: "Stable", text: T("Проверенные выпуски", "Tested releases") },
+      { value: "prerelease", label: "Latest", text: T("Все выпуски, включая предварительные", "All releases, including pre-releases") },
     ]} />
   </div>
 {/if}

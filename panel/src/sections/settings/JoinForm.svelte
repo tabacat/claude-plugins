@@ -31,8 +31,7 @@
   <Button type="submit" variant="primary" disabled={joining || !address.trim() || !code.trim()}>{joining ? T("Подключаю…", "Connecting…") : T("Подключить", "Connect")}</Button>
 </form>
 {#if error}<p class="error" role="alert">{error}</p>{/if}
-<p class="hint">{T("Код показывает сервер: «Ноды» → «Подключить компьютер». По коду компьютер и сервер проверяют друг друга, даже если подменены DNS или сертификат.",
-  "The server shows the code: Nodes → “Connect a computer”. With it the computer and the server check each other, even if DNS or the certificate is forged.")}</p>
+<p class="hint">{T("Код на сервере: «Ноды» → «Подключить компьютер».", "Server code: Nodes → “Connect a computer”.")}</p>
 
 <style>
   form { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 10px; }

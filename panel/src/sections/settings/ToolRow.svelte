@@ -28,7 +28,7 @@
   });
 
   const detail = $derived.by(() => {
-    if (tool.state === "off") return T("Takt не запускает этот CLI; в настройках проектов он недоступен", "Takt does not start this CLI; project settings do not offer it");
+    if (tool.state === "off") return "";
     if (tool.state === "missing" && !tool.path) return T("не найден в PATH", "not found in PATH");
     return [
       tool.version && T("версия ", "version ") + tool.version,
@@ -66,7 +66,7 @@
       <span class="tile" aria-hidden="true">{tool.abbr}</span>
       <span class="main">
         <span class="name">{name}<span class="chip {now}"><span class="dot"></span>{WORDS[now] ?? WORDS.error}</span></span>
-        <span class="detail">{detail}</span>
+        {#if detail}<span class="detail">{detail}</span>{/if}
       </span>
     </div>
     <span class="actions">
@@ -132,9 +132,6 @@
         </Button>
       {/if}
     </div>
-  {:else if now === "login"}
-    <div class="note">{T(`«Войти» откроет терминал с командой входа ${name}. Войдите там и вернитесь: Takt проверит вход сам.`,
-      `“Sign in” opens a terminal with the sign-in command of ${name}. Sign in there and come back: Takt checks the sign-in by itself.`)}</div>
   {:else if now === "missing" && installHint}
     <div class="copy install"><span class="hint">{T("Установите и нажмите «Проверить снова»:", "Install it and press “Check again”:")}</span><CopyCode code={installHint} /></div>
   {:else if now === "error" && tool.error}
@@ -176,7 +173,6 @@
   .news { font-size: 12.5px; color: var(--muted); white-space: pre-line; overflow-wrap: anywhere; }
   .good { color: var(--st-ok); }
   .bad { color: var(--w-fail); }
-  .note { margin-left: 46px; font-size: 12.5px; color: var(--ink-2); background: var(--tl-note-bg); border-radius: 8px; padding: 8px 12px; }
   .copy { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .install { margin-left: 46px; }
   .hint { font-size: 12.5px; color: var(--muted); }
@@ -186,7 +182,6 @@
   }
   :global([data-phone]) .models { padding-left: 0; }
   :global([data-phone]) .plugin,
-  :global([data-phone]) .note,
   :global([data-phone]) .install,
   :global([data-phone]) .failure { margin-left: 0; }
 </style>

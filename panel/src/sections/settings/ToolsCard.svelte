@@ -13,8 +13,6 @@
 
 <svelte:window onfocus={list.focused} />
 
-<span class="intro">{T("CLI, которыми Takt запускает сессии. В настройках проекта для каждой роли выбирается инструмент из подключённых здесь, затем его модель и effort.",
-  "The CLIs Takt starts sessions with. In the project settings each role picks a tool connected here, then its model and effort.")}</span>
 {#if list.list}
   <div class="rows">{#each list.list as tool (tool.id)}<ToolRow {tool} />{/each}</div>
 {:else}
@@ -46,7 +44,6 @@
 {/if}
 
 <style>
-  .intro { font-size: 13px; color: var(--muted); max-width: 760px; }
   .rows, .installable { display: flex; flex-direction: column; gap: 10px; }
   .offer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; }
   .hint { font-size: 12.5px; color: var(--muted); }

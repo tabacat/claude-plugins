@@ -109,7 +109,7 @@
   <div class="cards">
     <header>
       <h1>{T("Настройки", "Settings")}</h1>
-      <span>{server ? T("настройки компьютера меняются в его собственной панели", "the settings of a computer are changed in its own panel") : T("для всей службы на этом компьютере; настройки проекта — шестерёнка у его названия", "for the whole service on this computer; project settings — the gear next to its name")}</span>
+      {#if server}<span>{T("настройки компьютера меняются в его собственной панели", "the settings of a computer are changed in its own panel")}</span>{/if}
     </header>
     {#each sections as { id, title, fresh, Card, machine } (id)}
       <SettingCard id="settings-{id}" section={id} {title} {fresh} bind:this={cards[id]}>

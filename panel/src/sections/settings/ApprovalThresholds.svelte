@@ -34,8 +34,8 @@
       {/each}
     </div>
   {/each}
-  <p>{T("Задачи, чей агент работает на этой подписке, начатый ход закончат, а новый не начнут, пока вы не нажмёте «Разрешить работу». Сброс окна паузу не снимает.",
-    "Tasks whose agent runs on this subscription finish the turn that runs and start no new one until you press “Allow the work”. The reset of the window does not end the pause.")}</p>
+  <p>{T("Новые ходы ждут разрешения; сброс окна паузу не снимает.",
+    "New turns wait for permission; window reset does not lift the pause.")}</p>
 </div>
 
 <style>
