@@ -23,7 +23,7 @@
             "type": "string",
             "enum": ["tick", "pause", "resume", "retry", "approve", "undo", "cancel", "cancel_preview", "hold", "unhold", "auto_approve", "amend", "after",
                      "set_description", "set_explorer", "set_reviewer_model", "enqueue", "get_settings", "get_project_config", "set_project_config", "goal_rounds",
-                     "open_session", "open_reviewer", "open_orchestrator", "session_send", "session_unsend", "session_answer", "session_interrupt",
+                     "open_session", "open_reviewer", "open_orchestrator", "get_task_review", "session_send", "session_unsend", "session_answer", "session_interrupt",
                      "session_continue", "session_window", "session_tools", "session_models", "session_model", "session_edit", "project_groups", "allow_limit",
                      "run_workflow"],
             "description": "Actions a node runs for the server. Any other action gets the result error local_only."

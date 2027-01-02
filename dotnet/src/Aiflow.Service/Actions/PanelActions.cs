@@ -2,10 +2,12 @@ using System.Text.Json.Nodes;
 using Aiflow.Core;
 using Aiflow.Core.CliTools;
 using Aiflow.Queue.Dispatch;
+using Aiflow.Queue.Review;
 using Aiflow.Server.Modes;
 using Aiflow.Service.Node;
 using Aiflow.Tools;
 using Aiflow.Tools.Sessions;
+using Aiflow.View;
 using static Aiflow.Core.Lang;
 using static Aiflow.Service.Actions.ActionReplies;
 
@@ -79,6 +81,7 @@ public sealed partial class PanelActions
             ["open_orchestrator"] = (s, b, _) => JsonRead.Truthy(b["home"]) ? a.OpenHomeCoordinator(b) : a.OpenOrchestrator(s!, b),
             ["home_trusted"] = (_, _, _) => (200, new JsonObject { ["trusted"] = HomeTrusted() }),
             ["open_reviewer"] = (s, b, _) => a.OpenReviewer(s!, b),
+            [ActionRegistry.GetTaskReview] = (s, b, _) => a.GetTaskReview(s!, b),
             ["allow_paths"] = (s, b, _) => a.AllowPaths(s!, b),
             ["add_files"] = (s, b, _) => a.AddFiles(s!, b),
             ["set_test_command"] = (s, b, o) => project.SetTestCommand(s!, b, o),
@@ -215,6 +218,55 @@ public sealed partial class PanelActions
     /// <summary>The task is there and not finished.</summary>
     private static bool Open(Store store, string tid) =>
         store.Task(tid) is { } t && !TaskStates.Terminal.Contains(JsonRead.AsString(t["state"]) ?? string.Empty);
+
+    /// <summary>
+    /// Returns normalized code review rounds, GitHub PR threads, active phase, and plan-review findings for a task.
+    /// Reads cached disk artifacts by default; refreshes from GitHub only when <c>value.refresh</c> is <c>true</c>.
+    /// </summary>
+    private (int, JsonObject) GetTaskReview(Store store, JsonObject body)
+    {
+        var tid = Id(body);
+        if (tid is null || store.Task(tid) is not { } task)
+        {
+            return Unknown();
+        }
+
+        var refresh = (body["value"] is JsonObject val && JsonRead.Truthy(val["refresh"]))
+            || JsonRead.Truthy(body["refresh"]);
+        string? refreshError = null;
+        if (refresh && JsonRead.Int(task["pr"]) is { } pr)
+        {
+            try
+            {
+                var gh = ProcessRunner.Which("gh");
+                if (string.IsNullOrEmpty(gh))
+                {
+                    refreshError = L("нужен gh", "gh is needed");
+                }
+                else
+                {
+                    var cfg = store.Config();
+                    var identity = JsonRead.AsString(cfg["review_identity"]) ?? "self";
+                    var token = identity == "bot" ? ReviewRound.ReadBotToken() : null;
+                    var runner = new ReviewRunner(gh, "opencode", token, store.Root);
+                    ReviewSnapshot.Refresh(runner, store, tid, pr, clock: _c.Clock);
+                }
+            }
+            catch (Exception e)
+            {
+                refreshError = e.Message;
+            }
+        }
+
+        var repoUrl = RepoUrls.Known(store.Root) ?? string.Empty;
+        var payload = ReviewView.Build(store, tid, repoUrl, _c.Clock);
+        if (refreshError is not null)
+        {
+            payload["refresh_error"] = refreshError;
+        }
+
+        return (200, payload);
+    }
 
     private static bool HomeTrusted()
     {

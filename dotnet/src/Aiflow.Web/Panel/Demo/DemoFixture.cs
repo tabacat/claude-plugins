@@ -906,6 +906,99 @@ public static class DemoFixture
         ];
     }
 
+    /// <summary>Demo response for <c>get_task_review</c>: a code review round with inline GitHub-style threads.</summary>
+    public static JsonObject TaskReview(string? tid, DateTimeOffset now)
+    {
+        if (tid is not null && tid != ChatTask)
+        {
+            return new JsonObject
+            {
+                ["pr"] = null,
+                ["pr_url"] = null,
+                ["pr_state"] = null,
+                ["fetched_at"] = null,
+                ["active_round"] = null,
+                ["rounds"] = new JsonArray(),
+                ["plan_review"] = null,
+            };
+        }
+
+        const long pr = 61;
+        const string prUrl = "https://github.com/acme/webshop/pull/61";
+        return new JsonObject
+        {
+            ["pr"] = pr,
+            ["pr_url"] = prUrl,
+            ["pr_state"] = "open",
+            ["fetched_at"] = Ago(now, 4),
+            ["active_round"] = null,
+            ["rounds"] = new JsonArray(
+                new JsonObject
+                {
+                    ["round"] = 1,
+                    ["max_rounds"] = 3,
+                    ["status"] = "changes_requested",
+                    ["at"] = Ago(now, 8),
+                    ["summary"] = Lang.L("Найдена 1 проблема с пустым префиксом и 1 мелкое замечание.",
+                        "Found 1 blocking issue with empty prefixes and 1 nit."),
+                    ["message"] = null,
+                    ["pr"] = pr,
+                    ["pr_url"] = prUrl,
+                    ["reviewer_sid"] = ReviewerChatSid,
+                    ["threads"] = new JsonArray(
+                        new JsonObject
+                        {
+                            ["id"] = "PRRT_demo_1",
+                            ["comment_id"] = 9001,
+                            ["path"] = "search/suggest.py",
+                            ["line"] = 15,
+                            ["start_line"] = 13,
+                            ["side"] = "RIGHT",
+                            ["diff_hunk"] = "@@ -12,4 +12,8 @@ def suggest(prefix, limit=8):\n-    rows = index.scan(prefix)\n+    prefix = prefix.strip().lower()\n+    if len(prefix) < 2:\n+        return []",
+                            ["is_resolved"] = false,
+                            ["is_outdated"] = false,
+                            ["severity"] = "blocking",
+                            ["round"] = 1,
+                            ["html_url"] = $"{prUrl}#discussion_r9001",
+                            ["comments"] = new JsonArray(
+                                new JsonObject
+                                {
+                                    ["id"] = 9001,
+                                    ["author"] = "takt-reviewer",
+                                    ["avatar_url"] = null,
+                                    ["role"] = "reviewer",
+                                    ["body"] = Lang.L("**blocking**: Для CJK-запросов длина в 1 символ валидна — не отбрасывайте их жёстко по `len < 2`.",
+                                        "**blocking**: 1-character CJK queries are valid — do not drop them unconditionally with `len < 2`."),
+                                    ["created_at"] = Ago(now, 8),
+                                    ["html_url"] = $"{prUrl}#discussion_r9001",
+                                },
+                                new JsonObject
+                                {
+                                    ["id"] = 9002,
+                                    ["author"] = "worker",
+                                    ["avatar_url"] = null,
+                                    ["role"] = "worker",
+                                    ["body"] = Lang.L("Исправлю проверку минимальной длины и добавлю тест.", "Will adjust the min-length check and add a test."),
+                                    ["created_at"] = Ago(now, 6),
+                                    ["html_url"] = $"{prUrl}#discussion_r9002",
+                                }),
+                        }),
+                    ["general_comments"] = new JsonArray(),
+                }),
+            ["plan_review"] = new JsonObject
+            {
+                ["status"] = "ok",
+                ["at"] = Ago(now, 14),
+                ["pr"] = pr,
+                ["pr_url"] = prUrl,
+                ["summary"] = Lang.L("План проверен, замечаний нет.", "Plan checked, no findings."),
+                ["message"] = null,
+                ["findings"] = new JsonArray(),
+                ["reviewer_sid"] = null,
+            },
+        };
+    }
+
     /// <summary>The compaction threshold of <see cref="ChatSid"/> until another one is chosen.</summary>
     public const long ChatWindow = 200_000;
 

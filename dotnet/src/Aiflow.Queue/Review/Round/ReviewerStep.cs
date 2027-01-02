@@ -157,6 +157,7 @@ internal sealed class ReviewerStep(RoundState state, CiStep ci)
         var reviewer = ReviewPublish.FormatReviewer(_setup.Context.Tool, model);
         var posted = ReviewPublish.Publish(r, pr, state.Head, final, state.Number, state.MaxRounds, summary, comments,
             state.Changes.Lines, _setup.Tmp, _setup.Identity, reviewer);
+        _setup.Outcome.AttachSnapshotRunner(r, state.Login);
         var result = new JsonObject
         {
             ["round"] = state.Number,

@@ -16,7 +16,7 @@ public sealed class PanelActionsTests : PanelCase
         "tick", "pause", "resume", "retry", "approve", "undo", "cancel", "cancel_preview", "hold", "unhold", "auto_approve", "amend", "after",
         "set_description", "set_explorer", "set_reviewer_model", "enqueue", "get_settings", "rerun_ci", "goal_rounds",
         "get_project_config", "set_project_config",
-        "open_session", "open_reviewer", "open_orchestrator",
+        "open_session", "open_reviewer", "open_orchestrator", "get_task_review",
         "session_send", "session_unsend", "session_answer", "session_interrupt", "session_continue", "session_window", "session_tools",
         "session_models", "session_model", "session_edit", "project_groups", "allow_limit", "run_workflow",
     ];
@@ -43,6 +43,35 @@ public sealed class PanelActionsTests : PanelCase
 
         Assert.Equal(ActionRegistry.All.Select(a => a.Name).Order(), handlers.Keys.Order());
         Assert.Equal(Remote.Order(), ActionRegistry.All.Where(a => a.RemoteOk).Select(a => a.Name).Order());
+    }
+
+    [Fact]
+    public void Get_task_review_reads_cached_snapshot_and_allows_remote()
+    {
+        Add("a", new JsonObject { ["state"] = "in_review", ["pr"] = 12 });
+        AiflowJson.Write(Store.ReviewSnapshotPath("a"), new JsonObject
+        {
+            ["pr"] = 12,
+            ["fetched_at"] = "2026-01-01T10:00:00Z",
+            ["rounds"] = new JsonArray(new JsonObject
+            {
+                ["round"] = 1,
+                ["status"] = "changes_requested",
+                ["at"] = "2026-01-01T09:55:00Z",
+                ["summary"] = "Check edge case",
+                ["general_comments"] = new JsonArray(),
+            }),
+            ["threads"] = new JsonArray(),
+        });
+
+        var (status, body) = Run("get_task_review", new JsonObject { ["id"] = "a" }, "remote:alice");
+
+        Assert.Equal(200, status);
+        Assert.Equal(12L, JsonRead.Int(body["pr"]));
+        var round = Assert.Single((JsonArray)body["rounds"]!)!.AsObject();
+        Assert.Equal("Check edge case", JsonRead.AsString(round["summary"]));
+        Assert.Equal(0, Wakes);
+        Assert.Equal(400, Run("get_task_review", new JsonObject { ["id"] = "missing" }).Status);
     }
 
     [Fact]
