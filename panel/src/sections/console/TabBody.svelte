@@ -1,9 +1,12 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { T } from "../../lib/lang.svelte.ts";
   import { getPanel } from "../../lib/panel.svelte.ts";
   import { ChatActions, questionsOf } from "../board/index.ts";
   import ChatView from "./chat/ChatView.svelte";
   import PlanQuestionsCard from "./chat/PlanQuestionsCard.svelte";
+  import { fetchTaskReview, hasReviewContext, reviewSignature, shouldShowReview } from "./chat/review.ts";
+  import type { TaskReviewResponse } from "./chat/reviewTypes.ts";
   import { getConsoles } from "./consoles.svelte.ts";
   import { tabNote } from "./info.ts";
   import type { Tab } from "./tab.svelte.ts";
@@ -22,6 +25,68 @@
       : [],
   );
   const planPr = $derived(tab.taskData?.pr && tab.taskData.pr_url ? { number: tab.taskData.pr, url: tab.taskData.pr_url } : null);
+  const role = $derived(tab.role ?? "worker");
+  const reviewFlags = $derived(shouldShowReview(role, tab.taskData));
+  const reviewActive = $derived(
+    isChat && !!tab.task && !!tab.project && (reviewFlags.showPlanReview || reviewFlags.showCodeReview) && hasReviewContext(tab.taskData),
+  );
+  const revSig = $derived(reviewSignature(tab.taskData));
+
+  let reviewData = $state<TaskReviewResponse | null>(null);
+  let reviewLoading = $state(false);
+  let reviewRefreshing = $state(false);
+  let reviewError = $state<string | null>(null);
+  let reviewReq = 0;
+
+  async function loadReview(refresh: boolean): Promise<void> {
+    const project = tab.project;
+    const taskId = tab.task;
+    if (!project || !taskId) return;
+    const seq = ++reviewReq;
+    if (refresh) {
+      reviewRefreshing = true;
+    } else if (!reviewData) {
+      reviewLoading = true;
+    }
+    try {
+      const data = await fetchTaskReview(panel, project, taskId, refresh);
+      if (seq !== reviewReq) return;
+      reviewData = data;
+      reviewError = null;
+    } catch (e) {
+      if (seq !== reviewReq) return;
+      reviewError = e instanceof Error ? e.message : T("Не удалось загрузить ревью", "Failed to load review");
+    } finally {
+      if (seq === reviewReq) {
+        reviewLoading = false;
+        reviewRefreshing = false;
+      }
+    }
+  }
+
+  $effect(() => {
+    const project = tab.project;
+    const taskId = tab.task;
+    const sig = revSig;
+    const active = reviewActive;
+    untrack(() => {
+      if (!active || !project || !taskId) {
+        reviewReq++;
+        reviewData = null;
+        reviewError = null;
+        reviewLoading = false;
+        reviewRefreshing = false;
+        return;
+      }
+      void sig;
+      void loadReview(false);
+    });
+  });
+
+  function openReviewerSession(sid: string): void {
+    if (!tab.project || !tab.task) return;
+    void consoles.open("open_reviewer", tab.project, tab.task, sid);
+  }
 
   /** xterm.js makes the element itself. The size of the terminal follows the size of its place. */
   const host = (screen: Screen) => (place: HTMLElement) => {
@@ -50,7 +115,25 @@
   {#if tab.taskData && tab.projectData && !panel.terminal}<ChatActions project={tab.projectData} task={tab.taskData} sid={tab.sid} />{/if}
 {/snippet}
 {#if tab.chat}
-  <ChatView chat={tab.chat} role={tab.role ?? "worker"} note={tab.state === "none" ? (note?.text ?? "") : ""} shown={shown && isChat} {fresh} {feedEnd} {actions} defaultTasksOpen={panel.ui.chatTasksOpen} onimage={(src, name) => consoles.showImage(src, name)} />
+  <ChatView
+    chat={tab.chat}
+    {role}
+    note={tab.state === "none" ? (note?.text ?? "") : ""}
+    shown={shown && isChat}
+    {fresh}
+    {feedEnd}
+    {actions}
+    defaultTasksOpen={panel.ui.chatTasksOpen}
+    review={reviewData}
+    {reviewLoading}
+    {reviewRefreshing}
+    {reviewError}
+    showPlanReview={reviewFlags.showPlanReview}
+    showCodeReview={reviewFlags.showCodeReview}
+    onrefreshreview={() => void loadReview(true)}
+    onopenreviewer={openReviewerSession}
+    onimage={(src, name) => consoles.showImage(src, name)}
+  />
 {/if}
 <!-- Under the terminal: it shows while the terminal has not opened. -->
 {#if note && shown && !isChat}

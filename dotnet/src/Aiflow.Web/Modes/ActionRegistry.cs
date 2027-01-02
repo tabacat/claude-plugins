@@ -34,6 +34,8 @@ public static class ActionRegistry
 
     public const string OpenReviewer = "open_reviewer";
 
+    public const string GetTaskReview = "get_task_review";
+
     public const string SessionSend = "session_send";
 
     public const string Groups = "project_groups";
@@ -84,6 +86,7 @@ public static class ActionRegistry
         new(OpenOrchestrator, true, ActionNeed.Init),
         new("home_trusted", false, ActionNeed.None),
         new(OpenReviewer, true, ActionNeed.Init),
+        new(GetTaskReview, true, ActionNeed.Init),
         new("allow_paths", false, ActionNeed.Init),
         new("add_files", false, ActionNeed.Init),
         new("set_test_command", false, ActionNeed.Init),

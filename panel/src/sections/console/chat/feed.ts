@@ -1,6 +1,7 @@
 // The rows of the feed, made from the events of the session.
 import { isLostConnection } from "../../../lib/connection.ts";
 import { T } from "../../../lib/lang.svelte.ts";
+import type { PlanReviewData, ReviewRoundData } from "./reviewTypes.ts";
 import type { AnswerEvent, AskEvent, QueuedMessage, SessionEvent, SessionStatus, ToolEvent } from "./types.ts";
 
 /** A tool call with the key of its card. */
@@ -25,7 +26,7 @@ export interface EarlierSession {
  * `version`: the same for the fold of the earlier versions of a message, which lies around the folds of its turns.
  * `past`: of an earlier session.
  */
-export type Row = { key: string; fold?: string; version?: string; past?: boolean } & (
+export type Row = { key: string; fold?: string; version?: string; past?: boolean; at?: string } & (
   | { kind: "head" }
   /** `turn`: the number of its turn in the log. `replaces`: it took the place of an earlier message, which the agent forgot or keeps. */
   | { kind: "user"; text: string; own: boolean; turn: number; replaces?: "rewind" | "correction" }
@@ -40,6 +41,8 @@ export type Row = { key: string; fold?: string; version?: string; past?: boolean
   | { kind: "pill"; text: string; tone: "" | "system" | "error" }
   /** The line between two sessions. `at`: when the one below it started. */
   | { kind: "break"; at: string }
+  | { kind: "review_round"; round: ReviewRoundData; at: string }
+  | { kind: "plan_review"; planReview: PlanReviewData; at: string }
 );
 
 /** The key under which a run of calls is open or closed: that of its first call, so it stays when the run grows. */
@@ -148,7 +151,7 @@ export function feedRows(events: SessionEvent[], active = false, prefix = ""): R
     }
     now.end = at;
     const head = () => {
-      if (needsHead) now.rows.push({ key: `h${key}`, kind: "head" });
+      if (needsHead) now.rows.push({ key: `h${key}`, kind: "head", at: event.at });
       needsHead = false;
     };
     switch (event.kind) {
@@ -156,36 +159,40 @@ export function feedRows(events: SessionEvent[], active = false, prefix = ""): R
         if (event.source === "answer") break; // the card of the question shows it
         if (now.rows.length) begin(at);
         const own = event.source !== "queue";
-        now.rows.push({ key, kind: "user", text: event.text, own, turn: logged, ...(own && replaces && { replaces }) });
+        now.rows.push({ key, kind: "user", text: event.text, own, turn: logged, at: event.at, ...(own && replaces && { replaces }) });
         if (own) replaces = undefined;
         needsHead = true;
         break;
       }
       case "text":
         head();
-        now.rows.push({ key, kind: "text", text: event.text });
+        now.rows.push({ key, kind: "text", text: event.text, at: event.at });
         break;
       case "tool": {
         head();
         const last = now.rows.at(-1);
-        if (last?.kind === "tools") last.tools.push({ key, tool: event });
-        else now.rows.push({ key: runKey(key), kind: "tools", tools: [{ key, tool: event }], live: null });
+        if (last?.kind === "tools") {
+          last.tools.push({ key, tool: event });
+          last.at = event.at;
+        } else {
+          now.rows.push({ key: runKey(key), kind: "tools", tools: [{ key, tool: event }], live: null, at: event.at });
+        }
         break;
       }
       case "ask":
         head();
         asked.set(event.id, at);
-        now.rows.push({ key, kind: "ask", ask: event, answer: answers.get(event.id) });
+        now.rows.push({ key, kind: "ask", ask: event, answer: answers.get(event.id), at: event.at });
         break;
       case "answer":
         now.waited += at - (asked.get(event.ask_id) ?? at);
         break;
       case "system":
-        now.rows.push({ key, kind: "pill", text: event.text || event.code || "", tone: "system" });
+        now.rows.push({ key, kind: "pill", text: event.text || event.code || "", tone: "system", at: event.at });
         break;
       case "turn_end":
-        if (event.reason === "interrupted") now.rows.push({ key, kind: "pill", text: T("Ход остановлен", "Turn stopped"), tone: "" });
-        else if (event.reason === "error") now.rows.push({ key, kind: "pill", text: errorText(event.error), tone: "error" });
+        if (event.reason === "interrupted") now.rows.push({ key, kind: "pill", text: T("Ход остановлен", "Turn stopped"), tone: "", at: event.at });
+        else if (event.reason === "error") now.rows.push({ key, kind: "pill", text: errorText(event.error), tone: "error", at: event.at });
         else for (const one of stretches) one.settled ||= one.turn === turn;
     }
   }

@@ -63,7 +63,7 @@ public static partial class Threads
     public static List<JsonObject> ReviewComments(IReviewRunner r, long pr)
     {
         var output = r.GhRun(["api", $"repos/{r.Repo}/pulls/{N(pr)}/comments", "--paginate",
-            "--jq", ".[] | {id, in_reply_to_id, pull_request_review_id, path, line, body, created_at, user: .user.login, author_association, html_url}"]).Stdout;
+            "--jq", ".[] | {id, in_reply_to_id, pull_request_review_id, path, line, original_line, start_line, original_start_line, side, subject_type, diff_hunk, body, created_at, user: .user.login, avatar_url: .user.avatar_url, author_association, html_url}"]).Stdout;
         return JsonLines(output);
     }
 

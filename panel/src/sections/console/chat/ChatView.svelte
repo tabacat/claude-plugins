@@ -6,6 +6,7 @@
   import Footer from "./Footer.svelte";
   import Input from "./Input.svelte";
   import ModelWindow from "./ModelWindow.svelte";
+  import type { TaskReviewResponse } from "./reviewTypes.ts";
   import { staleness } from "./stale.ts";
   import StaleNotice from "./StaleNotice.svelte";
   import { backgroundTasksOf } from "./tasks.ts";
@@ -30,8 +31,35 @@
     onimage?: ((src: string, name: string) => void) | undefined;
     /** Opens the background tasks side panel initially (used in stories). */
     defaultTasksOpen?: boolean;
+    /** Cached review data for interleaving code review rounds and plan-review blocks. */
+    review?: TaskReviewResponse | null;
+    reviewLoading?: boolean;
+    reviewRefreshing?: boolean;
+    reviewError?: string | null;
+    showPlanReview?: boolean;
+    showCodeReview?: boolean;
+    onrefreshreview?: (() => void) | undefined;
+    onopenreviewer?: ((sid: string) => void) | undefined;
   }
-  let { chat, role, note = "", shown = true, fresh, feedEnd, actions, onimage, defaultTasksOpen = false }: Props = $props();
+  let {
+    chat,
+    role,
+    note = "",
+    shown = true,
+    fresh,
+    feedEnd,
+    actions,
+    onimage,
+    defaultTasksOpen = false,
+    review = null,
+    reviewLoading = false,
+    reviewRefreshing = false,
+    reviewError = null,
+    showPlanReview = false,
+    showCodeReview = false,
+    onrefreshreview,
+    onopenreviewer,
+  }: Props = $props();
   let input = $state<Input>();
   let modelButton = $state<HTMLButtonElement>();
   let contextButton = $state<HTMLButtonElement>();
@@ -55,7 +83,21 @@
 
 <div class="chat" hidden={!shown}>
   <div class="main">
-    <Feed {chat} {role} {note} {shown} onquote={(text) => input?.quote(text)}>
+    <Feed
+      {chat}
+      {role}
+      {note}
+      {shown}
+      {review}
+      {reviewLoading}
+      {reviewRefreshing}
+      {reviewError}
+      {showPlanReview}
+      {showCodeReview}
+      {onrefreshreview}
+      {onopenreviewer}
+      onquote={(text) => input?.quote(text)}
+    >
       {@render feedEnd?.()}
       {#if shown && chat.running}<WorkLine {chat} />{/if}
     </Feed>

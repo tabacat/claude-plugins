@@ -191,6 +191,19 @@ export class StoryService {
         if (["open_session", "open_reviewer", "open_orchestrator"].includes(action)) return this.#open(request);
         if (action === "serve_ready") return { ok: true, ready: true };
         if (action === "run_workflow") return { ok: true, url: "https://github.com/acme/webshop/actions/runs/1" };
+        if (action === "get_task_review") {
+          const id = request.id ? String(request.id) : null;
+          const task = id ? this.#state().projects.flatMap((project) => project.tasks ?? []).find((one) => one.id === id) : undefined;
+          return {
+            pr: task?.pr ?? null,
+            pr_url: task?.pr_url ?? null,
+            pr_state: task?.pr_state ?? null,
+            fetched_at: null,
+            active_round: null,
+            rounds: [],
+            plan_review: null,
+          };
+        }
         return actions[action]?.(request) ?? { ok: true };
       },
     };
