@@ -347,4 +347,30 @@ public sealed class HandoverTests : IDisposable
         Assert.NotNull(From.LeaveError(sid));
         Assert.NotNull(From.LeaveError("cursor-ffffffff"));
     }
+
+    [Fact]
+    public void A_waiting_session_can_leave_with_allow_waiting_while_edit_stays_blocked()
+    {
+        _env.Trust(_root);
+        _from.KeepHolder = true;
+        var sid = From.Launch(new LaunchSpec { Name = "chat", Prompt = "go" }).Sid!;
+        HostedSessions.Update(sid, r =>
+        {
+            r["status"] = HostedSessions.Waiting;
+            r["waiting_for"] = new JsonObject { ["id"] = "q1", ["kind"] = "question", ["text"] = "Which?" };
+            r["edit"] = new JsonObject { ["turn"] = 1, ["ref"] = "msg_1" };
+        });
+
+        Assert.Null(From.Edit(sid, 1, "changed").Sid);
+        Assert.DoesNotContain(_from.Channel, c => JsonRead.AsString(c["cmd"]) == "close");
+
+        Assert.Null(From.LeaveError(sid));
+        Assert.Null(From.CloseToLeave(sid, "moved"));
+        var close = Assert.Single(_from.Channel, c => JsonRead.AsString(c["cmd"]) == "close");
+        Assert.Equal((true, true), ((bool)close["if_idle"]!, (bool)close["allow_waiting"]!));
+
+        Assert.Null(From.Retire(sid));
+        Assert.Equal(HostedSessions.Stopped, JsonRead.Str(Record(sid)["status"]));
+        Assert.Null(Record(sid)["waiting_for"]);
+    }
 }

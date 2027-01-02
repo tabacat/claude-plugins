@@ -1688,6 +1688,20 @@ describe("the chat", () => {
       expect(change().disabled).toBe(false);
     });
 
+    test("waiting for a user answer keeps the change button enabled", async () => {
+      await open(history([
+        event({ kind: "turn_start", model: "opus", effort: "high" }),
+        event({ kind: "ask", id: "q1", ask_kind: "question", text: "Which?", options: ["A", "B"] }),
+      ], { status: "waiting", model: "opus", effort: "high", waiting_for: { id: "q1", kind: "question", text: "Which?", options: ["A", "B"] } }));
+      service.action = (({ action }) => (action === "session_tools" ? TOOLS : LISTS)) as typeof service.action;
+      await fireEvent.click(footer(/^opus · high$/));
+      await settle();
+      await pick("Model", "Sonnet");
+      expect(chat.pending?.id).toBe("q1");
+      expect(change().disabled).toBe(false);
+      expect(within(dialog()).queryByText(/The agent is working now/)).toBeNull();
+    });
+
     test("a compaction blocks the change only while its holder lives", async () => {
       await openWindow({ status: "failed", compacting: true, live: false });
       await pick("Model", "Sonnet");

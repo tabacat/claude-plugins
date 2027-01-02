@@ -564,7 +564,11 @@ export class Holder implements Sink {
         await this.interrupt();
         return { ok: true };
       case "close":
-        return this.close(c.if_idle === true, typeof c.why === "string" && c.why.trim() ? c.why : "closed");
+        return this.close(
+          c.if_idle === true,
+          typeof c.why === "string" && c.why.trim() ? c.why : "closed",
+          c.allow_waiting === true,
+        );
       case "status":
         return { ok: true, status: this.status, turn: this.log.turn, waiting_for: this.pendingAsk };
       case "window":
@@ -964,14 +968,17 @@ export class Holder implements Sink {
   }
 
   /** A compaction counts as a turn here; what waits in the queue starts the next turn at once. */
-  private busy(): boolean {
-    return this.inTurn || this.pendingAsk !== null || this.compaction !== null || this.queue.length > 0;
+  private busy(allowWaiting = false): boolean {
+    if (this.compaction !== null || this.queue.length > 0) {
+      return true;
+    }
+    return allowWaiting ? this.inTurn && this.pendingAsk === null : this.inTurn || this.pendingAsk !== null;
   }
 
-  /** Ends the holder after the reply. With `ifIdle` only between turns: nothing of the agent's work is cut off. */
-  private close(ifIdle: boolean, why: string): Reply {
+  /** Ends the holder after the reply. With `ifIdle` only between turns (or while waiting on an ask if `allowWaiting`): nothing of the agent's work is cut off. */
+  private close(ifIdle: boolean, why: string, allowWaiting = false): Reply {
     if (ifIdle) {
-      if (this.busy()) {
+      if (this.busy(allowWaiting)) {
         return { ok: false, busy: true, error: "the agent is working: a turn, a question or a compaction is in progress" };
       }
       this.agreed = true;
