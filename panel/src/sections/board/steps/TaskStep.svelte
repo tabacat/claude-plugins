@@ -9,7 +9,7 @@
   import { prChip, scriptsChip } from "../model/ci.ts";
   import type { LiveTask } from "../model/live.ts";
   import { describe, limitLine, sessionErrorLine } from "../model/look.ts";
-  import { AWAITING_REVIEW, REVIEW, stepNames, stepNumber, stepSince } from "../model/steps.ts";
+  import { AWAITING_REVIEW, headSession, REVIEW, stepNames, stepNumber, stepSince } from "../model/steps.ts";
   import { questionsOf, waitActions } from "../model/tasks.ts";
   import { boardOf } from "../state.svelte.ts";
   import BlockerChip from "../task/BlockerChip.svelte";
@@ -40,6 +40,8 @@
   const paused = $derived(!!task.hold && !isClosed(task));
   const busy = $derived(actions.isBusy(project.key, task.id));
   const expanded = $derived(board.expanded.has(live.ref));
+  const session = $derived(headSession(task, board.accessOf(project)));
+  const opens = $derived(board.accessOf(project).sessions && (!!session || !!task.session?.id || (!isClosed(task) && task.state !== "answered")));
 
   let clipped = $state(false);
   /** "Show in full" is there only when something is cut off. */
@@ -47,7 +49,7 @@
 </script>
 
 <StepCard {live} {showProject} name={stepNames()[task.stage] ?? ""} when={stepSince(task)} tip={T("Показать задачу на доске", "Show the task on the board")}
-  onopen={board.accessOf(project).sessions && task.session?.id ? () => openSession(panel, project.key, task.id) : undefined}
+  onopen={opens ? () => openSession(panel, project.key, task.id, session?.key) : undefined}
   openTip={T("Открыть сессию задачи в консоли", "Open the session of the task in the console")}>
   {#snippet aside()}
     {#if checks}<CheckChip view={checks} target={{ kind: "pr", project: project.key, task: task.id }} />{/if}
