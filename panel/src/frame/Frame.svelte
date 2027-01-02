@@ -342,7 +342,8 @@
   .page { display: flex; flex-direction: column; height: 100vh; overflow: clip; color: var(--ink); background: var(--surface); }
   /* The centre of the dock scrolls by itself: nothing in it stands under the header of the page. */
   main { --head-h: 0px; flex: 1; min-height: 0; background: var(--bg); }
-  .board { min-width: 0; padding: 12px 16px 28px; }
+  .board { container: board / inline-size; min-width: 0; }
+  .board > div { min-width: 0; padding: 12px 16px 28px; }
   .place { height: 100%; }
   /* The page of a plugin takes the whole place and scrolls by itself. */
   .plugin { height: 100%; display: flex; flex-direction: column; }
@@ -358,8 +359,8 @@
   .offline { opacity: .6; }
   /* The list of projects in a sheet: the sheet scrolls, so only the width is that of a panel. */
   .list { container: dock / inline-size; }
-  @media (max-width: 860px) { .board { padding: 16px clamp(16px, 2.5vw, 48px) 40px; } }
+  @container board (max-width: 640px) { .board > div { padding: 10px 10px 20px; } }
   /* `dvh`: without the bars of the browser. */
   :global([data-phone]) .page { height: 100dvh; }
-  :global([data-phone]) .board { padding: 12px 12px 24px; }
+  :global([data-phone]) .board > div { padding: 12px 12px 24px; }
 </style>

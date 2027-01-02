@@ -46,6 +46,13 @@
   .when { font-size: 11.5px; color: var(--faint); white-space: nowrap; }
   .end :global(.chip.pr) { min-height: 20px; padding: 2px 8px; font-size: 11.5px; }
   .steps { flex: none; min-width: 82px; height: 28px; display: flex; justify-content: flex-end; }
+  @container board (max-width: 640px) {
+    .past { flex-wrap: wrap; gap: 4px 8px; padding: 7px 9px; font-size: 12.5px; --popup-left: 0; --popup-right: 0; --popup-width: auto; }
+    .id { flex: 1 1 0; min-width: 0; font-size: 13px; white-space: normal; overflow-wrap: anywhere; }
+    .title { flex-basis: 100%; font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
+    .end { margin-left: 0; flex: 1 1 100%; flex-wrap: wrap; gap: 6px; }
+    .steps { height: auto; margin-left: auto; min-width: 0; }
+  }
   :global([data-phone]) .past { flex-wrap: wrap; gap: 6px 10px; padding: 10px 12px; --popup-left: 8px; }
   :global([data-phone]) .id { flex: 1 1 0; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
   :global([data-phone]) .title { flex-basis: 100%; white-space: normal; overflow-wrap: anywhere; }

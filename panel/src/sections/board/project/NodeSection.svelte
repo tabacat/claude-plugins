@@ -28,6 +28,11 @@
   .offline { color: var(--w-fail); }
   i { width: 10px; height: 10px; border-radius: 50%; background: var(--track); flex: none; }
   .online { background: var(--done); }
+  @container board (max-width: 640px) {
+    .head { gap: 2px 10px; padding-bottom: 6px; margin-bottom: 10px; }
+    h2 { font-size: 17px; overflow-wrap: anywhere; }
+    .about { font-size: 12.5px; }
+  }
   :global([data-phone]) .head { margin-bottom: 8px; }
   :global([data-phone]) h2 { font-size: 17px; overflow-wrap: anywhere; }
 </style>

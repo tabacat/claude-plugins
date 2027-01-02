@@ -9,15 +9,16 @@
 </script>
 
 {#if updated}
-  <span class="dates" title={(task.created_at ? T(`Создана ${fullTime(task.created_at)}; обновлена `, `Created ${fullTime(task.created_at)}; updated `) : T("Обновлена ", "Updated ")) + fullTime(updated)}>
-    {task.created_at ? T(`создана ${time(task.created_at)} · `, `created ${time(task.created_at)} · `) : ""}{T("обновлена", "updated")}
-    {time(updated)}
-    {#if task.active_at}
-      · <span title={T("Сессия или ревью последний раз работали ", "The session or the review last worked ") + fullTime(task.active_at)}>{T("работа в", "active at")} {time(task.active_at)}</span>
-    {/if}
+  <span class="dates" title={(task.created_at ? T(`Создана ${fullTime(task.created_at)}; обновлена `, `Created ${fullTime(task.created_at)}; updated `) : T("Обновлена ", "Updated ")) + fullTime(updated) + (task.active_at ? T(`; работа в ${fullTime(task.active_at)}`, `; active at ${fullTime(task.active_at)}`) : "")}>
+    {#if task.created_at}<span class="created">{T(`создана ${time(task.created_at)} · `, `created ${time(task.created_at)} · `)}</span>{/if}{T("обновлена", "updated")}
+    {time(updated)}{#if task.active_at}<span class="active"> · <span title={T("Сессия или ревью последний раз работали ", "The session or the review last worked ") + fullTime(task.active_at)}>{T("работа в", "active at")} {time(task.active_at)}</span></span>{/if}
   </span>
 {/if}
 
 <style>
   .dates { font-size: 11.5px; color: var(--faint); }
+  @container board (max-width: 640px) {
+    .created, .active { display: none; }
+  }
+  :global([data-phone]) .created, :global([data-phone]) .active { display: inline; }
 </style>
