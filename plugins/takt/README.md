@@ -210,8 +210,9 @@ the preview reloads the page, opens it in the browser, moves it to a window of i
 restart of the process the page comes back by itself. An application that forbids to be shown inside another page
 (`X-Frame-Options`, `frame-ancestors`), or that needs its login cookie, does not work there: open it in the browser.
 
-How the session finishes is your call in the chat: a PR into the usual review and merge
-(`ready_for_review`), a PR left open without review (`done --pr N`), tasks for the queue, or nothing.
+When you confirm the changes in the chat, a session with code changes goes straight into a PR
+and the usual review and merge (`ready_for_review`); you can also explicitly ask for a PR left
+open without review (`done --pr N`), tasks for the queue, or nothing.
 An ordinary task with `"interactive": true` goes through the planner as usual; its worker then waits
 for you after the implementation instead of going to review on its own.
 

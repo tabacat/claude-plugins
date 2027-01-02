@@ -277,6 +277,29 @@ public sealed class InteractiveSessionTests : ProjectCase
         Assert.Contains("ui_preview: npm run dev -- --port {port} (in web)", directPrompt);
     }
 
+    [Fact]
+    public void InteractiveSessionPromptsDefaultToPrIntoReviewPipeline()
+    {
+        var sessionRules = AppFiles.AgentRules("session");
+        Assert.Contains("Default for code changes — PR into review", sessionRules);
+        Assert.Contains("ask whether to open a PR or skip review.", sessionRules);
+        Assert.DoesNotContain("If nobody said it, ask the user and end your turn.", sessionRules);
+
+        Add("live", new JsonObject { ["kind"] = "session" });
+        Tick();
+        var sessionPrompt = JsonRead.Str(LastLaunched["prompt"]);
+        Assert.Contains("immediately run checks, push, open a non-draft PR and report ready_for_review without asking how to finish", sessionPrompt);
+
+        var resumeInteractive = global::Aiflow.Queue.Prompts.Prompts.ResumeFinish["interactive"];
+        Assert.Contains("ready_for_review without asking how to finish", resumeInteractive);
+        Assert.DoesNotContain("decides how to finish", resumeInteractive);
+
+        Add("planned", new JsonObject { ["state"] = "approved", ["pr"] = 14, ["interactive"] = true });
+        var interactiveNote = global::Aiflow.Queue.Prompts.Prompts.InteractiveNote(Task("planned"), Project.Store.Config());
+        Assert.Contains("ready_for_review without asking how to finish", interactiveNote);
+        Assert.Contains("gh pr ready", interactiveNote);
+    }
+
     private void Amend(string tid, string text, string source) =>
         Patch(tid, new JsonObject
         {

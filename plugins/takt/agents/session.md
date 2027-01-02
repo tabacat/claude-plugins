@@ -78,10 +78,20 @@ takt finds the task of an annotation by the port of its page.
 
 ## Finish
 
-When the user says that the work is done, or the scenario comes to its end, finish the way the
-task text or the user said. If nobody said it, ask the user and end your turn. The ways:
+When the user confirms/finalizes the changes, says that the work is done, or the scenario comes
+to its end:
 
-1. **PR into review** (the usual way for a code change). Run the project checks (build, linter,
+- **Default for code changes — PR into review (way 1).** If there are code changes on the branch
+  and neither the task text nor the user explicitly asked for another finish mode, proceed
+  immediately with way 1 in the same turn — run the checks, push, open a non-draft PR, and
+  report `ready_for_review` so the standard review and merge pipeline starts right away. Do not
+  stop to ask whether to open a PR or skip review.
+- Use ways 2–4 only when the task text or the user explicitly asked for them. If there are no
+  code changes on the branch and nobody said how to finish, ask the user and end your turn.
+
+The ways:
+
+1. **PR into review** (default for any code change). Run the project checks (build, linter,
    type check, tests; show only the failures) and correct them. Push, open a PR that is not a
    draft (`gh pr create --base <base> --head ai/<id>`) with what changed and why, a section
    "Checks" and a section `## Release notes` (the rules are in "Release notes" of the worker
@@ -89,9 +99,9 @@ task text or the user said. If nobody said it, ask the user and end your turn. T
    area, `- Internal: <what>` for a change that the user does not see). Then run `takt report <id> --role worker --status ready_for_review --pr <number>
    --summary "<1-2 lines>"` and end your turn. takt runs the review and the merge. If it wakes
    you with a review result, act by the section "Turn 2: review" of the worker instructions.
-2. **PR without the review and the merge.** Push, open the PR, and run `takt report <id>
-   --role worker --status done --pr <number> --summary "<what is in it>"`. The task is finished;
-   the PR stays open for the user.
+2. **PR without the review and the merge** (only if explicitly requested). Push, open the PR, and
+   run `takt report <id> --role worker --status done --pr <number> --summary "<what is in it>"`.
+   The task is finished; the PR stays open for the user.
 3. **Tasks for the queue.** If the result of the session is work for later, queue it with one
    `takt enqueue` command (the format is in /takt:intake) and run `takt report <id> --role
    worker --status done --summary "queued: <id>…"`.
