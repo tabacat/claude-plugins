@@ -20,9 +20,9 @@ const bridge = {
       ipcRenderer.send("takt:title-bar", { color, symbolColor });
     }
   },
-  /** The badge of the taskbar button: the number of tasks that wait, and its PNG data URL (0: no badge). */
-  setBadge(count: unknown, dataUrl?: unknown, description?: unknown): void {
-    if (typeof count === "number") ipcRenderer.send("takt:badge", { count, dataUrl, description });
+  /** The badge of the taskbar button: the number of tasks that wait, its PNG data URL, and optional per-size frames (0: no badge). */
+  setBadge(count: unknown, dataUrl?: unknown, description?: unknown, frames?: unknown): void {
+    if (typeof count === "number") ipcRenderer.send("takt:badge", { count, dataUrl, description, frames });
   },
   /** The system folder picker ("Add project" of the panel): the chosen folder, or null when the user cancelled. */
   async pickFolder(): Promise<string | null> {

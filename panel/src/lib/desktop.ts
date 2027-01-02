@@ -5,7 +5,7 @@ export interface DesktopBridge {
   version?: string;
   /** Colours only as #RRGGBB. */
   setTitleBar?: (colors: { color: string; symbolColor: string }) => void;
-  setBadge?: (count: number, image?: string, description?: string) => void;
+  setBadge?: (count: number, image?: string, description?: string, frames?: string[]) => void;
   pickFolder?: () => Promise<string | null>;
   /** All projects of the service, the last changed first: the taskbar menu of the app shows some of them. */
   setProjects?: (projects: { key: string; name: string }[]) => void;
@@ -43,6 +43,8 @@ export function paintTitleBar(desktop: DesktopBridge | undefined, header: HTMLEl
 }
 
 const ICON_SIZE = 128;
+/** Standard Windows title-bar, taskbar, and Alt+Tab icon sizes across 100%-200% DPI. */
+export const BADGE_SIZES = [16, 20, 24, 30, 32, 36, 40, 48, 64, 128] as const;
 const ICON_SRC = "/icon-192.png";
 
 let baseIcon: HTMLImageElement | null | undefined;
@@ -68,49 +70,57 @@ function loadBaseIcon(): Promise<HTMLImageElement | null> {
   return baseIconPromise;
 }
 
-function drawFallbackTile(context: CanvasRenderingContext2D): void {
-  const r = 26;
-  const s = ICON_SIZE;
+function drawFallbackTile(context: CanvasRenderingContext2D, size: number): void {
+  const r = Math.round(size * (26 / 128));
   context.fillStyle = "#1A202A";
   context.beginPath();
   context.moveTo(r, 0);
-  context.arcTo(s, 0, s, s, r);
-  context.arcTo(s, s, 0, s, r);
-  context.arcTo(0, s, 0, 0, r);
-  context.arcTo(0, 0, s, 0, r);
+  context.arcTo(size, 0, size, size, r);
+  context.arcTo(size, size, 0, size, r);
+  context.arcTo(0, size, 0, 0, r);
+  context.arcTo(0, 0, size, 0, r);
   context.closePath();
   context.fill();
 }
 
-/** High-res 128x128 Takt app icon composited with an orange notification badge in the bottom-right corner. */
-function badgeImage(count: number, icon: HTMLImageElement | null): string | null {
+/** Takt app icon at `size`x`size` composited with an orange notification badge in the bottom-right corner. */
+function badgeImage(count: number, icon: HTMLImageElement | null, size: number): string | null {
   const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = ICON_SIZE;
+  canvas.width = canvas.height = size;
   const context = canvas.getContext("2d");
   if (!context) return null;
   context.imageSmoothingEnabled = true;
   context.imageSmoothingQuality = "high";
-  if (icon) context.drawImage(icon, 0, 0, ICON_SIZE, ICON_SIZE);
-  else drawFallbackTile(context);
+  if (icon) context.drawImage(icon, 0, 0, size, size);
+  else drawFallbackTile(context, size);
 
-  const cx = 88;
-  const cy = 88;
+  const text = count > 9 ? "9+" : String(count);
+  const small = size <= 32;
+  const outerR = small ? Math.round(size * 0.36) : Math.round(size * (39 / 128));
+  const border = small ? 1 : Math.max(1, Math.round(size * (4 / 128)));
+  const innerR = outerR - border;
+  const cx = small ? size - outerR : size - outerR - Math.max(1, Math.round(size / 128));
+  const cy = cx;
+
   context.fillStyle = "#10141C";
   context.beginPath();
-  context.arc(cx, cy, 39, 0, Math.PI * 2);
+  context.arc(cx, cy, outerR, 0, Math.PI * 2);
   context.fill();
 
   context.fillStyle = "rgb(217, 89, 38)";
   context.beginPath();
-  context.arc(cx, cy, 35, 0, Math.PI * 2);
+  context.arc(cx, cy, innerR, 0, Math.PI * 2);
   context.fill();
 
-  const text = count > 9 ? "9+" : String(count);
+  const fontSize = small
+    ? Math.max(8, Math.round(innerR * (text.length > 1 ? 1.15 : 1.55)))
+    : Math.round(size * (text.length > 1 ? 34 / 128 : 46 / 128));
+  const yOffset = small ? (size >= 24 ? 1 : 0.5) : Math.max(0.5, Math.round(size * (2 / 128)));
   context.fillStyle = "#fff";
-  context.font = `bold ${text.length > 1 ? 34 : 46}px "Segoe UI", sans-serif`;
+  context.font = `bold ${fontSize}px "Segoe UI", sans-serif`;
   context.textAlign = "center";
   context.textBaseline = "middle";
-  context.fillText(text, cx, cy + 2);
+  context.fillText(text, cx, cy + yOffset);
   return canvas.toDataURL("image/png");
 }
 
@@ -124,8 +134,15 @@ export function setBadge(desktop: DesktopBridge | undefined, count: number): voi
     const description = T(`Takt: ждут вас — ${count}`, `Takt: waiting for you: ${count}`);
     const emit = (icon: HTMLImageElement | null): void => {
       if (seq !== badgeSeq) return;
-      const image = badgeImage(count, icon);
-      if (image) desktop.setBadge!(count, image, description);
+      const frames: string[] = [];
+      let fallback: string | null = null;
+      for (const size of BADGE_SIZES) {
+        const frame = badgeImage(count, icon, size);
+        if (!frame) return;
+        frames.push(frame);
+        if (size === ICON_SIZE) fallback = frame;
+      }
+      if (fallback) desktop.setBadge!(count, fallback, description, frames);
     };
     if (baseIcon !== undefined) emit(baseIcon);
     else void loadBaseIcon().then(emit);

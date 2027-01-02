@@ -613,6 +613,37 @@ public sealed class ViewStateTests : ViewCase
     }
 
     [Fact]
+    public void FinishingPlanReadyTurnShowsNeedsImmediately()
+    {
+        // planner just reported plan_ready and is still finishing that same turn (turnAt <= plan_at, not revising)
+        PlanReview(new JsonObject { ["plan_at"] = "2026-04-06T12:00:05+00:00" });
+        var finishing = Row(sessions: J("""{"p1": {"state": "working", "turnAt": "2026-04-06T11:58:00Z"}}"""));
+        Assert.Equal("обсудить и одобрить план", (string?)finishing["needs"]);
+        Assert.StartsWith("ждёт вас: обсудить и одобрить план", (string?)finishing["activity"]);
+
+        // same turn with open plan_questions shows the questions immediately too
+        var t = Store.Task("a")!;
+        t["plan_questions"] = new JsonArray("Фон?");
+        Store.SaveTask(t);
+        var withQuestions = Row(sessions: J("""{"p1": {"state": "working", "turnAt": "2026-04-06T12:00:05+00:00"}}"""));
+        Assert.Contains("ответить на вопросы планировщика (1)", (string?)withQuestions["needs"]);
+
+        // user replied in chat / answered questions -> newer turn (turnAt > plan_at) -> reworking hides needs
+        var replied = Row(sessions: J("""{"p1": {"state": "working", "turnAt": "2026-04-06T12:00:10+00:00"}}"""));
+        Assert.Null(replied["needs"]);
+        Assert.Contains("вносит ваши ответы в план", (string?)replied["activity"]);
+
+        // explicit revising flag hides needs even before turnAt advances
+        t = Store.Task("a")!;
+        t.Remove("plan_questions");
+        t[TaskKeys.Revising] = true;
+        Store.SaveTask(t);
+        var revising = Row(sessions: J("""{"p1": {"state": "working", "turnAt": "2026-04-06T11:58:00Z"}}"""));
+        Assert.Null(revising["needs"]);
+        Assert.Contains("дорабатывает план", (string?)revising["activity"]);
+    }
+
+    [Fact]
     public void RowNamesThePlanAndTheStopOnlyWhileTheyWait()
     {
         (string?, string?) Versions() => ((string?)Row()["plan_at"], (string?)Row()["stop_at"]);

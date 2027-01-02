@@ -25,3 +25,21 @@ test("only a bounded PNG data URL is an image", () => {
   assert.notEqual(parseBadge(1, "data:image/png;base64," + "A".repeat(30000), ""), null);
   assert.equal(parseBadge(1, "data:image/png;base64," + "A".repeat(70000), ""), null);
 });
+
+test("optional frames array is validated for count, format, and total size", () => {
+  assert.deepEqual(parseBadge(2, PNG, "2 waiting", [PNG, PNG]), {
+    count: 2,
+    dataUrl: PNG,
+    description: "2 waiting",
+    frames: [PNG, PNG],
+  });
+  // empty, non-array, too many entries, bad entry, or oversized total are rejected
+  assert.equal(parseBadge(2, PNG, "", []), null);
+  assert.equal(parseBadge(2, PNG, "", PNG), null);
+  assert.equal(parseBadge(2, PNG, "", Array(13).fill(PNG)), null);
+  assert.equal(parseBadge(2, PNG, "", [PNG, "data:image/jpeg;base64,AAAA"]), null);
+  assert.equal(parseBadge(2, PNG, "", [PNG, 123]), null);
+  const bigFrame = "data:image/png;base64," + "A".repeat(60000);
+  assert.notEqual(parseBadge(2, PNG, "", [bigFrame, bigFrame, bigFrame, bigFrame]), null);
+  assert.equal(parseBadge(2, PNG, "", [bigFrame, bigFrame, bigFrame, bigFrame, bigFrame]), null);
+});

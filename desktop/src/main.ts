@@ -9,14 +9,16 @@
 // quits when the service stops. The jump list of the taskbar button (./jumplist) starts the shell with a link of the
 // panel: the coordinator chat of a project, or "Add project".
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, screen, session, shell } from "electron";
 import { panelLink, parseArgs } from "./args";
 import { parseBadge } from "./badge";
 import { placement } from "./bounds";
 import { PanelLoader, ping, ReadyLink, signInLink } from "./channel";
+import { packIcoFromDataUrls } from "./ico";
 import { JumpList, texts } from "./jumplist";
 import { prepareUserData, readHomeLang, runMigrateHome } from "./migration";
 import { isHexColor, isPanel, isPreviewWindow, isTerminalWindow, isWaitingPage, outside } from "./nav";
@@ -233,10 +235,70 @@ function startUp(): void {
 }
 
 const ICON_PATH = join(__dirname, "..", "assets", "icon.ico");
+const BADGE_ICO_DIR = join(tmpdir(), `takt-badge-${process.pid}`);
+const MAX_BADGE_CACHE = 16;
 let defaultIcon: Electron.NativeImage | null = null;
+const badgeIconCache = new Map<string, Electron.NativeImage>();
+const windowIcons = new Map<BrowserWindow, { icon: Electron.NativeImage; scaleFactor: number }>();
 
 function getDefaultIcon(): Electron.NativeImage {
   return (defaultIcon ??= nativeImage.createFromPath(ICON_PATH));
+}
+
+function buildBadgeIcon(count: number, dataUrl: string, frames?: string[]): Electron.NativeImage {
+  if (frames && frames.length > 0) {
+    const ico = packIcoFromDataUrls(frames);
+    if (ico) {
+      const hash = createHash("sha256").update(ico).digest("hex").slice(0, 16);
+      const cached = badgeIconCache.get(hash);
+      if (cached) return cached;
+      try {
+        mkdirSync(BADGE_ICO_DIR, { recursive: true });
+        const filePath = join(BADGE_ICO_DIR, `badge-${count}-${hash}.ico`);
+        writeFileSync(filePath, ico);
+        const image = nativeImage.createFromPath(filePath);
+        if (!image.isEmpty()) {
+          if (badgeIconCache.size >= MAX_BADGE_CACHE) {
+            const oldest = badgeIconCache.keys().next().value;
+            if (oldest) badgeIconCache.delete(oldest);
+          }
+          badgeIconCache.set(hash, image);
+          return image;
+        }
+      } catch {
+        // disk full or permission error: fall back to in-memory PNG below
+      }
+    }
+  }
+  return nativeImage.createFromDataURL(dataUrl);
+}
+
+function applyWindowIcon(w: BrowserWindow, icon: Electron.NativeImage): void {
+  if (w.isDestroyed() || icon.isEmpty()) return;
+  const scaleFactor = screen.getDisplayMatching(w.getBounds()).scaleFactor;
+  windowIcons.set(w, { icon, scaleFactor });
+  w.setOverlayIcon(null, "");
+  w.setIcon(icon);
+}
+
+function refreshWindowIcons(): void {
+  for (const [w, entry] of windowIcons) {
+    if (w.isDestroyed()) {
+      windowIcons.delete(w);
+      continue;
+    }
+    const scaleFactor = screen.getDisplayMatching(w.getBounds()).scaleFactor;
+    entry.scaleFactor = scaleFactor;
+    w.setIcon(entry.icon);
+  }
+}
+
+function cleanupBadgeTempDir(): void {
+  try {
+    rmSync(BADGE_ICO_DIR, { recursive: true, force: true });
+  } catch {
+    // ignore cleanup failures on exit
+  }
 }
 
 /** What every window of the panel shares: frameless, the title-bar overlay of the theme, the sandboxed preload. */
@@ -360,7 +422,17 @@ function createWindow(url: string | undefined): BrowserWindow {
     }, 500);
   };
   w.on("resize", saveSoon);
-  w.on("move", saveSoon);
+  w.on("move", () => {
+    saveSoon();
+    const tracked = windowIcons.get(w);
+    if (tracked && !w.isDestroyed()) {
+      const scaleFactor = screen.getDisplayMatching(w.getBounds()).scaleFactor;
+      if (scaleFactor !== tracked.scaleFactor) {
+        tracked.scaleFactor = scaleFactor;
+        w.setIcon(tracked.icon);
+      }
+    }
+  });
   w.on("maximize", saveSoon);
   w.on("unmaximize", saveSoon);
   w.on("close", (event) => {
@@ -378,6 +450,7 @@ function createWindow(url: string | undefined): BrowserWindow {
   });
   w.on("closed", () => {
     if (saveTimer) clearTimeout(saveTimer);
+    windowIcons.delete(w);
     loader.dispose();
     stopHiddenWatch();
     win = null;
@@ -466,19 +539,15 @@ if (!app.requestSingleInstanceLock()) {
   ipcMain.on("takt:badge", (event, value: unknown) => {
     const sender = BrowserWindow.fromWebContents(event.sender);
     if (!sender || sender.isDestroyed() || !isPanel(event.senderFrame?.url ?? "", origin())) return;
-    const v = (value ?? {}) as { count?: unknown; dataUrl?: unknown; description?: unknown };
-    const badge = parseBadge(v.count, v.dataUrl, v.description);
+    const v = (value ?? {}) as { count?: unknown; dataUrl?: unknown; description?: unknown; frames?: unknown };
+    const badge = parseBadge(v.count, v.dataUrl, v.description, v.frames);
     if (!badge) return;
     if (badge.count === 0 || !("dataUrl" in badge)) {
-      sender.setOverlayIcon(null, "");
-      sender.setIcon(getDefaultIcon());
+      applyWindowIcon(sender, getDefaultIcon());
       return;
     }
-    const image = nativeImage.createFromDataURL(badge.dataUrl);
-    if (!image.isEmpty()) {
-      sender.setOverlayIcon(null, "");
-      sender.setIcon(image);
-    }
+    const image = buildBadgeIcon(badge.count, badge.dataUrl, badge.frames);
+    if (!image.isEmpty()) applyWindowIcon(sender, image);
   });
 
   // the folder of a new project ("Add project" of the panel): the system picker over the panel window
@@ -521,9 +590,13 @@ if (!app.requestSingleInstanceLock()) {
   app.on("before-quit", () => {
     quitting = true;
   });
+  app.on("will-quit", cleanupBadgeTempDir);
 
   void app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
+    screen.on("display-metrics-changed", (_event, _display, changedMetrics) => {
+      if (changedMetrics.includes("scaleFactor")) refreshWindowIcons();
+    });
     // every permission is denied, except a write to the clipboard (the copy buttons of the panel) and a read of it
     // (the panel keeps the image that Alt+V pastes into a console, to show it on a click on "[Image #N]")
     const allowed = new Set(["clipboard-sanitized-write", "clipboard-read"]);
