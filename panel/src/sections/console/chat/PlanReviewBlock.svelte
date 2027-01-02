@@ -8,12 +8,14 @@
     loading = false,
     error = null,
     onlink = () => {},
+    onrefresh,
     onopensession,
   }: {
     planReview: PlanReviewData | null;
     loading?: boolean;
     error?: string | null;
     onlink?: (href: string, outside: boolean) => void;
+    onrefresh?: () => void;
     onopensession?: (sid: string) => void;
   } = $props();
 
@@ -47,7 +49,12 @@
       <span>{T("Загружаем проверку плана…", "Loading plan check…")}</span>
     </div>
   {:else if error}
-    <div class="state error">{error}</div>
+    <div class="state error">
+      <span>{error}</span>
+      {#if onrefresh}
+        <button type="button" class="btn" onclick={onrefresh}>{T("Повторить", "Retry")}</button>
+      {/if}
+    </div>
   {:else if planReview && info}
     <header class="bar">
       <div class="left">

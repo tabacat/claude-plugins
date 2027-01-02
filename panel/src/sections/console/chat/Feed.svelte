@@ -307,7 +307,7 @@
           {#if showCodeReview}
             <ReviewRoundBlock round={null} error={reviewError} {onlink} onrefresh={onrefreshreview} />
           {:else}
-            <PlanReviewBlock planReview={null} error={reviewError} {onlink} />
+            <PlanReviewBlock planReview={null} error={reviewError} {onlink} onrefresh={onrefreshreview} />
           {/if}
         </div>
       {:else if review?.refresh_error}

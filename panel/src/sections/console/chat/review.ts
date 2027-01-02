@@ -66,13 +66,17 @@ function parseAt(value: string | null | undefined): number | null {
 function insertionIndex(rows: Row[], targetMs: number | null): number {
   if (rows.length === 0 || targetMs === null) return rows.length;
   let lastIdx = -1;
+  let hasAnyTimestamp = false;
   for (let i = 0; i < rows.length; i++) {
     const rowMs = parseAt(rows[i]!.at);
-    if (rowMs !== null && rowMs <= targetMs) {
-      lastIdx = i;
+    if (rowMs !== null) {
+      hasAnyTimestamp = true;
+      if (rowMs <= targetMs) {
+        lastIdx = i;
+      }
     }
   }
-  if (lastIdx < 0) return rows.length;
+  if (lastIdx < 0) return hasAnyTimestamp ? 0 : rows.length;
   let idx = lastIdx + 1;
   // Never split a folded or versioned stretch.
   while (idx < rows.length && (rows[idx]!.fold !== undefined || rows[idx]!.version !== undefined)) {
