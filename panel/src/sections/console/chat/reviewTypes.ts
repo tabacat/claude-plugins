@@ -84,3 +84,14 @@ export interface PlanReviewData {
   findings: PlanReviewFinding[];
   reviewer_sid?: string | null;
 }
+
+export interface TaskReviewResponse {
+  pr: number | null;
+  pr_url: string | null;
+  pr_state: string | null;
+  fetched_at: string | null;
+  active_round: ReviewRoundData | null;
+  rounds: ReviewRoundData[];
+  plan_review: PlanReviewData | null;
+  refresh_error?: string | null;
+}

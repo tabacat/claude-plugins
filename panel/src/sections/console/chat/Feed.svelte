@@ -9,6 +9,10 @@
   import { arriving, feedRows, pastRows, runKey, toolArgument, waiting, type ToolItem } from "./feed.ts";
   import Markdown from "./Markdown.svelte";
   import OwnMessage from "./OwnMessage.svelte";
+  import PlanReviewBlock from "./PlanReviewBlock.svelte";
+  import { mergeReviewRows } from "./review.ts";
+  import ReviewRoundBlock from "./ReviewRoundBlock.svelte";
+  import type { TaskReviewResponse } from "./reviewTypes.ts";
   import SelectionQuote, { type SelectionRect } from "./SelectionQuote.svelte";
   import SessionBreak from "./SessionBreak.svelte";
   import ToolCard from "./ToolCard.svelte";
@@ -23,6 +27,14 @@
     role,
     note,
     shown = true,
+    review = null,
+    reviewLoading = false,
+    reviewRefreshing = false,
+    reviewError = null,
+    showPlanReview = false,
+    showCodeReview = false,
+    onrefreshreview,
+    onopenreviewer,
     onquote,
     children,
   }: {
@@ -30,13 +42,22 @@
     role: string;
     note: string;
     shown?: boolean;
+    review?: TaskReviewResponse | null;
+    reviewLoading?: boolean;
+    reviewRefreshing?: boolean;
+    reviewError?: string | null;
+    showPlanReview?: boolean;
+    showCodeReview?: boolean;
+    onrefreshreview?: (() => void) | undefined;
+    onopenreviewer?: ((sid: string) => void) | undefined;
     onquote?: ((text: string) => void) | undefined;
     children?: Snippet;
   } = $props();
   const NEAR = 40;
   const all = $derived(feedRows(chat.events, chat.status?.status === "running" || chat.status?.status === "waiting"));
   const past = $derived(pastRows(chat.earlier));
-  const rows = $derived([...past, ...all].filter((row) => (!row.fold || chat.open.has(row.fold)) && (!row.version || chat.open.has(row.version))));
+  const merged = $derived(mergeReviewRows([...past, ...all], review, { role, showPlanReview, showCodeReview }));
+  const rows = $derived(merged.filter((row) => (!row.fold || chat.open.has(row.fold)) && (!row.version || chat.open.has(row.version))));
   /** The user's last message of the stopped turn: it has the button, or the editor. An open editor stays also while a start is on its way. */
   const change = $derived(chat.editing ?? chat.editable);
   const changeable = $derived(change && all.findLast((row) => row.kind === "user" && row.own && row.turn === change.turn)?.key);
@@ -264,11 +285,34 @@
             <AskCard {chat} ask={row.ask} answer={row.answer} past={row.past} />
           {:else if row.kind === "break"}
             <SessionBreak at={row.at} />
+          {:else if row.kind === "review_round"}
+            <ReviewRoundBlock round={row.round} refreshing={reviewRefreshing} {onlink} onrefresh={onrefreshreview} onopensession={onopenreviewer} />
+          {:else if row.kind === "plan_review"}
+            <PlanReviewBlock planReview={row.planReview} {onlink} onopensession={onopenreviewer} />
           {:else}
             {@render pill(row.text, row.tone)}
           {/if}
         </div>
       {/each}
+      {#if !review && reviewLoading && (showCodeReview || showPlanReview)}
+        <div class="row">
+          {#if showCodeReview}
+            <ReviewRoundBlock round={null} loading={true} {onlink} />
+          {:else}
+            <PlanReviewBlock planReview={null} loading={true} {onlink} />
+          {/if}
+        </div>
+      {:else if reviewError && !review && (showCodeReview || showPlanReview)}
+        <div class="row">
+          {#if showCodeReview}
+            <ReviewRoundBlock round={null} error={reviewError} {onlink} onrefresh={onrefreshreview} />
+          {:else}
+            <PlanReviewBlock planReview={null} error={reviewError} {onlink} />
+          {/if}
+        </div>
+      {:else if review?.refresh_error}
+        {@render pill(review.refresh_error, "error")}
+      {/if}
       {#each coming as message (message.id)}
         <div class="row"><WaitingMessage text={message.text} from={fromOf(message)} {onlink} /></div>
       {/each}

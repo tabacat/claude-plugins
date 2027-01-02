@@ -25,7 +25,14 @@ internal sealed class RoundOutcome(ReviewContext ctx, TextWriter stdout)
     // the queue tells the user about each
     private readonly List<JsonObject> _foreign = [];
 
+    private IReviewRunner? _snapshotRunner;
+
+    private string? _snapshotLogin;
+
     public IReadOnlyList<JsonObject> Foreign => _foreign;
+
+    /// <summary>Attaches the runner and reviewer login so <see cref="Finish"/> can refresh GitHub threads in the snapshot.</summary>
+    public void AttachSnapshotRunner(IReviewRunner runner, string? login) => (_snapshotRunner, _snapshotLogin) = (runner, login);
 
     /// <summary>
     /// The bot reviews on the PR when the round ended with <c>merge_conflict</c>, or with <c>human_input</c> after a
@@ -71,6 +78,19 @@ internal sealed class RoundOutcome(ReviewContext ctx, TextWriter stdout)
                 }
 
                 AiflowJson.Write(Path.Combine(Store.StateDir(root), tid, "review.json"), file);
+                if (ctx.Pr is { } pr)
+                {
+                    try
+                    {
+                        ReviewSnapshot.Record(new Store(root, ctx.Clock), tid, pr, status, file,
+                            ctx.ReviewerHostedSid ?? ctx.ReviewerSession, _snapshotRunner, _snapshotLogin, ctx.Clock);
+                    }
+                    catch
+                    {
+                        // snapshot persistence must not fail the review round
+                    }
+                }
+
                 if (status == "merge_conflict")
                 {
                     // the worker merges the base branch now: the review after it gets one round past the limit

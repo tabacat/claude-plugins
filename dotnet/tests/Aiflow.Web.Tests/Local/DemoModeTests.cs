@@ -339,6 +339,26 @@ public sealed class DemoModeTests() : LocalCase("ru")
     }
 
     [Fact]
+    public async Task Get_task_review_in_demo_mode_returns_threads_for_chat_task()
+    {
+        await using var host = await DemoHost.StartAsync("console");
+
+        var found = await host.SendAsync(HttpMethod.Post, "/api/action",
+            JsonSerializer.Serialize(new { action = "get_task_review", id = DemoFixture.ChatTask }));
+        var empty = await host.SendAsync(HttpMethod.Post, "/api/action",
+            """{"action":"get_task_review","id":"other-task"}""");
+
+        Assert.Equal(HttpStatusCode.OK, found.Status);
+        Assert.Equal(61, found.Json.GetProperty("pr").GetInt64());
+        Assert.Equal(1, found.Json.GetProperty("rounds").GetArrayLength());
+        Assert.Equal(1, found.Json.GetProperty("rounds")[0].GetProperty("threads").GetArrayLength());
+        Assert.Equal("ok", found.Json.GetProperty("plan_review").GetProperty("status").GetString());
+
+        Assert.Equal(HttpStatusCode.OK, empty.Status);
+        Assert.Equal(0, empty.Json.GetProperty("rounds").GetArrayLength());
+    }
+
+    [Fact]
     public async Task Script_log_needs_the_token_and_the_transcript_route_is_gone()
     {
         await using var host = await DemoHost.StartAsync("board");

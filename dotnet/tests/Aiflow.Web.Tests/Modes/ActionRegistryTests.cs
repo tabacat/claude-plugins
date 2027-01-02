@@ -51,6 +51,7 @@ public sealed class ActionRegistryTests
         ("open_orchestrator", Remote, ActionNeed.Init),
         ("home_trusted", LocalOnly, ActionNeed.None),
         ("open_reviewer", Remote, ActionNeed.Init),
+        ("get_task_review", Remote, ActionNeed.Init),
         ("allow_paths", LocalOnly, ActionNeed.Init),
         ("add_files", LocalOnly, ActionNeed.Init),
         ("set_test_command", LocalOnly, ActionNeed.Init),
@@ -115,9 +116,9 @@ public sealed class ActionRegistryTests
     [Fact]
     public void Registry_has_every_action_in_order_with_its_rights_and_needs()
     {
-        Assert.Equal(99, ActionRegistry.All.Count);
+        Assert.Equal(100, ActionRegistry.All.Count);
         Assert.Equal(Expected, ActionRegistry.All.Select(a => (a.Name, a.RemoteOk, a.Need)));
-        Assert.Equal(38, ActionRegistry.All.Count(a => a.RemoteOk));
+        Assert.Equal(39, ActionRegistry.All.Count(a => a.RemoteOk));
     }
 
     [Fact]
@@ -147,7 +148,8 @@ public sealed class ActionRegistryTests
         var hub = ActionRegistry.All.Select(a => a.Name).Where(NodeCommands.Accepts).Order(StringComparer.Ordinal).ToList();
 
         Assert.Equal(protocol, hub);
-        Assert.Equal(37, hub.Count);
+        Assert.Equal(38, hub.Count);
+        Assert.Contains("get_task_review", hub);
         Assert.Contains("auto_approve", hub);
         Assert.Contains("run_workflow", hub);
         Assert.Contains("goal_rounds", hub);

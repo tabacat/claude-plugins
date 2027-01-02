@@ -250,6 +250,8 @@ public sealed class DemoPanel(string scenario, TimeProvider time) : IActionTarge
                 return Json(DemoFixture.AppPluginPackage());
             case "get_app_plugin_log":
                 return Json(new JsonObject { ["log"] = "2026-12-20T09:40:00+00:00 hello\n" });
+            case "get_task_review":
+                return Json(DemoFixture.TaskReview(Str(body, "id"), time.GetUtcNow()));
             case "probe_project" when string.Equals(Str(body, "value")?.Trim(), NoGitFolder, StringComparison.OrdinalIgnoreCase):
                 return Json(NoGitProbe(NoGitFolder));
             case "open_session" or "open_reviewer" or "open_orchestrator" when console:

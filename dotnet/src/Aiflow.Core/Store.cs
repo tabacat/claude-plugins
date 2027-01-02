@@ -572,6 +572,9 @@ public sealed class Store
     /// <summary>The result of the plan review (<c>aiflow review-plan</c>).</summary>
     public string PlanReviewPath(string tid) => Path.Combine(TaskFolder(tid), "plan-review.json");
 
+    /// <summary>The cached review rounds and GitHub PR threads of the task.</summary>
+    public string ReviewSnapshotPath(string tid) => Path.Combine(TaskFolder(tid), "review_snapshot.json");
+
     /// <summary>The planner's notes about the code for the worker.</summary>
     public string NotesPath(string tid) => Path.Combine(TaskFolder(tid), "notes.md");
 
@@ -605,6 +608,10 @@ public sealed class Store
     public JsonNode? Report(string tid) => ReadOf(tid, "report.json");
 
     public JsonNode? Review(string tid) => ReadOf(tid, "review.json");
+
+    public JsonObject? ReviewSnapshot(string tid) => ReadOf(tid, "review_snapshot.json") as JsonObject;
+
+    public JsonObject? PlanReview(string tid) => ReadOf(tid, "plan-review.json") as JsonObject;
 
     /// <summary>Adds a line <c>{"at", …entry}</c> to <c>&lt;id&gt;/log.jsonl</c>.</summary>
     public void Log(string tid, JsonObject entry)
