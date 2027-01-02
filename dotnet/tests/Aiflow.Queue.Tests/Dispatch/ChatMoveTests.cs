@@ -230,8 +230,6 @@ public sealed class ChatMoveTests : ProjectCase
         var sid = Planner();
         HostedSessions.Update(sid, r => r["status"] = HostedSessions.Running);
         Refused(sid, "работает");
-        HostedSessions.Update(sid, r => r["status"] = HostedSessions.Waiting);
-        Refused(sid, "работает");
         HostedSessions.Update(sid, r =>
         {
             r["status"] = HostedSessions.Idle;
@@ -249,6 +247,30 @@ public sealed class ChatMoveTests : ProjectCase
         Refused(sid, "opencode");
         Next.Installed = true;
         Move(sid); // and now it goes
+    }
+
+    [Theory]
+    [InlineData("question")]
+    [InlineData("permission")]
+    public void A_move_succeeds_while_waiting_for_an_answer_and_clears_waits(string kind)
+    {
+        Old.KeepHolder = true;
+        var old = Planner();
+        HostedSessions.Update(old, r =>
+        {
+            r["status"] = HostedSessions.Waiting;
+            r["waiting_for"] = new JsonObject { ["id"] = "ask_1", ["kind"] = kind, ["text"] = "Proceed?" };
+        });
+        Patch("a", new JsonObject { ["waits"] = new JsonObject { ["sid"] = old, ["role"] = "planner", ["kind"] = kind } });
+
+        var sid = Move(old);
+
+        Assert.NotEqual(old, sid);
+        Assert.Equal(HostedSessions.Stopped, Status(old));
+        Assert.Null(Record(old)["waiting_for"]);
+        Assert.Null(Task("a")["waits"]);
+        var close = Assert.Single(Old.Channel, c => JsonRead.AsString(c["cmd"]) == "close");
+        Assert.Equal((true, true), ((bool)close["if_idle"]!, (bool)close["allow_waiting"]!));
     }
 
     [Fact]

@@ -19,8 +19,8 @@ export type Command =
   /** The messages that wait go at once: an open ask is closed, or the running turn is stopped. */
   | { cmd: "send_now" }
   | { cmd: "interrupt" }
-  /** `if_idle`: refused (`busy: true`) while the agent works. `why`: the text of the `holder_end` line. */
-  | { cmd: "close"; if_idle?: boolean; why?: string }
+  /** `if_idle`: refused (`busy: true`) while the agent works (`allow_waiting`: permits closing while waiting on a pending ask). `why`: the text of the `holder_end` line. */
+  | { cmd: "close"; if_idle?: boolean; allow_waiting?: boolean; why?: string }
   | { cmd: "status" }
   | { cmd: "window"; tokens: number };
 

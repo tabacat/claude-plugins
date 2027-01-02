@@ -125,6 +125,7 @@ describe("the compaction threshold", () => {
     await turn(r, 120_000);
     await until(() => r.record().compacting === true);
     expect(await r.holder.command({ cmd: "close", if_idle: true })).toMatchObject({ ok: false, busy: true });
+    expect(await r.holder.command({ cmd: "close", if_idle: true, allow_waiting: true })).toMatchObject({ ok: false, busy: true });
     route.release();
     await until(() => r.record().compacting === false);
     expect(systems(r).map(([code]) => code)).toEqual(["compacted"]);

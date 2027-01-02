@@ -257,6 +257,43 @@ describe("questions", () => {
     expect(answersByQuestion(q, given({ reply: "B, Z, X" }))).toBeNull();
     expect(answersByQuestion(ask(), given({ reply: "A", text: "mine" }))).toEqual(["A, mine"]);
   });
+
+  test("same-CLI model change while waiting closes the ask and moves drafts only when model or effort changed", async () => {
+    const q = ask();
+    await start([q], { status: "waiting", model: "opus", effort: "high", live: true });
+    chat.writeOwn(q, "my draft");
+
+    expect(await chat.setModel("opus", "high")).toBe(true);
+    expect(chat.status?.status).toBe("waiting");
+    expect(chat.pending?.id).toBe("q1");
+    expect(chat.text).toBe("");
+
+    expect(await chat.setModel("sonnet", "high")).toBe(true);
+    expect(chat.status).toMatchObject({ status: "idle", waiting_for: null, live: false, model: "sonnet", effort: "high" });
+    expect(chat.pending).toBeNull();
+    expect(chat.text).toBe("my draft");
+  });
+
+  test("cross-CLI harness switch while waiting moves question drafts into the composer on the new session", async () => {
+    const q = ask();
+    await start([q], { status: "waiting", model: "opus", effort: "high" });
+    service.histories.s2 = history([]);
+    chat.writeOwn(q, "my draft");
+    chat.toggleModel();
+    chat.pickHarness("opencode");
+    service.action = () => ({ sid: "s2", moved: "s1" });
+    await chat.setModel("acme/large", "");
+    expect([chat.sid, chat.text]).toEqual(["s2", "my draft"]);
+  });
+
+  test("answering a pending ask is blocked while a model change is in flight", async () => {
+    const q = ask();
+    await start([q], { status: "waiting" });
+    chat.pick(q, "A", true);
+    chat.modelSaving = true;
+    expect(await chat.answer(q)).toBe(false);
+    expect(service.actions).toEqual([]);
+  });
 });
 
 describe("what the user sends", () => {
@@ -473,10 +510,17 @@ describe("what the user sends", () => {
       expect(chat.editing).toBeNull();
     });
 
-    test("there is nothing to change while the agent works and in a chat that is only shown", async () => {
+    test("there is nothing to change while the agent works, waits for an answer, or in a chat that is only shown", async () => {
       await start(said(), { edit });
       expect(chat.editable).toEqual(edit);
       chat.status = { ...chat.status!, status: "running" };
+      expect(chat.editable).toBeNull();
+      chat.status = { ...chat.status!, status: "waiting" };
+      expect(chat.editable).toBeNull();
+      chat.status = { ...chat.status!, status: "idle" };
+      open()[0]!.events(event({ kind: "ask", id: "q1", ask_kind: "question", text: "Which?", options: ["A", "B"] }));
+      chat.status = { ...chat.status!, status: "" };
+      expect(chat.pending?.id).toBe("q1");
       expect(chat.editable).toBeNull();
       chat.status = { ...chat.status!, status: "idle" };
       chat.readOnly = true;
