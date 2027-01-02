@@ -33,7 +33,7 @@
   onDestroy(() => pairing?.stop());
 
   $effect(() => {
-    if (ui.tab === "nodes") untrack(load);
+    if (ui.isTabVisible("nodes")) untrack(load);
   });
 
   async function load(): Promise<void> {

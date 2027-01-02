@@ -197,6 +197,7 @@ export class BoardState {
   async goTo(projectKey: string, taskId: string): Promise<void> {
     const { store, ui } = this.#panel;
     ui.showTab("tasks");
+    ui.showPanel("board");
     ui.drawer = false;
     const ref = refOf(projectKey, taskId);
     const place = depsOf(store.state).find(ref);

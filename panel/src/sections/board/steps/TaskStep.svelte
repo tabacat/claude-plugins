@@ -14,7 +14,6 @@
   import { boardOf } from "../state.svelte.ts";
   import BlockerChip from "../task/BlockerChip.svelte";
   import { clipping } from "../task/clip.ts";
-  import PrChip from "../task/PrChip.svelte";
   import ServeChips from "../task/ServeChips.svelte";
   import WaitButtons from "../task/WaitButtons.svelte";
   import StepCard from "./StepCard.svelte";
@@ -52,6 +51,7 @@
   openTip={T("Открыть сессию задачи в консоли", "Open the session of the task in the console")}>
   {#snippet aside()}
     {#if checks}<CheckChip view={checks} target={{ kind: "pr", project: project.key, task: task.id }} />{/if}
+    {#if task.pr_url}<a class="pr-link" href={task.pr_url} target="_blank" rel="noopener noreferrer" title={T(`Открыть PR #${task.pr}`, `Open PR #${task.pr}`)}>PR #{task.pr}</a>{/if}
     {#if step}<span title={T(`Шаг ${step.n} из ${step.total}`, `Step ${step.n} of ${step.total}`)}>{step.n}/{step.total}</span>{/if}
   {/snippet}
   {#if waits}
@@ -79,7 +79,6 @@
     {#if scripts}<CheckChip view={scripts} target={{ kind: "scripts", project: project.key, task: task.id }} />{/if}
     {#if waits}
       <WaitButtons {project} {task} show={main} />
-      {#if task.pr_url}<PrChip {task} />{/if}
       <ServeChips {task} />
       {#if main.length < buttons.length}<WaitButtons {project} {task} show={["open"]} />{/if}
     {:else}
@@ -104,4 +103,6 @@
   .todo { margin-top: 2px; }
   ol { margin: 4px 0 2px; padding-left: 20px; }
   li { margin: 2px 0; }
+  .pr-link { color: var(--muted); text-decoration: none; }
+  .pr-link:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
 </style>

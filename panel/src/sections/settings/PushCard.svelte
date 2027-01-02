@@ -11,9 +11,9 @@
 
   // Each time the page shows: the last try can have failed.
   $effect(() => {
-    if (ui.tab === "settings") void untrack(own.start);
+    if (ui.isTabVisible("settings")) void untrack(own.start);
   });
-  $effect(() => (ui.tab === "settings" && own.state === "on" ? untrack(own.watch) : undefined));
+  $effect(() => (ui.isTabVisible("settings") && own.state === "on" ? untrack(own.watch) : undefined));
 </script>
 
 <PushSettings state={own.state} choice={own.choice} {projects} busy={own.busy} error={own.error} note={own.note}

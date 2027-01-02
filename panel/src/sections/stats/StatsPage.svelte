@@ -26,8 +26,8 @@
   let period = $state<Period>(PERIODS.find((days) => String(days) === readText(STORED)) ?? 7);
   /** A project that is gone counts as all projects. */
   const project = $derived(ui.project ? findProject(store.state, ui.project) : undefined);
-  const report = new Polled<DailyReport>(api, () => (ui.tab === "stats" && store.state ? `/api/daily?days=${period}&project=${encodeURIComponent(project?.key ?? "")}` : null));
-  const efficiency = new Polled<LimitEfficiencyData>(api, () => (ui.tab === "stats" && store.state ? `/api/limit_efficiency?days=${period}` : null));
+  const report = new Polled<DailyReport>(api, () => (ui.isTabVisible("stats") && store.state ? `/api/daily?days=${period}&project=${encodeURIComponent(project?.key ?? "")}` : null));
+  const efficiency = new Polled<LimitEfficiencyData>(api, () => (ui.isTabVisible("stats") && store.state ? `/api/limit_efficiency?days=${period}` : null));
 
   const rows = $derived(report.data?.rows ?? []);
   const dates = $derived(rows.map((row) => row.date));

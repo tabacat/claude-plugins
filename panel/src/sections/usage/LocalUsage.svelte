@@ -21,9 +21,9 @@
 
   const { api, store, ui } = getPanel();
   let period = $state<Period>(PERIODS.find((value) => value === readText(STORED)) ?? "week");
-  const report = new Polled<UsageReport>(api, () => (ui.tab === "usage" && store.state ? `/api/usage?period=${period}&project=${encodeURIComponent(ui.project)}` : null));
+  const report = new Polled<UsageReport>(api, () => (ui.isTabVisible("usage") && store.state ? `/api/usage?period=${period}&project=${encodeURIComponent(ui.project)}` : null));
   const subscriptions = $derived(subscriptionsOf(store.state));
-  const efficiencyReport = new Polled<LimitEfficiencyData>(api, () => (ui.tab === "usage" && store.state && subscriptions ? "/api/limit_efficiency?days=7" : null));
+  const efficiencyReport = new Polled<LimitEfficiencyData>(api, () => (ui.isTabVisible("usage") && store.state && subscriptions ? "/api/limit_efficiency?days=7" : null));
   const windowEfficiency = $derived.by(() => {
     const map: Record<string, WindowEfficiency> = {};
     for (const row of efficiencyReport.data?.summary ?? []) {

@@ -25,8 +25,10 @@
     preview?: { project: string; task: string };
     /** The link of the computer to a server, in the language of the toolbar; the panel on the server itself has none. */
     node?: () => NodeLink;
+    /** Opens the chat background tasks sidebar initially. */
+    tasksOpen?: boolean;
   }
-  let { fixture, answers = "always", prepare, layout, wide = false, terminal, terminals, preview, node }: Props = $props();
+  let { fixture, answers = "always", prepare, layout, wide = false, terminal, terminals, preview, node, tasksOpen = false }: Props = $props();
   const story = new URL("iframe.html?id=kit-button--variants&viewMode=story", location.href).href;
 
   function make(mode: Mode) {
@@ -46,11 +48,11 @@
       return trouble() ?? reply(request);
     }]));
     // The page finds them as after a reload.
-    if (layout) localStorage.setItem("takt.dock", JSON.stringify({ v: 1, layout }));
+    if (layout) localStorage.setItem("takt.dock", JSON.stringify({ v: 2, layout }));
     if (wide) localStorage.setItem("takt.consoles", JSON.stringify({ ...JSON.parse(localStorage.getItem("takt.consoles")!), wide, mode: "tabs" }));
     const panel = fakePanel(routes, { mode, connections: service.connections, ...(terminal && { terminal: terminalId(terminal) }) });
     // The choices of an earlier story are in localStorage.
-    Object.assign(panel.ui, { tab: "tasks", project: "", group: "" });
+    Object.assign(panel.ui, { tab: "tasks", project: "", group: "", chatTasksOpen: tasksOpen });
     prepare?.(panel.ui);
     if (answers === "once") panel.store.subscribe(() => void setTimeout(panel.store.load)); // not after the 5 s of the poll
     return panel;

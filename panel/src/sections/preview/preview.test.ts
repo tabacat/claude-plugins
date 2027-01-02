@@ -85,7 +85,6 @@ const pane = () => screen.queryByRole("region", { name: "Interface preview" });
 const frames = () => [...document.querySelectorAll("iframe")];
 const shownFrame = () => frames().find((frame) => !frame.hidden)?.getAttribute("src") ?? null;
 const asked = () => service.actions.filter((body) => body.action === "serve_ready").length;
-const board = () => document.querySelector<HTMLElement>(".board")!;
 const bodyOf = (task: string) => document.getElementById(bodyId(`console:t|${SHOP}|${task}`))!;
 
 describe("the address", () => {
@@ -128,11 +127,10 @@ describe("when it opens", () => {
     expect(toggle()!.getAttribute("aria-pressed")).toBe("false");
     await press("Preview");
     expect(shownFrame()).toBe("http://localhost:3000/");
-    expect(board().hidden).toBe(true);
+    expect(pane()).not.toBeNull();
     expect(toggle()!.getAttribute("aria-pressed")).toBe("true");
     await press("Preview");
     expect(pane()).toBeNull();
-    expect(board().hidden).toBe(false);
   });
 
   test("a task without a process has no button, and neither has the coordinator", async () => {
@@ -308,7 +306,7 @@ describe("when it opens", () => {
 
 describe("the processes", () => {
   const two = () => { service.task(WORKER).serve = [process("api-docs", 4000), process("preview", 5000), process("old", 6000, { alive: false })]; };
-  const choice = () => screen.getAllByRole("radio").map((radio) => [radio.textContent, radio.getAttribute("aria-checked")]);
+  const choice = () => within(pane()!).getAllByRole("radio").map((radio) => [radio.textContent, radio.getAttribute("aria-checked")]);
 
   test("the switch shows those that run; the choice of a task is kept", async () => {
     two();
@@ -359,7 +357,7 @@ describe("the processes", () => {
     await service.tick();
     expect(screen.getByText("The preview is stopped")).toBeTruthy();
     expect(shownFrame()).toBeNull();
-    expect(board().hidden).toBe(true);
+    expect(pane()).not.toBeNull();
     service.task(WORKER).serve = [process("web", 3000, { at: "2026-01-01T11:00:00Z" })];
     await service.tick();
     await settle(20);
@@ -513,18 +511,9 @@ describe("the place on the page", () => {
     const frame = frames()[0];
     await goTo(PLAIN);
     expect(pane()).toBeNull();
-    expect(board().hidden).toBe(false);
     await goTo(WORKER);
     expect(shownFrame()).toBe("http://localhost:3000/");
-    await showPanel(/^Current steps/);
-    expect(board().hidden).toBe(false);
-    await showPanel(/^Tabs/);
-    expect(pane()).not.toBeNull();
     expect(frames()).toEqual([frame]);
-    await fireEvent.click(screen.getAllByRole("button", { name: "Collapse the panel" })[1]!); // a strip keeps the preview
-    expect(chats().hidden).toBe(true);
-    expect(pane()).not.toBeNull();
-    await press("Expand the panel");
     await fireEvent.click(screen.getByRole("button", { name: `Close console ${WORKER}` }));
     await settle(20);
     expect(pane()).toBeNull();
@@ -537,6 +526,7 @@ describe("the place on the page", () => {
     await fireEvent.click(screen.getByRole("tab", { name: "Usage" }));
     await settle(20);
     expect(pane()).toBeNull();
+    await showPanel(/^Sessions/);
     await goTo(WORKER);
     await goTo(DESIGNER);
     expect(pane()).not.toBeNull();
@@ -579,8 +569,8 @@ describe("several chats on screen", () => {
   const LINK = "http://127.0.0.1:3000/cart?a=1";
   /** `placed` has a place of its own at the bottom, the others are in the tabs. */
   async function openPlaced(placed: string, active: string): Promise<void> {
-    localStorage.setItem("takt.dock",JSON.stringify({ v: 1, layout: { kind: "split", dir: "column", items: [
-      { kind: "split", dir: "row", items: [{ kind: "stack", panels: ["projects"], active: "projects" }, { kind: "centre" }, { kind: "stack", panels: ["steps", "tabs"], active: "tabs" }] },
+    localStorage.setItem("takt.dock", JSON.stringify({ v: 2, layout: { kind: "split", dir: "column", items: [
+      { kind: "split", dir: "row", items: [{ kind: "stack", panels: ["projects"], active: "projects" }, { kind: "stack", panels: ["board"], active: "board" }, { kind: "stack", panels: ["steps", "tabs"], active: "tabs" }] },
       { kind: "stack", panels: [`console:t|${SHOP}|${placed}`], active: `console:t|${SHOP}|${placed}` },
     ] } }));
     service = make(); // it reads the layout
