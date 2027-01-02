@@ -112,7 +112,8 @@ export function mergeReviewRows(rows: Row[], review: TaskReviewResponse | null, 
   }
 
   if (showCode) {
-    for (const round of review.rounds) {
+    const rounds = Array.isArray(review.rounds) ? review.rounds : [];
+    for (const round of rounds) {
       blocks.push({
         row: { key: `review-round:${round.round}:${round.status}`, kind: "review_round", round, at: round.at },
         atMs: parseAt(round.at),
@@ -181,5 +182,15 @@ export async function fetchTaskReview(
   if (refresh) {
     request.value = { refresh: true };
   }
-  return panel.api.action<TaskReviewResponse>(request as never);
+  const raw = await panel.api.action<Partial<TaskReviewResponse>>(request as never);
+  return {
+    pr: raw?.pr ?? null,
+    pr_url: raw?.pr_url ?? null,
+    pr_state: raw?.pr_state ?? null,
+    fetched_at: raw?.fetched_at ?? null,
+    active_round: raw?.active_round ?? null,
+    rounds: Array.isArray(raw?.rounds) ? raw.rounds : [],
+    plan_review: raw?.plan_review ?? null,
+    ...(raw?.refresh_error ? { refresh_error: raw.refresh_error } : {}),
+  };
 }

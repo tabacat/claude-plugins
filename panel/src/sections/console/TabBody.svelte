@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { T } from "../../lib/lang.svelte.ts";
   import { getPanel } from "../../lib/panel.svelte.ts";
   import { ChatActions, questionsOf } from "../board/index.ts";
@@ -64,18 +65,22 @@
   }
 
   $effect(() => {
-    void tab.project;
-    void tab.task;
-    void revSig;
-    if (!reviewActive) {
-      reviewReq++;
-      reviewData = null;
-      reviewError = null;
-      reviewLoading = false;
-      reviewRefreshing = false;
-      return;
-    }
-    void loadReview(false);
+    const project = tab.project;
+    const taskId = tab.task;
+    const sig = revSig;
+    const active = reviewActive;
+    untrack(() => {
+      if (!active || !project || !taskId) {
+        reviewReq++;
+        reviewData = null;
+        reviewError = null;
+        reviewLoading = false;
+        reviewRefreshing = false;
+        return;
+      }
+      void sig;
+      void loadReview(false);
+    });
   });
 
   function openReviewerSession(sid: string): void {

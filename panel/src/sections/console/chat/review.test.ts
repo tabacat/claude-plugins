@@ -125,6 +125,12 @@ describe("mergeReviewRows", () => {
     const merged = mergeReviewRows(rows, review, { role: "worker" });
     expect(merged.map((r) => r.key)).toEqual(["t1", "review-round:1:approved"]);
   });
+
+  it("handles missing or non-array rounds safely (e.g. generic { ok: true } responses)", () => {
+    const rows: Row[] = [{ key: "t1", kind: "text", text: "Hello" }];
+    const merged = mergeReviewRows(rows, { ok: true } as unknown as TaskReviewResponse, { role: "worker" });
+    expect(merged).toEqual(rows);
+  });
 });
 
 describe("shouldShowReview and reviewSignature", () => {
