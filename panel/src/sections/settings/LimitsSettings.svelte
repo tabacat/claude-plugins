@@ -157,7 +157,6 @@
   .muted { color: var(--muted); }
   .ok { color: var(--st-ok); }
   .warn { color: var(--st-warn); }
-  .hint { font-size: 12.5px; color: var(--muted); }
   .grid :global(.small) { min-height: 30px; }
   input[type="password"] { width: 320px; min-width: 0; height: 34px; padding: 0 10px; }
   select { width: 110px; height: 34px; padding: 0 10px; }

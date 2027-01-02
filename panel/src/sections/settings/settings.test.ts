@@ -30,7 +30,7 @@ describe("machine settings", () => {
     await fireEvent.change(field("Warn from"), { target: { value: "80" } });
     await fireEvent.click(screen.getByRole("radio", { name: /In an external terminal/ }));
     await fireEvent.click(field(/Remember open console tabs/));
-    await fireEvent.click(field(/Close the tab of a task/));
+    await fireEvent.click(field(/Close tab of a finished task/));
     await settle();
     expect(actions("set_limits_warn_percent", "set_session_open", "set_console_keep_tabs", "set_console_close_finished")).toEqual([
       { action: "set_limits_warn_percent", value: 80 },
@@ -44,11 +44,11 @@ describe("machine settings", () => {
   test("a refusal brings the old value back", async () => {
     await open({ set_session_open: refuse(), set_limits_pace_notify: refuse() });
     await fireEvent.click(screen.getByRole("radio", { name: /In an external terminal/ }));
-    await fireEvent.click(field(/notify if at the current pace/));
+    await fireEvent.click(field(/notify if limit will run out before reset/));
     await settle();
     expect(toasts.text).toBe("Failed: the file is read-only");
     expect(screen.getByRole("radio", { name: /In the panel console/ }).getAttribute("aria-checked")).toBe("true");
-    expect(field(/notify if at the current pace/).checked).toBe(true);
+    expect(field(/notify if limit will run out before reset/).checked).toBe(true);
   });
 
   test("each threshold of the permission is its own change: two quick ones both stay, off is null", async () => {
@@ -260,7 +260,7 @@ describe("the port", () => {
     await type(number("Panel port"), "0", true);
     await press("Turn the panel off");
     expect(actions("set_ui_port")).toEqual([{ action: "set_ui_port", value: 0 }]);
-    expect(screen.getByText("The panel is off: the service does not open it.")).toBeTruthy();
+    expect(screen.getByText("The panel is off")).toBeTruthy();
   });
 });
 
