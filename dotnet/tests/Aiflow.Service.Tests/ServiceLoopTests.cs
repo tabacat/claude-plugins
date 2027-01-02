@@ -1178,4 +1178,101 @@ public sealed class SessionCacheTests : ServiceCase
 
         Assert.Equal("https://example.test/o/r", again.Of("k", Store).State().RepoUrl);
     }
+
+    [Fact]
+    public void Invalidate_forces_reload_before_ttl_expires()
+    {
+        var clock = new FixedClock(Clock.Now);
+        var reads = 0;
+        Claude.Sessions["s1"] = new JsonObject { ["state"] = "working" };
+        var cache = new SessionCache(Seams with
+        {
+            Clock = clock,
+            Sessions = root =>
+            {
+                reads++;
+                return Claude.With(root);
+            },
+        });
+        cache.Get("k", Store);
+        Assert.True(cache.Of("k", Store).Done.Wait(TimeSpan.FromSeconds(10)));
+        Assert.Equal(1, reads);
+
+        Claude.Sessions["s1"] = new JsonObject { ["state"] = "done" };
+        cache.Invalidate("k");
+
+        var (sessions, _, loaded) = cache.Get("k", Store);
+
+        Assert.True(loaded);
+        Assert.Equal(2, reads);
+        Assert.Equal("done", JsonRead.Str(sessions!["s1"]!["state"]));
+    }
+
+    [Fact]
+    public void Invalidate_during_in_flight_load_does_not_mark_pre_invalidation_sessions_fresh()
+    {
+        var clock = new FixedClock(Clock.Now);
+        using var firstStarted = new ManualResetEventSlim(false);
+        using var releaseFirst = new ManualResetEventSlim(false);
+        var reads = 0;
+        Claude.Sessions["s1"] = new JsonObject { ["state"] = "working" };
+        var cache = new SessionCache(Seams with
+        {
+            Clock = clock,
+            Sessions = root =>
+            {
+                var n = Interlocked.Increment(ref reads);
+                if (n == 1)
+                {
+                    firstStarted.Set();
+                    releaseFirst.Wait(TimeSpan.FromSeconds(10));
+                }
+
+                return Claude.With(root);
+            },
+        });
+        var entry = cache.Of("k", Store);
+        entry.Sessions = new Dictionary<string, JsonObject> { ["s1"] = new() { ["state"] = "working" } };
+        entry.SessionsAt = DateTimeOffset.MinValue;
+        entry.Loaded = true;
+
+        entry.Refresh();
+        Assert.True(firstStarted.Wait(TimeSpan.FromSeconds(10)));
+
+        // invalidate while the first Load() is still reading the old "working" state
+        Claude.Sessions["s1"] = new JsonObject { ["state"] = "done" };
+        cache.Invalidate("k");
+        releaseFirst.Set();
+        Assert.True(entry.Done.Wait(TimeSpan.FromSeconds(10)));
+
+        // pre-invalidation load must not mark SessionsAt fresh; the next Get() reloads post-invalidation sessions
+        Assert.Equal(DateTimeOffset.MinValue, entry.SessionsAt);
+        var (sessions, _, _) = cache.Get("k", Store);
+        Assert.Equal(2, reads);
+        Assert.Equal("done", JsonRead.Str(sessions!["s1"]!["state"]));
+    }
+
+    [Fact]
+    public void TickProject_invalidates_session_cache_before_signalling_feed()
+    {
+        var clock = new FixedClock(Clock.Now);
+        Claude.Sessions["s1"] = new JsonObject { ["state"] = "working" };
+        var host = new ServiceHost(Seams with
+        {
+            Clock = clock,
+            FastTick = _ => [],
+            Tick = _ => [],
+        });
+        var key = PanelLinks.ProjectKey(Store.Root);
+        host.Sessions.Get(key, Store);
+        Assert.True(host.Sessions.Of(key, Store).Done.Wait(TimeSpan.FromSeconds(10)));
+        Assert.NotEqual(DateTimeOffset.MinValue, host.Sessions.Of(key, Store).SessionsAt);
+
+        Claude.Sessions["s1"] = new JsonObject { ["state"] = "done" };
+        Assert.True(host.TickProject(Store.Root, forced: true, many: false, localOnly: true));
+
+        Assert.Equal(DateTimeOffset.MinValue, host.Sessions.Of(key, Store).SessionsAt);
+        var (sessions, _, _) = host.Sessions.Get(key, Store);
+        Assert.Equal("done", JsonRead.Str(sessions!["s1"]!["state"]));
+    }
 }

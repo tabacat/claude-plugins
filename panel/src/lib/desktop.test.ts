@@ -18,7 +18,9 @@ function mockCanvasContext() {
     fillText: vi.fn(),
   };
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx as unknown as CanvasRenderingContext2D);
-  vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/png;base64,iVBORw0KGgo=");
+  vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockImplementation(function (this: HTMLCanvasElement) {
+    return `data:image/png;base64,size${this.width}`;
+  });
   return ctx;
 }
 
@@ -47,10 +49,10 @@ describe("setBadge", () => {
     expect(desktop.setBadge).toHaveBeenCalledExactlyOnceWith(0, "", "");
   });
 
-  test("composites /icon-192.png onto a 128x128 canvas and caches the loaded image", async () => {
+  test("composites /icon-192.png across all Windows icon sizes and caches the loaded image", async () => {
     vi.stubGlobal("Image", FakeImage);
     const ctx = mockCanvasContext();
-    const { setBadge } = await import("./desktop.ts");
+    const { BADGE_SIZES, setBadge } = await import("./desktop.ts");
     const desktop = { setBadge: vi.fn() };
 
     setBadge(desktop, 3);
@@ -61,15 +63,29 @@ describe("setBadge", () => {
     FakeImage.instances[0]!.onload?.();
     await Promise.resolve();
 
-    expect(ctx.drawImage).toHaveBeenCalledWith(FakeImage.instances[0], 0, 0, 128, 128);
+    expect(ctx.drawImage).toHaveBeenCalledTimes(BADGE_SIZES.length);
+    for (const size of BADGE_SIZES) {
+      expect(ctx.drawImage).toHaveBeenCalledWith(FakeImage.instances[0], 0, 0, size, size);
+    }
     expect(ctx.fillText).toHaveBeenCalledWith("3", expect.any(Number), expect.any(Number));
-    expect(desktop.setBadge).toHaveBeenCalledWith(3, "data:image/png;base64,iVBORw0KGgo=", expect.stringContaining("3"));
+    const expectedFrames = BADGE_SIZES.map((s) => `data:image/png;base64,size${s}`);
+    expect(desktop.setBadge).toHaveBeenCalledWith(
+      3,
+      "data:image/png;base64,size128",
+      expect.stringContaining("3"),
+      expectedFrames,
+    );
 
     // Second call uses the cached image synchronously without creating another Image
     setBadge(desktop, 12);
     expect(FakeImage.instances).toHaveLength(1);
     expect(ctx.fillText).toHaveBeenLastCalledWith("9+", expect.any(Number), expect.any(Number));
-    expect(desktop.setBadge).toHaveBeenLastCalledWith(12, "data:image/png;base64,iVBORw0KGgo=", expect.stringContaining("12"));
+    expect(desktop.setBadge).toHaveBeenLastCalledWith(
+      12,
+      "data:image/png;base64,size128",
+      expect.stringContaining("12"),
+      expectedFrames,
+    );
   });
 
   test("ignores a stale async image load if count resets to 0 before onload fires", async () => {
@@ -91,7 +107,7 @@ describe("setBadge", () => {
   test("draws a fallback dark tile if /icon-192.png fails to load", async () => {
     vi.stubGlobal("Image", FakeImage);
     const ctx = mockCanvasContext();
-    const { setBadge } = await import("./desktop.ts");
+    const { BADGE_SIZES, setBadge } = await import("./desktop.ts");
     const desktop = { setBadge: vi.fn() };
 
     setBadge(desktop, 2);
@@ -100,7 +116,12 @@ describe("setBadge", () => {
 
     expect(ctx.drawImage).not.toHaveBeenCalled();
     expect(ctx.arcTo).toHaveBeenCalled();
-    expect(desktop.setBadge).toHaveBeenCalledWith(2, "data:image/png;base64,iVBORw0KGgo=", expect.stringContaining("2"));
+    expect(desktop.setBadge).toHaveBeenCalledWith(
+      2,
+      "data:image/png;base64,size128",
+      expect.stringContaining("2"),
+      BADGE_SIZES.map((s) => `data:image/png;base64,size${s}`),
+    );
   });
 
   test("bails out cleanly when canvas 2d context is unavailable", async () => {

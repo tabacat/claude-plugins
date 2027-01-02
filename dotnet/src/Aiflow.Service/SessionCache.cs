@@ -27,6 +27,15 @@ public sealed class SessionCache(ServiceSeams seams) : ISessionCache
     /// <summary>The cache entry of one project (for tests).</summary>
     public Entry Of(string key, Store store) => _entries.GetOrAdd(key, _ => new Entry(seams, store.Root));
 
+    /// <summary>Marks cached sessions of <paramref name="key"/> stale so the next read reloads them.</summary>
+    public void Invalidate(string key)
+    {
+        if (_entries.TryGetValue(key, out var entry))
+        {
+            entry.Invalidate();
+        }
+    }
+
     /// <summary>The sessions and the repository address of one project.</summary>
     public sealed class Entry
     {
@@ -36,6 +45,7 @@ public sealed class SessionCache(ServiceSeams seams) : ISessionCache
         private readonly ManualResetEventSlim _done = new(true);
         private string? _repoUrl;
         private bool _lookingUp;
+        private long _gen;
 
         internal Entry(ServiceSeams seams, string root)
         {
@@ -56,9 +66,20 @@ public sealed class SessionCache(ServiceSeams seams) : ISessionCache
         /// <summary>A refresh in the background has ended (also when there is none).</summary>
         public ManualResetEventSlim Done => _done;
 
+        /// <summary>Marks the cached sessions stale; an in-flight read started earlier will not mark them fresh.</summary>
+        public void Invalidate()
+        {
+            lock (_gate)
+            {
+                _gen++;
+                SessionsAt = DateTimeOffset.MinValue;
+            }
+        }
+
         /// <summary>Starts a refresh in the background when the sessions are stale; one at a time.</summary>
         public void Refresh()
         {
+            long gen;
             lock (_gate)
             {
                 if (!_done.IsSet || _seams.Clock.GetUtcNow() - SessionsAt <= SessionsTtl)
@@ -66,19 +87,30 @@ public sealed class SessionCache(ServiceSeams seams) : ISessionCache
                     return;
                 }
 
+                gen = _gen;
                 _done.Reset();
             }
 
-            new Thread(Load) { IsBackground = true, Name = "aiflow-sessions" }.Start();
+            new Thread(() => Load(gen)) { IsBackground = true, Name = "aiflow-sessions" }.Start();
         }
 
         /// <summary>The sessions for one panel request.</summary>
         public (JsonObject? Sessions, string RepoUrl, bool Loaded) State()
         {
             Refresh();
-            if (Loaded)
+            if (Loaded && _done.Wait(StaleWait)) // the first load is not waited for
             {
-                _done.Wait(StaleWait); // the first load is not waited for
+                bool stale;
+                lock (_gate)
+                {
+                    stale = SessionsAt == DateTimeOffset.MinValue;
+                }
+
+                if (stale)
+                {
+                    Refresh();
+                    _done.Wait(StaleWait);
+                }
             }
 
             lock (_gate)
@@ -93,7 +125,7 @@ public sealed class SessionCache(ServiceSeams seams) : ISessionCache
             }
         }
 
-        private void Load()
+        private void Load(long gen)
         {
             IReadOnlyDictionary<string, JsonObject>? sessions;
             try
@@ -114,12 +146,24 @@ public sealed class SessionCache(ServiceSeams seams) : ISessionCache
             // the time of the read is there before the end of the refresh is signalled: else old sessions count as fresh
             lock (_gate)
             {
-                if (sessions is not null)
+                if (_gen == gen)
                 {
-                    (Sessions, Loaded) = (sessions, true);
-                }
+                    if (sessions is not null)
+                    {
+                        (Sessions, Loaded) = (sessions, true);
+                    }
 
-                SessionsAt = _seams.Clock.GetUtcNow();
+                    SessionsAt = _seams.Clock.GetUtcNow();
+                }
+                else
+                {
+                    if (sessions is not null && !Loaded)
+                    {
+                        (Sessions, Loaded) = (sessions, true);
+                    }
+
+                    SessionsAt = DateTimeOffset.MinValue;
+                }
             }
 
             _done.Set(); // also on failure: else each request would wait StaleWait
