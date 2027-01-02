@@ -154,7 +154,9 @@ const patch = (root: DockNode, panel: string, change: Partial<Stack>): DockNode 
 
 /** The panel in the place of the centre; its own place goes to the others. The tree that the user made is not this one: keep both. */
 export const expand = (root: DockNode, panel: string): DockNode =>
-  rebuild(without(root, [panel]), (leaf) => (leaf.kind === "centre" ? { ...leaf, panel } : leaf))!;
+  hasCentre(root)
+    ? rebuild(without(root, [panel]), (leaf) => (leaf.kind === "centre" ? { ...leaf, panel } : leaf))!
+    : { kind: "centre", panel };
 
 /** The split of a divider changed by `change`, with everything around it. */
 function changeSplit(root: DockNode, [step, ...deeper]: number[], change: (split: Split) => Split): DockNode {
@@ -162,15 +164,26 @@ function changeSplit(root: DockNode, [step, ...deeper]: number[], change: (split
   return step === undefined ? change(root) : { ...root, items: root.items.map((item, at) => (at === step ? changeSplit(item, deeper, change) : item)) };
 }
 
+/** A node that expands to take the spare space of a split without a centre: every panel in it is flexible. */
+const hasFlex = (node: DockNode, isFlex: (panel: string) => boolean): boolean => {
+  if (node.kind === "centre" || isCollapsed(node)) return false;
+  if (node.kind === "stack") return node.panels.length > 0 && node.panels.every(isFlex);
+  return node.items.some((item) => hasFlex(item, isFlex));
+};
+
 /** The two items at a divider take `by` pixels from each other. */
-export const resize = (root: DockNode, { path, index, dir, sizes }: Divider, by: number): DockNode =>
+export const resize = (root: DockNode, { path, index, dir, sizes }: Divider, by: number, isFlex: (panel: string) => boolean = () => false): DockNode =>
   changeSplit(root, path, (split) => {
     const spare = (at: number) => sizes[at]! - least(split.items[at]!, dir);
     const change = Math.max(-spare(index), Math.min(by, spare(index + 1)));
+    const hasMain = split.items.some(hasCentre);
+    const leftFlex = !hasMain && hasFlex(split.items[index]!, isFlex);
+    const rightFlex = !hasMain && hasFlex(split.items[index + 1]!, isFlex);
+    const keepFlex = (at: number) => (at === index ? leftFlex && !rightFlex : at === index + 1 ? rightFlex && !leftFlex : false);
     return {
       ...split,
       items: split.items.map((item, at) =>
-        (hasCentre(item) || isCollapsed(item) ? item : resized(item, Math.round(sizes[at]! + (at === index ? change : at === index + 1 ? -change : 0))))),
+        (hasCentre(item) || isCollapsed(item) || keepFlex(at) ? item : resized(item, Math.round(sizes[at]! + (at === index ? change : at === index + 1 ? -change : 0))))),
     };
   });
 
@@ -182,7 +195,7 @@ export const resetSize = (root: DockNode, { path, index }: Divider): DockNode =>
  * The layout from a saved value, for the panels that the page has: `sides` gives them and the edge where one that is missing goes. `mayStand`: a
  * panel that stands only where the value has it. An unknown or a repeated panel is dropped. Null: the value is broken.
  */
-export function readLayout(value: unknown, sides: Record<string, Side>, mayStand: (panel: string) => boolean = () => false): DockNode | null {
+export function readLayout(value: unknown, sides: Record<string, Side>, mayStand: (panel: string) => boolean = () => false, requireCentre = true): DockNode | null {
   const missing = new Set(Object.keys(sides));
   const others = new Set<string>();
   const takes = (panel: unknown): panel is string =>
@@ -206,8 +219,9 @@ export function readLayout(value: unknown, sides: Record<string, Side>, mayStand
   } catch {
     return null;
   }
-  if (centres !== 1) return null;
-  const known = rebuild(tree, (leaf) => (leaf.kind === "stack" && !leaf.panels.length ? null : leaf))!;
+  if (requireCentre ? centres !== 1 : centres > 1) return null;
+  const known = rebuild(tree, (leaf) => (leaf.kind === "stack" && !leaf.panels.length ? null : leaf));
+  if (!known) return null;
   return [...missing].reduce((root, panel) => toEdge(root, { kind: "stack", panels: [panel], active: panel }, sides[panel]!), known);
 }
 
@@ -231,7 +245,7 @@ function natural(node: DockNode, dir: Direction, widthOf: (panel: string) => num
 }
 
 /** The place of every stack, of the centre and of the borders between them. */
-export function arrange(root: DockNode, box: Box, widthOf: (panel: string) => number): Arranged {
+export function arrange(root: DockNode, box: Box, widthOf: (panel: string) => number, isFlex: (panel: string) => boolean = () => false): Arranged {
   const result: Arranged = { stacks: [], centre: null, dividers: [] };
   const visit = (node: DockNode, at: Box, path: number[], within: Direction, first: boolean): void => {
     if (node.kind === "stack") return void result.stacks.push({ stack: node, box: at, dir: within, first, strip: !!node.collapsed && at.w <= STRIP, expanded: false });
@@ -241,12 +255,13 @@ export function arrange(root: DockNode, box: Box, widthOf: (panel: string) => nu
       return;
     }
     const { dir, items } = node;
-    const sizes = share(items, dir, dir === "row" ? at.w : at.h, widthOf);
+    const sizes = share(items, dir, dir === "row" ? at.w : at.h, widthOf, isFlex);
     const centre = items.findIndex(hasCentre);
+    const flexAt = centre >= 0 ? centre : items.findIndex((item) => hasFlex(item, isFlex));
     let start = dir === "row" ? at.x : at.y;
     items.forEach((item, index) => {
       const size = sizes[index]!;
-      visit(item, dir === "row" ? { ...at, x: start, w: size } : { ...at, y: start, h: size }, [...path, index], dir, centre < 0 ? dir === "row" || index === 0 : index < centre);
+      visit(item, dir === "row" ? { ...at, x: start, w: size } : { ...at, y: start, h: size }, [...path, index], dir, flexAt < 0 ? dir === "row" || index === 0 : index < flexAt);
       start += size;
       const next = items[index + 1];
       if (next && !isCollapsed(item) && !isCollapsed(next))
@@ -257,20 +272,44 @@ export function arrange(root: DockNode, box: Box, widthOf: (panel: string) => nu
   return result;
 }
 
-/** Collapsed items have their fixed size. The centre takes what the others leave; without it they share everything. */
-function share(items: DockNode[], dir: Direction, total: number, widthOf: (panel: string) => number): number[] {
+/** Collapsed items have their fixed size. The centre (or flexible stacks) takes what the others leave; without either they share everything. */
+function share(items: DockNode[], dir: Direction, total: number, widthOf: (panel: string) => number, isFlex: (panel: string) => boolean): number[] {
   // A side column with everything collapsed is a strip: its stacks stand in it one under another.
   if (items.every(isCollapsed)) return items.map(() => total / items.length);
   const centre = items.findIndex(hasCentre);
+  const flex = centre < 0 ? items.map((item) => hasFlex(item, isFlex)) : items.map(() => false);
+  const hasAnyFlex = flex.some(Boolean);
   // In a place too small for everything the panels and the centre go under their least size together.
-  const others = sum(items.filter((_, at) => at !== centre).map((item) => least(item, dir)));
-  const kept = centre < 0 ? 0 : Math.min(least(items[centre]!, dir), Math.max(total / 2, total - others));
   const fixed = items.map((item) => (isCollapsed(item) ? closedSize(dir) : null));
-  const wanted = items.map((item, at) => (fixed[at] !== null || at === centre ? 0 : natural(item, dir, widthOf)));
-  const free = Math.max(0, total - sum(fixed.map((size) => size ?? 0)) - kept);
+  if (centre >= 0) {
+    const others = sum(items.filter((_, at) => at !== centre).map((item) => least(item, dir)));
+    const kept = Math.min(least(items[centre]!, dir), Math.max(total / 2, total - others));
+    const wanted = items.map((item, at) => (fixed[at] !== null || at === centre ? 0 : natural(item, dir, widthOf)));
+    const free = Math.max(0, total - sum(fixed.map((size) => size ?? 0)) - kept);
+    const asked = sum(wanted);
+    const scale = asked && asked > free ? free / asked : 1;
+    const sizes = wanted.map((size, at) => fixed[at] ?? size * scale);
+    sizes[centre] = Math.max(0, total - sum(sizes));
+    return sizes;
+  }
+  if (hasAnyFlex) {
+    const flexLeast = sum(items.filter((_, at) => flex[at]).map((item) => least(item, dir)));
+    const sideLeast = sum(items.filter((_, at) => !flex[at]).map((item) => least(item, dir)));
+    const kept = Math.min(flexLeast, Math.max(total / 2, total - sideLeast));
+    const wantedSide = items.map((item, at) => (fixed[at] !== null || flex[at] ? 0 : natural(item, dir, widthOf)));
+    const freeSide = Math.max(0, total - sum(fixed.map((size) => size ?? 0)) - kept);
+    const askedSide = sum(wantedSide);
+    const sideScale = askedSide && askedSide > freeSide ? freeSide / askedSide : 1;
+    const sizes = wantedSide.map((size, at) => (fixed[at] !== null ? fixed[at]! : flex[at] ? 0 : size * sideScale));
+    const remaining = Math.max(0, total - sum(sizes));
+    const wantedFlex = items.map((item, at) => (flex[at] ? natural(item, dir, widthOf) : 0));
+    const askedFlex = sum(wantedFlex) || 1;
+    for (let at = 0; at < items.length; at++) if (flex[at]) sizes[at] = remaining * (wantedFlex[at]! / askedFlex);
+    return sizes;
+  }
+  const wanted = items.map((item, at) => (fixed[at] !== null ? 0 : natural(item, dir, widthOf)));
+  const free = Math.max(0, total - sum(fixed.map((size) => size ?? 0)));
   const asked = sum(wanted);
-  const scale = asked && (centre < 0 || asked > free) ? free / asked : 1;
-  const sizes = wanted.map((size, at) => fixed[at] ?? size * scale);
-  if (centre >= 0) sizes[centre] = Math.max(0, total - sum(sizes));
-  return sizes;
+  const scale = asked ? free / asked : 1;
+  return wanted.map((size, at) => fixed[at] ?? size * scale);
 }

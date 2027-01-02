@@ -46,7 +46,7 @@
       return trouble() ?? reply(request);
     }]));
     // The page finds them as after a reload.
-    if (layout) localStorage.setItem("takt.dock", JSON.stringify({ v: 1, layout }));
+    if (layout) localStorage.setItem("takt.dock", JSON.stringify({ v: 2, layout }));
     if (wide) localStorage.setItem("takt.consoles", JSON.stringify({ ...JSON.parse(localStorage.getItem("takt.consoles")!), wide, mode: "tabs" }));
     const panel = fakePanel(routes, { mode, connections: service.connections, ...(terminal && { terminal: terminalId(terminal) }) });
     // The choices of an earlier story are in localStorage.

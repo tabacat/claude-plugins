@@ -22,7 +22,7 @@
   let asked = 0;
 
   $effect(() => {
-    if (ui.tab === "audit") untrack(load);
+    if (ui.isTabVisible("audit")) untrack(load);
   });
 
   /** The first page, or the page before the row `before`. */

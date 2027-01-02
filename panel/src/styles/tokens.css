@@ -117,6 +117,7 @@
   --sh-toast: 0 8px 28px light-dark(rgba(20, 30, 22, .25), rgba(0, 0, 0, .5)), 0 0 0 1px light-dark(transparent, #333D36);
   /* The tab that is on top: the titles of the dock and the tabs of the chats. */
   --tab-top: inset 0 2px 0 var(--ink);
+  --tab-bottom: inset 0 -2px 0 var(--ink);
   --tab-left: inset 1px 0 0 var(--rule);
   --tab-right: inset -1px 0 0 var(--rule);
   --scrim: light-dark(rgba(28, 33, 29, .45), rgba(0, 0, 0, .6));

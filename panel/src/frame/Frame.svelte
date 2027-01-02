@@ -13,7 +13,9 @@
   import { setPanel, type Panel } from "../lib/panel.svelte.ts";
   import { findProject, projectName, waitingCount } from "../lib/tasks.ts";
   import { markPhone } from "../lib/phone.svelte.ts";
-  import { type FixedTab, isPluginTab, type PanelId, pluginOf, sortProjects, type TabName } from "../lib/ui.svelte.ts";
+  import {
+    type FixedTab, isPluginTab, type PagePanelId, pageOfPanel, pagePanelId, type PanelId, pluginOf, type PluginTabName, sortProjects, type TabName,
+  } from "../lib/ui.svelte.ts";
   import { AuditPage } from "../sections/audit/index.ts";
   import { BoardWindows, CurrentSteps, goToTask, openAddProject, stepCounts } from "../sections/board/index.ts";
   import {
@@ -80,7 +82,7 @@
   let dock = $state<Dock>();
   /** The height of the strip with the tabs. */
   let bar = $state(0);
-  const SESSION = { width: 560, within: "tabs" } as const;
+  const SESSION = { width: 560, within: "tabs", flex: true } as const;
   /** The sessions are panels too, inside "Tabs" until the layout has a place for them. */
   const sessions = $derived.by((): Record<string, DockPanel> => {
     if (!consoles) return {};
@@ -92,15 +94,26 @@
     return Object.fromEntries([...tabs, ...waiting]);
   });
   const counts = $derived(stepCounts(panel));
+  const pagePanels = $derived.by((): Record<string, DockPanel> =>
+    Object.fromEntries(ui.openPages.filter((tab) => ui.tabs.includes(tab)).map((tab): [string, DockPanel] => {
+      const label = tabName(tab, store.state);
+      return [pagePanelId(tab), {
+        title: label, width: 560, flex: true,
+        body: isPluginTab(tab) ? pluginPanelBody : pagePanelBody,
+        close: { label: T(`Закрыть «${label}»`, `Close “${label}”`), run: () => ui.closePage(tab) },
+      }];
+    })));
   const panels = $derived<Record<string, DockPanel>>({
     projects: { title: T("Проекты", "Projects"), count: store.state?.projects.length, width: 312, body: projectsBody },
+    board: { title: T("Задачи", "Tasks"), width: 384, flex: true, body: boardBody },
     steps: { title: T("Текущие шаги", "Current steps"), count: counts.total, waiting: counts.waiting, width: 384, body: stepsBody },
     ...(consoles && {
       tabs: {
-        title: T("Вкладки", "Tabs"), count: consoles.inside.length, width: 560, body: tabsBody, strip: tabsStrip, focus: () => consoles.top?.focus(),
+        title: T("Сессии", "Sessions"), count: consoles.inside.length, width: 560, flex: true, headless: true, body: tabsBody, strip: tabsStrip, focus: () => consoles.top?.focus(),
         inner: { top: consoles.top ? consoles.panelId(consoles.top) : undefined, bar },
       },
     }),
+    ...pagePanels,
     ...sessions,
   } satisfies Partial<Record<PanelId, DockPanel>>);
   /** On a phone: the chat that takes the whole page, in place of the drawer with the tabs. */
@@ -157,8 +170,17 @@
   const narrow = $derived<DockNode>(ui.projectsShown && !ui.phone
     ? { kind: "split", dir: ui.width < PROJECTS_BESIDE ? "column" : "row", items: [{ kind: "stack", panels: ["projects"], active: "projects" }, { kind: "centre" }] }
     : { kind: "centre" });
+  /** When a live preview is open in a wide window, it takes the centre beside Projects and Steps/Sessions. */
+  const previewLayout = $derived<DockNode>({
+    kind: "split", dir: "row", items: [
+      { kind: "stack", panels: ["projects"], active: "projects" },
+      { kind: "centre" },
+      { kind: "stack", panels: ["steps", "tabs"], active: "tabs" },
+    ],
+  });
+  const dockLayout = $derived<DockNode>(!ui.docked ? narrow : ui.preview ? previewLayout : ui.layout);
   function setLayout(layout: DockNode): void {
-    if (ui.docked) ui.layout = layout;
+    if (ui.docked && !ui.preview) ui.layout = layout;
   }
 
   onMount(() => {
@@ -230,6 +252,33 @@
 <svelte:window {onclickcapture} {onkeydown} />
 
 {#snippet projectsBody()}{#if !ui.phone}<div class="sized"><ProjectsPanel /></div>{/if}{/snippet}
+{#snippet boardBody()}
+  {#if ui.docked}
+    <div class="board">
+      {#if store.trouble}<Banner trouble={store.trouble} />{/if}
+      <div class={{ offline }}><TasksPage /></div>
+    </div>
+  {/if}
+{/snippet}
+{#snippet pagePanelBody(id: string)}
+  {const tab = $derived(pageOfPanel(id as PagePanelId) as FixedTab)}
+  {const Page = $derived(PAGES[tab])}
+  {#if ui.docked && Page}
+    <div class="board">
+      {#if store.trouble}<Banner trouble={store.trouble} />{/if}
+      <div class={{ offline, narrow: tab === "nodes" || tab === "audit" }}><Page /></div>
+    </div>
+  {/if}
+{/snippet}
+{#snippet pluginPanelBody(id: string)}
+  {const tab = $derived(pageOfPanel(id as PagePanelId) as PluginTabName)}
+  {#if ui.docked}
+    <div class="plugin">
+      {#if store.trouble}<div class="trouble"><Banner trouble={store.trouble} /></div>{/if}
+      <div class="body"><PluginTab id={pluginOf(tab)} /></div>
+    </div>
+  {/if}
+{/snippet}
 {#snippet stepsBody()}<div class="sized"><div class={{ offline }}><CurrentSteps /></div></div>{/snippet}
 {#snippet tabsBody()}
   <div class="strip" bind:offsetHeight={bar} hidden={!consoles?.top}><ConsoleTabs ongrab={dock?.grab} onmenu={dock?.openInnerMenu} /></div>
@@ -246,21 +295,23 @@
 {#snippet tabsStrip()}<ConsoleRail />{/snippet}
 {#snippet centre()}
   {#if !server}<div class="place" hidden={!ui.preview}><Preview /></div>{/if}
-  {#each plugins as tab (tab)}
-    <div role={ui.phone ? "region" : "tabpanel"} id="panel-{tab}" aria-labelledby={ui.phone ? undefined : `tab-${tab}`} aria-label={ui.phone ? tabName(tab, store.state) : undefined} class="plugin" hidden={ui.preview || ui.tab !== tab}>
-      {#if store.trouble && ui.tab === tab}<div class="trouble"><Banner trouble={store.trouble} /></div>{/if}
-      <div class="body"><PluginTab id={pluginOf(tab)} /></div>
-    </div>
-  {/each}
-  <div class="board" hidden={ui.preview || isPluginTab(ui.tab)}>
-    {#if store.trouble}<Banner trouble={store.trouble} />{/if}
-    {#each pages as { tab, Page } (tab)}
-      <!-- The bar of a phone has no tabs that could give the page its name. -->
-      <div role={ui.phone ? "region" : "tabpanel"} id="panel-{tab}" aria-labelledby={ui.phone ? undefined : `tab-${tab}`} aria-label={ui.phone ? tabName(tab, store.state) : undefined} class={{ offline, narrow: tab === "nodes" || tab === "audit" }} hidden={ui.tab !== tab}>
-        <Page />
+  {#if !ui.docked}
+    {#each plugins as tab (tab)}
+      <div role={ui.phone ? "region" : "tabpanel"} id="panel-{tab}" aria-labelledby={ui.phone ? undefined : `tab-${tab}`} aria-label={ui.phone ? tabName(tab, store.state) : undefined} class="plugin" hidden={ui.preview || ui.tab !== tab}>
+        {#if store.trouble && ui.tab === tab}<div class="trouble"><Banner trouble={store.trouble} /></div>{/if}
+        <div class="body"><PluginTab id={pluginOf(tab)} /></div>
       </div>
     {/each}
-  </div>
+    <div class="board" hidden={ui.preview || isPluginTab(ui.tab)}>
+      {#if store.trouble}<Banner trouble={store.trouble} />{/if}
+      {#each pages as { tab, Page } (tab)}
+        <!-- The bar of a phone has no tabs that could give the page its name. -->
+        <div role={ui.phone ? "region" : "tabpanel"} id="panel-{tab}" aria-labelledby={ui.phone ? undefined : `tab-${tab}`} aria-label={ui.phone ? tabName(tab, store.state) : undefined} class={{ offline, narrow: tab === "nodes" || tab === "audit" }} hidden={ui.tab !== tab}>
+          <Page />
+        </div>
+      {/each}
+    </div>
+  {/if}
 {/snippet}
 
 <div class="page" bind:this={page}>
@@ -272,7 +323,7 @@
     {#if ui.phone}<PhoneHead title={tabName(ui.tab, store.state)} {selection} onselection={() => (sheet = "projects")} />
     {:else}<Header {head} bind:stepsButton ontoggle={toggleDrawer} />{/if}
     <main>
-      <Dock bind:this={dock} bind:layout={() => (ui.docked ? ui.layout : narrow), setLayout} {panels} {centre} initial={ui.defaultLayout} expanded={(ui.docked && ui.expanded) || undefined}
+      <Dock bind:this={dock} bind:layout={() => dockLayout, setLayout} {panels} {centre} initial={ui.defaultLayout} expanded={(ui.docked && ui.expanded) || undefined}
         bind:side={() => (ui.docked ? undefined : ui.column), (side) => side && (ui.column = side)} over={!ui.beside} open={ui.drawer} onclose={closeDrawer} bind:busy={ui.resizing}
         onhome={consoles?.putInside} onselect={select} head={ui.phone ? HEAD_PHONE : HEAD} />
     </main>

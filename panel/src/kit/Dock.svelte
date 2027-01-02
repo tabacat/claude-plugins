@@ -10,6 +10,10 @@
     waiting?: number | undefined;
     /** The width that the panel has until the user changes it. */
     width: number;
+    /** Takes the spare space of a split when there is no centre (main workspace panels like sessions or board). */
+    flex?: boolean;
+    /** Hide the stack's top title bar while this panel is active (e.g. Sessions, which shows its own tab strip). */
+    headless?: boolean;
     /** It gets the id of the panel, and so does `mark`: one snippet can draw several panels. */
     body: Snippet<[string]>;
     /** Under the title of the collapsed panel at the side. */
@@ -93,7 +97,8 @@
   const sideWidth = $derived(!side || over ? 0 : Math.min(side.size ?? width, width));
   const whole = $derived<Box>({ x: 0, y: 0, w: width - sideWidth, h: height });
   const widthOf = (id: string): number => panels[id]?.width ?? 0;
-  const drawn = (tree: DockNode) => arrange(expanded ? expand(tree, expanded) : tree, whole, widthOf);
+  const isFlex = (id: string): boolean => !!panels[id]?.flex;
+  const drawn = (tree: DockNode) => arrange(expanded ? expand(tree, expanded) : tree, whole, widthOf, isFlex);
   const now = $derived(drawn(layout));
 
   interface Shown extends Placed {
@@ -114,10 +119,17 @@
     return { id, panel, at, bar: inner?.bar ?? 0, shown: !!at && !at.stack.collapsed && at.stack.active === onTop && (!at.drawer || open) };
   }));
 
+  const headless = ({ stack, strip, drawer }: Shown): boolean => !strip && !drawer && !stack.collapsed && !!panels[stack.active]?.headless;
+  const headOf = (at: Shown): number => (headless(at) ? 0 : head);
+  const hasFoot = ({ stack, strip }: Shown): boolean => !strip && !stack.collapsed && stack.panels.length > 1;
   const css = ({ x, y, w, h }: Box): string => `left:${x}px;top:${y}px;width:${w}px;height:${h}px`;
-  const drawerCss = (size: number | undefined, top = 0): string => `inset:${top}px 0 var(--bar-h, 0px) auto;width:${size === undefined ? "100vw" : `min(${size}px, 100vw)`}`;
-  const bodyCss = ({ stack, box, drawer }: Shown, bar: number): string =>
-    (drawer ? drawerCss(stack.size, head + bar) : css({ ...box, y: box.y + head + bar, h: Math.max(0, box.h - head - bar) }));
+  const drawerCss = (size: number | undefined, top = 0, bottom = 0): string =>
+    `inset:${top}px 0 ${bottom ? `calc(var(--bar-h, 0px) + ${bottom}px)` : "var(--bar-h, 0px)"} auto;width:${size === undefined ? "100vw" : `min(${size}px, 100vw)`}`;
+  const bodyCss = (at: Shown, bar: number): string => {
+    const top = headOf(at);
+    const foot = hasFoot(at) ? head : 0;
+    return at.drawer ? drawerCss(at.stack.size, top + bar, foot) : css({ ...at.box, y: at.box.y + top + bar, h: Math.max(0, at.box.h - top - bar - foot) });
+  };
   const inside = ({ x, y, w, h }: Box, at: { x: number; y: number }): boolean => at.x >= x && at.x < x + w && at.y >= y && at.y < y + h;
 
   const focusTitle = (id: string): void => [...(place?.querySelectorAll<HTMLElement>("[data-dock-panel], [data-dock-inner]") ?? [])]
@@ -214,7 +226,7 @@
     // Over the bar of the panel that they belong to they come back into it.
     const home = homeOf(own);
     const host = home === undefined ? undefined : bodies.find(({ id }) => id === home);
-    if (home && host?.shown && host.at && !host.at.expanded && inside({ ...host.at.box, y: host.at.box.y + head, h: panels[home]!.inner?.bar ?? 0 }, point)) {
+    if (home && host?.shown && host.at && !host.at.expanded && inside({ ...host.at.box, y: host.at.box.y + headOf(host.at), h: panels[home]!.inner?.bar ?? 0 }, point)) {
       const tab = under("dockInner");
       const id = tab?.dataset.dockInner;
       if (!tab || !id) return { to: "home", panel: home };
@@ -222,13 +234,19 @@
       const all = [...place!.querySelectorAll<HTMLElement>("[data-dock-inner]")].map(({ dataset }) => dataset.dockInner!);
       return { to: "home", panel: home, before: beforeOf(tab, id, all) };
     }
-    // Over a header the panel joins its tabs, before or after the title under the pointer.
-    const over = now.stacks.find(({ box, strip, expanded }) => !strip && !expanded && inside({ ...box, h: head }, point));
+    // Over a header or bottom tab bar the panel joins its tabs, before or after the title under the pointer.
+    const over = now.stacks.find((one) => {
+      const shown = { ...one, drawer: false };
+      return !one.strip && !one.expanded && (
+        (!headless(shown) && inside({ ...one.box, h: head }, point))
+        || (one.stack.panels.length > 1 && !one.stack.collapsed && inside({ ...one.box, y: one.box.y + one.box.h - head, h: head }, point))
+      );
+    });
     if (!over || over.stack.panels.every((id) => own.includes(id))) return null;
     const { panels: ids } = over.stack;
     const title = under("dockPanel");
     const id = title?.dataset.dockPanel;
-    if (!title || !id) return { to: "stack", panel: ids[0]! };
+    if (!title || !id || !ids.includes(id)) return { to: "stack", panel: ids[0]! };
     if (own.includes(id)) return null;
     return { to: "stack", panel: id, before: beforeOf(title, id, ids) };
   }
@@ -297,7 +315,7 @@
     const start = layout;
     return now.dividers.map((divider) => ({
       key: [...divider.path, divider.index].join("."), dir: divider.dir, drawer: false, size: divider.sizes[divider.index]!, style: css(divider.box),
-      pull: (by) => (layout = resize(start, divider, by)), reset: () => (layout = resetSize(start, divider)),
+      pull: (by) => (layout = resize(start, divider, by, isFlex)), reset: () => (layout = resetSize(start, divider)),
     }));
   });
   let held = $state.raw<{ border: Border; at: number } | null>(null);
@@ -360,12 +378,19 @@
     const others = Object.entries(panels).filter(([other]) => other !== id && stackOf(layout, other));
     return [
       ...(home && own ? [item(T(`Вернуть в панель «${panels[home]!.title}»`, `Back into “${panels[home]!.title}”`), after([id], { to: "home", panel: home }), () => onhome?.([id], undefined))] : []),
-      to(T("Прикрепить слева", "Dock left"), { to: "beside", panel: null, side: "left" }),
-      to(T("Прикрепить справа", "Dock right"), { to: "beside", panel: null, side: "right" }),
-      to(T("Прикрепить сверху", "Dock at the top"), { to: "beside", panel: null, side: "top" }),
-      to(T("Прикрепить снизу", "Dock at the bottom"), { to: "beside", panel: null, side: "bottom" }),
-      to(T("Сверху на всю ширину", "Top, full width"), { to: "edge", side: "top" }),
-      to(T("Снизу на всю ширину", "Bottom, full width"), { to: "edge", side: "bottom" }),
+      ...(now.centre ? [
+        to(T("Прикрепить слева", "Dock left"), { to: "beside", panel: null, side: "left" }),
+        to(T("Прикрепить справа", "Dock right"), { to: "beside", panel: null, side: "right" }),
+        to(T("Прикрепить сверху", "Dock at the top"), { to: "beside", panel: null, side: "top" }),
+        to(T("Прикрепить снизу", "Dock at the bottom"), { to: "beside", panel: null, side: "bottom" }),
+        to(T("Сверху на всю ширину", "Top, full width"), { to: "edge", side: "top" }),
+        to(T("Снизу на всю ширину", "Bottom, full width"), { to: "edge", side: "bottom" }),
+      ] : [
+        to(T("Прикрепить слева", "Dock left"), { to: "edge", side: "left" }),
+        to(T("Прикрепить справа", "Dock right"), { to: "edge", side: "right" }),
+        to(T("Сверху на всю ширину", "Top, full width"), { to: "edge", side: "top" }),
+        to(T("Снизу на всю ширину", "Bottom, full width"), { to: "edge", side: "bottom" }),
+      ]),
       ...others.flatMap(([other, { title }]): MenuItem[] => [
         "separator",
         ...(own?.panels.includes(other) || other === home ? [] : [to(T(`Вкладкой к панели «${title}»`, `As a tab of “${title}”`), { to: "stack", panel: other })]),
@@ -406,29 +431,51 @@
 
   {#each stacks as at (at.stack.panels.join(" "))}
     {const { stack, dir, first, strip, expanded, drawer } = $derived(at)}
-    <div class={["stack", { strip, expanded, drawer }]} style={drawer ? drawerCss(stack.size) : css(at.box)} hidden={drawer && !open} data-drawer={drawer || undefined}>
-      <div class="head" role="presentation" onpointerdown={(event) => press(event, at, stack.panels)}>
-        {#if strip}
-          <button type="button" class="toggle" onclick={() => change(show(layout, stack.active), stack.active)} aria-label={T("Развернуть панель", "Expand the panel")}
-            title={T("Развернуть панель", "Expand the panel")}><Icon name={first ? "to-rail" : "from-rail"} /></button>
-        {/if}
-        <div class="titles" role="tablist" tabindex="-1" aria-label={T("Панели", "Panels")} aria-orientation={strip ? "vertical" : "horizontal"}
-          onkeydown={(event) => moveChoice(event, "[role=tab]")} {@attach scrollSideways}>
-          {#each stack.panels as id (id)}{@render title(at, id)}{/each}
+    {const active = $derived(panels[stack.active]!)}
+    {const multi = $derived(!strip && !stack.collapsed && stack.panels.length > 1)}
+    {const noHead = $derived(headless(at))}
+    <div class={["stack", { strip, expanded, drawer, multi }]} style={drawer ? drawerCss(stack.size) : css(at.box)} hidden={drawer && !open} data-drawer={drawer || undefined}>
+      {#if !noHead}
+        <div class="head" role="presentation" onpointerdown={(event) => press(event, at, stack.panels)}>
+          {#if strip}
+            <button type="button" class="toggle" onclick={() => change(show(layout, stack.active), stack.active)} aria-label={T("Развернуть панель", "Expand the panel")}
+              title={T("Развернуть панель", "Expand the panel")}><Icon name={first ? "to-rail" : "from-rail"} /></button>
+            <div class="titles" role="tablist" tabindex="-1" aria-label={T("Панели", "Panels")} aria-orientation="vertical"
+              onkeydown={(event) => moveChoice(event, "[role=tab]")} {@attach scrollSideways}>
+              {#each stack.panels as id (id)}{@render title(at, id)}{/each}
+            </div>
+            {#each stack.panels as id (id)}{@render panels[id]!.strip?.()}{/each}
+          {:else}
+            <button type="button" class={["caption", { moved: moved?.panels.includes(stack.active) }]}
+              id={multi ? undefined : titleId(stack.active)} data-dock-panel={multi ? undefined : stack.active}
+              onclick={(event) => choose(at, stack.active, event)} oncontextmenu={(event) => openMenu(event, at, stack.active)}
+              title={fixed || expanded ? undefined : T("Потяните, чтобы переместить панель; правая кнопка — меню", "Drag to move the panel; right-click for the menu")}>
+              {@render active.mark?.(stack.active)}<span class="name">{active.title}{#if active.note}{" "}<span class="note">{active.note}</span>{/if}</span>{#if active.count}<span class="number">{active.count}</span>{/if}<Count value={active.waiting ?? 0} title={T(`Ждут вас: ${active.waiting}`, `Waiting for you: ${active.waiting}`)} />
+            </button>
+            {#if active.close}
+              <button type="button" class="cross head-cross" aria-label={active.close.label} title={active.close.title ?? active.close.label} onclick={active.close.run} onpointerdown={(event) => event.stopPropagation()}><Icon name="close" size={12} /></button>
+            {/if}
+            {#if drawer}
+              <button type="button" class="toggle" onclick={onclose} aria-label={T("Закрыть панель", "Close the panel")} title={T("Закрыть панель", "Close the panel")}><Icon name="close" /></button>
+            {:else if !fixed && !expanded}
+              <button type="button" class="toggle" onpointerdown={(event) => event.stopPropagation()}
+                onclick={() => change(stack.collapsed ? show(layout, stack.active) : collapse(layout, stack.active), stack.active)}
+                aria-label={stack.collapsed ? T("Развернуть панель", "Expand the panel") : T("Свернуть панель", "Collapse the panel")}
+                title={stack.collapsed ? T("Развернуть панель", "Expand the panel") : T("Свернуть панель: она продолжит работать", "Collapse the panel: it keeps running")}>
+                <span class={["arrow", dir]}><Icon name={first === !stack.collapsed ? "from-rail" : "to-rail"} /></span>
+              </button>
+            {/if}
+          {/if}
         </div>
-        {#if strip}
-          {#each stack.panels as id (id)}{@render panels[id]!.strip?.()}{/each}
-        {:else if drawer}
-          <button type="button" class="toggle" onclick={onclose} aria-label={T("Закрыть панель", "Close the panel")} title={T("Закрыть панель", "Close the panel")}><Icon name="close" /></button>
-        {:else if !fixed && !expanded}
-          <button type="button" class="toggle" onpointerdown={(event) => event.stopPropagation()}
-            onclick={() => change(stack.collapsed ? show(layout, stack.active) : collapse(layout, stack.active), stack.active)}
-            aria-label={stack.collapsed ? T("Развернуть панель", "Expand the panel") : T("Свернуть панель", "Collapse the panel")}
-            title={stack.collapsed ? T("Развернуть панель", "Expand the panel") : T("Свернуть панель: она продолжит работать", "Collapse the panel: it keeps running")}>
-            <span class={["arrow", dir]}><Icon name={first === !stack.collapsed ? "from-rail" : "to-rail"} /></span>
-          </button>
-        {/if}
-      </div>
+      {/if}
+      {#if multi}
+        <div class="foot" role="presentation">
+          <div class="titles" role="tablist" tabindex="-1" aria-label={T("Панели", "Panels")} aria-orientation="horizontal"
+            onkeydown={(event) => moveChoice(event, "[role=tab]")} {@attach scrollSideways}>
+            {#each stack.panels as id (id)}{@render title(at, id)}{/each}
+          </div>
+        </div>
+      {/if}
     </div>
   {/each}
 
@@ -467,7 +514,7 @@
   .dock { position: relative; height: 100%; min-width: 0; overflow: clip; background: var(--bg); }
   .centre, .stack, .body, .divider, .shade, .preview, .guide, .ghost { position: absolute; }
   .centre { overflow: auto; }
-  .stack { background: var(--surface); }
+  .stack { display: flex; flex-direction: column; justify-content: space-between; background: var(--surface); }
   /* Over the bodies: they would cover the line of a neighbour. */
   .line { position: absolute; z-index: 2; box-sizing: border-box; border: 0 solid var(--rule); pointer-events: none; }
   .line.left { border-left-width: 1px; }
@@ -478,28 +525,34 @@
   .drawer { position: fixed; z-index: 31; }
   .stack.drawer { box-shadow: var(--sh-dialog); }
 
-  .head { display: flex; align-items: stretch; height: var(--dock-head, 28px); background: var(--tabs-bg); box-shadow: inset 0 -1px 0 var(--rule); cursor: grab; touch-action: none; user-select: none; }
+  .head { flex: none; display: flex; align-items: stretch; height: var(--dock-head, 28px); background: var(--surface); box-shadow: inset 0 -1px 0 var(--line); cursor: grab; touch-action: none; user-select: none; }
+  .foot { flex: none; margin-top: auto; display: flex; align-items: stretch; height: var(--dock-head, 28px); background: var(--tabs-bg); box-shadow: inset 0 1px 0 var(--rule); user-select: none; }
+  .caption { flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px; padding: 0 10px; font-size: 12px; font-weight: 600; color: var(--ink); text-align: left; cursor: grab; touch-action: none; }
+  .caption:focus-visible { outline-offset: -3px; }
+  .caption.moved { opacity: .45; }
   /* Titles get narrower first; then the row scrolls with the wheel. The padding shows the close button after the title too. */
   .titles { display: flex; min-width: 0; outline: none; overflow: auto hidden; scrollbar-width: none; scroll-padding-right: 20px; }
   button { font: inherit; line-height: 1; border: 0; background: transparent; color: var(--ink-2); }
   .title { position: relative; display: flex; align-items: center; gap: 5px; min-width: 60px; padding: 0 10px; font-size: 12px; font-weight: 500; cursor: grab; touch-action: none; }
-  .fixed .head, .expanded .head { cursor: default; }
+  .fixed .head, .expanded .head, .fixed .caption, .expanded .caption { cursor: default; }
   .fixed .title, .expanded .title { cursor: pointer; }
   .title:hover { color: var(--ink); background: var(--ghost-hover); }
-  .title.on { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: var(--tab-right), var(--tab-top); }
-  .title + .title.on { box-shadow: var(--tab-left), var(--tab-right), var(--tab-top); }
+  .foot .title.on { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: var(--tab-right), var(--tab-bottom); }
+  .foot .title + .title.on { box-shadow: var(--tab-left), var(--tab-right), var(--tab-bottom); }
   .title:focus-visible { outline-offset: -3px; }
   .title.moved { opacity: .45; }
   .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
   .note { color: var(--faint); font-weight: 400; }
   .cross { flex: none; display: flex; align-items: center; justify-content: center; width: 20px; padding: 0 6px 0 0; color: var(--faint); cursor: pointer; }
   .cross:hover { color: var(--ink); }
-  .cross.on { background: var(--surface); box-shadow: var(--tab-right), var(--tab-top); }
-  .title.on:has(+ .cross) { box-shadow: var(--tab-left), var(--tab-top); }
+  .head-cross { width: 22px; height: 22px; margin: 3px 0; padding: 0; border-radius: 4px; color: var(--muted); }
+  .head-cross:hover { background: var(--ghost-hover); color: var(--ink); }
+  .foot .cross.on { background: var(--surface); box-shadow: var(--tab-right), var(--tab-bottom); }
+  .foot .title.on:has(+ .cross) { box-shadow: var(--tab-left), var(--tab-bottom); }
   .number { color: var(--faint); font-weight: 500; font-variant-numeric: tabular-nums; }
-  .toggle { flex: none; display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin: 3px 3px 3px auto; padding: 0; border-radius: 4px; color: var(--muted); cursor: pointer; }
+  .toggle { flex: none; display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin: 3px 3px 3px 2px; padding: 0; border-radius: 4px; color: var(--muted); cursor: pointer; }
   .toggle:hover { background: var(--ghost-hover); color: var(--ink); }
-  :global([data-phone]) .toggle { width: 48px; height: 36px; margin: 0 0 0 auto; }
+  :global([data-phone]) .toggle { width: 48px; height: 36px; margin: 0; }
 
   .arrow.column { transform: rotate(90deg); }
 

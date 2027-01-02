@@ -26,14 +26,21 @@ export type ProjectSort = (typeof PROJECT_SORTS)[number];
 
 /** A session as a panel: with a place of its own in the layout, or inside "Tabs" while the layout does not have its id. */
 export type SessionPanelId = `console:${string}`;
-/** The panels that the user docks around the board. */
-export type PanelId = "projects" | "steps" | "tabs" | SessionPanelId;
+/** A secondary page (usage, stats, events, settings, plugin) opened as a closable tab in the dock. */
+export type PageTab = Exclude<TabName, "tasks">;
+export type PagePanelId = `page:${PageTab}`;
+const PAGE = "page:";
+export const pagePanelId = (tab: PageTab): PagePanelId => `${PAGE}${tab}`;
+export const isPagePanel = (id: string): id is PagePanelId => id.startsWith(PAGE) && id.length > PAGE.length;
+export const pageOfPanel = (id: PagePanelId): PageTab => id.slice(PAGE.length) as PageTab;
+/** The panels that the user docks in the workspace. */
+export type PanelId = "projects" | "board" | "steps" | "tabs" | SessionPanelId | PagePanelId;
 const SESSION = "console:";
 export const sessionPanelId = (tab: string): SessionPanelId => `${SESSION}${tab}`;
 const isSession = (id: string): id is SessionPanelId => id.startsWith(SESSION);
-const SIDES: Record<Exclude<PanelId, SessionPanelId>, Side> = { projects: "left", steps: "right", tabs: "right" };
+const SIDES: Record<Exclude<PanelId, SessionPanelId | PagePanelId>, Side> = { projects: "left", tabs: "left", steps: "right", board: "right" };
 const LAYOUT_KEY = "takt.dock";
-const LAYOUT_VERSION = 1;
+const LAYOUT_VERSION = 2;
 
 /**
  * In a window without room for the layout the steps and the tabs are one column: a drawer over the page or beside the preview. It has three
@@ -64,19 +71,19 @@ function readWidths(): Partial<Record<ColumnKind, number>> {
   return widths;
 }
 
-/** The projects on the left, the steps and the tabs as tabs of one stack on the right. */
+/** The projects on the left, the sessions in the centre, the steps and the board as tabs of one stack on the right. */
 const makeLayout = (right: Partial<Stack> = {}): DockNode => ({
   kind: "split", dir: "row", items: [
     { kind: "stack", panels: ["projects"], active: "projects" },
-    { kind: "centre" },
-    { kind: "stack", panels: ["steps", "tabs"], active: "steps", ...right },
+    { kind: "stack", panels: ["tabs"], active: "tabs" },
+    { kind: "stack", panels: ["steps", "board"], active: "steps", ...right },
   ],
 });
 
 function readSavedLayout(): DockNode | null {
   const saved = readJson(LAYOUT_KEY) as { v?: unknown; layout?: unknown } | null;
   if (saved?.v !== LAYOUT_VERSION) return null;
-  const layout = readLayout(saved.layout, SIDES, isSession);
+  const layout = readLayout(saved.layout, SIDES, (id) => isSession(id) || isPagePanel(id), false);
   // An earlier page of the server had no tabs: they come to the steps, as in a new layout.
   if (!layout || JSON.stringify(saved.layout).includes('"tabs"')) return layout;
   return show(move(layout, ["tabs"], { to: "stack", panel: "steps" }), "steps");
@@ -191,6 +198,10 @@ export class Ui {
   get places(): SessionPanelId[] {
     return panelsOf(this.#layout).filter(isSession);
   }
+  /** Secondary pages currently open as closable tabs in the dock. */
+  get openPages(): PageTab[] {
+    return panelsOf(this.#layout).filter(isPagePanel).map(pageOfPanel);
+  }
   /** These sessions go back into "Tabs", or their tabs are closed. */
   freePlaces(ids: string[]): void {
     this.layout = without(this.#layout, ids);
@@ -206,6 +217,22 @@ export class Ui {
   /** Its place is collapsed: nothing of it is on screen. */
   isCollapsed(id: PanelId): boolean {
     return this.docked && !!stackOf(this.#drawn, id)?.collapsed;
+  }
+  /** The panel is currently visible on screen (on top of its stack and not collapsed). */
+  isVisible(id: PanelId): boolean {
+    const at = stackOf(this.#drawn, id);
+    return this.docked && (this.#expanded === id || (at?.active === id && !at.collapsed));
+  }
+  /** Whether a page tab is currently visible (as an active dock panel in wide mode, or the active page in narrow/phone mode). */
+  isTabVisible(tab: TabName): boolean {
+    if (!this.docked) return this.tab === tab;
+    return tab === "tasks" ? this.isVisible("board") : this.isVisible(pagePanelId(tab));
+  }
+  /** Closes a secondary page tab in the dock. */
+  closePage(tab: PageTab): void {
+    const id = pagePanelId(tab);
+    if (stackOf(this.#layout, id)) this.layout = without(this.#layout, [id]);
+    if (this.tab === tab) this.tab = "tasks";
   }
 
   get defaultLayout(): DockNode {
@@ -255,6 +282,10 @@ export class Ui {
       return;
     }
     if (id === "projects") return; // nothing covers it there
+    if (id === "board") {
+      this.drawer = false;
+      return;
+    }
     this.#column = id === "steps" ? "steps" : "tabs";
     this.#putOnTop(id);
     if (id === "steps") this.#expanded = null;
@@ -286,6 +317,19 @@ export class Ui {
     this.tab = tab;
     writeText("takt.tab", tab);
     if (location.hash.slice(1) !== tab) history.replaceState(null, "", `#${tab}`);
+    if (this.docked) {
+      if (tab === "tasks") {
+        this.showPanel("board");
+      } else {
+        const id = pagePanelId(tab);
+        if (stackOf(this.#layout, id)) {
+          this.layout = show(this.#layout, id);
+        } else {
+          const host = stackOf(this.#layout, "tabs") ? "tabs" : "board";
+          this.layout = show(move(this.#layout, [id], { to: "stack", panel: host }), id);
+        }
+      }
+    }
   }
 
   /** Opens the settings at a section. */
@@ -318,6 +362,8 @@ export class Ui {
     if (plugins.join() !== this.#plugins?.join()) this.#plugins = plugins;
     // The choice stays saved: the plugin can be back at the next start of the panel.
     if (isPluginTab(this.tab) && !plugins.includes(this.tab)) this.tab = "tasks";
+    const gonePages = this.openPages.filter((page) => isPluginTab(page) && !plugins.includes(page)).map(pagePanelId);
+    if (gonePages.length) this.layout = without(this.#layout, gonePages);
     const lost = this.project
       ? !state.projects.some((project) => project.key === this.project)
       : this.group && !(state.project_groups ?? []).some((group) => group.id === this.group);
