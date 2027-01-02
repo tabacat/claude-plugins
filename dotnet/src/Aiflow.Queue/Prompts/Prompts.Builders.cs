@@ -37,9 +37,10 @@ public static partial class Prompts
             + "when the user says that the design is ready, as in your instructions. The preview keeps running: check it with "
             + "takt serve {id} --list.",
         ["interactive"] = "This task is interactive: if you were in the middle of a step, complete it, tell the user what "
-            + "is ready and end your turn. Report only when the user decides how to finish, as in your "
-            + "first message. Processes started with takt serve keep running: check them with "
-            + "takt serve {id} --list.",
+            + "is ready and end your turn. Once the user confirms the changes or says the work is done, finish "
+            + "immediately as in your instructions (by default for code changes: run checks, push, open a non-draft PR, "
+            + "and report takt report {id} --role worker --status ready_for_review without asking how to finish). "
+            + "Processes started with takt serve keep running: check them with takt serve {id} --list.",
         ["in_progress"] = "Complete the implementation and report takt report {id} --role worker --status ready_for_review "
             + "(or --status done for a task without a plan and without repository changes), as in your instructions.",
         ["in_review"] = "Continue the review cycle of PR #{pr} (takt review --pr {pr}) until a final status, as in your "
@@ -256,9 +257,11 @@ public static partial class Prompts
             + "look, and end your turn. Make the changes the user asks for in the same way, one turn each. Between "
             + "the user's edits do not run tests, the build, the linter or the type check — no exception, also not "
             + "for a risky edit or after changing tests: the user waits for each check, and the full checks find "
-            + "the rest at the end. Run them only when the user asks. When the user says the work is done, run the "
-            + "full checks, correct the failures, push, and only then report ready_for_review (or --status done --pr <number> if the user "
-            + "wants the PR left open without the review and the merge). " + ServeNote(t, cfg);
+            + "the rest at the end. Run them only when the user asks. When the user confirms the changes or says the "
+            + "work is done, immediately run the full checks, correct the failures, push, mark the PR ready "
+            + "(gh pr ready) if it is a draft, and report ready_for_review without asking how to finish (use "
+            + "--status done --pr <number> only if the user explicitly asks to leave the PR open without review and "
+            + "merge). " + ServeNote(t, cfg);
     }
 
     /// <summary>A task of kind <c>session</c>: an interactive session; the task text is its scenario.</summary>
@@ -285,7 +288,10 @@ public static partial class Prompts
             + "Do the first part of the scenario now. For UI/GUI tasks, start the preview server with "
             + $"takt serve {tid} in this first turn and include the printed URL in your reply: on the local Takt panel the running server opens in the built-in preview pane beside the chat. "
             + "Then tell the user what is ready and where to look, and end your turn: "
-            + "the user replies in this session. Finish only as your instructions say (section \"Finish\").",
+            + "the user replies in this session. Finish as your instructions say (section \"Finish\"): once the user "
+            + "confirms/finalizes the changes or says the work is done, immediately run checks, push, open a non-draft "
+            + "PR and report ready_for_review without asking how to finish (use another finish mode only if explicitly "
+            + "requested or if there are no code changes).",
             cfg);
     }
 
