@@ -209,7 +209,7 @@ describe("the console on the page", () => {
     const titleOf = (task: string) => document.querySelector<HTMLElement>(`[data-dock-panel="${idOf(task)}"]`);
     const items = () => screen.getAllByRole("menuitem").map((item) => item.textContent!.trim());
     const onScreen = () => [CART, CSV, DARK].filter((task) => !bodyOf(task).hidden);
-    const dock = async (task: string, where = "Dock at the bottom") => {
+    const dock = async (task: string, where = "Bottom, full width") => {
       await fireEvent.contextMenu(inStrip(task));
       await menuItem("Move");
       await tick();
@@ -232,14 +232,13 @@ describe("the console on the page", () => {
       expect(document.activeElement).toBe(titleOf(CSV));
       expect(onScreen()).toEqual([CART, CSV]);
       expect(within(bodyOf(CSV)).getByRole("button", { name: "Interrupt" })).toBeTruthy(); // its own header
-      expect(document.querySelector("[data-dock-panel=tabs]")!.textContent).toContain("2");
 
       await fireEvent.contextMenu(titleOf(CSV)!);
       expect(items()).toEqual(["Pin", "Move"]);
       await menuItem("Move");
       await tick();
-      expect(screen.getByRole("menuitem", { name: "Back into “Tabs”" })).toBeTruthy();
-      await menuItem("Back into “Tabs”");
+      expect(screen.getByRole("menuitem", { name: "Back into “Sessions”" })).toBeTruthy();
+      await menuItem("Back into “Sessions”");
       await settle(20);
       expect(titleOf(CSV)).toBeNull();
       expect(names()).toEqual([CART, DARK, CSV]);
@@ -341,15 +340,14 @@ describe("the console on the page", () => {
     test("the button of its header puts it over the board and back", async () => {
       await open();
       await dock(CSV);
-      const board = document.querySelector<HTMLElement>(".centre")!;
       const { layout } = service.panel.ui;
       await fireEvent.click(within(bodyOf(CSV)).getByRole("button", { name: "Expand the console over the board" }));
-      expect([board.hidden, onScreen()]).toEqual([true, [CART, CSV]]);
+      expect([service.panel.ui.expanded, onScreen()]).toEqual([idOf(CSV), [CSV]]);
       await fireEvent.contextMenu(titleOf(CSV)!);
       expect(items()).toEqual(["Pin"]);
       await fireEvent.keyDown(document.activeElement!, { key: "Escape" });
       await fireEvent.click(within(bodyOf(CSV)).getByRole("button", { name: "Bring the board back" }));
-      expect([board.hidden, service.panel.ui.layout]).toEqual([false, layout]);
+      expect([service.panel.ui.expanded, onScreen(), service.panel.ui.layout]).toEqual([null, [CART, CSV], layout]);
     });
 
     test("tabs change their order by a drag in the strip", async () => {

@@ -170,13 +170,15 @@
   const narrow = $derived<DockNode>(ui.projectsShown && !ui.phone
     ? { kind: "split", dir: ui.width < PROJECTS_BESIDE ? "column" : "row", items: [{ kind: "stack", panels: ["projects"], active: "projects" }, { kind: "centre" }] }
     : { kind: "centre" });
-  /** When a live preview is open in a wide window, it takes the centre beside Projects and Steps/Sessions. */
-  const previewLayout = $derived<DockNode>({
-    kind: "split", dir: "row", items: [
-      { kind: "stack", panels: ["projects"], active: "projects" },
-      { kind: "centre" },
-      { kind: "stack", panels: ["steps", "tabs"], active: "tabs" },
-    ],
+  /** When a live preview is open in a wide window, insert `{ kind: "centre" }` beside Sessions so the preview stands next to the user's chats. */
+  const previewLayout = $derived.by((): DockNode => {
+    const placeCentre = (node: DockNode): DockNode => {
+      if (node.kind === "stack") return node.panels.includes("tabs") ? { kind: "split", dir: "row", items: [{ kind: "centre" }, node] } : node;
+      if (node.kind === "split") return { ...node, items: node.items.map(placeCentre) };
+      return node;
+    };
+    const next = placeCentre(ui.layout);
+    return JSON.stringify(next).includes('"centre"') ? next : { kind: "split", dir: "row", items: [{ kind: "centre" }, ui.layout] };
   });
   const dockLayout = $derived<DockNode>(!ui.docked ? narrow : ui.preview ? previewLayout : ui.layout);
   function setLayout(layout: DockNode): void {
@@ -254,29 +256,20 @@
 {#snippet projectsBody()}{#if !ui.phone}<div class="sized"><ProjectsPanel /></div>{/if}{/snippet}
 {#snippet boardBody()}
   {#if ui.docked}
-    <div class="board">
-      {#if store.trouble}<Banner trouble={store.trouble} />{/if}
-      <div class={{ offline }}><TasksPage /></div>
-    </div>
+    <div class="board"><div class={{ offline }}><TasksPage /></div></div>
   {/if}
 {/snippet}
 {#snippet pagePanelBody(id: string)}
   {const tab = $derived(pageOfPanel(id as PagePanelId) as FixedTab)}
   {const Page = $derived(PAGES[tab])}
   {#if ui.docked && Page}
-    <div class="board">
-      {#if store.trouble}<Banner trouble={store.trouble} />{/if}
-      <div class={{ offline, narrow: tab === "nodes" || tab === "audit" }}><Page /></div>
-    </div>
+    <div class="board"><div class={{ offline, narrow: tab === "nodes" || tab === "audit" }}><Page /></div></div>
   {/if}
 {/snippet}
 {#snippet pluginPanelBody(id: string)}
   {const tab = $derived(pageOfPanel(id as PagePanelId) as PluginTabName)}
   {#if ui.docked}
-    <div class="plugin">
-      {#if store.trouble}<div class="trouble"><Banner trouble={store.trouble} /></div>{/if}
-      <div class="body"><PluginTab id={pluginOf(tab)} /></div>
-    </div>
+    <div class="plugin"><div class="body"><PluginTab id={pluginOf(tab)} /></div></div>
   {/if}
 {/snippet}
 {#snippet stepsBody()}<div class="sized"><div class={{ offline }}><CurrentSteps /></div></div>{/snippet}
@@ -298,12 +291,10 @@
   {#if !ui.docked}
     {#each plugins as tab (tab)}
       <div role={ui.phone ? "region" : "tabpanel"} id="panel-{tab}" aria-labelledby={ui.phone ? undefined : `tab-${tab}`} aria-label={ui.phone ? tabName(tab, store.state) : undefined} class="plugin" hidden={ui.preview || ui.tab !== tab}>
-        {#if store.trouble && ui.tab === tab}<div class="trouble"><Banner trouble={store.trouble} /></div>{/if}
         <div class="body"><PluginTab id={pluginOf(tab)} /></div>
       </div>
     {/each}
     <div class="board" hidden={ui.preview || isPluginTab(ui.tab)}>
-      {#if store.trouble}<Banner trouble={store.trouble} />{/if}
       {#each pages as { tab, Page } (tab)}
         <!-- The bar of a phone has no tabs that could give the page its name. -->
         <div role={ui.phone ? "region" : "tabpanel"} id="panel-{tab}" aria-labelledby={ui.phone ? undefined : `tab-${tab}`} aria-label={ui.phone ? tabName(tab, store.state) : undefined} class={{ offline, narrow: tab === "nodes" || tab === "audit" }} hidden={ui.tab !== tab}>
@@ -322,6 +313,7 @@
   {:else}
     {#if ui.phone}<PhoneHead title={tabName(ui.tab, store.state)} {selection} onselection={() => (sheet = "projects")} />
     {:else}<Header {head} bind:stepsButton ontoggle={toggleDrawer} />{/if}
+    {#if store.trouble}<div class="trouble"><Banner trouble={store.trouble} /></div>{/if}
     <main>
       <Dock bind:this={dock} bind:layout={() => dockLayout, setLayout} {panels} {centre} initial={ui.defaultLayout} expanded={(ui.docked && ui.expanded) || undefined}
         bind:side={() => (ui.docked ? undefined : ui.column), (side) => side && (ui.column = side)} over={!ui.beside} open={ui.drawer} onclose={closeDrawer} bind:busy={ui.resizing}

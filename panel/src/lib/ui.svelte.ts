@@ -126,6 +126,8 @@ export class Ui {
   chatPage = $state(false);
   /** The user drags a border of the panels. */
   resizing = $state(false);
+  /** Whether the chat background tasks sidebar is open by default. */
+  chatTasksOpen = $state(false);
   readonly widths: Partial<Record<ColumnKind, number>> = $state(readWidths());
 
   /** The preview section gives these two: whether its page is on screen, and how to give the place back to the board. */

@@ -88,7 +88,7 @@ describe("the layout of the panels", () => {
   const saved = () => localStorage.getItem("takt.dock");
 
   test("the first start takes the width and the strip of the earlier column", () => {
-    expect(right(new Ui("local"))).toEqual({ kind: "stack", panels: ["steps", "tabs"], active: "steps" });
+    expect(right(new Ui("local"))).toMatchObject({ kind: "stack", panels: ["steps", "board"], active: "steps" });
     localStorage.setItem("takt.sideW", '{"steps":420}');
     expect(right(new Ui("local"))).toMatchObject({ size: 420 });
     localStorage.setItem("takt.sideW", '{"steps":420,"con":700}');
@@ -96,7 +96,9 @@ describe("the layout of the panels", () => {
     const ui = new Ui("local");
     expect(right(ui)).toMatchObject({ size: 700, collapsed: true });
     expect(ui.defaultLayout).toEqual({ kind: "split", dir: "row", items: [
-      { kind: "stack", panels: ["projects"], active: "projects" }, { kind: "centre" }, { kind: "stack", panels: ["steps", "tabs"], active: "steps" },
+      { kind: "stack", panels: ["projects"], active: "projects" },
+      { kind: "stack", panels: ["tabs"], active: "tabs" },
+      { kind: "stack", panels: ["steps", "board"], active: "steps" },
     ] });
     expect(saved()).toBeNull();
   });
@@ -105,9 +107,9 @@ describe("the layout of the panels", () => {
     wide();
     const ui = new Ui("local");
     ui.layout = move(ui.layout, ["steps"], { to: "edge", side: "bottom" });
-    expect(JSON.parse(saved()!)).toMatchObject({ v: 1 });
+    expect(JSON.parse(saved()!)).toMatchObject({ v: 2 });
     expect(new Ui("local").layout).toEqual(ui.layout);
-    localStorage.setItem("takt.dock", saved()!.replace('"v":1', '"v":2'));
+    localStorage.setItem("takt.dock", saved()!.replace('"v":2', '"v":3'));
     expect(new Ui("local").layout).toEqual(ui.defaultLayout);
     localStorage.setItem("takt.dock", "{");
     expect(new Ui("local").layout).toEqual(ui.defaultLayout);
@@ -117,11 +119,11 @@ describe("the layout of the panels", () => {
     wide();
     const ui = new Ui("local");
     ui.layout = collapse(ui.layout, "steps");
-    ui.showPanel("tabs");
-    expect(right(ui)).toEqual({ kind: "stack", panels: ["steps", "tabs"], active: "tabs" });
+    ui.showPanel("board");
+    expect(right(ui)).toEqual({ kind: "stack", panels: ["steps", "board"], active: "board" });
     expect(ui).toMatchObject({ console: true, drawer: false });
     ui.showPanel("steps");
-    expect(ui.console).toBe(false);
+    expect(right(ui).active).toBe("steps");
   });
 
   test("in a narrow window it opens the drawer, and the places of the wide one stay", () => {
@@ -132,7 +134,7 @@ describe("the layout of the panels", () => {
     ui.showPanel("tabs");
     expect(ui).toMatchObject({ console: true, drawer: true });
     expect(ui.column).toMatchObject({ active: "tabs", size: 760 });
-    expect(right(ui)).toMatchObject({ active: "tabs", collapsed: true });
+    expect(right(ui)).toMatchObject({ active: "steps", collapsed: true });
     ui.expanded = "tabs";
     expect(ui.column.size).toBeUndefined();
     ui.column = { ...ui.column, active: "steps" };
@@ -154,7 +156,7 @@ describe("the layout of the panels", () => {
     expect(saved()).toBe(before);
     ui.showPanel("steps");
     ui.expanded = null;
-    expect(right(ui).active).toBe("tabs");
+    expect(stackOf(ui.layout, "tabs")!.active).toBe("tabs");
   });
 
   describe("a session with a place of its own", () => {
@@ -188,7 +190,7 @@ describe("the layout of the panels", () => {
       ui.showPanel(two);
       const before = saved();
       ui.expanded = one;
-      expect([ui.isOnTop(one), ui.isOnTop(two), ui.console]).toEqual([true, true, false]);
+      expect([ui.isOnTop(one), ui.isOnTop(two), ui.console]).toEqual([true, false, false]);
       expect(saved()).toBe(before);
       expect(new Ui("local").expanded).toBeNull();
       ui.expanded = null;
@@ -214,8 +216,7 @@ describe("the layout of the panels", () => {
   test("after a load the last time decides what is on top only without a saved layout", () => {
     wide();
     const ui = new Ui("local");
-    ui.restoreConsole(false);
-    expect([ui.console, saved()]).toEqual([true, null]);
+    ui.layout = move(ui.layout, ["tabs"], { to: "stack", panel: "steps" });
     ui.showPanel("steps");
     const next = new Ui("local");
     next.restoreConsole(false);

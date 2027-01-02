@@ -227,7 +227,7 @@ describe("the component", () => {
 
   test("the header of a stack takes all its panels", async () => {
     open();
-    const head = title("Steps").closest(".head")!;
+    const head = title("Steps").closest(".stack")!.querySelector(".head")!;
     await fireEvent.pointerDown(head, { button: 0, clientX: 1500, clientY: 10, buttons: 1 });
     await fireEvent.pointerMove(head, LEFT_EDGE);
     await fireEvent.pointerUp(head, LEFT_EDGE);
@@ -425,7 +425,7 @@ describe("the component", () => {
     const BACK = { clientX: 1520, clientY: 450, buttons: 1 };
     test("a stack of them goes back as a whole by the middle guide; with another panel in it, it joins the stack instead", async () => {
       openInner(split("row", stack("a", "b"), stack("projects"), centre, { ...stack("steps", "tabs"), active: "tabs" }));
-      const head = (name: string) => title(name).closest<HTMLElement>(".head")!;
+      const head = (name: string) => title(name).closest(".stack")!.querySelector<HTMLElement>(".head")!;
       await fireEvent.pointerDown(head("Chat a"), { button: 0, clientX: 500, clientY: 10, buttons: 1 });
       await fireEvent.pointerMove(head("Chat a"), BACK); // the guides come with the first move
       await fireEvent.pointerMove(head("Chat a"), BACK);

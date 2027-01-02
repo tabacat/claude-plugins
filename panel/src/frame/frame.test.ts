@@ -43,19 +43,19 @@ const sections = () => within(screen.getByRole("tablist", { name: "Panel section
 const tabs = () => sections().getAllByRole("tab").map((tab) => tab.firstChild!.textContent!.trim());
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 /** The panels on screen. */
-const shown = () => ["projects", "steps", "tabs"].filter((id) => document.getElementById(`dock-${id}`)?.hidden === false);
+const shown = () => ["projects", "tabs", "steps", "board"].filter((id) => document.getElementById(`dock-${id}`)?.hidden === false);
 
 test("each mode has its tabs, and arrows move between them", async () => {
   await open();
-  expect(tabs()).toEqual(["Tasks", "Usage", "Statistics", "Events", "Settings"]);
-  const first = screen.getByRole("tab", { name: /Tasks/ });
+  expect(tabs()).toEqual(["Usage", "Statistics", "Events", "Settings"]);
+  const first = sections().getByRole("tab", { name: "Usage" });
   first.focus();
   await fireEvent.keyDown(first, { key: "ArrowLeft" });
-  expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Settings" }));
+  expect(document.activeElement).toBe(sections().getByRole("tab", { name: "Settings" }));
   expect(sections().getByRole("tab", { selected: true }).textContent).toContain("Settings");
   cleanup();
   await open({}, { mode: "server" });
-  expect(tabs()).toEqual(["Tasks", "Usage", "Events", "Nodes", "Audit log", "Settings"]);
+  expect(tabs()).toEqual(["Usage", "Events", "Nodes", "Audit log", "Settings"]);
 });
 
 test("the permission at a limit is given below the projects, and the new state comes at once", async () => {
@@ -91,12 +91,13 @@ test("a tab that was open keeps its page when another one shows", async () => {
   const { ui } = await open();
   ui.showTab("events");
   await tick();
-  const events = document.getElementById("panel-events");
-  ui.showTab("tasks");
+  const events = document.getElementById("dock-page%3Aevents");
+  expect(events?.hidden).toBe(false);
+  ui.showPanel("tabs");
   await tick();
-  expect(document.getElementById("panel-events")).toBe(events);
+  expect(document.getElementById("dock-page%3Aevents")).toBe(events);
   expect(events!.hidden).toBe(true);
-  expect(document.getElementById("panel-usage")).toBeNull();
+  expect(document.getElementById("dock-page%3Ausage")).toBeNull();
 });
 
 describe("the tabs of the plugins", () => {
@@ -111,16 +112,14 @@ describe("the tabs of the plugins", () => {
     await vi.advanceTimersByTimeAsync(0);
   };
 
-  test("one stands before the settings with the name of the plugin, and its page takes the place of the board", async () => {
+  test("one stands before the settings with the name of the plugin, and its page opens as a closable dock tab", async () => {
     list = [acme];
     await open(routes);
-    expect(tabs()).toEqual(["Tasks", "Usage", "Statistics", "Events", "Acme Board", "Settings"]);
+    expect(tabs()).toEqual(["Usage", "Statistics", "Events", "Acme Board", "Settings"]);
     await fireEvent.click(sections().getByRole("tab", { name: "Acme Board" }));
-    expect(within(screen.getByRole("tabpanel", { name: "Acme Board" })).getByRole("region", { name: "Acme Board" })).toBeTruthy();
-    expect(document.querySelector<HTMLElement>(".board")!.hidden).toBe(true);
-    await fireEvent.click(sections().getByRole("tab", { name: /Tasks/ }));
-    expect(document.querySelector<HTMLElement>(".board")!.hidden).toBe(false);
-    expect(document.getElementById("panel-plugin:acme")!.hidden).toBe(true);
+    expect(within(document.getElementById("dock-page%3Aplugin%3Aacme")!).getByRole("region", { name: "Acme Board" })).toBeTruthy();
+    await fireEvent.click(screen.getAllByRole("button", { name: "Close “Acme Board”" })[0]!);
+    expect(document.getElementById("dock-page%3Aplugin%3Aacme")).toBeNull();
   });
 
   test("its button opens the settings at the plugins, also for the first time", async () => {
@@ -143,15 +142,14 @@ describe("the tabs of the plugins", () => {
     await next(panel, acme, zeta);
     panel.ui.showTab("plugin:acme");
     await tick();
-    const pages = () => [...document.querySelectorAll("[id^='panel-plugin:']")];
+    const pages = () => [...document.querySelectorAll("[id^='dock-page%3Aplugin%3A']")];
     const before = pages();
-    expect(before.map(({ id }) => id)).toEqual(["panel-plugin:zeta", "panel-plugin:acme"]);
+    expect(before.map(({ id }) => id)).toEqual(["dock-page%3Aplugin%3Azeta", "dock-page%3Aplugin%3Aacme"]);
     await next(panel, zeta, acme);
     expect(pages()).toEqual(before);
     await next(panel, zeta);
     expect(pages()).toEqual([before[0]]);
     expect(panel.ui.tab).toBe("tasks");
-    expect(document.querySelector<HTMLElement>(".board")!.hidden).toBe(false);
   });
 });
 
@@ -243,7 +241,9 @@ describe("the notifications of the server", () => {
 describe("states without a board", () => {
   test("the first load fails, then the board comes", async () => {
     let works = false;
-    await open({ "GET /api/state": () => { if (!works) throw new TypeError("network"); return fixture("board"); } });
+    const { ui } = await open({ "GET /api/state": () => { if (!works) throw new TypeError("network"); return fixture("board"); } });
+    ui.showPanel("board");
+    await tick();
     expect(screen.getByRole("alert").textContent).toContain("The service does not respond.");
     expect(screen.getAllByText("The Takt service does not answer")).toHaveLength(2);
     works = true;
@@ -276,12 +276,16 @@ describe("states without a board", () => {
 
   test("no projects: the way to add one only with the service", async () => {
     const state = fixture("noprojects");
-    await open({ "GET /api/state": () => state });
+    const { ui } = await open({ "GET /api/state": () => state });
+    ui.showPanel("board");
+    await tick();
     expect(screen.getAllByRole("button", { name: "Add project" })).toHaveLength(2);
     expect(screen.getByText(/No projects — no tasks either/)).toBeTruthy();
     cleanup();
     state.service = false;
-    await open({ "GET /api/state": () => state });
+    const second = await open({ "GET /api/state": () => state });
+    second.ui.showPanel("board");
+    await tick();
     expect(screen.queryByRole("button", { name: "Add project" })).toBeNull();
   });
 });
@@ -291,55 +295,56 @@ describe("the panels", () => {
 
   test("a layout survives a reload, also on the server", async () => {
     const { ui } = await open();
-    expect(shown()).toEqual(["projects", "steps"]);
+    expect(shown()).toEqual(["projects", "tabs", "steps"]);
     expect(saved()).toBeNull(); // the user has not changed anything
-    await fireEvent.contextMenu(screen.getByRole("tab", { name: /^Tabs/ }));
-    await fireEvent.click(screen.getByRole("menuitem", { name: "Dock at the bottom" }));
+    await fireEvent.contextMenu(screen.getByRole("tab", { name: /^Tasks/ }));
+    await fireEvent.click(screen.getByRole("menuitem", { name: "Bottom, full width" }));
     await tick();
-    expect(shown()).toEqual(["projects", "steps", "tabs"]);
+    expect(shown()).toEqual(["projects", "tabs", "steps", "board"]);
     cleanup();
     const next = await open();
     expect(next.ui.layout).toEqual(ui.layout);
-    expect(shown()).toEqual(["projects", "steps", "tabs"]);
+    expect(shown()).toEqual(["projects", "tabs", "steps", "board"]);
     cleanup();
     await open({}, { mode: "server" });
-    expect(shown()).toEqual(["projects", "steps", "tabs"]);
+    expect(shown()).toEqual(["projects", "tabs", "steps", "board"]);
   });
 
   test("a layout of an earlier server without the tabs: they come to the steps", async () => {
-    const layout: DockNode = { kind: "split", dir: "row", items: [{ kind: "stack", panels: ["steps"], active: "steps" }, { kind: "centre" }, { kind: "stack", panels: ["projects"], active: "projects" }] };
-    localStorage.setItem("takt.dock", JSON.stringify({ v: 1, layout }));
+    const layout: DockNode = { kind: "split", dir: "row", items: [{ kind: "stack", panels: ["steps", "board"], active: "steps" }, { kind: "stack", panels: ["projects"], active: "projects" }] };
+    localStorage.setItem("takt.dock", JSON.stringify({ v: 2, layout }));
     const { ui } = await open({}, { mode: "server" });
     expect(shown()).toEqual(["projects", "steps"]);
-    expect(ui.layout).toMatchObject({ items: [{ panels: ["steps", "tabs"], active: "steps" }, { kind: "centre" }, { panels: ["projects"] }] });
+    expect(ui.layout).toMatchObject({ items: [{ panels: ["steps", "board", "tabs"], active: "steps" }, { panels: ["projects"] }] });
   });
 
-  test("the expanded tabs take the place of the board and come back to their own; the saved layout stays", async () => {
+  test("the expanded tabs maximize and come back to their own; the saved layout stays", async () => {
     const layout: DockNode = { kind: "split", dir: "row", items: [
-      { kind: "stack", panels: ["steps", "tabs"], active: "tabs", size: 480 }, { kind: "centre" }, { kind: "stack", panels: ["projects"], active: "projects" },
+      { kind: "stack", panels: ["projects"], active: "projects" },
+      { kind: "stack", panels: ["tabs"], active: "tabs" },
+      { kind: "stack", panels: ["steps", "board"], active: "steps", size: 480 },
     ] };
-    localStorage.setItem("takt.dock", JSON.stringify({ v: 1, layout }));
+    localStorage.setItem("takt.dock", JSON.stringify({ v: 2, layout }));
     const before = saved();
     const { ui } = await open();
-    const board = document.querySelector<HTMLElement>(".centre")!;
     ui.expanded = "tabs";
     await tick();
-    expect([board.hidden, shown()]).toEqual([true, ["projects", "steps", "tabs"]]);
+    expect(shown()).toEqual(["tabs"]);
     expect(saved()).toBe(before);
     await press("Bring the board back");
-    expect([board.hidden, shown()]).toEqual([false, ["projects", "tabs"]]);
+    expect(shown()).toEqual(["projects", "tabs", "steps"]);
     expect(ui.layout).toEqual(layout);
     expect(saved()).toBe(before);
   });
 
-  test("a tab of the header brings the board back from under the tabs", async () => {
+  test("a tab of the header opens its page from under expanded tabs", async () => {
     const { ui } = await open();
     ui.showPanel("tabs");
     ui.expanded = "tabs";
     await tick();
     await fireEvent.click(sections().getByRole("tab", { name: "Events" }));
     expect(ui.expanded).toBeNull();
-    expect(document.querySelector<HTMLElement>(".centre")!.hidden).toBe(false);
+    expect(document.getElementById("dock-page%3Aevents")?.hidden).toBe(false);
   });
 
   test("a narrow window has its own places, and the layout is back in a wide one", async () => {
@@ -353,7 +358,7 @@ describe("the panels", () => {
     expect(screen.queryByRole("button", { name: "Collapse the panel" })).toBeNull();
     resize(1920);
     await tick();
-    expect(shown()).toEqual(["projects", "steps"]);
+    expect(shown()).toEqual(["projects", "tabs", "steps"]);
     expect(ui.layout).toEqual(layout);
   });
 });
@@ -384,7 +389,7 @@ describe("the drawer", () => {
     ui.drawer = true;
     await tick();
     await fireEvent.click(document.getElementById("dock-steps")!);
-    await fireEvent.click(screen.getByRole("tab", { name: /^Tabs/ }));
+    await fireEvent.click(screen.getByRole("tab", { name: /^Sessions/ }));
     expect(shown()).toEqual(["projects", "tabs"]);
     expect(ui.drawer).toBe(true);
     await fireEvent.click(document.getElementById("panel-tasks")!);

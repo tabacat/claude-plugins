@@ -50,7 +50,7 @@
   {#if tab.taskData && tab.projectData && !panel.terminal}<ChatActions project={tab.projectData} task={tab.taskData} sid={tab.sid} />{/if}
 {/snippet}
 {#if tab.chat}
-  <ChatView chat={tab.chat} role={tab.role ?? "worker"} note={tab.state === "none" ? (note?.text ?? "") : ""} shown={shown && isChat} {fresh} {feedEnd} {actions} onimage={(src, name) => consoles.showImage(src, name)} />
+  <ChatView chat={tab.chat} role={tab.role ?? "worker"} note={tab.state === "none" ? (note?.text ?? "") : ""} shown={shown && isChat} {fresh} {feedEnd} {actions} defaultTasksOpen={panel.ui.chatTasksOpen} onimage={(src, name) => consoles.showImage(src, name)} />
 {/if}
 <!-- Under the terminal: it shows while the terminal has not opened. -->
 {#if note && shown && !isChat}

@@ -36,11 +36,13 @@ function taskHistory(sid: string, task: Task): History {
   const state = task.session?.id === sid ? task.session.state : task.session_steps?.items.findLast((item) => item.sid === sid)?.state;
   const now = STATUS[state ?? ""] ?? "stopped";
   const at = status.turn_at ?? new Date().toISOString();
-  const bg = now === "running" || now === "waiting" ? [
-    { kind: "tool" as const, id: `${sid}-bg1`, at, name: "agent", title: "Explore Dock.svelte layout", status: (now === "running" ? "running" : "done") as "running" | "done", input: { role: "Panel Layout Explorer" } },
-    { kind: "tool" as const, id: `${sid}-bg2`, at, name: "bash", title: "npm run dev -- --port 5173", status: (now === "running" ? "running" : "done") as "running" | "done", input: { run_in_background: true }, output: "VITE v8.4.5  ready in 312 ms\n  ➜  Local:   http://localhost:5173/" },
-    { kind: "tool" as const, id: `${sid}-bg3`, at, name: "bash", title: "vitest run src/kit/dock.test.ts", status: "error" as const, input: { run_in_background: true }, output: "FAIL src/kit/dock.test.ts > arrange > flexible stack\nAssertionError: expected 1224 to be 1200" },
-    { kind: "plan" as const, at, entries: [
+  const baseSeq = events.reduce((max, event) => Math.max(max, event.seq), 0);
+  const turn = events.reduce((max, event) => Math.max(max, event.turn), 1);
+  const bg: SessionEvent[] = now === "running" || now === "waiting" ? [
+    { v: 1, seq: baseSeq + 1, turn, kind: "tool", id: `${sid}-bg1`, at, name: "agent", title: "Explore Dock.svelte layout", status: now === "running" ? "running" : "done", input: { role: "Panel Layout Explorer" } },
+    { v: 1, seq: baseSeq + 2, turn, kind: "tool", id: `${sid}-bg2`, at, name: "bash", title: "npm run dev -- --port 5173", status: now === "running" ? "running" : "done", input: { run_in_background: true }, output: "VITE v8.4.5  ready in 312 ms\n  ➜  Local:   http://localhost:5173/" },
+    { v: 1, seq: baseSeq + 3, turn, kind: "tool", id: `${sid}-bg3`, at, name: "bash", title: "vitest run src/kit/dock.test.ts", status: "error", input: { run_in_background: true }, output: "FAIL src/kit/dock.test.ts > arrange > flexible stack\nAssertionError: expected 1224 to be 1200" },
+    { v: 1, seq: baseSeq + 4, turn, kind: "plan", id: "plan", at, entries: [
       { title: "Redesign dock tabs in Visual Studio style", status: "done" },
       { title: "Add collapsible background tasks sidebar", status: now === "running" ? "in_progress" : "done" },
     ] },

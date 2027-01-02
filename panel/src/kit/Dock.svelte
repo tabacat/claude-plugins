@@ -447,6 +447,9 @@
             {#each stack.panels as id (id)}{@render panels[id]!.strip?.()}{/each}
           {:else}
             <button type="button" class={["caption", { moved: moved?.panels.includes(stack.active) }]}
+              role={multi ? undefined : "tab"}
+              aria-selected={multi ? undefined : !stack.collapsed}
+              aria-controls={multi ? undefined : bodyId(stack.active)}
               id={multi ? undefined : titleId(stack.active)} data-dock-panel={multi ? undefined : stack.active}
               onclick={(event) => choose(at, stack.active, event)} oncontextmenu={(event) => openMenu(event, at, stack.active)}
               title={fixed || expanded ? undefined : T("Потяните, чтобы переместить панель; правая кнопка — меню", "Drag to move the panel; right-click for the menu")}>

@@ -40,7 +40,7 @@
   const tasks = $derived(backgroundTasksOf(chat.events, chat.running));
   const tasksRunning = $derived(tasks.filter((t) => t.status === "running").length);
   $effect(() => {
-    if (defaultTasksOpen || (!tasksToggled && tasks.length > 0)) tasksOpen = true;
+    if (!tasksToggled && defaultTasksOpen) tasksOpen = true;
   });
   function toggleTasks(): void {
     tasksToggled = true;

@@ -13,7 +13,7 @@
   const kindLabel = (kind: BackgroundTask["kind"]) =>
     kind === "agent" ? T("Агент", "Agent") : kind === "shell" ? T("Консоль", "Shell") : T("Шаг", "Step");
   const statusLabel = (status: BackgroundTask["status"]) =>
-    status === "running" ? T("выполняется", "running") : status === "error" ? T("ошибка", "failed") : T("готово", "done");
+    status === "running" ? T("выполняется", "running") : status === "pending" ? T("ожидает", "pending") : status === "error" ? T("ошибка", "failed") : T("готово", "done");
 
   function toggle(id: string): void {
     expanded = expanded === id ? null : id;
@@ -67,6 +67,10 @@
                 <svg class="spin" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
                   <circle cx="8" cy="8" r="5" opacity="0.25" />
                   <path d="M8 3a5 5 0 0 1 5 5" />
+                </svg>
+              {:else if item.status === "pending"}
+                <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5">
+                  <circle cx="8" cy="8" r="4.5" />
                 </svg>
               {:else if item.status === "error"}
                 <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">

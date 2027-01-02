@@ -69,9 +69,9 @@ describe("opening from other sections", () => {
   test("a session shows in its panel, also when this one is collapsed or covered", async () => {
     await start();
     const { ui } = service.panel;
-    ui.layout = collapse(ui.layout, "steps");
+    ui.layout = collapse(move(ui.layout, ["tabs"], { to: "stack", panel: "steps" }), "steps");
     await open("cache-cart-totals");
-    expect(stackOf(ui.layout, "tabs")).toEqual({ kind: "stack", panels: ["steps", "tabs"], active: "tabs" });
+    expect(stackOf(ui.layout, "tabs")).toEqual({ kind: "stack", panels: ["steps", "board", "tabs"], active: "tabs" });
     expect([ui.console, ui.drawer, ui.consoles]).toEqual([true, false, 1]);
     expect(openedSession(service.panel, "shop-api", "cache-cart-totals")).toBe("work");
     expect(service.actions).toEqual([{ action: "open_session", project: "shop-api", id: "cache-cart-totals", sid: "c-cache-cart-totals-work", target: "panel" }]);
@@ -260,6 +260,7 @@ describe("the list of tabs", () => {
       active: "t|shop-api|cache-cart-totals", wide: true, mode: "tabs",
     });
     ui.expanded = null;
+    ui.layout = move(ui.layout, ["tabs"], { to: "stack", panel: "steps" });
     ui.showPanel("steps");
     await tick();
     expect(saved()).toMatchObject({ active: null, wide: false, mode: "steps" });
@@ -317,6 +318,7 @@ describe("sessions with places of their own", () => {
     await consoles.close(tabOf(DARK));
     expect(consoles.active?.task).toBe(CART);
     expect(ui.places).toEqual([consoles.panelId(tabOf(CSV))]);
+    ui.layout = move(ui.layout, ["tabs"], { to: "stack", panel: "steps" });
     ui.showPanel("steps"); // over the tabs
     expect(consoles.active?.task).toBe(CSV);
     await open(DARK);
@@ -335,6 +337,7 @@ describe("sessions with places of their own", () => {
     const [csv, dark] = [CSV, DARK].map((task) => consoles.panelId(tabOf(task))) as [SessionPanelId, SessionPanelId];
     place(CSV);
     ui.layout = collapse(move(ui.layout, [dark], { to: "stack", panel: csv }), csv);
+    ui.layout = move(ui.layout, ["tabs"], { to: "stack", panel: "steps" });
     ui.showPanel("steps");
     openSession(service.panel, "shop-api", CSV);
     await settle();
@@ -350,7 +353,7 @@ describe("sessions with places of their own", () => {
     const { layout } = ui;
     consoles.toggleWide(tabOf(DARK));
     await tick();
-    expect([ui.expanded, consoles.isShown(tabOf(CSV))]).toEqual([consoles.panelId(tabOf(DARK)), true]);
+    expect([ui.expanded, consoles.isShown(tabOf(DARK)), consoles.isShown(tabOf(CSV))]).toEqual([consoles.panelId(tabOf(DARK)), true, false]);
     expect(saved().wide).toBe(false);
     consoles.toggleWide(tabOf(DARK));
     expect([ui.expanded, ui.layout]).toEqual([null, layout]);
@@ -454,7 +457,7 @@ describe("after a reload", () => {
     save([savedTab("cache-cart-totals")], { mode: "steps" });
     service.terminals = [terminal("t-cache-cart-totals", "cache-cart-totals")];
     await start();
-    expect(service.panel.ui.console).toBe(false);
+    expect(stackOf(service.panel.ui.layout, "steps")?.active).toBe("steps");
     expect(service.panel.ui.consoles).toBe(1);
   });
 
@@ -462,7 +465,7 @@ describe("after a reload", () => {
     localStorage.setItem("takt.consoles", text);
     await start();
     expect(keys()).toEqual([]);
-    expect(service.panel.ui.console).toBe(false);
+    expect(service.panel.ui.consoles).toBe(0);
   });
 
   test("two consoles of one task: the running one is shown", async () => {
@@ -506,6 +509,7 @@ describe("after a restart of the service", () => {
     await start();
     await open("cache-cart-totals");
     await open("csv-export");
+    service.panel.ui.layout = move(service.panel.ui.layout, ["tabs"], { to: "stack", panel: "steps" });
     service.panel.ui.showPanel("steps");
     service.terminals = [];
     for (const socket of service.connections.openSockets) socket.drop();
@@ -612,6 +616,7 @@ describe("a tab follows its task", () => {
     openSession(service.panel, "shop-api", "cache-cart-totals", "work");
     await settle();
     expect(tabOf("cache-cart-totals").state).toBe("none");
+    service.panel.ui.layout = move(service.panel.ui.layout, ["tabs"], { to: "stack", panel: "steps" });
     service.panel.ui.showPanel("steps");
     await service.tick();
     expect(service.actions).toHaveLength(1);
