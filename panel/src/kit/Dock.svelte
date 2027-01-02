@@ -445,16 +445,24 @@
               {#each stack.panels as id (id)}{@render title(at, id)}{/each}
             </div>
             {#each stack.panels as id (id)}{@render panels[id]!.strip?.()}{/each}
-          {:else}
+          {:else if multi}
             <button type="button" class={["caption", { moved: moved?.panels.includes(stack.active) }]}
-              role={multi ? undefined : "tab"}
-              aria-selected={multi ? undefined : !stack.collapsed}
-              aria-controls={multi ? undefined : bodyId(stack.active)}
-              id={multi ? undefined : titleId(stack.active)} data-dock-panel={multi ? undefined : stack.active}
               onclick={(event) => choose(at, stack.active, event)} oncontextmenu={(event) => openMenu(event, at, stack.active)}
               title={fixed || expanded ? undefined : T("Потяните, чтобы переместить панель; правая кнопка — меню", "Drag to move the panel; right-click for the menu")}>
               {@render active.mark?.(stack.active)}<span class="name">{active.title}{#if active.note}{" "}<span class="note">{active.note}</span>{/if}</span>{#if active.count}<span class="number">{active.count}</span>{/if}<Count value={active.waiting ?? 0} title={T(`Ждут вас: ${active.waiting}`, `Waiting for you: ${active.waiting}`)} />
             </button>
+          {:else}
+            <div class="titles single" role="tablist" aria-label={T("Панели", "Panels")}>
+              <button type="button" class={["caption", { moved: moved?.panels.includes(stack.active) }]}
+                role="tab" aria-selected={!stack.collapsed} aria-controls={bodyId(stack.active)}
+                id={titleId(stack.active)} data-dock-panel={stack.active}
+                onclick={(event) => choose(at, stack.active, event)} oncontextmenu={(event) => openMenu(event, at, stack.active)}
+                title={fixed || expanded ? undefined : T("Потяните, чтобы переместить панель; правая кнопка — меню", "Drag to move the panel; right-click for the menu")}>
+                {@render active.mark?.(stack.active)}<span class="name">{active.title}{#if active.note}{" "}<span class="note">{active.note}</span>{/if}</span>{#if active.count}<span class="number">{active.count}</span>{/if}<Count value={active.waiting ?? 0} title={T(`Ждут вас: ${active.waiting}`, `Waiting for you: ${active.waiting}`)} />
+              </button>
+            </div>
+          {/if}
+          {#if !strip}
             {#if active.close}
               <button type="button" class="cross head-cross" aria-label={active.close.label} title={active.close.title ?? active.close.label} onclick={active.close.run} onpointerdown={(event) => event.stopPropagation()}><Icon name="close" size={12} /></button>
             {/if}
@@ -535,6 +543,7 @@
   .caption.moved { opacity: .45; }
   /* Titles get narrower first; then the row scrolls with the wheel. The padding shows the close button after the title too. */
   .titles { display: flex; min-width: 0; outline: none; overflow: auto hidden; scrollbar-width: none; scroll-padding-right: 20px; }
+  .titles.single { flex: 1; }
   button { font: inherit; line-height: 1; border: 0; background: transparent; color: var(--ink-2); }
   .title { position: relative; display: flex; align-items: center; gap: 5px; min-width: 60px; padding: 0 10px; font-size: 12px; font-weight: 500; cursor: grab; touch-action: none; }
   .fixed .head, .expanded .head, .fixed .caption, .expanded .caption { cursor: default; }

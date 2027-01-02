@@ -49,4 +49,12 @@ describe("backgroundTasksOf", () => {
       ["Next", "pending"],
     ]);
   });
+
+  test("drops stale foreground shell entry on unmerged running-then-done stream", () => {
+    const events: SessionEvent[] = [
+      ev(1, { kind: "tool", id: "fg1", name: "bash", title: "git status", status: "running", input: { command: "git status" } }),
+      ev(2, { kind: "tool", id: "fg1", name: "bash", title: "git status", status: "done", input: { command: "git status" }, output: "clean" }),
+    ];
+    expect(backgroundTasksOf(events, true)).toEqual([]);
+  });
 });

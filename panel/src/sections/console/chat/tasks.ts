@@ -87,7 +87,10 @@ export function backgroundTasksOf(events: SessionEvent[], sessionRunning: boolea
       }
       const isAgent = AGENT_TOOLS.has(name);
       const isShell = !isAgent && isBackgroundShell(event);
-      if (!isAgent && !isShell) continue;
+      if (!isAgent && !isShell) {
+        if (event.id) tasks.delete(event.id);
+        continue;
+      }
       const id = event.id ?? `seq:${event.seq}`;
       const title = event.title?.trim() || inputText(event) || event.name;
       const sub = inputText(event);

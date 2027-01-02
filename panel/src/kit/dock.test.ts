@@ -151,6 +151,71 @@ describe("a saved layout", () => {
   });
 });
 
+describe("flexible stacks without a centre", () => {
+  const isFlex = (id: string) => id === "tabs" || id === "board" || id.startsWith("console:");
+  const widthOf = (id: string) => ({ projects: 312, steps: 384, board: 384, tabs: 560, "console:a": 560 }[id] ?? 300);
+  const box = { x: 0, y: 0, w: 1800, h: 900 };
+
+  test("a single flexible stack absorbs spare space, including space freed by collapsing a side stack", () => {
+    const tree = split("row", stack("projects"), stack("tabs"), stack("steps", "board"));
+    const placed = arrange(tree, box, widthOf, isFlex);
+    expect(placed.centre).toBeNull();
+    expect(placed.stacks.map((s) => [s.stack.active, s.box.w])).toEqual([
+      ["projects", 312],
+      ["tabs", 1800 - 312 - 384],
+      ["steps", 384],
+    ]);
+    const collapsed = arrange(collapse(tree, "projects"), box, widthOf, isFlex);
+    expect(collapsed.stacks.map((s) => [s.stack.active, s.box.w])).toEqual([
+      ["projects", STRIP],
+      ["tabs", 1800 - STRIP - 384],
+      ["steps", 384],
+    ]);
+  });
+
+  test("multiple flexible stacks share spare space proportionally while side stacks keep their widths", () => {
+    const tree = split("row", stack("projects"), stack("tabs"), stack("console:a"), stack("steps"));
+    const placed = arrange(tree, box, widthOf, isFlex);
+    const spare = 1800 - 312 - 384;
+    expect(placed.stacks.map((s) => [s.stack.active, s.box.w])).toEqual([
+      ["projects", 312],
+      ["tabs", spare / 2],
+      ["console:a", spare / 2],
+      ["steps", 384],
+    ]);
+  });
+
+  test("resizing next to a flexible stack saves only the side stack size; resizing two flexible stacks saves both", () => {
+    const tree = split("row", stack("projects"), stack("tabs"), stack("console:a"), stack("steps"));
+    const placed = arrange(tree, box, widthOf, isFlex);
+    const afterSide = resize(tree, placed.dividers[0]!, 40, isFlex);
+    expect(stackOf(afterSide, "projects")!.size).toBe(352);
+    expect(stackOf(afterSide, "tabs")!.size).toBeUndefined();
+
+    const afterFlex = resize(tree, placed.dividers[1]!, 60, isFlex);
+    expect(stackOf(afterFlex, "tabs")!.size).toBe(Math.round((1800 - 312 - 384) / 2 + 60));
+    expect(stackOf(afterFlex, "console:a")!.size).toBe(Math.round((1800 - 312 - 384) / 2 - 60));
+  });
+
+  test("expand without a centre fills the whole dock with the expanded panel", () => {
+    const tree = split("row", stack("projects"), stack("tabs"), stack("steps", "board"));
+    const expanded = expand(tree, "tabs");
+    expect(expanded).toEqual({ kind: "centre", panel: "tabs" });
+    const placed = arrange(expanded, box, widthOf, isFlex);
+    expect(placed.centre).toBeNull();
+    expect(placed.stacks).toHaveLength(1);
+    expect(placed.stacks[0]).toMatchObject({ box, expanded: true, stack: { panels: ["tabs"], active: "tabs" } });
+  });
+
+  test("readLayout with requireCentre = false accepts centre-less layouts and rejects >1 centres or empty layouts", () => {
+    const sides = { projects: "left" as const, tabs: "left" as const, steps: "right" as const, board: "right" as const };
+    const tree = split("row", stack("projects"), stack("tabs"), stack("steps", "board"));
+    expect(readLayout(tree, sides, () => false, false)).toEqual(tree);
+    expect(readLayout(split("row", centre, centre), sides, () => false, false)).toBeNull();
+    expect(readLayout(split("row", { kind: "stack", panels: ["unknown"], active: "unknown" }), sides, () => false, false)).toBeNull();
+  });
+});
+
 describe("the component", () => {
   beforeEach(() => {
     setLang("en");

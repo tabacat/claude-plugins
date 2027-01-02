@@ -35,16 +35,12 @@
   let input = $state<Input>();
   let modelButton = $state<HTMLButtonElement>();
   let contextButton = $state<HTMLButtonElement>();
-  let tasksOpen = $state(false);
-  let tasksToggled = $state(false);
+  let tasksOverride = $state<boolean | null>(null);
+  const tasksOpen = $derived(tasksOverride ?? defaultTasksOpen);
   const tasks = $derived(backgroundTasksOf(chat.events, chat.running));
   const tasksRunning = $derived(tasks.filter((t) => t.status === "running").length);
-  $effect(() => {
-    if (!tasksToggled && defaultTasksOpen) tasksOpen = true;
-  });
   function toggleTasks(): void {
-    tasksToggled = true;
-    tasksOpen = !tasksOpen;
+    tasksOverride = !tasksOpen;
   }
 
   // The warning comes by itself to an open chat.
