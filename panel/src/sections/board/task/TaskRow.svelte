@@ -127,8 +127,17 @@
     padding-left: 20px; font-size: 12.5px; color: var(--muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
     overflow: hidden; overflow-wrap: anywhere;
   }
-  @media (max-width: 860px) {
-    .work { padding-left: 0; --popup-left: 0; }
+  @container board (max-width: 640px) {
+    .row { padding: 10px 12px 12px; gap: 6px; }
+    .line { position: relative; gap: 4px 8px; min-height: 0; }
+    .lead { flex: 1 1 100%; align-items: flex-start; gap: 8px; }
+    .dot { margin-top: 5px; }
+    .right { margin-left: 0; justify-content: flex-start; gap: 4px 8px; }
+    .right > :global(.wrap) { position: absolute; top: -4px; right: -4px; }
+    .info { margin-top: 0; padding-left: 0; gap: 4px 8px; align-items: center; }
+    .work { padding-left: 0; --popup-left: 0; --popup-right: 0; }
+    .bricks { flex-direction: column; gap: 5px; }
+    .answer { padding-left: 0; }
   }
   /* The menu stands in the line of the id, the links under the title. */
   :global([data-phone]) .row { padding: 12px; }

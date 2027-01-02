@@ -150,7 +150,12 @@
   .run .mark.run { background: var(--on-run); color: var(--run); }
   .run .mark.next { color: color-mix(in srgb, var(--on-run) 72%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-run) 38%, transparent); }
   .run .mark.opened, .merged .mark.opened { outline-color: var(--on-run); }
-  @media (max-width: 860px) { .wide { flex-basis: 100%; } }
+  @container board (max-width: 640px) {
+    .brick { flex: 1 1 auto; min-width: 0; width: 100%; }
+    .wide { flex: 1 1 auto; }
+    .head { flex-wrap: wrap; column-gap: 6px; row-gap: 0; white-space: normal; }
+    .note { font-size: 12px; -webkit-line-clamp: 3; line-clamp: 3; }
+  }
   :global([data-phone]) .head { flex-wrap: wrap; column-gap: 8px; row-gap: 0; white-space: normal; }
   :global([data-phone]) button.head { min-height: var(--tap); align-content: center; }
   :global([data-phone]) button.mark { min-width: var(--tap); min-height: var(--tap); justify-content: center; }

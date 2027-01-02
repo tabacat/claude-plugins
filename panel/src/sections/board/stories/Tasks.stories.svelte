@@ -14,6 +14,9 @@
 {/snippet}
 
 <Story name="Rows" asChild><BoardStage data={brickProject} children={rows} /></Story>
+<Story name="Rows (narrow 384px)" asChild>
+  <BoardStage data={brickProject}>{#snippet children(projects)}<div class="narrow-board">{@render rows(projects)}</div>{/snippet}</BoardStage>
+</Story>
 <Story name="Lost connection" asChild><BoardStage data={lostProject} children={rows} /></Story>
 <Story name="All steps" asChild>
   <BoardStage data={brickProject} children={rows} prepare={() => press(inRow("reviewing", "button.steps"))} />
@@ -30,4 +33,5 @@
 
 <style>
   .column { width: 340px; }
+  .narrow-board { width: 384px; container: board / inline-size; }
 </style>

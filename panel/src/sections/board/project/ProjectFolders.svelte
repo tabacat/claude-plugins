@@ -72,6 +72,11 @@
   .missing, .missing:hover { background: var(--fail-soft); border-color: var(--fail-line); color: var(--fail-text); }
   .missing small { color: var(--fail-text); }
   .note { font-size: 12px; color: var(--muted); margin-left: 4px; }
+  @container board (max-width: 640px) {
+    div { padding-left: 0; }
+    .folder { height: auto; min-height: 24px; max-width: 100%; padding: 2px 8px; font-size: 11.5px; line-height: 1.3; }
+    b { min-width: 0; overflow-wrap: anywhere; }
+  }
   :global([data-phone]) div { padding-left: 0; }
   :global([data-phone]) .folder { height: auto; min-height: 26px; max-width: 100%; line-height: 1.3; }
   :global([data-phone]) button.folder { min-height: var(--tap); border-radius: 18px; }

@@ -112,6 +112,18 @@
   }
   .buttons { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
   .menu { flex: none; display: flex; margin-left: auto; }
+  @container board (max-width: 640px) {
+    .row { padding: 10px 12px 12px; gap: 6px; }
+    .line { position: relative; align-items: flex-start; gap: 6px; min-height: 0; }
+    .toggle { margin-top: 1px; }
+    .menu { position: absolute; top: -4px; right: -4px; margin-left: 0; }
+    .info { margin-top: 0; padding-left: 0; gap: 4px 8px; align-items: center; }
+    .work { padding-left: 0; --popup-left: 0; --popup-right: 0; --popup-width: auto; }
+    .bricks { flex-direction: column; gap: 5px; }
+    .brick { flex: 1 1 auto; }
+    .head { flex-wrap: wrap; column-gap: 6px; row-gap: 0; white-space: normal; }
+    .note { font-size: 12px; -webkit-line-clamp: 3; line-clamp: 3; }
+  }
   :global([data-phone]) .row { padding: 12px; }
   :global([data-phone]) .line { position: relative; align-items: flex-start; }
   :global([data-phone]) .toggle { width: var(--tap); height: var(--tap); margin: -7px -8px 0 -10px; }

@@ -1137,10 +1137,50 @@ describe("the way to a task", () => {
     expect(list?.querySelectorAll("[data-row]")).toHaveLength(8);
   });
 
-  test("a click on the id in the current steps shows the row", async () => {
+  test("a click on a task card or its id in current steps opens the session chat", async () => {
+    const item = { key: "w1", kind: "claude" as const, sid: "w1", role: "worker", step: 3, round: null, half: null, label: "", started_at: null, state: "working", tool: "claude", model: "opus", effort: "high" };
+    const { panel } = await open([webshop([makeTask("a", { stage: 3, title: "Fix layout", session_steps: { items: [item], rounds: [] } })])]);
+    const card = document.querySelector<HTMLElement>("[data-step$='|a']")!;
+    await click(within(card).getByRole("button", { name: "a" }));
+    expect(openSession).toHaveBeenCalledWith(panel, "shop", "a", "w1");
+    vi.mocked(openSession).mockClear();
+    await click(within(card).getByText("Fix layout"));
+    expect(openSession).toHaveBeenCalledWith(panel, "shop", "a", "w1");
+    expect(boardOf(panel).highlight).toBeNull();
+  });
+
+  test("a click on a goal card in current steps opens the goal session chat", async () => {
+    const { panel } = await open([webshop([goalOf("g", { state: "human" }, { title: "Ship release", session: { role: "goal", id: "g1", state: "waiting", waiting: true } })])]);
+    const card = document.querySelector<HTMLElement>("[data-step$='|g']")!;
+    await click(within(card).getByText("Ship release"));
+    expect(openSession).toHaveBeenCalledWith(panel, "shop", "g", undefined);
+  });
+
+  test("the secondary board button on a current steps card jumps to the row without opening chat", async () => {
     const { panel } = await open([webshop([makeTask("a", { depends_on: [] }), makeTask("b")])]);
-    await click(within(document.querySelector<HTMLElement>("[data-step$='|a']")!).getByRole("button", { name: "a" }));
+    const card = document.querySelector<HTMLElement>("[data-step$='|a']")!;
+    await click(within(card).getByRole("button", { name: "Show the task on the board" }));
     await tick();
+    expect(openSession).not.toHaveBeenCalled();
+    expect(boardOf(panel).highlight).toBe(rowOf("a").dataset.row);
+    expect(scrolled).toHaveBeenCalled();
+  });
+
+  test("nested buttons and PR links inside a current steps card do not open chat", async () => {
+    await open([webshop([makeTask("a", { state: "needs_human", needs: "Approve plan", pr: 415, pr_url: "https://example.test/pr/415" })])]);
+    const card = document.querySelector<HTMLElement>("[data-step$='|a']")!;
+    await click(within(card).getByRole("link", { name: "PR #415" }));
+    expect(openSession).not.toHaveBeenCalled();
+    await click(within(card).getByRole("button", { name: "Cancel" }));
+    expect(openSession).not.toHaveBeenCalled();
+  });
+
+  test("current steps card falls back to showing the row when chats are disabled on the server", async () => {
+    const { panel } = await open([webshop([makeTask("a", { title: "Server task" })])], { mode: "server" });
+    const card = document.querySelector<HTMLElement>("[data-step$='|a']")!;
+    await click(within(card).getByText("Server task"));
+    await tick();
+    expect(openSession).not.toHaveBeenCalled();
     expect(boardOf(panel).highlight).toBe(rowOf("a").dataset.row);
     expect(scrolled).toHaveBeenCalled();
   });

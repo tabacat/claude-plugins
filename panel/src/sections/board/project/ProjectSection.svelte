@@ -123,11 +123,25 @@
   .wait { color: var(--wait-text); }
   .summary { font-size: 12.5px; color: var(--muted); }
   .buttons { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
-  @media (max-width: 860px) { .buttons { margin-left: 0; } }
+  @container board (max-width: 640px) {
+    .project { margin-bottom: 14px; }
+    .header { min-height: 0; gap: 6px 8px; padding: 2px 0; }
+    h2 { font-size: 16px; max-width: 100%; min-width: 0; flex-wrap: wrap; }
+    h2 a { overflow-wrap: anywhere; }
+    .header > :global(.chip) { margin-left: auto; }
+    .base { order: 1; flex-basis: 100%; height: auto; min-height: 0; font-size: 12.5px; line-height: 1.35; flex-wrap: wrap; white-space: normal; }
+    .alert { order: 2; flex-basis: 100%; min-width: 0; min-height: 0; overflow-wrap: anywhere; }
+    .alert > :global(svg) { flex: none; }
+    .summary { order: 2; flex-basis: 100%; overflow-wrap: anywhere; }
+    .buttons { order: 3; flex-basis: 100%; margin-left: 0; gap: 6px; }
+    .buttons :global(button) { min-height: 28px; padding: 4px 10px; font-size: 12.5px; }
+    .header > :global([role="group"]) { order: 4; }
+  }
   :global([data-phone]) h2 { max-width: 100%; font-size: 17px; overflow-wrap: anywhere; }
   :global([data-phone]) h2 :global(.gear) { width: var(--tap); height: var(--tap); }
   :global([data-phone]) .base { height: auto; min-height: 34px; flex-wrap: wrap; white-space: normal; }
   :global([data-phone]) .alert { min-width: 0; min-height: 0; overflow-wrap: anywhere; }
   :global([data-phone]) .alert > :global(svg) { flex: none; }
   :global([data-phone]) .buttons { margin-left: 0; }
+  :global([data-phone]) .buttons :global(button) { min-height: var(--tap); }
 </style>
