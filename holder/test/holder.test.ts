@@ -168,6 +168,49 @@ describe("close", () => {
     await r.holder.end("test end");
     r.cleanup();
   });
+
+  for (const kind of ["question", "permission"] as const) {
+    test(`with allow_waiting it closes cleanly while waiting on a ${kind}`, async () => {
+      const r = rig();
+      await started(r);
+      await r.holder.send("go", "queue");
+      r.adapter.sink?.asked({ id: "ask_1", kind, text: "proceed?", options: ["yes", "no"] });
+      await until(() => r.record().status === "waiting");
+      expect(await r.holder.command({ cmd: "close", if_idle: true, allow_waiting: true, why: "the model was changed" })).toEqual({ ok: true });
+      expect((await r.holder.command({ cmd: "send", text: "too late" })).ok).toBe(false);
+      await until(() => r.exits.length > 0);
+      expect(r.exits).toEqual([0]);
+      expect(r.lines().some((l) => l.kind === "answer" && l.ask_id === "ask_1" && l.reply === "cancel")).toBe(true);
+      expect(r.lines().some((l) => l.kind === "turn_end" && l.reason === "interrupted")).toBe(true);
+      expect(ends(r)).toEqual(["the model was changed"]);
+      expect(r.record().status).toBe("idle");
+      expect(r.record().waiting_for).toBeNull();
+      r.cleanup();
+    });
+  }
+
+  test("with allow_waiting it closes when idle, and still refuses when running or when messages are queued", async () => {
+    const idleRig = rig();
+    await started(idleRig);
+    expect(await idleRig.holder.command({ cmd: "close", if_idle: true, allow_waiting: true, why: "idle close" })).toEqual({ ok: true });
+    await until(() => idleRig.exits.length > 0);
+    expect(idleRig.exits).toEqual([0]);
+    idleRig.cleanup();
+
+    const r = rig();
+    await started(r);
+    await r.holder.send("go", "queue");
+    expect(await r.holder.command({ cmd: "close", if_idle: true, allow_waiting: true })).toMatchObject({ ok: false, busy: true });
+
+    r.adapter.sink?.asked({ id: "q_1", kind: "question", text: "Which?", options: ["A", "B"] });
+    await until(() => r.record().status === "waiting");
+    expect(await r.holder.command({ cmd: "send", text: "amendment", source: "queue", id: "m1", with_answer: true })).toMatchObject({ ok: true, held: true });
+    expect(await r.holder.command({ cmd: "close", if_idle: true, allow_waiting: true })).toMatchObject({ ok: false, busy: true });
+    await Bun.sleep(50);
+    expect(r.exits).toEqual([]);
+    await r.holder.end("test end");
+    r.cleanup();
+  });
 });
 
 describe("launch", () => {

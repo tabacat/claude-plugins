@@ -310,8 +310,8 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
 
     /// <summary>
     /// The model and the effort of this session from its next turn on (empty: the default of the CLI), whatever the
-    /// project settings say later. Only between turns: during a turn, a question, a compaction or a start it is refused
-    /// and nothing is interrupted. A CLI takes its model at the start, so an idle holder is closed first; none is started
+    /// project settings say later. Only when idle or waiting for a user reply: during a turn, a compaction or a start it is refused
+    /// and nothing is interrupted. A CLI takes its model at the start, so a live holder is closed first; none is started
     /// here, the next message starts it on the same thread. <paramref name="why"/>: what the feed says about that close.
     /// </summary>
     public (bool Ok, string? Error) Model(string sid, string model, string effort, string why)
@@ -321,7 +321,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
             return (false, NoSession(sid));
         }
 
-        if (AtWork(record))
+        if (AtWork(record, allowWaiting: true))
         {
             return (false, AtWorkError());
         }
@@ -331,7 +331,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
             return (true, null);
         }
 
-        if (CloseIdle(sid, record, why, AtWorkError()) is { } refused)
+        if (CloseIdle(sid, record, why, AtWorkError(), allowWaiting: true) is { } refused)
         {
             return (false, refused);
         }
@@ -342,7 +342,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
             // a message may have started a new holder since: it already runs with the old model
             record = HostedSessions.UpdateIf(sid, r =>
             {
-                if (Live(r) || AtWork(r))
+                if (Live(r) || AtWork(r, allowWaiting: true))
                 {
                     return false;
                 }
@@ -350,6 +350,12 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
                 Set(r, "model", model);
                 Set(r, "effort", effort);
                 r["model_source"] = "session";
+                if (JsonRead.AsString(r["status"]) == HostedSessions.Waiting)
+                {
+                    r["status"] = HostedSessions.Idle;
+                    r["waiting_for"] = null;
+                }
+
                 HolderStart.EndWait(r);
                 return written = true;
             }, Home, Seams.LockWaitSeconds);
@@ -425,14 +431,14 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
 
     private string? LeaveError(JsonObject record) =>
         BoundError(record) is { } bound ? bound
-        : AtWork(record) ? Lang.L("агент сейчас работает: харнесс меняется только между ходами",
+        : AtWork(record, allowWaiting: true) ? Lang.L("агент сейчас работает: харнесс меняется только между ходами",
             "the agent is at work: the harness changes only between turns")
         : HolderStart.AnyWaits(record) ? Lang.L("сообщение ещё ждёт отправки: отзовите его или продолжите сессию",
             "a message still waits to be sent: take it back or continue the session")
         : null;
 
     /// <summary>
-    /// Closes the idle holder of a session whose chat goes to another CLI; the error, null: no holder is left.
+    /// Closes the idle or waiting holder of a session whose chat goes to another CLI; the error, null: no holder is left.
     /// <paramref name="why"/>: what the feed says about the close.
     /// </summary>
     public string? CloseToLeave(string sid, string why)
@@ -442,7 +448,7 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
             return NoSession(sid);
         }
 
-        return LeaveError(record) ?? CloseIdle(sid, record, why, LeaveBusyError());
+        return LeaveError(record) ?? CloseIdle(sid, record, why, LeaveBusyError(), allowWaiting: true);
     }
 
     /// <summary>
@@ -627,16 +633,23 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
         return lines.Count > 0 ? string.Join("\n", lines) : null;
     }
 
-    // closes a live holder that does nothing, and waits until it has left the record; the error, null: no holder is left.
-    // `why`: what the feed says about the close; `atWork`: the error for a holder that is busy
-    private string? CloseIdle(string sid, JsonObject record, string why, string atWork)
+    // closes a live holder that does nothing (or waits on a user reply when `allowWaiting` is true), and waits until it
+    // has left the record; the error, null: no holder is left. `why`: what the feed says about the close; `atWork`: the
+    // error for a holder that is busy
+    private string? CloseIdle(string sid, JsonObject record, string why, string atWork, bool allowWaiting = false)
     {
         if (!Live(record))
         {
             return null;
         }
 
-        var reply = Call(record, new JsonObject { ["cmd"] = "close", ["if_idle"] = true, ["why"] = why });
+        var command = new JsonObject { ["cmd"] = "close", ["if_idle"] = true, ["why"] = why };
+        if (allowWaiting)
+        {
+            command["allow_waiting"] = true;
+        }
+
+        var reply = Call(record, command);
         if (!Ok(reply))
         {
             return JsonRead.Truthy(reply["busy"]) ? atWork : ErrorOf(reply);
@@ -657,9 +670,9 @@ public abstract class HolderCli(string root, HostedSeams? seams = null) : Hosted
         return null;
     }
 
-    // a turn, a question, a compaction or a start of the holder is in progress
-    private bool AtWork(JsonObject record) =>
-        JsonRead.AsString(record["status"]) is HostedSessions.Running or HostedSessions.Waiting
+    // a turn, a question (unless `allowWaiting`), a compaction or a start of the holder is in progress
+    private bool AtWork(JsonObject record, bool allowWaiting = false) =>
+        (JsonRead.AsString(record["status"]) is HostedSessions.Running || (!allowWaiting && JsonRead.AsString(record["status"]) == HostedSessions.Waiting))
         || (Live(record) && JsonRead.Truthy(record["compacting"])) || Starting(record);
 
     private static string AtWorkError() => Lang.L("агент сейчас работает: модель меняется только между ходами",

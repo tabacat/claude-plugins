@@ -529,12 +529,10 @@ public sealed class SessionActionsTests : PanelCase
     }
 
     [Fact]
-    public void During_a_turn_a_question_a_compaction_or_a_start_the_model_stays()
+    public void During_a_turn_a_compaction_or_a_start_the_model_stays()
     {
         WithVariant();
         Modelled(HostedSessions.Running);
-        Assert.Equal(409, Change().Status);
-        Modelled(HostedSessions.Waiting);
         Assert.Equal(409, Change().Status);
         Modelled(HostedSessions.Idle);
         HostedSessions.Update(Sid, r => r["compacting"] = true);
@@ -554,6 +552,41 @@ public sealed class SessionActionsTests : PanelCase
         Assert.Equal(["m1"], HolderStart.Pending(record).Select(m => m.Id));
         Assert.Equal(Before, Chosen());
         Assert.Empty(_channel);
+    }
+
+    [Theory]
+    [InlineData("question")]
+    [InlineData("permission")]
+    public void Changing_the_model_while_waiting_closes_the_holder_and_clears_waiting(string kind)
+    {
+        WithVariant();
+        Modelled(HostedSessions.Waiting);
+        HostedSessions.Update(Sid, r => r["waiting_for"] = new JsonObject { ["id"] = "ask_1", ["kind"] = kind, ["text"] = "Proceed?" });
+
+        Assert.Equal(200, Change().Status);
+
+        var close = Assert.Single(_channel);
+        Assert.Equal(("close", true, true), (JsonRead.Str(close["cmd"]), (bool)close["if_idle"]!, (bool)close["allow_waiting"]!));
+        Assert.Equal(("openai/gpt-5", "low", "session"), Chosen());
+        var record = HostedSessions.Read(Sid)!;
+        Assert.Equal(HostedSessions.Idle, JsonRead.Str(record["status"]));
+        Assert.Null(record["waiting_for"]);
+    }
+
+    [Fact]
+    public void Changing_the_model_on_a_stale_waiting_record_clears_waiting_without_a_holder()
+    {
+        WithVariant();
+        Modelled(HostedSessions.Waiting, live: false);
+        HostedSessions.Update(Sid, r => r["waiting_for"] = new JsonObject { ["id"] = "ask_1", ["kind"] = "question", ["text"] = "Which?" });
+
+        Assert.Equal(200, Change().Status);
+
+        Assert.Empty(_channel);
+        Assert.Equal(("openai/gpt-5", "low", "session"), Chosen());
+        var record = HostedSessions.Read(Sid)!;
+        Assert.Equal(HostedSessions.Idle, JsonRead.Str(record["status"]));
+        Assert.Null(record["waiting_for"]);
     }
 
     [Fact]
@@ -791,11 +824,8 @@ public sealed class SessionActionsTests : PanelCase
         Refused(400, "codex", effort: "max"); // not an effort of codex
         Assert.Empty(_channel);
 
-        foreach (var busy in new[] { HostedSessions.Running, HostedSessions.Waiting })
-        {
-            Session(busy);
-            Refused(409, "codex");
-        }
+        Session(HostedSessions.Running);
+        Refused(409, "codex");
 
         Session(HostedSessions.Idle);
         HostedSessions.Update(Sid, r => r["pending"] = new JsonArray(Message("m1")));
@@ -804,6 +834,39 @@ public sealed class SessionActionsTests : PanelCase
         Session(HostedSessions.Idle);
         _onClose = () => new JsonObject { ["ok"] = false, ["busy"] = true, ["error"] = "the agent is working" };
         Refused(409, "codex");
+    }
+
+    [Theory]
+    [InlineData("question")]
+    [InlineData("permission")]
+    public void A_task_chat_moves_to_another_harness_while_waiting(string kind)
+    {
+        Session(HostedSessions.Waiting);
+        HostedSessions.Update(Sid, r =>
+        {
+            (r["root"], r["cwd"], r["agent"]) = (Root, Root, "aiflow:worker");
+            r["waiting_for"] = new JsonObject { ["id"] = "ask_1", ["kind"] = kind, ["text"] = "Proceed?" };
+        });
+        Add("a", new JsonObject
+        {
+            ["sessions"] = JsonNode.Parse($$"""{"worker": [{"id": "{{Sid}}", "name": "worker: a"}]}"""),
+            ["waits"] = new JsonObject { ["sid"] = Sid, ["role"] = "worker", ["kind"] = kind },
+        });
+        Programs.Add("codex");
+        Enable("codex");
+
+        var (status, body) = Go();
+
+        Assert.Equal(200, status);
+        var sid = JsonRead.Str(body["sid"]);
+        Assert.Equal((Sid, "codex"), (JsonRead.Str(body["moved"]), JsonRead.Str(body["tool"])));
+        Assert.Equal(sid, JsonRead.Str(Store.Task("a")!["sessions"]!["worker"]![1]!["id"]));
+        Assert.Null(Store.Task("a")!["waits"]);
+        var oldRecord = HostedSessions.Read(Sid)!;
+        Assert.Equal(HostedSessions.Stopped, JsonRead.Str(oldRecord["status"]));
+        Assert.Null(oldRecord["waiting_for"]);
+        var close = Assert.Single(_channel);
+        Assert.Equal(("close", true, true), (JsonRead.Str(close["cmd"]), (bool)close["if_idle"]!, (bool)close["allow_waiting"]!));
     }
 
     [Fact]

@@ -132,10 +132,10 @@ export class Chat {
     return troubleText(this.channel, findProject(this.#panel.store.state, this.#project), this.sending);
   }
 
-  /** A turn runs, a question waits or the context is compacted: the model changes only between turns. */
+  /** A turn runs or the context is compacted: the model changes only when the agent is not actively working. */
   get atWork(): boolean {
     const { status, compacting, live } = this.status ?? {};
-    return status === "running" || status === "waiting" || (!!compacting && live !== false) || !!this.pending;
+    return status === "running" || (!!compacting && live !== false);
   }
 
   /** A loaded chat that the user can write to. */
@@ -160,7 +160,7 @@ export class Chat {
 
   /** The stopped turn whose message the user can change now. */
   get editable(): SessionStatus["edit"] {
-    return this.ownsModel && !this.atWork ? this.status!.edit : null;
+    return this.ownsModel && !this.atWork && this.status?.status !== "waiting" && !this.pending ? this.status!.edit : null;
   }
 
   /**
@@ -400,7 +400,8 @@ export class Chat {
   }
 
   answer(ask: AskEvent): Promise<boolean> {
-    const value = { sid: this.sid!, ...answerValue(ask, this.draftOf(ask)) };
+    if (this.modelSaving || !this.sid) return Promise.resolve(false);
+    const value = { sid: this.sid, ...answerValue(ask, this.draftOf(ask)) };
     return this.#act({ action: "session_answer", value }, T("Ответ не ушёл: ", "The answer was not sent: "));
   }
 
@@ -674,7 +675,18 @@ export class Chat {
       toastError(failure + (done.notice ?? T("новой сессии нет", "there is no new session")));
       return false;
     }
-    if (this.status) this.status = { ...this.status, model, effort, model_source: "session" };
+    if (this.status) {
+      const changed = (this.status.model ?? "") !== model || (this.status.effort ?? "") !== effort;
+      const wasWaiting = changed && (this.status.status === "waiting" || !!this.pending);
+      this.status = {
+        ...this.status,
+        model,
+        effort,
+        model_source: "session",
+        ...(wasWaiting ? { status: "idle", waiting_for: null, live: false } : {}),
+      };
+      if (wasWaiting) this.#keepDrafts();
+    }
     this.modelOpen = false;
     return true;
   }

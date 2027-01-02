@@ -28,7 +28,7 @@
     error?: string;
     /** The size of the context, which the next turn reads again; null: not known. */
     tokens: number | null;
-    /** A turn runs or a question waits: the model changes only between turns. */
+    /** A turn runs or a compaction is in progress: the model changes only when the agent is not actively working. */
     busy?: boolean;
     saving?: boolean;
     /** The button in the footer that opens the window: a press on it is not a press outside. */
