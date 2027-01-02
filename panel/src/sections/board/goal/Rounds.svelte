@@ -98,9 +98,17 @@
   .card.finished { max-height: 840px; overflow-y: auto; scrollbar-width: thin; }
   .card.past-list { max-height: 330px; overflow-y: auto; scrollbar-width: thin; }
   .card.finished > :global(*), .card.past-list > :global(*) { flex: none; }
+  @container board (max-width: 640px) {
+    .rounds { margin-left: 0; gap: 4px; }
+    button { flex-wrap: wrap; gap: 2px 6px; padding: 5px 6px; font-size: 12px; line-height: 1.3; }
+    .fold { flex-wrap: nowrap; padding: 4px 0; }
+    .summary { order: 1; flex-basis: 100%; white-space: normal; overflow-wrap: anywhere; }
+    .result { flex: 0 1 auto; padding-left: 4px; white-space: normal; text-align: right; }
+    .body { padding: 4px 0 4px 8px; border-left: 2px solid var(--goal-line); }
+  }
   /* What a round is about stands under its number. */
   :global([data-phone]) .rounds { margin-left: 0; }
-  :global([data-phone]) .body { padding-left: 0; }
+  :global([data-phone]) .body { padding-left: 0; border-left: 0; }
   :global([data-phone]) button { flex-wrap: wrap; row-gap: 3px; min-height: var(--tap); line-height: 1.3; }
   :global([data-phone]) .fold { flex-wrap: nowrap; }
   :global([data-phone]) .summary { order: 1; flex-basis: 100%; white-space: normal; overflow-wrap: anywhere; }
