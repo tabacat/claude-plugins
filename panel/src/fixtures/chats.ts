@@ -14,14 +14,18 @@ function coordinatorHistory(sid: string): History {
   const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
   return {
     sid,
-    status: { ...status, status: "idle", waiting_for: null, model: "claude-sonnet-5-6", effort: "medium", turn_at: at(12) },
+    status: { ...status, status: "running", waiting_for: null, model: "claude-sonnet-5-6", effort: "medium", turn_at: at(1) },
     events: [
       { v: 1, seq: 1, at: at(12), turn: 1, kind: "turn_start", model: "claude-sonnet-5-6", effort: "medium" },
       { v: 1, seq: 2, at: at(12), turn: 1, kind: "user", id: "u1", text: "Добавь в корзину кэш итогов и посмотри, что ждёт меня." },
       { v: 1, seq: 3, at: at(12), turn: 1, kind: "tool", id: "t1", name: "Bash", title: "takt status --active", input: { command: "takt status --active" }, status: "done", output: "cache-cart-totals  in_progress" },
       { v: 1, seq: 4, at: at(11), turn: 1, kind: "text", id: "x1", text: "Поставил задачу `cache-cart-totals`.\n\nЖдут вас:\n\n- **push-settings** — вопрос планировщика" },
       { v: 1, seq: 5, at: at(11), turn: 1, kind: "turn_end", reason: "stop" },
-      ...events.filter((event) => event.kind === "context").map((event) => ({ ...event, seq: 6, at: at(11) })),
+      { v: 1, seq: 6, at: at(2), turn: 2, kind: "tool", id: `${sid}-bg1`, name: "agent", title: "Explore Dock.svelte layout", status: "running", input: { role: "Panel Layout Explorer" } },
+      { v: 1, seq: 7, at: at(2), turn: 2, kind: "tool", id: `${sid}-bg2`, name: "bash", title: "npm run dev -- --port 5173", status: "running", input: { run_in_background: true }, output: "VITE v8.4.5  ready in 312 ms\n  ➜  Local:   http://localhost:5173/" },
+      { v: 1, seq: 8, at: at(3), turn: 2, kind: "tool", id: `${sid}-bg3`, name: "agent", title: "Check Storybook stories", status: "done", input: { role: "Stories Explorer" }, output: "Found 54 *.stories.svelte files." },
+      { v: 1, seq: 9, at: at(4), turn: 2, kind: "tool", id: `${sid}-bg4`, name: "bash", title: "vitest run src/kit/dock.test.ts", status: "error", input: { run_in_background: true }, output: "FAIL src/kit/dock.test.ts > arrange > flexible stack\nAssertionError: expected 1224 to be 1200" },
+      ...events.filter((event) => event.kind === "context").map((event) => ({ ...event, seq: 10, at: at(1) })),
     ],
   };
 }
@@ -31,11 +35,26 @@ function taskHistory(sid: string, task: Task): History {
   const { status, events } = chatFixture();
   const state = task.session?.id === sid ? task.session.state : task.session_steps?.items.findLast((item) => item.sid === sid)?.state;
   const now = STATUS[state ?? ""] ?? "stopped";
+  const at = status.turn_at ?? new Date().toISOString();
+  const baseSeq = events.reduce((max, event) => Math.max(max, event.seq), 0);
+  const turn = events.reduce((max, event) => Math.max(max, event.turn), 1);
+  const bg: SessionEvent[] = now === "running" || now === "waiting" ? [
+    { v: 1, seq: baseSeq + 1, turn, kind: "tool", id: `${sid}-bg1`, at, name: "agent", title: "Explore Dock.svelte layout", status: now === "running" ? "running" : "done", input: { role: "Panel Layout Explorer" } },
+    { v: 1, seq: baseSeq + 2, turn, kind: "tool", id: `${sid}-bg2`, at, name: "bash", title: "npm run dev -- --port 5173", status: now === "running" ? "running" : "done", input: { run_in_background: true }, output: "VITE v8.4.5  ready in 312 ms\n  ➜  Local:   http://localhost:5173/" },
+    { v: 1, seq: baseSeq + 3, turn, kind: "tool", id: `${sid}-bg3`, at, name: "bash", title: "vitest run src/kit/dock.test.ts", status: "error", input: { run_in_background: true }, output: "FAIL src/kit/dock.test.ts > arrange > flexible stack\nAssertionError: expected 1224 to be 1200" },
+    { v: 1, seq: baseSeq + 4, turn, kind: "plan", id: "plan", at, entries: [
+      { title: "Redesign dock tabs in Visual Studio style", status: "done" },
+      { title: "Add collapsible background tasks sidebar", status: now === "running" ? "in_progress" : "done" },
+    ] },
+  ] : [];
   return {
     sid,
     status: { ...status, status: now, ...(now !== "waiting" && { waiting_for: null }) },
-    events: events.filter((event) => event.kind !== "ask" || now === "waiting")
-      .map((event) => (event.kind === "user" ? { ...event, text: `Задача ${task.id}: ${task.title ?? ""}` } : event)),
+    events: [
+      ...events.filter((event) => event.kind !== "ask" || now === "waiting")
+        .map((event) => (event.kind === "user" ? { ...event, text: `Задача ${task.id}: ${task.title ?? ""}` } : event)),
+      ...bg,
+    ],
   };
 }
 

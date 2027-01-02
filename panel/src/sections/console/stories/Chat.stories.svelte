@@ -208,3 +208,16 @@
 <Story name="Context after a compaction" args={{
   history: after([{ kind: "system", code: "compacted", text: "The context is compacted" }]), prepare: (chat) => setTimeout(() => (chat.contextOpen = true), 100),
 }} />
+<Story name="Background tasks sidebar" args={{
+  width: 1020, tasksOpen: true,
+  history: after([
+    { kind: "tool", id: "bg1", name: "agent", title: "Explore Dock.svelte layout", status: "running", input: { role: "Panel Layout Explorer" } },
+    { kind: "tool", id: "bg2", name: "bash", title: "npm run dev -- --port 5173", status: "running", input: { run_in_background: true, command: "npm run dev -- --port 5173" }, output: "VITE v8.4.5  ready in 312 ms\n\n  ➜  Local:   http://localhost:5173/" },
+    { kind: "tool", id: "bg3", name: "agent", title: "Check i18n and Storybook stories", status: "done", input: { role: "Stories Explorer" }, output: "Found 54 *.stories.svelte files.\nT(ru, en) helper in panel/src/lib/lang.svelte.ts." },
+    { kind: "tool", id: "bg4", name: "bash", title: "vitest run src/kit/dock.test.ts", status: "error", input: { run_in_background: true, command: "vitest run src/kit/dock.test.ts" }, output: "FAIL src/kit/dock.test.ts > arrange > flexible stack\nAssertionError: expected 1224 to be 1200" },
+    { kind: "plan", entries: [
+      { title: "Redesign dock tabs in Visual Studio style", status: "done" },
+      { title: "Add collapsible background tasks sidebar", status: "in_progress" },
+    ] },
+  ], { status: "running", turn_at: new Date(Date.now() - 45_000).toISOString() }),
+}} />

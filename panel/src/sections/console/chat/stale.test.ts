@@ -106,7 +106,7 @@ describe("the chat of a coordinator", () => {
     await fireEvent.click(header());
     await settle(100);
     expect(screen.getByText("May I?")).toBeTruthy();
-    expect(screen.queryByRole("radio")).toBeNull();
+    expect(document.querySelector(".chat [role=radio]")).toBeNull();
   });
 
   test("still earlier sessions come one for each press; a missing one is no error", async () => {

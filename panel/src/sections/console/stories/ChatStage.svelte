@@ -27,8 +27,10 @@
     task?: Partial<Task> | undefined;
     /** A limit that the task can wait at. */
     held?: boolean;
+    /** Opens the background tasks side panel initially. */
+    tasksOpen?: boolean;
   }
-  let { history = chatFixture, answers = "history", session = true, prepare, width = 760, readOnly = false, server = "", task, held = false }: Props = $props();
+  let { history = chatFixture, answers = "history", session = true, prepare, width = 760, readOnly = false, server = "", task, held = false, tasksOpen = false }: Props = $props();
   const SID = "opencode-5e1a2b3c";
   const projectKey = () => (server ? "n2/shop-api" : "shop-api");
 
@@ -100,7 +102,7 @@
   {#if task && project && found}<ChatActions {project} task={found} sid={SID} />{/if}
 {/snippet}
 <div class="column" style:width="{width}px">
-  <ChatView {chat} {feedEnd} {actions} role={readOnly ? "reviewer" : "worker"} note={session ? "" : "The task has no session yet — the tab comes alive by itself when the session starts."} />
+  <ChatView {chat} {feedEnd} {actions} defaultTasksOpen={tasksOpen} role={readOnly ? "reviewer" : "worker"} note={session ? "" : "The task has no session yet — the tab comes alive by itself when the session starts."} />
 </div>
 {#if task}<BoardWindows />{/if}
 

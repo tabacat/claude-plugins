@@ -63,7 +63,7 @@
     cards[id]?.reveal();
   }
 
-  const shown = $derived(ui.tab === "settings");
+  const shown = $derived(ui.isTabVisible("settings"));
   const active = $derived(shown && !ui.preview);
   $effect(() => {
     const root = page;

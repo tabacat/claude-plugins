@@ -23,6 +23,7 @@
   const status = $derived(head.status);
   const waiting = $derived(waitingCount(store.state));
   const steps = $derived(stepCounts(panel));
+  const headerTabs = $derived(ui.docked ? ui.tabs.filter((tab) => tab !== "tasks") : ui.tabs);
 </script>
 
 <header class={{ desktop }}>
@@ -68,8 +69,10 @@
       </svg>
     </div>
     <div class="tabs" role="tablist" tabindex="-1" aria-label={T("Разделы панели", "Panel sections")} onkeydown={(event) => moveChoice(event, "[role=tab]")}>
-      {#each ui.tabs as tab (tab)}
-        <button type="button" role="tab" id="tab-{tab}" aria-controls="panel-{tab}" aria-selected={ui.tab === tab} tabindex={ui.tab === tab ? 0 : -1}
+      {#each headerTabs as tab, index (tab)}
+        {const selected = $derived(ui.isTabVisible(tab))}
+        {const focusable = $derived(selected || (!headerTabs.some((one) => ui.isTabVisible(one)) && index === 0))}
+        <button type="button" role="tab" id="tab-{tab}" aria-controls="panel-{tab}" aria-selected={selected} tabindex={focusable ? 0 : -1}
           onclick={() => ui.showTab(tab)}>
           {#if isPluginTab(tab)}<span class="plugin" title={tabName(tab, store.state)}>{tabName(tab, store.state)}</span>{:else}{tabName(tab, store.state)}{/if}{#if tab === "tasks"}<Count value={waiting} title={T(`Ждут вас: ${waiting}`, `Waiting for you: ${waiting}`)} />{/if}
         </button>

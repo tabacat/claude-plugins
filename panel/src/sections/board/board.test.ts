@@ -77,6 +77,13 @@ async function open(projects: Project[], { mode = "local", reply = () => ({}), g
     },
     { mode },
   );
+  panel.ui.layout = {
+    kind: "split", dir: "row", items: [
+      { kind: "stack", panels: ["projects"], active: "projects" },
+      { kind: "stack", panels: ["board"], active: "board" },
+      { kind: "stack", panels: ["steps", "tabs"], active: "steps" },
+    ],
+  };
   render(Frame, { panel });
   await settle();
   const update: Opened["update"] = async (change) => {
@@ -1190,9 +1197,8 @@ describe("the way to a task", () => {
 
 test.each(["board", "rows", "goalhuman"] as const)("the header, the list and the title of the steps count the same: %s", async (name) => {
   await open([], { routes: { "GET /api/state": () => fixture(name) } });
-  const waiting = screen.getByRole("tab", { name: /^Tasks/ }).textContent!.match(/\d+/)![0];
+  const waiting = within(screen.getByRole("tab", { name: /^Current steps/ })).getByTitle(/^Waiting for you:/).textContent!;
   expect(screen.getByRole("button", { name: /^All projects/, pressed: true }).textContent).toContain(`waiting for you: ${waiting}`);
-  expect(within(screen.getByRole("tab", { name: /^Current steps/ })).getByTitle(`Waiting for you: ${waiting}`).textContent).toBe(waiting);
 });
 
 test("a refusal of the backend is shown and the row works again", async () => {
