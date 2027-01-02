@@ -468,8 +468,10 @@ public partial class Dispatcher
         if (JsonRead.Truthy(t["pr"]) && TaskStates.IsInteractive(t))
         {
             prompt += $"\nThe task already has PR #{pr} from the branch ai/{id}: work in this branch "
-                + $"(git fetch origin; git switch ai/{id}) and do not open a new PR. Use --pr {pr} in "
-                + "the report when the user decides how to finish.";
+                + $"(git fetch origin; git switch ai/{id}) and do not open a new PR. Once the user confirms "
+                + "the changes or says the work is done, run checks, push, mark the PR ready (gh pr ready) if "
+                + $"it is a draft, and immediately report ready_for_review with --pr {pr} without asking how "
+                + "to finish (use another finish mode only if explicitly requested).";
         }
         else if (JsonRead.Truthy(t["pr"]))
         {

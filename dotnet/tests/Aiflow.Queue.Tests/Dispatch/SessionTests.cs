@@ -294,6 +294,12 @@ public sealed class InteractiveSessionTests : ProjectCase
         Assert.Contains("ready_for_review without asking how to finish", resumeInteractive);
         Assert.DoesNotContain("decides how to finish", resumeInteractive);
 
+        Add("live-pr", new JsonObject { ["kind"] = "session", ["pr"] = 19 });
+        Tick();
+        var livePrPrompt = JsonRead.Str(LastLaunched["prompt"]);
+        Assert.Contains("immediately report ready_for_review with --pr 19 without asking how to finish", livePrPrompt);
+        Assert.DoesNotContain("decides how to finish", livePrPrompt);
+
         Add("planned", new JsonObject { ["state"] = "approved", ["pr"] = 14, ["interactive"] = true });
         var interactiveNote = global::Aiflow.Queue.Prompts.Prompts.InteractiveNote(Task("planned"), Project.Store.Config());
         Assert.Contains("ready_for_review without asking how to finish", interactiveNote);
