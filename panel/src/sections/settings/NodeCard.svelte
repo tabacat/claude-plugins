@@ -89,8 +89,6 @@
   {#if node.fingerprint}<span class="hint mono">{T("отпечаток ноды: ", "node fingerprint: ")}{node.fingerprint}</span>{/if}
   {#if chats !== undefined}
     <Checkbox bind:checked={() => chats, (on) => void settings.save("remote_chats", on)}>{T("Чаты через сервер", "Chats through the server")}</Checkbox>
-    <span class="hint">{T("Панель на сервере показывает чаты сессий этого компьютера, и из неё можно писать агентам. Переписка проходит через сервер и на нём не хранится; отправленное с сервера сообщение стирается с него, когда компьютер его принял или срок отправки истёк.",
-      "The panel on the server shows the chats of the sessions of this computer, and you can write to the agents from it. The chats pass through the server and are not stored there; a message sent from the server is erased on it when the computer has taken it or its time to send is over.")}</span>
     {#if channel}<span class={["hint", { bad: channel.bad }]}>{channel.text}</span>{/if}
   {/if}
 {/if}

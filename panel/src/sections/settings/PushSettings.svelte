@@ -31,13 +31,13 @@
   }
   let { state, choice = { events: [], projects: null }, projects = [], busy = null, error = "", note = "", onenable, ondisable, ontest, onchoose }: Props = $props();
 
-  const EVENTS = $derived<{ id: PushEvents; label: string; text: string }[]>([
-    { id: "question", label: T("Вопрос агента", "A question of an agent"), text: T("сессия ждёт вашего ответа", "a session waits for your answer") },
-    { id: "plan", label: T("План на одобрение", "A plan to approve"), text: T("готов новый или изменённый план", "a new or changed plan is ready") },
-    { id: "human", label: T("Нужен человек", "Needs you"), text: T("Takt остановился и не решит сам", "Takt has stopped and cannot decide by itself") },
-    { id: "failure", label: T("Сбой", "A failure"), text: T("ошибка очереди или шага после мержа", "an error of the queue or of a step after the merge") },
-    { id: "finished", label: T("Готово", "Finished"), text: T("задача смержена, выполнена, есть ответ", "a task is merged, done or answered") },
-    { id: "queue", label: T("Очередь", "The queue"), text: T("пауза и продолжение, чужой комментарий в PR", "paused and resumed, an outside comment in a PR") },
+  const EVENTS = $derived<{ id: PushEvents; label: string }[]>([
+    { id: "question", label: T("Вопрос агента", "A question of an agent") },
+    { id: "plan", label: T("План на одобрение", "A plan to approve") },
+    { id: "human", label: T("Нужен человек", "Needs you") },
+    { id: "failure", label: T("Сбой", "A failure") },
+    { id: "finished", label: T("Готово", "Finished") },
+    { id: "queue", label: T("Очередь", "The queue") },
   ]);
 
   const every = $derived(choice.projects === null);
@@ -52,7 +52,6 @@
   <p>{T("Уведомления этого сайта запрещены в браузере. Разрешите их в настройках сайта (значок слева от адреса → «Разрешения» → «Уведомления») и обновите страницу.",
     "The browser blocks the notifications of this site. Allow them in the site settings (the icon to the left of the address → “Permissions” → “Notifications”) and reload the page.")}</p>
 {:else if state === "off"}
-  <p>{T("Takt пришлёт уведомление на это устройство, когда понадобитесь вы. Панель может быть закрыта.", "Takt sends a notification to this device when it needs you. The panel can be closed.")}</p>
   <div class="line">
     <Button variant="primary" disabled={busy !== null} onclick={onenable}>{busy === "on" ? T("Включаю…", "Turning on…") : T("Включить уведомления", "Turn on notifications")}</Button>
   </div>
@@ -66,9 +65,9 @@
 
   <fieldset>
     <legend>{T("О чём уведомлять", "What to notify about")}</legend>
-    {#each EVENTS as { id, label, text } (id)}
+    {#each EVENTS as { id, label } (id)}
       <Checkbox checked={choice.events.includes(id)} onchange={(event) => onchoose({ ...choice, events: toggled(choice.events, id, event.currentTarget.checked) })}>
-        <span class="event">{label}<span class="muted">{text}</span></span>
+        {label}
       </Checkbox>
     {/each}
   </fieldset>
@@ -76,7 +75,7 @@
   <fieldset>
     <legend>{T("Проекты", "Projects")}</legend>
     <Checkbox checked={every} onchange={(event) => onchoose({ ...choice, projects: event.currentTarget.checked ? null : projects.map(({ key }) => key) })}>
-      <span class="event">{T("Все проекты", "All projects")}<span class="muted">{T("и те, что появятся позже", "and those that come later")}</span></span>
+      {T("Все проекты", "All projects")}
     </Checkbox>
     {#if choice.projects}
       {const chosen = $derived(choice.projects)}

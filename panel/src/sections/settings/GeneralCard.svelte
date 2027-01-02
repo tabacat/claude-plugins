@@ -41,7 +41,6 @@
       <option value="en">English</option>
     </select>
   </span>
-  <span class="hint">{T("Для всей службы: панель, уведомления и события очереди всех проектов.", "For the whole service: the panel, notifications and queue events of all projects.")}</span>
 
   <label for="settings-port">{T("Порт панели", "Panel port")}</label>
   <span class="line">
@@ -49,19 +48,17 @@
       refusal={T("Порт — целое число от 0 до 65535", "The port is a whole number from 0 to 65535")} />
     <span class="unit">{T("0 — без панели", "0 — no panel")}</span>
   </span>
-  <span class="hint" role="status">
-    {#if move?.late}
-      {T("Панель не ответила на новом адресе за 15 с. Откройте её сами: ", "The panel did not answer at the new address in 15 s. Open it yourself: ")}<a href={move.url}>{move.url}</a>
-    {:else if move}
-      {T(`Панель переезжает на ${move.url}…`, `The panel is moving to ${move.url}…`)}
-    {:else if values?.ui_port}
-      {const url = $derived(`http://127.0.0.1:${values.ui_port}`)}
-      {T(`Адрес общей панели всех проектов: ${url}. Сменили — служба перенесёт панель на новый порт без перезапуска, эта страница перейдёт туда сама.`,
-        `The address of the shared panel of all projects: ${url}. Change it and the service moves the panel to the new port without a restart; this page follows by itself.`)}
-    {:else if values}
-      {T("Панель выключена: служба её не открывает.", "The panel is off: the service does not open it.")}
-    {/if}
-  </span>
+  {#if move || (values && !values.ui_port)}
+    <span class="hint" role="status">
+      {#if move?.late}
+        {T("Панель не ответила на новом адресе за 15 с. Откройте её сами: ", "The panel did not answer at the new address in 15 s. Open it yourself: ")}<a href={move.url}>{move.url}</a>
+      {:else if move}
+        {T(`Панель переезжает на ${move.url}…`, `The panel is moving to ${move.url}…`)}
+      {:else}
+        {T("Панель выключена", "The panel is off")}
+      {/if}
+    </span>
+  {/if}
 
   <label for="settings-tick">{T("Интервал опроса очереди", "Queue poll interval")}</label>
   <span class="line">
@@ -69,8 +66,6 @@
       refusal={T("Интервал — целое число секунд, не меньше 10", "The interval is a whole number of seconds, at least 10")} />
     <span class="unit">{T("с", "s")}</span>
   </span>
-  <span class="hint">{T("Как часто очередь проверяет задачи, PR и CI во всех проектах. Реже — меньше запросов к GitHub, но события доходят позже. Не меньше 10 с.",
-    "How often the queue checks tasks, PRs and CI in all projects. Less often means fewer GitHub requests, but events arrive later. At least 10 s.")}</span>
 </div>
 
 {#if turningOff}
@@ -82,7 +77,7 @@
 {/if}
 
 <style>
-  .grid { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 6px 24px; align-items: center; }
+  .grid { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 12px 24px; align-items: center; }
   label { font-size: 13.5px; }
   select { width: 200px; height: 34px; padding: 0 10px; }
   .line { display: inline-flex; align-items: center; gap: 10px; }

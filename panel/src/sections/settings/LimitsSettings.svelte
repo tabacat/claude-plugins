@@ -73,8 +73,8 @@
   }
 
   const EXHAUSTED = $derived([
-    { value: "pause", label: T("ставить очередь на паузу до сброса — задачи продолжат с того же места", "pause the queue until the reset — tasks continue from the same place") },
-    { value: "ask", label: T("спросить меня: продолжить на другой модели или ждать сброса", "ask me: continue on another model or wait for the reset") },
+    { value: "pause", label: T("пауза до сброса", "pause until reset") },
+    { value: "ask", label: T("спросить: другая модель или ждать сброса", "ask: another model or wait for reset") },
   ] as const);
 </script>
 
@@ -118,7 +118,6 @@
     <select id="settings-warn" value={String(values?.limits_warn_percent ?? "")} disabled={!values} onchange={(event) => settings.save("limits_warn_percent", Number(event.currentTarget.value))}>
       {#each [80, 90, 95] as percent (percent)}<option value={String(percent)}>{percent} %</option>{/each}
     </select>
-    <span class="hint">{T("окно лимита краснеет в левой панели, приходит уведомление", "the limit window turns red in the left panel, a notification comes")}</span>
   </span>
 
   <span class="label top">{T("Ждать разрешения с", "Wait for permission from")}</span>
@@ -126,7 +125,7 @@
 
   <span class="label">{T("Темп выше цели", "Pace above target")}</span>
   <Checkbox checked={values?.limits_pace_notify ?? false} disabled={!values} onchange={(event) => settings.save("limits_pace_notify", event.currentTarget.checked)}>
-    <span class="text">{T("уведомлять, если при нынешнем темпе лимит кончится до сброса", "notify if at the current pace the limit runs out before the reset")}</span>
+    <span class="text">{T("уведомлять при риске исчерпания до сброса", "notify if limit will run out before reset")}</span>
   </Checkbox>
 
   {#each pollSettings as poll (poll.key)}
@@ -158,7 +157,6 @@
   .muted { color: var(--muted); }
   .ok { color: var(--st-ok); }
   .warn { color: var(--st-warn); }
-  .hint { font-size: 12.5px; color: var(--muted); }
   .grid :global(.small) { min-height: 30px; }
   input[type="password"] { width: 320px; min-width: 0; height: 34px; padding: 0 10px; }
   select { width: 110px; height: 34px; padding: 0 10px; }

@@ -55,9 +55,6 @@
   }
 </script>
 
-<span class="intro">{T("Плагины добавляют в Takt свои процессы и вкладки. Каждый работает отдельной программой: его сбой не останавливает очередь.",
-  "Plugins add processes and tabs of their own to Takt. Each one runs as a separate program: its failure does not stop the queue.")}</span>
-
 {#if !plugins}
   <span class={error ? "error" : "hint"} role={error ? "alert" : "status"}>{error || T("Загружаю плагины…", "Loading the plugins…")}</span>
 {:else}
@@ -102,14 +99,12 @@
       <Button type="submit" disabled={adding || !address.trim()}>{adding ? T("Проверяю…", "Checking…") : T("Добавить", "Add")}</Button>
     </div>
     {#if refused}<span class="error" role="alert">{refused}</span>{/if}
-    <span class="hint">{T("Приватный репозиторий открывается через gh, в который вы уже вошли.", "A private repository opens through gh, where you are already signed in.")}</span>
   </form>
 {/if}
 
 {#if consent}<PluginConsent plugin={consent} {onagree} onclose={ondecline} />{/if}
 
 <style>
-  .intro { font-size: 13px; color: var(--muted); max-width: 760px; }
   .hint, .detail { font-size: 12.5px; color: var(--muted); }
   .heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 6px; }
   h3 { margin: 0; font-size: 13.5px; font-weight: 650; }
