@@ -8,6 +8,8 @@
   import ModelWindow from "./ModelWindow.svelte";
   import { staleness } from "./stale.ts";
   import StaleNotice from "./StaleNotice.svelte";
+  import { backgroundTasksOf } from "./tasks.ts";
+  import TasksSidebar from "./TasksSidebar.svelte";
   import WorkLine from "./WorkLine.svelte";
 
   /**
@@ -26,11 +28,24 @@
     actions?: Snippet | undefined;
     /** Shows an attached picture over the page. */
     onimage?: ((src: string, name: string) => void) | undefined;
+    /** Opens the background tasks side panel initially (used in stories). */
+    defaultTasksOpen?: boolean;
   }
-  let { chat, role, note = "", shown = true, fresh, feedEnd, actions, onimage }: Props = $props();
+  let { chat, role, note = "", shown = true, fresh, feedEnd, actions, onimage, defaultTasksOpen = false }: Props = $props();
   let input = $state<Input>();
   let modelButton = $state<HTMLButtonElement>();
   let contextButton = $state<HTMLButtonElement>();
+  let tasksOpen = $state(false);
+  let tasksToggled = $state(false);
+  const tasks = $derived(backgroundTasksOf(chat.events, chat.running));
+  const tasksRunning = $derived(tasks.filter((t) => t.status === "running").length);
+  $effect(() => {
+    if (defaultTasksOpen || (!tasksToggled && tasks.length > 0)) tasksOpen = true;
+  });
+  function toggleTasks(): void {
+    tasksToggled = true;
+    tasksOpen = !tasksOpen;
+  }
 
   // The warning comes by itself to an open chat.
   let now = $state(Date.now());
@@ -43,16 +58,21 @@
 </script>
 
 <div class="chat" hidden={!shown}>
-  <Feed {chat} {role} {note} {shown} onquote={(text) => input?.quote(text)}>
-    {@render feedEnd?.()}
-    {#if shown && chat.running}<WorkLine {chat} />{/if}
-  </Feed>
-  {#if shown && fresh && stale}
-    <StaleNotice idleMs={stale.idleMs} tokens={stale.tokens} busy={fresh.busy} onfresh={fresh.start} onclose={() => (chat.staleClosed = stale.turn)} />
+  <div class="main">
+    <Feed {chat} {role} {note} {shown} onquote={(text) => input?.quote(text)}>
+      {@render feedEnd?.()}
+      {#if shown && chat.running}<WorkLine {chat} />{/if}
+    </Feed>
+    {#if shown && fresh && stale}
+      <StaleNotice idleMs={stale.idleMs} tokens={stale.tokens} busy={fresh.busy} onfresh={fresh.start} onclose={() => (chat.staleClosed = stale.turn)} />
+    {/if}
+    {#if shown}{@render actions?.()}{/if}
+    <Input bind:this={input} {chat} {onimage} />
+    <Footer {chat} bind:modelButton bind:contextButton tasksCount={tasks.length} {tasksRunning} {tasksOpen} onToggleTasks={toggleTasks} />
+  </div>
+  {#if tasksOpen}
+    <div class="side"><TasksSidebar {tasks} onclose={toggleTasks} /></div>
   {/if}
-  {#if shown}{@render actions?.()}{/if}
-  <Input bind:this={input} {chat} {onimage} />
-  <Footer {chat} bind:modelButton bind:contextButton />
   {#if shown && chat.contextOpen && chat.context}<ContextWindow {chat} info={chat.context} button={contextButton} />{/if}
   {#if shown && chat.modelOpen && chat.switchesModel}
     <ModelWindow tools={chat.harnesses?.map(({ id, name }) => ({ value: id, label: name })) ?? null} tool={chat.harness} picked={chat.pickedHarness ?? chat.harness}
@@ -65,5 +85,10 @@
 </div>
 
 <style>
-  .chat { position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0; }
+  .chat { position: absolute; inset: 0; display: flex; min-height: 0; container-type: inline-size; }
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+  .side { flex: none; display: flex; min-height: 0; }
+  @container (max-width: 640px) {
+    .side { position: absolute; inset: 0 0 0 auto; z-index: 5; box-shadow: var(--sh-dialog); max-width: 90%; }
+  }
 </style>

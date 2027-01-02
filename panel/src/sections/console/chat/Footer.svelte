@@ -9,8 +9,12 @@
     chat: Chat;
     modelButton: HTMLButtonElement | undefined;
     contextButton: HTMLButtonElement | undefined;
+    tasksCount?: number;
+    tasksRunning?: number;
+    tasksOpen?: boolean;
+    onToggleTasks?: () => void;
   }
-  let { chat, modelButton = $bindable(), contextButton = $bindable() }: Props = $props();
+  let { chat, modelButton = $bindable(), contextButton = $bindable(), tasksCount = 0, tasksRunning = 0, tasksOpen = false, onToggleTasks }: Props = $props();
   // The user can always change the model of his chat back, so its button has a text also for the default one.
   const model = $derived.by(() => {
     const { model, effort } = modelParts(chat.events, chat.status);
@@ -25,7 +29,7 @@
   const percent = $derived(context?.percent ?? null);
 </script>
 
-{#if model || context || spent || chat.sid}
+{#if model || context || spent || chat.sid || onToggleTasks}
   <div class="footer">
     {#if chat.switchesModel}
       <button type="button" aria-haspopup="dialog" aria-expanded={chat.modelOpen} bind:this={modelButton} onclick={() => chat.toggleModel()}
@@ -42,6 +46,16 @@
       </span>
     {/if}
     {#if spent}<span>{spent}</span>{/if}
+    {#if onToggleTasks}
+      <button type="button" class="tasks-btn" aria-expanded={tasksOpen} onclick={onToggleTasks}
+        title={T("Показать или скрыть фоновые задачи сессии", "Show or hide background tasks of the session")}>
+        {tasksRunning > 0
+          ? T(`фоновых задач: ${tasksRunning}`, `${tasksRunning} background`)
+          : tasksCount > 0
+            ? T(`фоновые задачи (${tasksCount})`, `background tasks (${tasksCount})`)
+            : T("фоновые задачи", "background tasks")}
+      </button>
+    {/if}
     {#if chat.sid}<span class="sid">{chat.sid}</span>{/if}
   </div>
 {/if}

@@ -70,7 +70,6 @@
   .when { font-size: 11.5px; color: var(--faint); }
   .foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-left: 18px; margin-top: 2px; }
   .foot:not(:has(> :global(*))) { display: none; }
-  .foot :global(.chip.pr) { min-height: 28px; padding: 3px 10px; font-size: 12.5px; }
   :global([data-phone]) button { min-width: var(--tap); min-height: var(--tap); }
   :global([data-phone]) .id { font-size: 14px; line-height: 1.25; white-space: normal; overflow-wrap: anywhere; }
   /* The name of the project goes under the id when both do not fit into the line. */

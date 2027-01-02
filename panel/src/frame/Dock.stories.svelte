@@ -11,7 +11,7 @@
   const start = split("row", stack("projects"), stack("tabs"), stack("steps", "board"));
 </script>
 
-<Story name="Default" />
+<Story name="Default" args={{ fixture: "console" }} />
 <Story name="Sessions and tasks in centre" args={{ layout: split("row", stack("projects"), stack("tabs", "board"), stack("steps")) }} />
 <Story name="Tasks in centre, sessions on right" args={{ layout: split("row", stack("projects"), stack("board"), stack("steps", "tabs")) }} />
 <Story name="Sessions under the steps" args={{ layout: split("row", stack("projects"), stack("board"), split("column", stack("steps"), stack("tabs"))) }} />
